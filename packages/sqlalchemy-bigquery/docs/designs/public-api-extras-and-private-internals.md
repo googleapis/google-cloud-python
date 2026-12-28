@@ -3,7 +3,7 @@
 * **Author:** swast
 * **Status:** Draft
 * **Date:** 2026-12-28
-* **Audience:** End users adopting `sqlalchemy-bigquery` through SQLAlchemy and Alembic, plus contributors and maintainers defining what APIs are stable, optional, or internal.
+* **Audience:** End users adopting `sqlalchemy-bigquery` through SQLAlchemy and Alembic, plus contributors and maintainers defining which APIs are stable, optional, or private.
 * **Baseline:** `sqlalchemy-bigquery` `1.19.0`, declared `sqlalchemy>=1.4.41,<3.0.0`, `google-cloud-bigquery>=3.20.1,<4.0.0`.
 * **Companion designs:** [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md), [`configurable-oauth-scopes.md`](./configurable-oauth-scopes.md)
 
@@ -11,111 +11,109 @@
 
 ## Overview
 
-`sqlalchemy-bigquery` exposes its features through SQLAlchemy dialect hooks, Alembic DDL hooks, top-level Python exports, and optional extras (`geography`, `alembic`, `bqstorage`). Today, package layout and documentation blur those boundaries: internal modules and compliance test helpers lack leading underscores at the package top level, `docs/reference.rst` omits every core export while documenting only the optional `geography` extra, and `README.rst` ships broken SQLAlchemy 1.x examples alongside stale links.
+`sqlalchemy-bigquery` exposes its functionality through SQLAlchemy dialect hooks, Alembic DDL hooks, top-level Python exports, and optional extras (`geography`, `alembic`, `bqstorage`). Today, package layout and documentation blur those boundaries: internal modules and compliance test helpers lack leading underscores at the package top level, `docs/reference.rst` omits every core export while documenting only the optional `geography` extra, and `README.rst` ships SQLAlchemy 2.x-incompatible examples alongside dead links.
 
-This design establishes a three-tier API and documentation model ordered by user visibility in docs:
+This design establishes a three-tier API and documentation contract ordered by user visibility:
 
-1. **Tier 1 — Core Public APIs:** Always installed and documented first. Includes `sqlalchemy_bigquery.__all__` (`BigQueryDialect`, `__version__`, `safe_cast`, `SafeCast`, `STRUCT`, `RECORD`, and BigQuery SQL type aliases—not their underlying implementation modules), explicitly documented core public submodules (such as planned `sqlalchemy_bigquery.exceptions`, whose retired `1.x` warning classes remain inert through `2.x` and are removed in `3.0.0` per [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md)), and non-import SQLAlchemy dialect surfaces (`bigquery://` URLs, `create_engine()` keyword arguments—converging on SQLAlchemy-layer `arraysize` and `list_tables_page_size` as Stage `1c` moves client/auth options to flat `connect_args` and prefixed URL keys—`connect_args`, `execution_options`, `Table(..., bigquery_*)` options, and `func.unnest`).
-2. **Tier 2 — Optional Extra Features:** Opt-in user-facing integrations (`geography` including the public `sqlalchemy_bigquery.geography` submodule, `alembic` including supported Alembic operations, `bqstorage`, and `all`), documented symmetrically across `README.rst` and Sphinx guides with shell-quoted install commands, usage examples, required GCP APIs/permissions, and exact existing runtime behavior (without changing runtime behavior).
-3. **Tier 3 — Private Internals:** Excluded entirely from public Sphinx documentation. Undocumented private runtime modules (`base.py`, `parse_url.py`, `_helpers.py`, `_struct.py`, `_types.py`) move upfront into a private `sqlalchemy_bigquery._core` subpackage without compatibility shims; `sqlalchemy_bigquery/version.py` stays at the package root for monorepo release tooling (excluded from public docs); compliance test helpers (`provision.py`, `requirements.py`) move into `sqlalchemy_bigquery/_core/testing/`; `sqlalchemy_bigquery_vendored` is classified as private; and internal `"tests"` is removed from `extras["all"]` in `setup.py`.
+1. **Tier 1 — Core Public APIs:** Always installed and documented first. Includes `sqlalchemy_bigquery.__all__` (`__version__`, `BigQueryDialect`, `safe_cast`, `SafeCast`, `STRUCT`, `RECORD`, and 15 upstream BigQuery SQL type aliases—not their implementation modules), planned `sqlalchemy_bigquery.exceptions` (introduced by [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md) Stage `1c`; see [§5](#5-phased-delivery-and-companion-design-alignment)), and non-import SQLAlchemy surfaces (`bigquery://` URLs, `create_engine()` keyword arguments, `connect_args`, `execution_options`, `Table(..., bigquery_*)` options, `Column(..., comment=...)`, `sqlalchemy.JSON`, and `func.unnest`).
+2. **Tier 2 — Optional Extra Features:** Opt-in integrations (`geography`, `alembic`, `bqstorage`, and `all`), documented consistently across `README.rst` and dedicated Sphinx guides with shell-quoted install commands, usage examples, GCP API/IAM prerequisites where applicable, and current runtime behavior (unchanged).
+3. **Tier 3 — Private Internals:** Excluded from public Sphinx documentation. Private runtime modules (`base.py`, `parse_url.py`, `_helpers.py`, `_struct.py`, `_types.py`) move into `sqlalchemy_bigquery._core` in Phase 1 without compatibility shims. `sqlalchemy_bigquery/version.py` stays at the package root for monorepo release tooling (excluded from public docs). Compliance test helpers (`provision.py`, `requirements.py`) move into `sqlalchemy_bigquery/_core/testing/`. `sqlalchemy_bigquery_vendored` is classified as private, and `"tests"` is removed from `extras["all"]` in `setup.py`.
 
-This design owns the package-wide public API, module visibility, and optional extras policy explicitly deferred by [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md). Because no pull requests have opened yet for the companion lifecycle or OAuth scope designs, Phase 1 lands the `_core/` reorganization, packaging cleanup, Sphinx documentation architecture, and initial split doctests upfront, followed by a targeted Phase 2 update once flat `connect_args` and zero-I/O lazy `create_engine()` land in Lifecycle Stage `1c`.
+This design owns the package-wide public API, module visibility, and optional extras policy previously deferred by [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md). Because no pull requests have opened for the companion lifecycle or OAuth scope designs, Phase 1 delivers the `_core/` reorganization, packaging cleanup, companion design reconciliation, Sphinx documentation architecture (with `docs/connection.rst` as the single canonical connection guide), and unit-tested standard doctests in `1.x`. Phase 2 follows after Lifecycle Stage `1c` merges to update `docs/connection.rst` and upgrade compilation doctests to zero-I/O `create_engine("bigquery://...")`.
 
 ## The Problem
 
-Users and maintainers face five concrete problems with the current package and documentation surface:
+Users and maintainers face six defects in the current package and documentation:
 
-* **Ambiguous module visibility and packaging:** Unprefixed modules (`base.py`, `parse_url.py`, `version.py`, `provision.py`, `requirements.py`) appear public in Python imports and IDE completion even though they are internal implementation files or compliance test harnesses; `third_party/sqlalchemy_bigquery_vendored` installs as an unclassified second top-level package; and `setup.py` bundles test-only `"tests"` (pulling `pytz`) inside `extras["all"]`.
-* **Inverted and incomplete API reference:** `docs/reference.rst` (12 lines) documents only `sqlalchemy_bigquery.geography` and omits every core export in `sqlalchemy_bigquery.__all__`. Meanwhile, core non-import dialect surfaces—`create_engine()` kwargs (`billing_project_id`, `client_options`, `credentials_base64`), `connect_args` (`bqstorage_client`, `prefer_bqstorage_client`), `execution_options(job_config=...)`, `Table(..., bigquery_*)` constraints, `STRUCT` constructor/access syntax, `func.unnest` (and its import-order precondition), `BIGNUMERIC`'s precision/scale compilation rule, `sqlalchemy.JSON` behavior, and unsupported SQLAlchemy features (constraints, indexes, transactions, async engines)—are either partially hidden or undocumented.
-* **Broken quickstart, inaccurate instructions, and link rot:** `README.rst` and its copy `docs/README.rst` open with a quickstart snippet (`MetaData(bind=engine)`, `autoload=True`, `select([...])`, `from_obj=table().scalar()`) that fails on SQLAlchemy 2.0 and raises `TypeError` even on SQLAlchemy 1.4. `README.rst` also instructs users to document columns with `Column(..., doc=...)`, which `BigQueryDDLCompiler` silently ignores (it reads `column.comment`), links "Enable the BigQuery Storage API" to `bigquery.googleapis.com` instead of `bigquerystorage.googleapis.com`, and points to deprecated `readthedocs.io` and `googlecloudplatform.github.io` URLs. Docstrings in `geography.py` and `_struct.py` point to nonexistent `geography.html` and `struct.html` pages (`GEOGRAPHY.__doc__` also has a `column(GEOGRAPHY)` typo), `BigQueryDialect.__doc__` points end users to an excluded GitHub-only design doc path, `docs/index.rst` lacks a top-level heading, `docs/conf.py` sets `__version__ = ""` and stale `github_repo = "python-bigquery-sqlalchemy"`, and `docs/_templates/layout.html` displays a 2020 Python 2 EOL banner.
-* **Inconsistent and incomplete optional-extra documentation:** `[geography]` is absent from `README.rst` and has no user guide; `[alembic]` is absent from `README.rst`, lacks install commands and `alembic.ini`/`env.py` setup in `docs/alembic.rst`, omits `new_column_name` support in `alter_column`, and contains typos (`shemas`, `constrains`); `[bqstorage]` uses unquoted `pip install` syntax that fails in `zsh`, carries a false "no-op" comment in `setup.py`, and omits its automatic runtime behavior (`prefer_bqstorage_client=True`, per-connection `UserWarning` REST fallback, and multi-page destination-table streaming rules). Users also get no warning of what happens when an optional extra is absent (bare `ImportError` / `ModuleNotFoundError` / `NullType` reflection fallback).
-* **Unverified documentation examples:** Neither `nox -s unit` nor `nox -s docs` runs doctests, allowing quickstart and docstring examples to break silently across the supported SQLAlchemy range (`sqlalchemy>=1.4.41,<3.0.0`).
+* **Ambiguous module visibility and packaging:** Unprefixed internal modules (`base.py`, `parse_url.py`, `version.py`, `provision.py`, `requirements.py`) appear public in Python imports and IDE completion. `third_party/sqlalchemy_bigquery_vendored` installs as an unclassified second top-level package, and `setup.py` bundles test-only `"tests"` (pulling `pytz`) inside `extras["all"]`.
+* **Incomplete API reference and undocumented dialect surfaces:** `docs/reference.rst` (12 lines) documents only `sqlalchemy_bigquery.geography` and omits every core export in `sqlalchemy_bigquery.__all__`. Core non-import dialect surfaces—`create_engine()` kwargs (`billing_project_id`, `client_options`, `credentials_base64`), `connect_args` (`bqstorage_client`, `prefer_bqstorage_client`), `execution_options(job_config=...)`, `Table(..., bigquery_*)` constraints, `STRUCT` constructor and access syntax, `func.unnest` (and its import-order precondition), `BIGNUMERIC`'s precision/scale compilation rule, `sqlalchemy.JSON` behavior, and unsupported SQLAlchemy features (constraints, indexes, transactions, async engines)—are partially documented or undocumented.
+* **Outdated quickstart, inaccurate instructions, and dead links:** `README.rst` and its mirror `docs/README.rst` open with a quickstart (`MetaData(bind=engine)`, `autoload=True`, `select([...])`, `from_obj=table().scalar()`) that fails on SQLAlchemy 2.0 and raises `TypeError` even on SQLAlchemy 1.4. `README.rst` instructs users to document columns with `Column(..., doc=...)`, which `BigQueryDDLCompiler` silently ignores (it reads `column.comment`). It links "Enable the BigQuery Storage API" to `bigquery.googleapis.com` instead of `bigquerystorage.googleapis.com`, and points to deprecated `readthedocs.io` and `googlecloudplatform.github.io` URLs. Docstrings in `geography.py` and `_struct.py` link to nonexistent `geography.html` and `struct.html` pages (`GEOGRAPHY.__doc__` also has a `column(GEOGRAPHY)` typo), and `BigQueryDialect.__doc__` points end users to an excluded GitHub-only design doc path.
+* **Stale Sphinx configuration and templates:** `docs/index.rst` lacks a top-level heading, `docs/conf.py` sets `__version__ = ""` and `github_repo = "python-bigquery-sqlalchemy"`, `docs/conf.py` uses global `autodoc` defaults (`autoclass_content = "both"`, `members: True`) that force per-directive workarounds, and `docs/_templates/layout.html` is a 2019 Alabaster fork whose sole purpose is rendering a 2020 Python 2 EOL banner.
+* **Incomplete optional-extra documentation:** `[geography]` is absent from `README.rst` and has no user guide. `[alembic]` is absent from `README.rst`, lacks install commands and `alembic.ini`/`env.py` setup in `docs/alembic.rst`, omits `new_column_name` support in `alter_column`, and contains typos. `[bqstorage]` uses unquoted `pip install` syntax that fails in `zsh`, carries an inaccurate "no-op" comment in `setup.py`, and omits its automatic runtime behavior (`prefer_bqstorage_client=True`, per-connection `UserWarning` REST fallback, and multi-page streaming rules). Users have no documentation of missing-extra failure or fallback behavior.
+* **Unverified documentation examples:** Neither `nox -s unit` nor `nox -s docs` runs doctests, allowing quickstart and docstring examples to break silently across `sqlalchemy>=1.4.41,<3.0.0`.
 
 ## Goals
 
-* Define and document an explicit three-tier API contract ordered by user visibility (Tier 1 Core Public APIs, Tier 2 Optional Extra Features, Tier 3 Private Internals) across `README.rst` and Sphinx documentation.
-* **Phase 1 (Immediate, before lifecycle/OAuth PRs open):**
-  * Relocate undocumented private runtime modules into `sqlalchemy_bigquery._core` without compatibility shims—dropping redundant leading underscores inside `_core/` (`base.py`, `parse_url.py`, `_helpers.py` → `helpers.py`, `_struct.py` → `struct.py`, `_types.py` → `types.py`, and splitting optional Alembic hooks into `alembic.py`)—and set `__module__ = "sqlalchemy_bigquery"` on all re-exported public classes and functions so `_core` never leaks into Sphinx HTML, `help()`, or future `pickle` paths.
-  * Keep `sqlalchemy_bigquery/version.py` at the package root (marked internal-only and omitted from public docs, while exposing `sqlalchemy_bigquery.__version__` as public) so `setup.py` and monorepo `librarian` release tooling remain unaffected.
-  * Move compliance test helpers (`provision.py`, `requirements.py`) into `sqlalchemy_bigquery/_core/testing/`, updating `setup.cfg`, `.coveragerc` (`omit = sqlalchemy_bigquery/_core/testing/requirements.py`), and test imports while keeping them unimported at runtime and maintaining 100% branch coverage in `nox -s cover`.
-  * Classify `sqlalchemy_bigquery_vendored` as Tier 3 private internal, remove `"tests"` from a deterministic sorted `extras["all"]` in `setup.py` (retaining `extras["tests"]` internally for `noxfile.py`), fix the stale `bqstorage` comment and `package_dir` typo, and remove deprecated `tests_require`.
-  * Modernize `README.rst` and `docs/README.rst` (applying the SQLAlchemy 1.4/2.x quickstart and link fixes if Phase 1 lands ahead of Lifecycle Stage `1b`, replacing `Column(..., doc=...)` with `comment=`, adding the quoted Optional Extras install summary including `[all]`, and linking into Sphinx guides) with a unit test enforcing regular-file (`100644`) byte-for-byte parity (complementing Stage `1b`'s `scripts/check_readme_parity.py` lint check) and pure `docutils` compatibility (`nox -s lint_setup_py`).
-  * Build modular Sphinx guides (`connection.rst`, `types_and_sql.rst`, `extras.rst`, `geography.rst`, `alembic.rst`, `bqstorage.rst`) and a curated `docs/reference.rst` (`BigQueryDialect` with `:no-members:`, `safe_cast`/`SafeCast`, `STRUCT`, `__version__`, BigQuery type-mapping table covering `BIGNUMERIC` and `sqlalchemy.JSON`, and `sqlalchemy_bigquery.geography` as the single canonical Geography reference), fixing `docs/index.rst`, `docs/conf.py`, `docs/_templates/layout.html`, and broken docstrings.
-  * Add `tests/unit/test_doctests.py` executing offline SQL/DDL compilation doctests (using `BigQueryDialect()` initially) and basic `fauxdbi`-backed execution doctests across SQLAlchemy 1.4.41 and 2.x, plus automated verification checks ensuring `nox -s docs` (`-W`), `nox -s docfx` (build passes), `nox -s lint_setup_py`, and zero `_core` references in built Sphinx HTML.
-  * Update file path references in draft `docs/designs/engine-and-connection-lifecycle.md` and `docs/designs/configurable-oauth-scopes.md` to match the new `_core/` module locations, register this design in `docs/designs/README.md`, and align `configurable-oauth-scopes.md` with `engine-and-connection-lifecycle.md` §6 / Stage 2 Item 23 so retired `1.x` warning classes in `sqlalchemy_bigquery.exceptions` remain inert through `2.x` and are removed in `3.0.0`.
-* **Phase 2 (Follow-up, after Lifecycle Stage `1c` merges):**
-  * Update `docs/connection.rst` (complementing Stage `1c`'s `README.rst` rewrite) for curated flat `connect_args` (46 keyword-only / 49 total `dbapi.connect()` parameters including lazy `credentials_path` and `credentials_info`), 1:1 scalar URL parameters (`?billing_project_id=`, `?default_job_creation_mode=`, `?prefer_bqstorage_client=`, 5 `?client_options_<field>=`, and 31 `?default_query_job_config_<field>=`), bare `"bigquery://"` + `connect_args={"client": ...}` with live-client reflection, cross-project billing recipes, pre-scoped `connect_args={"credentials": shared_creds}` pooling guidance, `_CredentialsHidingURL` masking of `client_options_api_key`, and deprecation notes for the 6 legacy `BigQueryDialect.__init__` kwargs and 11 legacy unprefixed URL keys.
-  * Upgrade offline compilation doctests to call zero-I/O `create_engine("bigquery://...")` directly, update `tests/unit/test_doctests.py`'s `fauxdbi` fixture to drop the removed `_core.helpers.create_bigquery_client` patch (matching Stage `1c`'s updated 49-parameter `fauxdbi.Connection`), and ensure `sqlalchemy_bigquery.exceptions` (with its `2.x` inert retention / `3.0.0` removal contract) is verified under Tier 1 in `docs/reference.rst`.
+* Define an explicit three-tier API contract (Tier 1 Core Public APIs, Tier 2 Optional Extra Features, Tier 3 Private Internals) across `README.rst` and Sphinx documentation.
+* **Phase 1a (Package Reorganization, Packaging Cleanup, & Companion Design Alignment — in `1.x`):**
+  * Relocate private runtime modules into `sqlalchemy_bigquery._core` without compatibility shims (`base.py` retaining the 35-line conditional Alembic block, `parse_url.py`, `helpers.py`, `struct.py`, `types.py`), and set `__module__ = "sqlalchemy_bigquery"` on dialect-defined public exports only (`BigQueryDialect`, `SafeCast`, `safe_cast`, `STRUCT`).
+  * Keep `sqlalchemy_bigquery/version.py` at the package root (marked internal-only and omitted from public docs, while documenting `sqlalchemy_bigquery.__version__` as Tier 1) so `setup.py` and monorepo `librarian.yaml` release automation continue working unchanged.
+  * Relocate SQLAlchemy compliance test helpers (`provision.py`, `requirements.py`) into `sqlalchemy_bigquery/_core/testing/` without runtime imports, maintaining 100% branch coverage in `nox -s cover`.
+  * Classify `sqlalchemy_bigquery_vendored` as Tier 3 private, exclude `"tests"` from `extras["all"]` in `setup.py` (retaining `extras["tests"]` through `1.x` for `noxfile.py` and `1.x` SemVer compatibility), fix `setup.py` metadata typos, and remove deprecated `tests_require`.
+  * Reconcile companion draft designs ([`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md), [`configurable-oauth-scopes.md`](./configurable-oauth-scopes.md), and [`README.md`](./README.md)): update all tracked `_core/` file paths, drop contradictory `1.x` external-compatibility retention claims for `_helpers.create_bigquery_client()` and `_helpers.SCOPES`, redirect Lifecycle Stage `1c`'s connection documentation rewrite from `README.rst` to `docs/connection.rst`, remove stale deferred-policy notes, and avoid duplicating `README.rst` parity checks across designs.
+* **Phase 1b (Documentation Architecture, Sphinx Configuration, & Standard Doctests — in `1.x`):**
+  * Trim `README.rst` and byte-identical `docs/README.rst` into a concise PyPI landing page with a SQLAlchemy 1.4/2.x quickstart, `Column(..., comment=...)` guidance, quoted Optional Extras summary (including `[all]`), a generic public-vs-private note, and canonical `https://googleapis.dev/python/sqlalchemy-bigquery/latest/` links to the Sphinx guides.
+  * Establish single-source Sphinx guides (`docs/connection.rst` for `1.19.x` connection configuration, `docs/types_and_sql.rst` for tables/types/SQL/limitations, `docs/geography.rst`, `docs/alembic.rst`, `docs/bqstorage.rst`) and an explicitly maintained `docs/reference.rst` backed by clean `docs/conf.py` defaults and deletion of `docs/_templates/layout.html`.
+  * Add `tests/unit/test_doctests.py` (running standard Python `doctest` across offline BigQuery SQL compilation snippets and `faux_conn`-backed execution snippets on SQLAlchemy 1.4.41 and 2.x) and `tests/unit/test_public_api.py` (verifying `__module__` boundaries, import isolation, `extras["all"]`, and sdist-safe `README.rst` parity).
+* **Phase 2 (Post-Lifecycle Stage `1c` Follow-Up):**
+  * Update `docs/connection.rst` for Lifecycle Stage `1c`'s flat `connect_args`, 1:1 scalar URL keys, bare `"bigquery://"` + `connect_args={"client": ...}`, live-client reflection, credential sharing across pooled connections, `client_options_api_key` masking, and `1.x` deprecation notices.
+  * Upgrade Tier A compilation doctests from `BigQueryDialect(paramstyle="pyformat")` to zero-I/O `create_engine("bigquery://...")`, and verify `sqlalchemy_bigquery.exceptions` renders under Tier 1 in `docs/reference.rst`.
 
 ## Non-Goals
 
-* Moving `sqlalchemy_bigquery/version.py` out of the package root (required at package root by `setup.py` and monorepo `librarian` automation).
-* Maintaining `1.x` backward-compatibility shims for undocumented private modules (`base.py`, `parse_url.py`, `_helpers.py`, `_struct.py`, `_types.py`).
-* Designing documentation architecture around `docfx`-specific rendering quirks beyond keeping `nox -s docfx` building without errors (the project plans to migrate away from `docfx`).
+* Moving `sqlalchemy_bigquery/version.py` out of the package root (read at the package root by `setup.py` and monorepo `librarian.yaml` automation).
+* Maintaining `1.x` compatibility shims for private modules moved into `sqlalchemy_bigquery._core`.
+* Adding `docfx`-specific files or prose duplication beyond keeping `nox -s docfx` (`gcp-sphinx-docfx-yaml`, the retiring Google Cloud reference YAML generator) exiting `0`.
 * Changing runtime behavior of optional extras (for example, adding PEP 562 `__getattr__` install-hint `ImportError` wrappers for `GEOGRAPHY` or altering `google-cloud-bigquery`'s `bqstorage` fallback warnings).
-* Documenting Tier 3 private internals in public Sphinx pages.
-* Extending `fauxdbi` into a full BigQuery SQL emulator for `SAFE_CAST`, `STRUCT<...>`, `GEOGRAPHY` `ST_*`, `PARTITION BY`, `CLUSTER BY`, or `FROM UNNEST(...)` execution.
-* Duplicating engine/connection lifecycle implementation owned by [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md) (upstream `google-cloud-bigquery 3.48.0` flat `dbapi.connect()`, `ParsedURL`, `_LegacyInitConfig`, live-client reflection, `sqlalchemy_bigquery.exceptions` warning classes, and Stage `1c` `fauxdbi.Connection` expansion) or OAuth scope semantics owned by [`configurable-oauth-scopes.md`](./configurable-oauth-scopes.md).
-* Removing `extras["tests"]` from `setup.py` while `noxfile.py` depends on it.
-
-## Open Questions
-
-* **Question 1 (Live compliance verification after moving `provision.py` and `requirements.py`):** Inspection confirmed `packages/sqlalchemy-bigquery` has no `owlbot.py`/`.owlbot.yaml` (it is listed as a non-generated package in the monorepo), so `.coveragerc` can be edited directly. Live verification that `setup.cfg`'s `[sqla_testing] requirement_cls=sqlalchemy_bigquery._core.testing.requirements:Requirements` resolves across `pytest -n 4` (`xdist`) workers in `nox -s compliance` must be executed during implementation.
+* Documenting Tier 3 private modules in public Sphinx pages.
+* Extending `fauxdbi` (the SQLite-backed DB-API test double in [`tests/unit/fauxdbi.py`](../../tests/unit/fauxdbi.py)) into a full BigQuery SQL emulator for `SAFE_CAST`, `STRUCT<...>`, `GEOGRAPHY` `ST_*`, `PARTITION BY`, `CLUSTER BY`, or `FROM UNNEST(...)`.
+* Duplicating engine/connection lifecycle implementation owned by [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md) or OAuth scope semantics owned by [`configurable-oauth-scopes.md`](./configurable-oauth-scopes.md).
+* Removing `extras["tests"]` from `setup.py` in `1.x` while `noxfile.py` and `1.x` callers depend on `[tests]`.
 
 ## Critical User Journeys (CUJs)
 
 ### CUJ 1: Adopting `sqlalchemy-bigquery` via Core SQLAlchemy APIs (Tier 1)
 
 * **Given:** A Python developer installs `pip install sqlalchemy-bigquery` on SQLAlchemy 1.4.41 or 2.x and consults PyPI (`README.rst`) or the Sphinx docs.
-* **When:** The developer follows the quickstart to create an engine with `sqlalchemy.create_engine("bigquery://...")`, defines tables with `Table(..., bigquery_*)` options and `Column(..., comment=...)`, uses `STRUCT`, `safe_cast`, `func.unnest`, or `BIGNUMERIC`, and checks the API reference for supported Python imports.
+* **When:** The developer follows the quickstart to create an engine with `sqlalchemy.create_engine("bigquery://...")`, consults `docs/connection.rst` for URL/auth/`connect_args` configuration, defines tables using `docs/types_and_sql.rst` (`Table(..., bigquery_*)`, `Column(..., comment=...)`, `STRUCT`, `safe_cast`, `func.unnest`, `BIGNUMERIC`), and checks `docs/reference.rst` for supported Python imports.
 * **Then:**
   * The quickstart runs without syntax or SQLAlchemy-version errors on both SQLAlchemy 1.4.41 and 2.x.
-  * The user finds every `bigquery://` URL parameter, `create_engine()` kwarg, `connect_args` option, `execution_options(job_config=...)`, `Table` option, BigQuery type rule (including `BIGNUMERIC` precision/scale and `sqlalchemy.JSON`), and unsupported SQLAlchemy feature in dedicated guide pages.
-  * The API reference presents `BigQueryDialect` as a brief entry-point summary redirecting to `create_engine()` (without dumping ~20 internal SQLAlchemy hooks), shows public `sqlalchemy_bigquery.*` import paths with zero `_core` references, and contains no dead links.
+  * Every `bigquery://` URL parameter, `create_engine()` kwarg, `connect_args` option, `execution_options(job_config=...)` rule, `Table` option, BigQuery type rule (including `BIGNUMERIC` precision/scale and `sqlalchemy.JSON`), and unsupported SQLAlchemy feature has one canonical location in the User Guide.
+  * `docs/reference.rst` presents `BigQueryDialect` as a brief entry-point summary redirecting to `create_engine()` (without listing internal SQLAlchemy hooks), displays `sqlalchemy_bigquery` (never `_core`) as the module path, and contains no broken links.
 
 ### CUJ 2: Installing and Troubleshooting Optional Extras (Tier 2)
 
-* **Given:** A developer wants BigQuery `GEOGRAPHY` support, Alembic schema migrations, BigQuery Storage Read API throughput, or all optional features (`[all]`).
-* **When:** The developer reads the Optional Extras section in `README.rst` or the corresponding Sphinx extra page (`geography.rst`, `alembic.rst`, `bqstorage.rst`, `extras.rst`), installs with a shell-quoted command (`pip install "sqlalchemy-bigquery[<extra>]"`), or hits an error/warning when an extra is not installed.
+* **Given:** A developer wants BigQuery `GEOGRAPHY` support, Alembic schema migrations, BigQuery Storage Read API throughput, or all optional extras (`[all]`).
+* **When:** The developer reads the Optional Extras summary in `README.rst` or the corresponding Sphinx extra page (`geography.rst`, `alembic.rst`, `bqstorage.rst`), installs with a shell-quoted command (`pip install "sqlalchemy-bigquery[<extra>]"`), or hits an error or warning when an extra is absent.
 * **Then:**
   * Installing `sqlalchemy-bigquery[all]` installs only user-facing extras (`geography`, `alembic`, `bqstorage`) without pulling test-only `pytz`.
-  * Each extra page documents exact install commands, minimal setup/usage (canonical `sqlalchemy_bigquery.geography` imports, `alembic.ini`/`env.py` and supported operations including `new_column_name`, automatic `bqstorage` activation and `connect_args`), required GCP APIs/permissions, and current failure or fallback behavior when the extra is absent.
+  * Each extra page documents install commands, minimal setup and usage, required GCP APIs and IAM permissions where applicable, and current failure or fallback behavior when the extra is absent.
 
 ### CUJ 3: Enforcing the Private Boundary for Maintainers and IDE Users (Tier 3)
 
 * **Given:** A developer explores `sqlalchemy_bigquery` in an IDE, runs `help(sqlalchemy_bigquery.BigQueryDialect)`, or inspects the installed package layout.
-* **When:** They inspect available top-level modules or public doc pages.
+* **When:** They inspect top-level modules or public doc pages.
 * **Then:**
-  * Only public entry points (`sqlalchemy_bigquery`, `sqlalchemy_bigquery.geography`, plus internal-marked `version.py` retained for release tooling) appear at package top level; all private runtime modules live under `sqlalchemy_bigquery._core` and compliance test helpers (`provision.py`, `requirements.py`) live under `sqlalchemy_bigquery/_core/testing/` without being imported at runtime.
-  * `help()` and rendered Sphinx HTML show `sqlalchemy_bigquery` (never `sqlalchemy_bigquery._core.*`) as the module path for all re-exported public classes and functions.
+  * Only public entry points (`sqlalchemy_bigquery`, `sqlalchemy_bigquery.geography`, plus internal-marked `version.py` retained for release tooling) appear at package top level; private runtime modules live under `sqlalchemy_bigquery._core` and compliance test helpers live under `sqlalchemy_bigquery/_core/testing/` without being imported at runtime.
+  * `help()` and rendered Sphinx HTML show `sqlalchemy_bigquery` (never `sqlalchemy_bigquery._core.*`) for all dialect-defined public exports.
 
 ### CUJ 4: Verifying Docs and Examples Automatically in CI
 
-* **Given:** A contributor modifies dialect behavior, docstrings, `README.rst`, or Sphinx documentation pages and runs the package's test and doc suites.
+* **Given:** A contributor modifies dialect behavior, docstrings, `README.rst`, or Sphinx documentation pages and runs the test and doc suites.
 * **When:** CI runs `nox -s unit`, `nox -s cover`, `nox -s lint_setup_py`, `nox -s docs`, and `nox -s docfx`.
 * **Then:**
-  * `tests/unit/test_doctests.py` executes offline BigQuery SQL compilation doctests and invisible-`fauxdbi` basic execution doctests across Python 3.11–3.15 (SQLAlchemy 1.4.41 and 2.x), asserting `attempted > 0` and `failed == 0`.
-  * A unit test confirms `README.rst` and `docs/README.rst` remain byte-identical, and `nox -s lint_setup_py` confirms valid `docutils` reST for PyPI.
-  * `nox -s docs` (`-W`) and `nox -s docfx` succeed, `nox -s cover` maintains 100% branch coverage, and a doc check verifies zero `_core` references leak into built Sphinx HTML.
+  * `tests/unit/test_doctests.py` executes offline BigQuery SQL compilation doctests and `faux_conn`-backed execution doctests across Python 3.11–3.15 (SQLAlchemy 1.4.41 and 2.x), asserting `attempted > 0` and `failed == 0`.
+  * `tests/unit/test_public_api.py` enforces `README.rst`/`docs/README.rst` parity (when `docs/` is present), partitioned `__module__` boundaries, `_core.testing` import isolation, and `extras["all"]` contents.
+  * `nox -s docs` (`-W`) and `nox -s docfx` pass, `nox -s lint_setup_py` confirms valid `docutils` reST, and `nox -s cover` maintains 100% branch coverage.
 
 ## Technical Plan (Architecture)
 
 ### 1. Three-Tier Visibility Contract
 
-Every package, module, symbol, extra, and dialect entry point belongs to exactly one visibility tier:
+Every package, module, symbol, extra, and dialect entry point belongs to one visibility tier:
 
 | Tier | Scope | Public Docs Presence | Stability & Import Contract |
 | :--- | :--- | :--- | :--- |
-| **Tier 1: Core Public APIs** | `sqlalchemy_bigquery.__all__` (`__version__`, `BigQueryDialect`, `SafeCast`, `safe_cast`, `STRUCT`, `RECORD`, and BigQuery SQL type aliases; legacy `dialect` kept unpromoted for SQLAlchemy loader compatibility), planned `sqlalchemy_bigquery.exceptions` (introduced in Lifecycle Stage `1c`, with retired `1.x` warning classes retained inert through `2.x` and removed in `3.0.0`), and non-import SQLAlchemy surfaces (`bigquery://` URLs, SQLAlchemy-layer `create_engine()` kwargs `arraysize` / `list_tables_page_size` plus legacy `1.x` dialect kwargs until `2.0.0`, flat `connect_args`, `execution_options(job_config=...)`, `Table(..., bigquery_*)` options, `Column(..., comment=...)`, `sqlalchemy.JSON`, `func.unnest`). | Primary landing page (`README.rst`), User Guide (`connection.rst`, `types_and_sql.rst`), and Core section of `reference.rst`. | Supported public API. Public classes and functions imported from `sqlalchemy_bigquery` report `__module__ == "sqlalchemy_bigquery"`. |
-| **Tier 2: Optional Extra Features** | `[geography]` (`sqlalchemy_bigquery.geography` exporting `GEOGRAPHY`, `WKB`, `WKT`; conditional top-level re-exports retained for compatibility), `[alembic]` (auto-registered Alembic dialect implementation and `alter_column` DDL compilers), `[bqstorage]` (optional Storage Read API dependencies used automatically by `google-cloud-bigquery`), and `[all]` (`geography` + `alembic` + `bqstorage`). | Optional Extras summary in `README.rst`, hub (`extras.rst`), dedicated topic pages (`geography.rst`, `alembic.rst`, `bqstorage.rst`), and Optional section of `reference.rst` (`sqlalchemy_bigquery.geography`). | Supported opt-in features. Existing runtime behavior stays unchanged; docs state exact install commands, GCP API prerequisites, and missing-extra failure/fallback behavior. |
-| **Tier 3: Private Internals** | `sqlalchemy_bigquery._core` (`base`, `parse_url`, `helpers`, `struct`, `types`, `alembic`, and `testing/` holding `provision.py` and `requirements.py`), `sqlalchemy_bigquery/version.py` (kept at package root for release tooling), `sqlalchemy_bigquery_vendored` (`third_party/`), and `extras["tests"]` in `setup.py`. | Excluded from all Sphinx pages, `reference.rst`, and `README.rst`. Internal modules carry one-line internal-only docstrings. | No backward-compatibility guarantee; subject to change or removal without deprecation shims. |
+| **Tier 1: Core Public APIs** | `sqlalchemy_bigquery.__all__` (`__version__`, `BigQueryDialect`, `SafeCast`, `safe_cast`, `STRUCT`, `RECORD`, and 15 upstream SQLAlchemy type aliases; legacy `dialect = BigQueryDialect` kept unpromoted for SQLAlchemy entry-point compatibility), planned `sqlalchemy_bigquery.exceptions` (Lifecycle Stage `1c`), and non-import SQLAlchemy surfaces (`bigquery://` URLs, `create_engine()` kwargs, `connect_args`, `execution_options(job_config=...)`, `Table(..., bigquery_*)`, `Column(..., comment=...)`, `sqlalchemy.JSON`, `func.unnest`). | `README.rst`, User Guide (`connection.rst`, `types_and_sql.rst`), and Core section of `reference.rst`. | Supported public API. Dialect-defined public exports imported from `sqlalchemy_bigquery` report `__module__ == "sqlalchemy_bigquery"`. Upstream SQLAlchemy type aliases retain their original `sqlalchemy.*` `__module__`. |
+| **Tier 2: Optional Extra Features** | `[geography]` (`sqlalchemy_bigquery.geography` exporting `GEOGRAPHY`, `WKB`, `WKT`; conditional root re-exports retained for compatibility), `[alembic]` (auto-registered Alembic dialect implementation and `alter_column` DDL compilers), `[bqstorage]` (optional Storage Read API dependencies used automatically by `google-cloud-bigquery`), and `[all]` (`geography` + `alembic` + `bqstorage`). | Optional Extras summary in `README.rst`, dedicated topic pages (`geography.rst`, `alembic.rst`, `bqstorage.rst`), and Optional section of `reference.rst` (`sqlalchemy_bigquery.geography`). | Supported opt-in features. Current runtime behavior stays unchanged; docs state install commands, GCP prerequisites where applicable, and missing-extra behavior. |
+| **Tier 3: Private Internals** | `sqlalchemy_bigquery._core` (`base`, `parse_url`, `helpers`, `struct`, `types`, and `testing/` holding `provision.py` and `requirements.py`), `sqlalchemy_bigquery/version.py` (at package root for release tooling), `sqlalchemy_bigquery_vendored` (vendored third-party helper modules in `third_party/`), and `extras["tests"]` in `setup.py`. | Excluded from Sphinx pages, `reference.rst`, and `README.rst`. Internal modules carry one-line internal-only docstrings. | No backward-compatibility guarantee; subject to change or removal without deprecation shims. |
 
 ### 2. Package Layout, Module Relocation, and Packaging Mechanics
 
 #### Package and Test Tree Reorganization
 
 ```text
-BEFORE (1.19.0)                                AFTER (Phase 1)
+BEFORE (1.19.0)                                AFTER (Phase 1a)
 -----------------------------------------      -----------------------------------------------
 sqlalchemy_bigquery/                           sqlalchemy_bigquery/
 ├── __init__.py       (public root)            ├── __init__.py       (Tier 1 public root)
@@ -123,14 +121,14 @@ sqlalchemy_bigquery/                           sqlalchemy_bigquery/
 ├── version.py        (unprefixed)             ├── version.py        (Tier 3, root for librarian)
 ├── base.py           (unprefixed, +alembic)   └── _core/            (Tier 3 private internals)
 ├── parse_url.py      (unprefixed)                 ├── __init__.py   (internal docstring only)
-├── _helpers.py       (private)                    ├── base.py       (dialect, compilers, SafeCast, unnest)
-├── _struct.py        (private)                    ├── alembic.py    (optional Alembic impl & @compiles)
+├── _helpers.py       (private)                    ├── base.py       (dialect, compilers, SafeCast,
+├── _struct.py        (private)                    │                  unnest, conditional alembic)
 ├── _types.py         (private)                    ├── parse_url.py  (URL parsing)
 ├── provision.py      (unprefixed test hook)       ├── helpers.py    (client creation & helpers)
 └── requirements.py   (unprefixed test hook)       ├── struct.py     (STRUCT type)
                                                    ├── types.py      (type map & reflection helpers)
-third_party/                                       └── testing/      (compliance hooks, never imported at runtime)
-└── sqlalchemy_bigquery_vendored/                      ├── __init__.py
+third_party/                                       └── testing/      (compliance hooks, never imported
+└── sqlalchemy_bigquery_vendored/                      ├── __init__.py at runtime)
                                                        ├── provision.py
                                                        └── requirements.py
                                                third_party/
@@ -139,22 +137,12 @@ third_party/                                       └── testing/      (comp
 
 #### Key Runtime and Packaging Rules
 
-* **Preserving entry points and import-time hooks:**
-  * `setup.py`'s SQLAlchemy entry point stays unchanged (`bigquery = sqlalchemy_bigquery:BigQueryDialect`).
-  * `sqlalchemy_bigquery/__init__.py` imports `BigQueryDialect`, `SafeCast`, `dialect`, and `safe_cast` from `._core.base`, BigQuery types from `._core.types`, `__version__` from `.version`, and conditionally imports `GEOGRAPHY`, `WKB`, `WKT` from `.geography` (preserving current runtime behavior unchanged).
-  * `sqlalchemy_bigquery/_core/types.py` updates its relative imports to `from .struct import STRUCT` and `from ..geography import GEOGRAPHY`.
-  * `sqlalchemy_bigquery/_core/alembic.py` holds `SqlalchemyBigqueryImpl`, `visit_column_name`, and `visit_column_type` (using standard Python 3 absolute `import alembic`, which resolves to the third-party `alembic` package rather than the sibling module). `sqlalchemy_bigquery/_core/base.py` conditionally imports `from . import alembic as _alembic` inside `try ... except ImportError` at module load so Alembic registration behaves identically whether loaded via `sqlalchemy_bigquery` or `_core.base`.
-* **Normalizing `__module__` without mutating upstream SQLAlchemy classes:**
-  * Moving dialect-defined objects into `_core/` sets their default `__module__` to `sqlalchemy_bigquery._core.base` or `sqlalchemy_bigquery._core.struct`, which leaks `_core` into Sphinx `autodoc`, `help()`, and `pickle`.
-  * In `sqlalchemy_bigquery/__init__.py` (or on definition), set `__module__ = "sqlalchemy_bigquery"` **only** on dialect-defined public exports: `BigQueryDialect`, `SafeCast`, `safe_cast`, and `STRUCT`.
-  * **Guardrail:** Never modify `__module__` on the 15 upstream `sqlalchemy.types.*` aliases (`ARRAY`, `BIGNUMERIC`, `BOOL`, `BOOLEAN`, `BYTES`, `DATE`, `DATETIME`, `FLOAT`, `FLOAT64`, `INT64`, `INTEGER`, `NUMERIC`, `STRING`, `TIME`, `TIMESTAMP`); mutating those class objects would corrupt SQLAlchemy's own types globally.
-  * Internal classes not in `__all__` (such as `_CredentialsHidingURL`) keep their `_core.base` module path; `_CredentialsHidingURL.__reduce__` continues to round-trip pickling within the new layout.
-* **Keeping `version.py` at the package root:** `setup.py` continues reading `sqlalchemy_bigquery/version.py` directly, matching sibling `INTEGRATION` packages managed by monorepo `librarian.yaml`. `version.py` gets a one-line internal module docstring and stays absent from Sphinx docs; only `sqlalchemy_bigquery.__version__` is documented as Tier 1 public API.
-* **Isolating compliance test helpers under `_core/testing/`:** Moving `provision.py` and `requirements.py` into `sqlalchemy_bigquery/_core/testing/` (discovered automatically by `setuptools.find_namespace_packages()`) keeps them out of top-level imports and public docs while avoiding pytest duplicate-module and `sys.path` issues under `pytest -n 4` (`xdist`), matching how SQLAlchemy packages `sqlalchemy.testing`. Neither `__init__.py` nor `_core/base.py` imports `_core/testing/` at runtime. Update `setup.cfg` to `requirement_cls=sqlalchemy_bigquery._core.testing.requirements:Requirements`, update `.coveragerc`'s `[run]` and `[report]` `omit` entries from `sqlalchemy_bigquery/requirements.py` to `sqlalchemy_bigquery/_core/testing/requirements.py` (while `tests/unit/test_provision.py` continues covering `_core/testing/provision.py`), and update imports in `tests/sqlalchemy_dialect_compliance/conftest.py` and `tests/unit/test_provision.py`. `scripts/check_compiler_safety.py` walks `sqlalchemy_bigquery/` recursively and automatically continues scanning `_core/`.
-* **`setup.py` extras and metadata hygiene:**
-  * Build `extras["all"]` as a deterministic `sorted(set(...))` from only the Tier 2 public extras (`geography`, `alembic`, `bqstorage`), excluding `"tests"`.
-  * Keep `extras["tests"]` defined (marked internal via comment) because `noxfile.py` installs `[tests]` across unit, system, compliance, and prerelease sessions.
-  * Replace the inaccurate `"no-op bqstorage extra"` comment with an accurate description of the optional Storage Read API dependencies, fix the `package_dir` key typo (`"sqlalchemy-bigquery"` → `"sqlalchemy_bigquery"`), and remove deprecated `tests_require`.
+* **Entry points and optional Alembic hooks:** `setup.py`'s SQLAlchemy entry point (`bigquery = sqlalchemy_bigquery:BigQueryDialect`) stays unchanged. The 35-line conditional Alembic block (`SqlalchemyBigqueryImpl`, `visit_column_name`, `visit_column_type`) remains inside `sqlalchemy_bigquery/_core/base.py` rather than a separate `_core/alembic.py` module, avoiding package-name shadowing of third-party `alembic` and avoiding extra conditional-import coverage branches.
+* **Normalizing `__module__` without mutating upstream SQLAlchemy classes:** Moving dialect-defined objects into `_core/` sets their default `__module__` to `sqlalchemy_bigquery._core.*`. Setting `__module__ = "sqlalchemy_bigquery"` **only** on dialect-defined public exports (`BigQueryDialect`, `SafeCast`, `safe_cast`, `STRUCT`) keeps `_core` out of Sphinx output, `help()`, and future `pickle` paths. Never modify `__module__` on the 15 upstream `sqlalchemy.types.*` aliases (`ARRAY`, `BIGNUMERIC`, `BOOL`, `BOOLEAN`, `BYTES`, `DATE`, `DATETIME`, `FLOAT`, `FLOAT64`, `INT64`, `INTEGER`, `NUMERIC`, `STRING`, `TIME`, `TIMESTAMP`), which would mutate SQLAlchemy's own classes globally. Internal classes (`_CredentialsHidingURL`) keep their `_core.base` module path.
+* **Keeping `version.py` at the package root:** `setup.py` and monorepo `librarian.yaml` (Google Cloud monorepo release automation for `library_type: INTEGRATION` packages) expect `<pkg>/version.py` at the package root. Keeping it there avoids release-automation skew while documenting only `sqlalchemy_bigquery.__version__`.
+* **Isolating compliance test helpers under `_core/testing/`:** Moving `provision.py` and `requirements.py` under `sqlalchemy_bigquery/_core/testing/` removes them from top-level imports and runtime loads while keeping SQLAlchemy's `setup.cfg` `requirement_cls` resolution reliable under `pytest -n 4` (`xdist`), matching `sqlalchemy.testing`. Neither `__init__.py` nor `_core/base.py` imports `_core/testing/` at runtime. [scripts/check_compiler_safety.py](../../scripts/check_compiler_safety.py) (which checks compiler SQL quoting safety in `nox -s lint`) walks `sqlalchemy_bigquery/` recursively and continues scanning `_core/`.
+* **`third_party/sqlalchemy_bigquery_vendored`:** Remains a separate top-level vendored package in `third_party/` rather than moving under `_core/` to keep vendored attribution and upstream sync paths intact; classified as Tier 3 private.
+* **Packaging extras cleanup:** `extras["all"]` is built as a sorted list from Tier 2 extras only (`geography`, `alembic`, `bqstorage`), dropping transitive `pytz`. `extras["tests"]` remains in `setup.py` through `1.x` for `noxfile.py` and `1.x` SemVer compatibility with callers installing `[tests]`.
 
 ### 3. Documentation Information Architecture
 
@@ -163,111 +151,90 @@ third_party/                                       └── testing/      (comp
 ```text
 +-----------------------------------+     byte-identical      +-----------------------------------+
 | README.rst (PyPI & GitHub)        |<----------------------->| docs/README.rst (Sphinx / docfx)  |
-| - Pure docutils reST only         |   verified by unit test | - Landing page for docfx build    |
-| - Absolute HTTPS links only       |                         | - Kept pure docutils reST         |
-| - Modern SQLAlchemy 1.4/2.x start |                         +-----------------------------------+
+| - Pure docutils reST only         |   checked by unit test  | - Landing page for docfx build    |
+| - Canonical googleapis.dev links  |   (skipped in sdist)    | - Kept pure docutils reST         |
+| - Concise quickstart (SA 1.4/2.x) |                         +-----------------------------------+
 | - Quoted extras summary (+ [all]) |                                           |
-| - Links into Sphinx docs          |                                           v
+| - Links to canonical Sphinx pages |                                           v
 +-----------------------------------+                         +-----------------------------------+
                                                               | docs/*.rst (Sphinx HTML + docfx)  |
-+-----------------------------------+    curated autodoc      | - index.rst (H1 + grouped toctree)|
++-----------------------------------+  explicit directives    | - index.rst (H1 + grouped toctree)|
 | sqlalchemy_bigquery/ docstrings   |------------------------>| - User Guide:                     |
-| - Public classes/functions only   |   (:no-members: on      |     connection.rst                |
-| - Verified >>> doctest blocks     |    dialect & AST types; |     types_and_sql.rst             |
-| - Zero docs/designs/ links        |    zero _core paths)    | - Optional Extras:                |
-+-----------------------------------+                         |     extras.rst                    |
-                                                              |     geography.rst (heals 404!)    |
-+-----------------------------------+   excluded via conf.py  |     alembic.rst                   |
-| docs/designs/ (Contributors only) |---X (not in Sphinx)     |     bqstorage.rst                 |
-+-----------------------------------+                         | - API Reference:                  |
-                                                              |     reference.rst                 |
+| - Public classes/functions only   |  (conf.py: class-only   |     Quickstart <README>           |
+| - Single-sourced extra notices    |   doc, opt-in members,  |     connection.rst (canonical)    |
+| - Verified >>> doctest blocks     |   viewcode disabled)    |     types_and_sql.rst (canonical) |
+| - Zero docs/designs/ links        |                         | - Optional Extras:                |
++-----------------------------------+                         |     geography.rst (fixes 404)     |
+                                                              |     alembic.rst                   |
++-----------------------------------+   excluded via conf.py  |     bqstorage.rst                 |
+| docs/designs/ (Contributors only) |---X (not in Sphinx)     | - API Reference:                  |
++-----------------------------------+                         |     reference.rst                 |
                                                               | - Release Notes:                  |
                                                               |     CHANGELOG.md                  |
                                                               +-----------------------------------+
 ```
 
-#### Flat `docs/` Page Structure and Content Ownership
+#### Single-Source Page Ownership (Flat `docs/` Layout)
 
-Keeping `.rst` pages flat in `docs/` preserves existing URLs (`alembic.html`, `reference.html`), turns the previously broken `geography.html` docstring link into a live page, and avoids nested-path issues while `nox -s docfx` remains active:
+Keeping `.rst` pages flat in `docs/` preserves existing URLs (`alembic.html`, `reference.html`), makes the previously broken `geography.html` URL live, and avoids nested-path issues while `nox -s docfx` remains active. All published external HTTPS links standardize on `https://googleapis.dev/python/sqlalchemy-bigquery/latest/` (matching [`.repo-metadata.json`](../../.repo-metadata.json)).
 
-1. **`docs/index.rst`:** Add top-level H1 heading (`SQLAlchemy Dialect for BigQuery`), short three-tier orientation paragraph (explaining that end users primarily interact through SQLAlchemy and Alembic, and anything outside the documented public API is private), and four caption-grouped `toctree` blocks (`User Guide`, `Optional Extras`, `API Reference`, `Release Notes`).
-2. **`docs/connection.rst` (Tier 1 non-import surface):** Complete connection guide matching the shipped runtime surface at each phase:
-   * *Phase 1 (`1.19.x` baseline):* Documents `bigquery://[project]/[dataset]` URL syntax, currently shipped `create_engine()` dialect kwargs (`arraysize`, `list_tables_page_size`, `location`, `billing_project_id`, `client_options`, `credentials_path`, `credentials_info`, `credentials_base64`), `connect_args` (`client`, `bqstorage_client`, `prefer_bqstorage_client`), `execution_options(job_config=...)` (noting it applies to `do_execute()` only), URL `QueryJobConfig` query parameters, and threading/multiprocessing (`os.fork()`).
-   * *Phase 2 (post-Lifecycle Stage `1c`):* Aligns with [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md): centers on curated flat `connect_args` (46 keyword-only / 49 total `dbapi.connect()` parameters including lazy service-account `credentials_path` and `credentials_info`) and matching 1:1 scalar URL parameters (`?billing_project_id=`, `?default_job_creation_mode=`, `?prefer_bqstorage_client=`, 5 `?client_options_<field>=`, and 31 `?default_query_job_config_<field>=`), noting `client_options_api_key` masking alongside `credentials_base64`, `arraysize` / `list_tables_page_size` as the permanent dialect kwargs with `.ini` coercion, bare `"bigquery://"` + `connect_args={"client": ...}` with live-client reflection, cross-project billing recipes, pre-scoped `connect_args={"credentials": shared_creds}` pooling economics, pre- vs. post-connect `os.fork()`, and `1.x` deprecation notices for the 6 legacy `__init__` kwargs and 11 unprefixed URL keys ahead of `2.0.0` removal and deletion of `BigQueryDialect.connect()`.
-3. **`docs/types_and_sql.rst` (Tier 1 non-import surface + type-mapping table):**
-   * `Table(..., bigquery_*)` options (`bigquery_description` / `comment`, `bigquery_friendly_name`, `bigquery_expiration_timestamp`, `bigquery_require_partition_filter`, `bigquery_default_rounding_mode`, `bigquery_time_partitioning` including the `DATE` granularity constraint, `bigquery_range_partitioning`, `bigquery_clustering_fields`) and `Column(..., comment=...)` (correcting `README.rst`'s broken `doc=` instruction).
-   * Hand-authored **BigQuery ↔ SQLAlchemy Type Mapping** table covering all 17 exported BigQuery type names, explicitly documenting the `BIGNUMERIC` rule (`BIGNUMERIC` aliases `sqlalchemy.types.Numeric` and compiles to `NUMERIC` unless `precision > 38` or `scale > 9`), `sqlalchemy.JSON` support (plus reflection `NullType` caveat), and `GEOGRAPHY` (linking to `geography.rst`).
-   * `STRUCT` / `RECORD` usage (keyword and positional tuple constructors, bracket/attribute subfield access, `[A-Za-z0-9_]+` bind-parameter field restriction), `safe_cast` / `sqlalchemy.try_cast`, and `func.unnest` (`.alias(...).column` / `.column_valued()` usage and the import-order precondition that `sqlalchemy_bigquery` or a `bigquery://` engine must load before calling `func.unnest`).
-   * Scannable **Dialect Limitations** table (dropped PK/FK/Unique constraints in DDL and reflection, no indexes, no multi-statement transactions or `SAVEPOINT`, no autoincrement, no `create_async_engine()`).
-4. **`docs/extras.rst` (Tier 2 hub):** Summary table of `[geography]`, `[alembic]`, `[bqstorage]`, and `[all]` with shell-quoted install commands (`pip install "sqlalchemy-bigquery[<extra>]"`), installed dependencies, and links to each extra's guide.
-5. **`docs/geography.rst` (Tier 2):** Install instructions (`pip install "sqlalchemy-bigquery[geography]"`), canonical `from sqlalchemy_bigquery.geography import GEOGRAPHY, WKB, WKT` usage, `ST_*` spatial functions, fixed SRID 4326 note, and explicit behavior when `[geography]` is not installed (bare `ImportError` on root import, `ModuleNotFoundError` for `geoalchemy2` on submodule import, `SAWarning` → `NullType` on reflection).
-6. **`docs/alembic.rst` (Tier 2):** Add `pip install "sqlalchemy-bigquery[alembic]"`, minimal `alembic.ini` (`sqlalchemy.url = bigquery://...`) and `env.py` setup, automatic dialect registration note (no manual `SqlalchemyBigqueryImpl` import needed), add `new_column_name` to `alter_column(...)`, fix typos (`shemas`, `constrains`) and single-backtick `` `execute` ``, and link DDL limitations.
-7. **`docs/bqstorage.rst` (Tier 2):** Install instructions (`pip install "sqlalchemy-bigquery[bqstorage]"`), required GCP BigQuery Storage Read API and `bigquery.readsessions.create` permission, exact runtime activation behavior (`prefer_bqstorage_client=True` default, per-connection `UserWarning` REST fallback when absent, suppressible via `connect_args={"prefer_bqstorage_client": False}`, custom `connect_args={"bqstorage_client": ...}`, and multi-page destination-table streaming vs. single-page REST cache behavior).
-8. **`docs/reference.rst` (Tier 1 & Tier 2 Python API Reference):**
-   * Opening stability note: public Python API consists of symbols documented on this page (`sqlalchemy_bigquery.__all__` and documented public submodules); everything else (including `sqlalchemy_bigquery._core`, `version.py`, and `sqlalchemy_bigquery_vendored`) is private.
-   * **Core Public API (`sqlalchemy_bigquery`):**
-     * `.. autoclass:: sqlalchemy_bigquery.BigQueryDialect` with `:no-members:` (class docstring directs users to `sqlalchemy.create_engine("bigquery://...")` and links to `connection.rst` instead of `docs/designs/...`).
-     * `.. autofunction:: sqlalchemy_bigquery.safe_cast` and `.. autoclass:: sqlalchemy_bigquery.SafeCast` with `:no-members:`.
-     * `.. autoclass:: sqlalchemy_bigquery.STRUCT` with `:no-members:` (complete docstring covering both constructor forms, subfield access, and bindparam field-name constraints; note `RECORD` as an alias to `STRUCT`).
-     * Concise cross-reference to the BigQuery SQL type-mapping table in `types_and_sql.rst` (instead of autodoc'ing the 15 raw `sqlalchemy.types.*` aliases) and `sqlalchemy_bigquery.__version__`.
-     * Legacy `dialect` attribute noted only as a SQLAlchemy entry-point alias (not promoted as an end-user API).
-   * **Optional Geography API (`sqlalchemy_bigquery.geography`):** Badged as requiring `sqlalchemy-bigquery[geography]`, with `.. automodule:: sqlalchemy_bigquery.geography` placed *before* member directives (`GEOGRAPHY` with `:exclude-members: bind_expression, ElementType, bind_processor`, plus `WKB` and `WKT`), avoiding duplicate-object errors with conditional root exports and keeping `docfx` module-child attachment valid.
-   * **Exceptions (`sqlalchemy_bigquery.exceptions`):** Added by Lifecycle Stage `1c`/`1d` (and verified under Tier 1 in Phase 2), documenting `1.x` transition `FutureWarning` subclasses, `category=` filtering, and `2.x` inert retention / `3.0.0` removal per [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md).
-9. **`README.rst` and `docs/README.rst`:**
-   * Kept byte-identical regular `100644` files in pure `docutils` reST (no Sphinx roles/directives, absolute HTTPS URLs only) so `nox -s lint_setup_py` and `nox -s docfx` both pass.
-   * Coordinates directly with Lifecycle Stages `1b` and `1c` (which own SQLAlchemy 2.0 quickstart/link modernization, `scripts/check_readme_parity.py` in `nox -s lint`, and the Stage `1c` flat `connect_args` / bare `"bigquery://"` / pooling rewrite): Phase 1 applies the SQLAlchemy 1.4/2.x quickstart and link fixes if it lands ahead of Stage `1b`, fixes `Column(..., doc=...)` → `comment=`, adds a concise Optional Extras install summary covering `[geography]`, `[alembic]`, `[bqstorage]`, and `[all]`, and links to the Sphinx user guides and API reference.
-10. **Sphinx configuration & template hygiene (`docs/conf.py`, `docs/_templates/layout.html`):**
-    * Read `release` / `version` dynamically from `sqlalchemy_bigquery.__version__` instead of `""`.
-    * Update `html_theme_options["github_repo"]` from `"python-bigquery-sqlalchemy"` to `"google-cloud-python"`.
-    * Extend reachability-guarded `intersphinx_mapping` to include `sqlalchemy` (`https://docs.sqlalchemy.org/en/20/`), `google-cloud-bigquery` (`https://cloud.google.com/python/docs/reference/bigquery/latest/`), and fix Python's inventory URL (`https://docs.python.org/3/`).
-    * Remove the obsolete 2020 Python 2 EOL banner block from `docs/_templates/layout.html`.
-    * Audit `suppress_warnings = ["ref.python"]` under `nox -s docs` (`-W`); remove it if no external monorepo ambiguity warnings occur, or retain with an accurate comment if needed.
+1. **`README.rst` and `docs/README.rst` (Concise PyPI Landing Page):** Trimmed from the current 382-line manual to avoid three-way drift with `docs/connection.rst` and `docs/types_and_sql.rst`. Covers installation, a SQLAlchemy 1.4/2.x quickstart (in `.. code-block:: pycon` for `test_doctests.py`), `Column(..., comment=...)`, a shell-quoted Optional Extras summary table (`[geography]`, `[alembic]`, `[bqstorage]`, `[all]`), a brief generic public-vs-private note, and absolute HTTPS links into the Sphinx guides and API reference. Kept as byte-identical regular files in pure `docutils` reST.
+2. **`docs/index.rst` (Sphinx Landing Page):** Adds a top-level H1 heading, a short three-tier orientation paragraph, and four caption-grouped `toctree` sections (`User Guide` with `Quickstart <README>` to avoid repeating the H1 in the sidebar, `Optional Extras`, `API Reference`, and `Release Notes`). No separate `docs/extras.rst` hub is created because `index.rst` and `README.rst` already index the three optional extras.
+3. **`docs/connection.rst` (Single Canonical Connection Guide):**
+   * *Phase 1 (`1.19.x` baseline):* Documents `bigquery://[project]/[dataset]` and three-slash `bigquery:///?...` URL syntax; all 6 non-`QueryJobConfig` URL query parameters (`location`, `credentials_path`, `credentials_base64`, `arraysize`, `list_tables_page_size`, `user_supplied_client`) plus URL `QueryJobConfig` parameters; all `1.19.x` `create_engine()` dialect kwargs; `connect_args` (`client` paired with required `?user_supplied_client=true` and its `ValueError` when `client` is missing/`None`, plus `bqstorage_client` and `prefer_bqstorage_client`); URL-vs-kwarg precedence rules; `_CredentialsHidingURL` masking of `credentials_base64`; `execution_options(job_config=...)` (applied only in `do_execute()`, not `do_executemany()` or `do_execute_no_params()`); credential-safety warnings; and threading / `os.fork()`.
+   * *Phase 2 (post-Lifecycle Stage `1c`):* Updated directly by Lifecycle Stage `1c` / Phase 2 to document flat `connect_args`, 1:1 scalar URL keys (`?billing_project_id=`, `?default_job_creation_mode=`, `?prefer_bqstorage_client=`, `?client_options_<field>=`, `?default_query_job_config_<field>=`), bare `"bigquery://"` + `connect_args={"client": ...}` with live-client reflection, cross-project billing examples, credential sharing across pooled connections, `client_options_api_key` masking, and `1.x` deprecation notices (replacing Stage `1c`'s earlier plan to duplicate this full manual into `README.rst`).
+4. **`docs/types_and_sql.rst` (Single Canonical Tables, Types, SQL, & Limitations Guide):**
+   * Documents `Table(..., bigquery_*)` options—including `bigquery_time_partitioning` (`DATE` columns accept only `MONTH` or `YEAR` via `DATE_TRUNC` and raise `ValueError` for `TimePartitioning`'s default `DAY`; `TIMESTAMP`/`DATETIME` accept `HOUR`/`DAY`/`MONTH`/`YEAR`; `field=None` compiles to `_PARTITIONDATE`)—and `Column(..., comment=...)`.
+   * Provides a hand-authored **BigQuery ↔ SQLAlchemy Type Mapping** table covering all 17 exported BigQuery type names (the 15 upstream `sqlalchemy.types.*` aliases plus `STRUCT` and `RECORD`), explicitly documenting the `BIGNUMERIC` rule (`BIGNUMERIC` aliases `sqlalchemy.types.Numeric` and compiles to `NUMERIC` unless `precision > 38` or `scale > 9`), `sqlalchemy.JSON` DDL/query support and `NullType` reflection caveat, and `GEOGRAPHY` (linking to `geography.rst`).
+   * Documents `STRUCT`/`RECORD` constructors, subfield access, and `[A-Za-z0-9_]+` bind-parameter field restriction; `safe_cast` and `sqlalchemy.try_cast` (`SQLAlchemy 2.0.14+`); `func.unnest` and its dialect-load import precondition; and a **Dialect Limitations** table (dropped constraints, no indexes, no multi-statement transactions or `SAVEPOINT`, no autoincrement, no `create_async_engine()`).
+5. **Optional Extra Guides (`docs/geography.rst`, `docs/alembic.rst`, `docs/bqstorage.rst`):**
+   * `docs/geography.rst`: `[geography]` install, canonical `sqlalchemy_bigquery.geography` imports (`GEOGRAPHY`, `WKB`, `WKT`), `ST_*` functions, fixed SRID 4326, GCP API note (no APIs beyond BigQuery), and missing-extra behavior (`ModuleNotFoundError` on submodule import, `ImportError` on root import, `SAWarning` → `NullType` on reflection).
+   * `docs/alembic.rst`: `[alembic]` install, minimal `alembic.ini` and `env.py`, automatic registration on load, `alter_column(..., new_column_name=...)`, GCP API note (no APIs beyond BigQuery), missing-extra behavior (silent skip of Alembic dialect registration), typo/formatting fixes, and link to DDL limitations.
+   * `docs/bqstorage.rst`: `[bqstorage]` install, BigQuery Storage Read API (`bigquerystorage.googleapis.com`) and `bigquery.readsessions.create` IAM permission, `prefer_bqstorage_client=True` default, per-connection `UserWarning` REST fallback, custom `bqstorage_client`, and upstream streaming rules (multi-page results backed by a destination table stream over the Storage Read API; single-page cached responses and custom endpoints use REST).
+6. **`docs/reference.rst` and `docs/conf.py`:**
+   * Fix `docs/conf.py` root `autodoc` defaults instead of layering per-directive overrides: set `autoclass_content = "class"` (preventing `SafeCast` from pulling `sqlalchemy.sql.elements.Cast.__init__`'s internal Sphinx roles under `-W` and keeping `BigQueryDialect` focused on its class docstring), remove `"members": True` from `autodoc_default_options` (preventing duplicate-object `-W` failures on `.. automodule:: sqlalchemy_bigquery.geography` and eliminating `GEOGRAPHY`'s `:exclude-members:` list), and remove `"sphinx.ext.viewcode"` from `extensions` (so `__module__ = "sqlalchemy_bigquery"` never produces broken `[source]` links or `_modules/sqlalchemy_bigquery/_core/` HTML pages).
+   * `docs/reference.rst` states a generic public-API boundary note (without naming literal `_core` paths in rendered prose), documents Core Public API (`.. automodule:: sqlalchemy_bigquery`, `__version__`, `BigQueryDialect`, `safe_cast`, `SafeCast`, `STRUCT`, type-table link, legacy `dialect` footnote), and documents Optional Geography (`.. automodule:: sqlalchemy_bigquery.geography`, `GEOGRAPHY`, `WKB`, `WKT`), with the `[geography]` install requirement single-sourced inside `sqlalchemy_bigquery/geography.py`'s module docstring so it survives `docfx` narrative-prose drops.
+   * Delete `docs/_templates/layout.html` outright (a 2019 Alabaster fork whose sole change is the 2020 Python 2 EOL banner) and remove `templates_path` in `docs/conf.py`.
 
 ### 4. Split Doctest and CI Verification Architecture
+
+#### CI and Doctest Pipeline
 
 ```text
 nox -s unit (Python 3.11 [SA 1.4.41] .. Python 3.15 [SA 2.x])
   └── pytest tests/unit/
-        ├── test_doctests.py
-        │     ├── Tier A: Offline SQL/DDL Compilation Doctests
-        │     │     - Targets: safe_cast, STRUCT, geography (importorskip),
-        │     │       types_and_sql.rst, connection.rst snippets
-        │     │     - Mechanism: stmt.compile(dialect=BigQueryDialect())
-        │     │       [Phase 2: create_engine("bigquery://...") after Stage 1c]
-        │     │     - Zero mocks; verifies exact BigQuery SQL across SA 1.4 & 2.x
+        ├── test_doctests.py (standard stdlib doctest, optionflags=NORMALIZE_WHITESPACE)
+        │     ├── Tier A: Offline SQL/DDL Compilation Doctests (zero mocks)
+        │     │     - Targets: safe_cast & STRUCT docstrings (DocTestFinder.find(obj, module=False)),
+        │     │       sqlalchemy_bigquery.geography (testmod, importorskip("geoalchemy2")),
+        │     │       docs/types_and_sql.rst (testfile, skipped cleanly if docs/ absent in sdist)
+        │     │     - Mechanism: stmt.compile(dialect=BigQueryDialect(paramstyle="pyformat"))
+        │     │       [Phase 2: create_engine("bigquery://...") once Stage 1c removes eager I/O]
         │     │
-        │     └── Tier B: Basic Execution Doctests
-        │           - Targets: README.rst quickstart & basic execution snippets
-        │           - Mechanism: doctest.testfile / doctest.testmod wrapped in an
-        │             invisible fauxdbi context (Phase 1: patches dbapi.Connection,
-        │             _core.helpers.create_bigquery_client, and google.auth.default;
-        │             Phase 2 post-Stage 1c: drops helpers patch and relies on
-        │             Stage 1c's expanded 49-parameter fauxdbi.Connection; seeds
-        │             sqlite comments + demo table)
-        │           - Zero mock boilerplate visible in docs; asserts attempted > 0
+        │     └── Tier B: Execution Doctests (reuses conftest.py's faux_conn fixture)
+        │           - Targets: sqlalchemy_bigquery.__doc__ (DocTestParser.get_doctest),
+        │             README.rst pycon quickstart (testfile, module_relative=False)
+        │           - Mechanism: seeds demo table via faux_conn.ex(...); zero duplicate mock patches
         │
-        └── test_public_api.py (new contract test)
-              ├── Asserts README.rst == docs/README.rst byte-for-byte (both regular files)
-              ├── Asserts every dialect-defined export in __all__ has
-              │   __module__ == "sqlalchemy_bigquery" (never "_core")
-              └── Asserts upstream sqlalchemy.types.* aliases retain their
-                  original sqlalchemy.sql.sqltypes __module__
+        └── test_public_api.py (Python API contract & sdist-safe parity test)
+              ├── Partitioned __module__ checks across sqlalchemy_bigquery.__all__ (zero "_core")
+              ├── Fresh subprocess check confirming _core.testing* not in sys.modules
+              ├── importlib.metadata + packaging.requirements check on extra == "all" (no pytz)
+              └── README.rst == docs/README.rst regular-file parity (skipped if docs/ absent in sdist)
 
-nox -s docs (-W)  ──► Verifies zero Sphinx warnings, valid cross-refs,
-                      and built HTML contains zero "sqlalchemy_bigquery._core" strings
-nox -s docfx      ──► Verifies docfx build exits 0 (no .. doctest:: directives)
-nox -s lint_setup_py ► Verifies README.rst is strict docutils reST for PyPI
-nox -s cover      ──► Verifies 100% branch coverage across sqlalchemy_bigquery/
-nox -s compliance ──► Verifies sqlalchemy_bigquery._core.testing
-                      (requirements.py + provision.py) under pytest -n 4
+nox -s docs (-W)      ──► Zero Sphinx warnings, valid cross-refs, no _core in non-changelog HTML
+nox -s docfx          ──► docfx YAML build exits 0 (no .. doctest:: directives)
+nox -s lint_setup_py  ──► README.rst passes docutils & Pygments checks for PyPI
+nox -s cover          ──► 100% branch coverage across sqlalchemy_bigquery/ (SA 1.4.41 + 2.x combined)
+nox -s compliance     ──► Verifies _core.testing.{requirements,provision} under pytest -n 4
 ```
 
 #### Doctest Authoring Rules
 
-* **Standard `>>>` format only:** Never use Sphinx-only `.. doctest::` or `.. testsetup::` directives, which fail `nox -s docfx` and `nox -s lint_setup_py`. Standard `>>>` blocks inside docstrings or `.rst` files work in `doctest.testmod` / `doctest.testfile`, Sphinx HTML, `docfx`, and PyPI `docutils`.
-* **SQLAlchemy 1.4.41 + 2.x intersection:** Every verified snippet must run identically on SQLAlchemy `1.4.41` (`unit-3.11`) and `2.x` (`unit-3.12`–`3.15`): use `with engine.connect() as conn:`, `Table(..., MetaData(), autoload_with=engine)`, `select(col)`, and `sqlalchemy.text(...)`—never `MetaData(bind=engine)`, `autoload=True`, `engine.execute()`, or `select([...])`.
-* **No `fauxdbi` leakage or over-extension:** All `fauxdbi` patching lives solely inside `tests/unit/test_doctests.py`. BigQuery-specific SQL (`SAFE_CAST`, `STRUCT<...>`, `GEOGRAPHY` `ST_*`, `PARTITION BY`, `CLUSTER BY`, `FROM UNNEST(...)`, `JSON`) is verified via Tier A offline SQL compilation rather than adding fragile SQLite regex rewrites to `fauxdbi`.
-* **Optional extra guards:** Geography doctests use `pytest.importorskip("geoalchemy2")` inside `tests/unit/test_doctests.py` so unit test runs without `[geography]` skip instead of failing.
+* **Why compilation doctests are split across Phase 1 and Phase 2:** In `1.19.x`, `create_engine("bigquery://...")` eagerly calls `google.auth.default()` and constructs a `bigquery.Client` inside `create_connect_args()`, which fails offline without GCP credentials. Phase 1 therefore compiles Tier A snippets with `BigQueryDialect(paramstyle="pyformat")` (avoiding `DefaultDialect`'s `"qmark"` `?` placeholder default); Phase 2 switches Tier A snippets to zero-I/O `create_engine("bigquery://...")` after Lifecycle Stage `1c`.
+* **Standard `>>>` format only:** Never use Sphinx-only `.. doctest::` or `.. testsetup::` directives, which fail `nox -s docfx` and `nox -s lint_setup_py`. Use `.. code-block:: pycon` (or plain indented `>>>`) for executed `.rst` doctests, and keep non-executed snippets in `.. code-block:: python`.
+* **SQLAlchemy `1.4.41` + `2.x` intersection:** Executed doctests must pass on both SQLAlchemy `1.4.41` (`unit-3.11`) and `2.x` (`unit-3.12`–`3.15`): use `with engine.connect() as conn:`, `Table(..., MetaData(), autoload_with=engine)`, `select(col)`, and `sqlalchemy.text(...)`. Keep `SQLAlchemy 2.0.14+`-only `sqlalchemy.try_cast` in `.. code-block:: python`, pin `func.unnest` doctests to a single-table query (multi-table join `FROM` order varies between `1.4` and `2.x`), and keep `GEOGRAPHY` doctests inside `sqlalchemy_bigquery.geography` under `pytest.importorskip("geoalchemy2")`.
+* **`fauxdbi` SQLite rules for Tier B:** Because `fauxdbi` executes SQL against an in-memory SQLite database via `conftest.py`'s `faux_conn` fixture (which also initializes SQLite's internal `comments` metadata table), Tier B execution doctests in `README.rst` and `sqlalchemy_bigquery.__doc__` must use a default-dataset URL (`bigquery://my-project/my_dataset`) and an unqualified table name (`Table("my_table", ...)`). BigQuery-specific SQL stays in Tier A compilation doctests rather than adding SQLite regex rewrites to `fauxdbi`.
 
 ### 5. Phased Delivery and Companion Design Alignment
 
@@ -275,109 +242,112 @@ nox -s compliance ──► Verifies sqlalchemy_bigquery._core.testing
 
 | Design Document | Primary Ownership |
 | :--- | :--- |
-| **This design** (Public API, Optional Extras, and Private Internals Separation) | Three-tier visibility policy, upfront `_core/` (`base`, `parse_url`, `helpers`, `struct`, `types`, `alembic`, `testing/`) relocation, `__module__` normalization, `setup.py` `extras["all"]` cleanup, Sphinx topic guides (`connection.rst`, `types_and_sql.rst`, `extras.rst`, `geography.rst`, `alembic.rst`, `bqstorage.rst`), curated `docs/reference.rst`, `README.rst` `comment=` / Optional Extras / Sphinx links, `docs/conf.py` / `layout.html` / docstring hygiene, and `test_doctests.py` + `test_public_api.py`. |
-| [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md) | Upstream `google-cloud-bigquery 3.48.0` curated flat `dbapi.connect()` (46 keyword-only / 49 total params), Stage `1a` live-client reflection & `engine_config_types`, Stage `1b` telemetry / SQLAlchemy 2.0 `README.rst` / `scripts/check_readme_parity.py` in `nox -s lint`, Stage `1c` zero-I/O `ParsedURL` & flat `cparams` / `_LegacyInitConfig` / `sqlalchemy_bigquery.exceptions` (`2.x` inert retention, `3.0.0` removal) / `fauxdbi.Connection` 49-param refactor / `README.rst` flat `connect_args` rewrite, Stage `1d` `UnknownQueryParameterFutureWarning`, and deleting `BigQueryDialect.connect()` in `2.0.0`. |
+| **This design** ([`public-api-extras-and-private-internals.md`](./public-api-extras-and-private-internals.md)) | Three-tier visibility contract, Phase 1 `_core/` and `_core/testing/` relocation, `__module__` normalization, `setup.py` `extras["all"]` cleanup, single-source Sphinx guides (`connection.rst`, `types_and_sql.rst`, `geography.rst`, `alembic.rst`, `bqstorage.rst`), trimmed `README.rst`, `docs/reference.rst`, `docs/conf.py` / `layout.html` cleanup, `test_doctests.py`, `test_public_api.py`, and companion design path/policy alignment. |
+| [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md) | Upstream `google-cloud-bigquery` flat `dbapi.connect()`, Stage `1a` live-client reflection, Stage `1b` user-agent telemetry, Stage `1c` zero-I/O `ParsedURL` / flat `cparams` / `_LegacyInitConfig` / `sqlalchemy_bigquery.exceptions` (`2.x` inert retention, `3.0.0` removal) / `fauxdbi` refactor / `docs/connection.rst` update, Stage `1d` unknown query parameter warnings, and `2.0.0` cleanup. |
 | [`configurable-oauth-scopes.md`](./configurable-oauth-scopes.md) | OAuth scope narrowing (`bigquery.Client.SCOPE`), RFC 6749 §3.3 validation, `?client_options_scopes=` / `connect_args={"client_options_scopes": ...}`, `DefaultScopesFutureWarning`, and Phase 0a `normalize_client_options()`. |
 
 #### Staged Rollout
 
-* **Phase 1 (Immediate — before lifecycle/OAuth PRs open):**
-  * Execute the `_core/` relocation (`base.py`, `parse_url.py`, `helpers.py`, `struct.py`, `types.py`, `alembic.py`, and `testing/` for `provision.py` and `requirements.py`), `setup.py` / `setup.cfg` / `.coveragerc` updates, `README.rst` / `docs/README.rst` updates, full Sphinx guides and curated `docs/reference.rst`, `tests/unit/test_doctests.py` (using `BigQueryDialect()` for Tier A compilation doctests), and `tests/unit/test_public_api.py`.
-  * Update tracked file paths in draft `docs/designs/engine-and-connection-lifecycle.md` and `docs/designs/configurable-oauth-scopes.md` from `sqlalchemy_bigquery/base.py`, `parse_url.py`, `_helpers.py`, `provision.py`, `requirements.py`, `_struct.py`, `_types.py` to `sqlalchemy_bigquery/_core/` (`base.py`, `parse_url.py`, `helpers.py`, `testing/provision.py`, `testing/requirements.py`, `struct.py`, `types.py`); register this design in `docs/designs/README.md`; and align `configurable-oauth-scopes.md` with `engine-and-connection-lifecycle.md` §6 / Stage 2 Item 23 (retaining retired `1.x` warning classes inert in `sqlalchemy_bigquery.exceptions` through `2.x`, removing them in `3.0.0`).
-* **Phase 2 (Follow-up — after Lifecycle Stage `1c` merges):**
-  * Update `docs/connection.rst` for curated flat `connect_args` (46 keyword-only / 49 total params including lazy `credentials_path` and `credentials_info`), 1:1 scalar URL keys (`?billing_project_id=`, `?default_job_creation_mode=`, `?prefer_bqstorage_client=`, 5 `?client_options_*=`, 31 `?default_query_job_config_*=`), bare `"bigquery://"` + `connect_args={"client": ...}`, live-client reflection, cross-project billing recipes, pre-scoped `connect_args={"credentials": shared_creds}` pooling guidance, `client_options_api_key` masking, and `1.x` deprecation notices.
-  * Upgrade Tier A compilation doctests to construct engines directly with zero-I/O `create_engine("bigquery://...")` instead of `BigQueryDialect()`, and drop the removed `_core.helpers.create_bigquery_client` patch from Tier B in `tests/unit/test_doctests.py` (relying on Stage `1c`'s updated 49-parameter `fauxdbi.Connection`).
-  * Verify `sqlalchemy_bigquery.exceptions` (introduced by Stage `1c`/`1d`) renders under Tier 1 in `docs/reference.rst` with its `2.x` inert retention / `3.0.0` removal contract.
+* **Phase 1a (PR 1 — `_core/` Reorganization, Packaging, & Companion Design Alignment):** Execute Items 1–20 (`_core/` and `_core/testing/` moves, `__module__` normalization, `setup.py`/`setup.cfg`/`.coveragerc`, test import updates, companion design reconciliation, and release-notes migration table). Leaves the repository buildable and passing 100% branch coverage independently.
+* **Phase 1b (PR 2 — Docs Architecture, Sphinx Config, & Standard Doctests):** Execute Items 21–29 (`README.rst` trim, Sphinx guides, `docs/reference.rst`, `docs/conf.py`, `layout.html` deletion, `test_doctests.py`, and `test_public_api.py`). Leaves all unit, doctest, Sphinx `-W`, `docfx`, and `lint_setup_py` gates passing.
+* **Phase 2 (Follow-Up PR — Post-Lifecycle Stage `1c`):** Execute Items 30–32 (`docs/connection.rst` flat `connect_args`/URL update if not merged inside Stage `1c`, `sqlalchemy_bigquery.exceptions` verification in `docs/reference.rst`, and Tier A doctest upgrade to zero-I/O `create_engine("bigquery://...")`).
 
 ## Alternatives Considered
 
 ### Alternative A: Move `sqlalchemy_bigquery/version.py` into `sqlalchemy_bigquery/_core/`
 
-* **Pros:** Leaves only `__init__.py` and `geography.py` at the package top level, eliminating the one remaining unprefixed private module at the package root.
-* **Cons:** `setup.py` reads `sqlalchemy_bigquery/version.py` directly by file path, and monorepo `librarian.yaml` (`library_type: INTEGRATION`) relies on `<pkg>/version.py` across sibling integration packages (`pandas-gbq`, `bigquery-magics`, `sqlalchemy-spanner`). Moving `version.py` risks breaking automated release PRs or causing silent version skew between `librarian.yaml`, PyPI metadata, and `sqlalchemy_bigquery.__version__`.
-* **Reason for Rejection:** Keeping `sqlalchemy_bigquery/version.py` at the package root (with an internal-only module docstring and excluded from public Sphinx docs, while documenting `sqlalchemy_bigquery.__version__` as Tier 1 public API) avoids release-automation risk at zero user-facing cost.
+* **Pros:** Leaves only `__init__.py` and `geography.py` at the package top level.
+* **Cons:** `setup.py` reads `sqlalchemy_bigquery/version.py` by file path, and monorepo `librarian.yaml` (`library_type: INTEGRATION`) expects `<pkg>/version.py` across sibling packages (`pandas-gbq`, `bigquery-magics`, `sqlalchemy-spanner`). Moving it risks breaking automated release PRs or causing silent version skew.
+* **Reason for Rejection:** Keeping `version.py` at the package root avoids release-automation risk with minimal user-facing impact (one internal module remains at the package root, excluded from docs).
 
-### Alternative B: Keep Private Runtime Modules at Top-Level Paths (Docs-Only Separation) or Defer `_core/` Until `2.0.0`
+### Alternative B: Keep Private Runtime Modules at Top-Level Paths Until `2.0.0`
 
-* **Pros:** Avoids breaking undocumented downstream imports (`sqlalchemy_bigquery.base`, `sqlalchemy_bigquery.parse_url`) and cross-version `pickle` paths in `1.x`, and avoids updating file path references in draft companion designs.
-* **Cons:** Unprefixed top-level modules (`base.py`, `parse_url.py`) continue appearing public in Python imports and IDE completion. Waiting until `2.0.0` (after Stages `1a`–`1d` and OAuth Scopes Phase 1) delays establishing the private package boundary and creates a larger refactoring diff later.
-* **Reason for Rejection:** Undocumented internal modules are not supported public APIs, and no PRs have opened yet for the companion lifecycle or OAuth scope designs. Relocating private modules into `_core/` upfront establishes the physical boundary before new PRs open and avoids mid-flight rebase churn across multiple open PRs.
+* **Pros:** Avoids breaking undocumented downstream imports (`sqlalchemy_bigquery.base`, `sqlalchemy_bigquery.parse_url`), preserves `1.19.0` cross-version unpickling of `STRUCT` and `_CredentialsHidingURL`, and avoids updating file paths in companion draft designs.
+* **Cons:** Leaves unprefixed internal modules (`base.py`, `parse_url.py`, `provision.py`, `requirements.py`) visible at package top level through `1.x` and forces a larger refactor across new code added during Lifecycle Stages `1a`–`1d` and OAuth Scopes Phase 1.
+* **Reason for Rejection:** Private internal modules carry no public compatibility contract, and no lifecycle or OAuth PRs have opened yet. Moving them into `_core/` in Phase 1a (and reconciling companion design docs in the same PR) establishes the physical boundary before new PRs open and avoids rebase conflicts across concurrent PRs.
 
-### Alternative C: Move Compliance Test Helpers (`provision.py`, `requirements.py`) into `tests/sqlalchemy_dialect_compliance/` Instead of `sqlalchemy_bigquery/_core/testing/`
+### Alternative C: Move Compliance Test Helpers (`provision.py`, `requirements.py`) into `tests/sqlalchemy_dialect_compliance/`
 
-* **Pros:** Excludes test-only compliance helpers from distributed PyPI wheels and uses `.coveragerc`'s existing `tests/*` coverage omit rule.
-* **Cons:** Requires turning `tests/sqlalchemy_dialect_compliance/` into an importable Python package (`__init__.py`), which can trigger pytest duplicate-module-name collisions and `sys.path` import resolution failures under `pytest -n 4` (`xdist`) workers when `setup.cfg` loads `requirement_cls`.
-* **Reason for Rejection:** Placing `provision.py` and `requirements.py` under `sqlalchemy_bigquery/_core/testing/` hides them from top-level imports, runtime imports, and public docs while keeping `requirement_cls` resolution reliable across installed environments and `xdist` workers—matching how SQLAlchemy packages `sqlalchemy.testing`.
+* **Pros:** Excludes test helpers from PyPI wheels and uses `.coveragerc`'s existing `tests/*` omit rule.
+* **Cons:** Requires turning `tests/sqlalchemy_dialect_compliance/` into an importable package (`__init__.py`), risking pytest duplicate-module collisions and `sys.path` import failures across `pytest -n 4` (`xdist`) workers when `setup.cfg` loads `requirement_cls`.
+* **Reason for Rejection:** Placing `provision.py` and `requirements.py` under `sqlalchemy_bigquery/_core/testing/` hides them from top-level imports, runtime loads, and public docs while keeping `requirement_cls` resolution reliable under `xdist`, matching `sqlalchemy.testing`.
 
 ### Alternative D: Add `1.x` Compatibility Re-Export Shims (`DeprecationWarning`) for Moved Private Modules
 
-* **Pros:** Softens upgrades for undocumented callers that import `sqlalchemy_bigquery.base`, `sqlalchemy_bigquery.parse_url`, or `sqlalchemy_bigquery._helpers`.
-* **Cons:** Leaves every unprefixed private module (`base.py`, `parse_url.py`) visible at the package top level in Python and IDE autocomplete until `2.0.0`, keeping the original ambiguity intact and adding temporary code that must be maintained at 100% branch coverage.
-* **Reason for Rejection:** Private undocumented modules carry no backward-compatibility guarantee; removing the old top-level paths upfront and listing public replacements (`sqlalchemy_bigquery.BigQueryDialect`, `sqlalchemy_bigquery.__version__`, `sqlalchemy.create_engine()`) in `CHANGELOG.md` enforces the Tier 3 boundary immediately.
+* **Pros:** Provides a deprecation window for callers importing `sqlalchemy_bigquery.base`, `sqlalchemy_bigquery.parse_url`, or `sqlalchemy_bigquery._helpers`.
+* **Cons:** Leaves every unprefixed internal module visible at the package top level in Python and IDE autocomplete until `2.0.0`, defeating the boundary cleanup while adding temporary code that must maintain 100% branch coverage.
+* **Reason for Rejection:** Private internal modules have no backward-compatibility contract; removing old paths in Phase 1a and publishing a migration table in the release notes establishes the Tier 3 boundary immediately.
 
 ### Alternative E: Optimize Documentation Structure Around `gcp-sphinx-docfx-yaml` (`docfx`) Quirks
 
-* **Pros:** Maximizes rendering fidelity in current `docfx` YAML output (such as working around `docfx` dropping narrative prose in `reference.md`, overwriting `__init__.py`'s docstring, and emitting a `summary_overview.md` TOC entry).
-* **Cons:** Adds `docfx`-specific files and constraints to the repository even though the project plans to migrate away from `docfx`.
-* **Reason for Rejection:** Targeting standard Sphinx (`nox -s docs -W`) and PyPI (`nox -s lint_setup_py`) while requiring only that `nox -s docfx` builds without errors (avoiding `.. doctest::` directives and keeping `docs/README.rst` synced) prevents long-term maintenance debt for a toolchain being retired.
+* **Pros:** Preserves full prose formatting in current `docfx` YAML output (working around `docfx` dropping narrative prose in `reference.rst` and overwriting `__init__.py`'s docstring).
+* **Cons:** Adds `docfx`-specific files and duplicated text for a toolchain the project plans to retire.
+* **Reason for Rejection:** Targeting standard Sphinx (`nox -s docs -W`) and PyPI (`nox -s lint_setup_py`), single-sourcing critical notices (such as `[geography]` install instructions) in Python docstrings, and keeping `nox -s docfx` exiting `0` avoids maintenance debt without losing key user warnings.
 
-### Alternative F: Change Optional-Extra Runtime Behavior (e.g., PEP 562 `__getattr__` Install-Hint `ImportError` for `GEOGRAPHY`)
+### Alternative F: Change Optional-Extra Runtime Behavior (PEP 562 `__getattr__` Install-Hint `ImportError` for `GEOGRAPHY`)
 
-* **Pros:** Gives users missing `[geography]` an actionable `ImportError` instructing them to run `pip install "sqlalchemy-bigquery[geography]"`.
-* **Cons:** Changes runtime import behavior and expands test/coverage scope beyond documentation and module visibility separation.
-* **Reason for Rejection:** Out of scope for this design, which documents existing runtime behavior accurately without changing it; tracked under Future Improvements.
+* **Pros:** Gives users missing `[geography]` an actionable `ImportError` with the install command.
+* **Cons:** Alters runtime import behavior and expands test/coverage scope beyond visibility separation and documentation.
+* **Reason for Rejection:** Out of scope for this design, which documents current runtime behavior without modifying it; tracked under Future Improvements.
 
-### Alternative G: Auto-Document All of `sqlalchemy_bigquery.__all__` via `.. automodule:: sqlalchemy_bigquery :members:` and All `BigQueryDialect` Members
+### Alternative G: Auto-Document All of `sqlalchemy_bigquery.__all__` via `.. automodule:: sqlalchemy_bigquery :members:`
 
-* **Pros:** Requires minimal manual maintenance in `docs/reference.rst`.
-* **Cons:** Fails `sphinx-build -W` by pulling upstream SQLAlchemy docstrings with unregistered Sphinx roles for the 15 `sqlalchemy.types.*` aliases and by colliding with `sqlalchemy_bigquery.geography` on conditional `GEOGRAPHY`/`WKB`/`WKT` exports; dumps ~20 internal SQLAlchemy hooks from `BigQueryDialect` onto public pages; and hides the `BIGNUMERIC` precision/scale compilation rule (`BIGNUMERIC` aliases `sqlalchemy.types.Numeric` and compiles to `NUMERIC` unless `precision > 38` or `scale > 9`).
-* **Reason for Rejection:** Curated `docs/reference.rst` directives (`:no-members:` on `BigQueryDialect`, `STRUCT`, and `SafeCast`; a hand-authored BigQuery type-mapping table; and `sqlalchemy_bigquery.geography` as the single canonical Geography reference) keep `nox -s docs` (`-W`) green and direct users to `create_engine()` rather than dialect hooks.
+* **Pros:** Minimal manual upkeep in `docs/reference.rst`.
+* **Cons:** Fails `sphinx-build -W` by pulling upstream SQLAlchemy docstrings containing unregistered Sphinx roles for the 15 `sqlalchemy.types.*` aliases and colliding with `sqlalchemy_bigquery.geography` on conditional exports; exposes ~20 internal SQLAlchemy hooks on `BigQueryDialect`; and obscures the `BIGNUMERIC` precision/scale compilation rule.
+* **Reason for Rejection:** Disabling global `members: True` in `docs/conf.py` and listing public symbols explicitly in `docs/reference.rst` (paired with a hand-authored BigQuery type-mapping table in `docs/types_and_sql.rst`) keeps `nox -s docs` (`-W`) warning-free and directs users to `create_engine()`.
 
-### Alternative H: Run Doctests via `noxfile.py` (`--doctest-modules` / `sphinx-build -b doctest`) or Extend `fauxdbi` to Emulate All BigQuery SQL
+### Alternative H: Run Doctests via `noxfile.py` (`sphinx-build -b doctest`) or Extend `fauxdbi` to Emulate All BigQuery SQL
 
-* **Pros:** Runs doctests directly through built-in pytest or Sphinx doctest runners, or lets BigQuery-specific snippets execute end-to-end against `fauxdbi`.
-* **Cons:** `nox -s docfx` strips `sphinx.ext.doctest` (breaking `.. doctest::` directives), `nox -s docs` does not install `pytest`/`mock` or put `tests/` on `sys.path`, and extending SQLite-backed `fauxdbi` to emulate `SAFE_CAST`, `STRUCT<...>`, `GEOGRAPHY` `ST_*`, `PARTITION BY`, `CLUSTER BY`, and `FROM UNNEST(...)` turns a lightweight test double into a brittle fake database.
-* **Reason for Rejection:** Driving split doctests from `tests/unit/test_doctests.py` (offline BigQuery SQL compilation for dialect-specific SQL + invisible-`fauxdbi` execution for basic quickstart queries) runs automatically across Python 3.11–3.15 (`unit`, `prerelease_deps`, `core_deps_from_source`) without editing `noxfile.py`, without `.. doctest::` directives, and without leaking mock code into user docs.
+* **Pros:** Uses built-in Sphinx doctest runner or executes BigQuery-specific SQL end-to-end against `fauxdbi`.
+* **Cons:** `nox -s docfx` strips `sphinx.ext.doctest` (breaking `.. doctest::` directives), `nox -s docs` does not install `pytest`/`mock`, and extending SQLite-backed `fauxdbi` to emulate `SAFE_CAST`, `STRUCT<...>`, `GEOGRAPHY` `ST_*`, `PARTITION BY`, `CLUSTER BY`, and `FROM UNNEST(...)` adds SQLite regex rewrites that diverge from BigQuery SQL semantics and increase maintenance overhead.
+* **Reason for Rejection:** Driving standard Python `doctest` from `tests/unit/test_doctests.py` (Tier A offline compilation + Tier B `faux_conn` execution) runs automatically in `nox -s unit`, `prerelease_deps`, and `core_deps_from_source` without editing `noxfile.py` or `.. doctest::` directives.
 
-### Alternative I: Gate All Documentation Fixes Behind Lifecycle Stage `1c` (Zero-I/O Lazy `create_engine()`)
+### Alternative I: Defer All Documentation Fixes Until Lifecycle Stage `1c` (Zero-I/O Lazy `create_engine()`)
 
-* **Pros:** Rewrites `README.rst`, `docs/connection.rst`, and offline `create_engine()` doctests once instead of in two phases.
-* **Cons:** Leaves broken production docs live (quickstart `table().scalar()` crash, `Column(..., doc=...)` instead of `comment=`, dead `geography.html`/`struct.html` links, missing extras install docs) until `google-cloud-bigquery 3.48.0` is published and Lifecycle Stages `1a`–`1c` land.
-* **Reason for Rejection:** Splitting delivery into Phase 1 (immediate fixes, `_core/` move, `BigQueryDialect()` compilation doctests) and Phase 2 (post-Stage `1c` `connection.rst` update and zero-I/O `create_engine()` compilation doctests) fixes user-facing docs immediately without blocking on upstream releases.
+* **Pros:** Writes `docs/connection.rst` and compilation doctests once instead of updating them after Stage `1c`.
+* **Cons:** Leaves broken production docs live (quickstart `table().scalar()` crash, ignored `Column(..., doc=...)`, dead `geography.html`/`struct.html` links, missing extras docs) until `google-cloud-bigquery 3.48.0` and Lifecycle Stages `1a`–`1c` ship.
+* **Reason for Rejection:** Shipping Phase 1 immediately (with `BigQueryDialect(paramstyle="pyformat")` compilation doctests and a `1.19.x` `docs/connection.rst`) repairs production docs now without blocking on upstream releases.
 
---------------------------------------------------------------------------------
+## Risks & Limits
+
+| Risk / Limit | Impact | Mitigation |
+| :--- | :--- | :--- |
+| **Private-import & cross-version `pickle` breakage in `1.x`** | Callers importing `sqlalchemy_bigquery.base`, `parse_url`, `_helpers`, `_struct`, `_types`, `provision`, `requirements`, or `SqlalchemyBigqueryImpl`, or unpickling `1.19.0` `STRUCT` / `_CredentialsHidingURL` objects after upgrade, raise `ModuleNotFoundError`. | Accepted `1.x` trade-off for Tier 3 internals; publish an explicit migration mapping table (including `SqlalchemyBigqueryImpl`, `_struct`, `_types`) in the Phase 1a release notes and update companion design docs to remove contradictory `1.x` `_helpers` retention claims. |
+| **Interim `docfx` prose stripping on live docs** | Until `gcp-sphinx-docfx-yaml` is retired, narrative prose in `docs/reference.rst` (and `__init__.py`'s docstring) may not render identically on `cloud.google.com`. | Single-source critical opt-in notices (such as `pip install "sqlalchemy-bigquery[geography]"`) inside preserved module/class docstrings (`sqlalchemy_bigquery/geography.py`) and verify `nox -s docfx` exits `0`. |
+| **PyPI sdist unit test execution (`MANIFEST.in` omits `docs/`)** | Running `pytest tests/unit` from an unpacked PyPI sdist tarball lacks `docs/*.rst` and `docs/README.rst`, which would raise `FileNotFoundError`. | Resolve paths via `Path(__file__).resolve().parents[2]` and call `pytest.skip` on `docs/`-backed tests in `test_doctests.py` and `test_public_api.py` when `docs/` is absent, keeping synthtool-managed `MANIFEST.in` untouched. |
+| **Sphinx `intersphinx` network timeouts & `autodoc` `-W` failures** | Offline CI builds or unreachable external inventories (`docs.python.org`, `docs.sqlalchemy.org`, `googleapis.dev`) or inherited SQLAlchemy `__init__` roles fail `sphinx-build -W`. | Probe each `intersphinx_mapping` inventory independently with a 2-second timeout; set `autoclass_content = "class"`, drop global `members: True`, and remove `sphinx.ext.viewcode` in `docs/conf.py`. |
+| **SQLAlchemy `1.4.41` / `2.x` / prerelease doctest drift** | `sqlalchemy.try_cast` is absent below `2.0.14`, multi-table `func.unnest` SQL differs across 1.4/2.x, and `BigQueryCompiler` emits trailing whitespace before `\nFROM`. | Use `optionflags=doctest.NORMALIZE_WHITESPACE`, `BigQueryDialect(paramstyle="pyformat")`, single-table `func.unnest` doctests, non-doctest `.. code-block:: python` for `try_cast`, and validate under `unit-3.11`, `unit-3.15`, and `prerelease_deps`. |
+| **Live `nox -s compliance` (`xdist`) verification of `_core.testing`** | Moving `provision.py` and `requirements.py` under `_core/testing/` changes `setup.cfg`'s `requirement_cls`; `packages/sqlalchemy-bigquery` has no `owlbot.py`/`.owlbot.yaml` (direct `.coveragerc` edits persist), but `pytest -n 4` worker resolution requires live execution. | Run `nox -s compliance` with `GOOGLE_APPLICATION_CREDENTIALS` during Phase 1a verification before merge. |
+| **Phase 1 ↔ Lifecycle Stage `1b`/`1c` sequencing** | If Stage `1b` lands before Phase 1b, `README.rst` edits could conflict or duplicate `scripts/check_readme_parity.py`. | Phase 1a updates `engine-and-connection-lifecycle.md` upfront so Stage `1c` targets `docs/connection.rst` and Stage `1b` skips creating a duplicate parity script. |
 
 ## Non-Functional Requirements
 
 * **Backward Compatibility, Rollout, and Rollback:**
   * All documented Tier 1 and Tier 2 public APIs (`sqlalchemy_bigquery.__all__`, `sqlalchemy_bigquery.geography`, SQLAlchemy `bigquery` entry point, Alembic auto-registration, and optional extra runtime behavior) remain backward-compatible.
-  * Moving undocumented Tier 3 modules into `sqlalchemy_bigquery._core` without shims breaks undocumented callers importing `sqlalchemy_bigquery.base`, `sqlalchemy_bigquery.parse_url`, `sqlalchemy_bigquery._helpers`, `sqlalchemy_bigquery.provision`, or `sqlalchemy_bigquery.requirements`, and breaks cross-version `pickle` round-trips for `_CredentialsHidingURL` or `STRUCT` instances pickled before the move. Release notes (`CHANGELOG.md`) must include an explicit mapping table from removed internal paths to public replacements (`sqlalchemy_bigquery.BigQueryDialect`, `sqlalchemy_bigquery.__version__`, `sqlalchemy.create_engine()`).
-  * Removing `"tests"` from `extras["all"]` in `setup.py` removes transitive `pytz` from `pip install "sqlalchemy-bigquery[all]"` (noted in `CHANGELOG.md`); `extras["tests"]` remains defined in `setup.py` so existing `noxfile.py` sessions continue working without changes.
-  * Because Phase 1 contains no schema or persistent-state changes, rollback is a standard git revert of the Phase 1 PR(s).
+  * Removing `"tests"` from `extras["all"]` in `setup.py` removes transitive `pytz` from `pip install "sqlalchemy-bigquery[all]"` (noted in release notes). `extras["tests"]` remains defined in `setup.py` through `1.x`.
+  * Because Phase 1 makes no schema or persistent-state changes, rollback is a standard `git revert` of the Phase 1a/1b PR(s).
 * **Quality, Coverage, and Build Gates:**
-  * Maintain 100% branch coverage across `sqlalchemy_bigquery/` (`nox -s cover`, `.coveragerc`: `branch = True`, `fail_under = 100`), verifying combined Python 3.11 (`sqlalchemy==1.4.41`) and Python 3.15 (`sqlalchemy 2.x`) unit runs.
-  * Maintain zero Sphinx warnings (`nox -s docs` with `-W`), zero `docfx` build errors (`nox -s docfx`), strict `docutils` PyPI reST validity (`nox -s lint_setup_py`), byte-identical `100644` regular files for `README.rst` and `docs/README.rst`, `tests/unit/test_doctests.py` asserting `attempted > 0 and failed == 0`, and zero `"sqlalchemy_bigquery._core"` references in built Sphinx HTML.
+  * Maintain 100% branch coverage across `sqlalchemy_bigquery/` (`nox -s cover`, `.coveragerc`: `branch = True`, `fail_under = 100`) across combined Python 3.11 (`sqlalchemy==1.4.41`) and Python 3.15 (`sqlalchemy 2.x`) runs.
+  * Maintain zero Sphinx warnings (`nox -s docs` with `-W`), zero `docfx` build errors (`nox -s docfx`), `docutils` PyPI reST validity (`nox -s lint_setup_py`), byte-identical regular files for `README.rst` and `docs/README.rst`, `tests/unit/test_doctests.py` asserting `attempted > 0 and failed == 0`, and zero `"sqlalchemy_bigquery._core"` references in non-changelog Sphinx HTML.
 * **Security and Privacy:**
-  * Preserve and clarify credential-safety warnings in `README.rst` and `docs/connection.rst` (recommending Application Default Credentials over embedding private keys in `credentials_base64` or API keys in `client_options_api_key`, and never printing real credential values in doc examples).
+  * Preserve credential-safety warnings in `README.rst` and `docs/connection.rst` (recommending Application Default Credentials over embedding private keys in `credentials_base64` or API keys in `client_options_api_key`, and never printing real credentials in examples).
 
---------------------------------------------------------------------------------
+## Additional Resources
 
-### Additional Resources
+* Companion lifecycle design: [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md)
+* Companion OAuth scopes design: [`configurable-oauth-scopes.md`](./configurable-oauth-scopes.md)
+* Contributor design doc index: [`docs/designs/README.md`](./README.md)
+* Package entry points, extras, and config: [`setup.py`](../../setup.py), [`setup.cfg`](../../setup.cfg), [`.coveragerc`](../../.coveragerc), [`noxfile.py`](../../noxfile.py), [`.repo-metadata.json`](../../.repo-metadata.json), [`scripts/check_compiler_safety.py`](../../scripts/check_compiler_safety.py)
+* Current end-user docs and Sphinx config: [`README.rst`](../../README.rst), [`docs/README.rst`](../README.rst), [`docs/index.rst`](../index.rst), [`docs/reference.rst`](../reference.rst), [`docs/alembic.rst`](../alembic.rst), [`docs/conf.py`](../conf.py), [`docs/_templates/layout.html`](../_templates/layout.html)
+* Test harnesses and compliance config: [`tests/unit/fauxdbi.py`](../../tests/unit/fauxdbi.py), [`tests/unit/conftest.py`](../../tests/unit/conftest.py), [`tests/sqlalchemy_dialect_compliance/conftest.py`](../../tests/sqlalchemy_dialect_compliance/conftest.py)
 
-* Companion lifecycle design: [`./engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md)
-* Companion OAuth scopes design: [`./configurable-oauth-scopes.md`](./configurable-oauth-scopes.md)
-* Contributor design doc index: [`./README.md`](./README.md)
-* Package entry points, extras, and config: [`../../setup.py`](../../setup.py), [`../../setup.cfg`](../../setup.cfg), [`../../.coveragerc`](../../.coveragerc), [`../../noxfile.py`](../../noxfile.py)
-* Current end-user docs and Sphinx config: [`../../README.rst`](../../README.rst), [`../README.rst`](../README.rst), [`../index.rst`](../index.rst), [`../reference.rst`](../reference.rst), [`../alembic.rst`](../alembic.rst), [`../conf.py`](../conf.py), [`../_templates/layout.html`](../_templates/layout.html)
-* Test harnesses and compliance config: [`../../tests/unit/fauxdbi.py`](../../tests/unit/fauxdbi.py), [`../../tests/unit/conftest.py`](../../tests/unit/conftest.py), [`../../tests/sqlalchemy_dialect_compliance/conftest.py`](../../tests/sqlalchemy_dialect_compliance/conftest.py)
+## Future Improvements
 
-### Future Improvements
-
-* **Install-hint `ImportError` for `[geography]` via PEP 562 `__getattr__`:** Replace the silent omission of `GEOGRAPHY`, `WKB`, and `WKT` from `sqlalchemy_bigquery.__all__` with a module-level `__getattr__` that raises an `ImportError` instructing users to run `pip install "sqlalchemy-bigquery[geography]"`.
-* **Enable `[alembic]` in system-test CI (`noxfile.py`):** Add `"alembic"` to `SYSTEM_TEST_EXTRAS_BY_PYTHON` in `noxfile.py` so `tests/system/test_alembic.py` executes in `nox -s system` rather than skipping via `pytest.importorskip("alembic")`.
-* **BigQuery `JSON` column reflection:** Add `"JSON": sqlalchemy.types.JSON` to `sqlalchemy_bigquery._core.types._type_map` (and evaluate exporting `JSON` in `sqlalchemy_bigquery.__all__`) so reflecting a BigQuery `JSON` column no longer emits `SAWarning` and falls back to `NullType`.
-* **Retire `docs/README.rst` duplication after `docfx` migration:** Once the repository finishes migrating off `gcp-sphinx-docfx-yaml`, evaluate replacing duplicated `docs/README.rst` with a Sphinx `.. include::` or dedicated Sphinx landing page.
-* **Remove internal `extras["tests"]` from `setup.py`:** Once `noxfile.py` installs test dependencies directly instead of requesting `[tests]`, delete `extras["tests"]` so PyPI metadata contains only user-facing extras.
+* **Install-hint `ImportError` for `[geography]` via PEP 562 `__getattr__`:** Replace the silent omission of `GEOGRAPHY`, `WKB`, and `WKT` from `sqlalchemy_bigquery.__all__` with a module-level `__getattr__` raising an `ImportError` instructing users to run `pip install "sqlalchemy-bigquery[geography]"`.
+* **Enable `[alembic]` in system-test CI (`noxfile.py`):** Add `"alembic"` to `SYSTEM_TEST_EXTRAS_BY_PYTHON` (the per-Python extras mapping in `noxfile.py`'s `system` session) so `tests/system/test_alembic.py` executes in `nox -s system` rather than skipping via `pytest.importorskip("alembic")`.
+* **BigQuery `JSON` column reflection:** Add `"JSON": sqlalchemy.types.JSON` to `sqlalchemy_bigquery._core.types._type_map` (and evaluate exporting `JSON` in `sqlalchemy_bigquery.__all__`) so reflecting a BigQuery `JSON` column stops emitting `SAWarning` and falling back to `NullType`.
+* **Retire `docs/README.rst` duplication after `docfx` migration:** Once the repository migrates off `gcp-sphinx-docfx-yaml`, evaluate replacing duplicated `docs/README.rst` with a Sphinx `.. include::` or dedicated Sphinx landing page.
+* **Remove `extras["tests"]` from `setup.py` in `2.0.0`:** Move `pytz` directly into `noxfile.py` and delete `extras["tests"]` from `setup.py` so PyPI metadata contains only user-facing extras.
 
 --------------------------------------------------------------------------------
 
@@ -385,303 +355,355 @@ nox -s compliance ──► Verifies sqlalchemy_bigquery._core.testing
 
 ### Target Files to Create/Modify
 
-#### Phase 1 — Package Reorganization (`sqlalchemy_bigquery/_core/` and `_core/testing/`)
+#### Phase 1a (PR 1) — Package Reorganization, Packaging, Test Imports, & Companion Design Alignment
 
-##### 1. [`../../sqlalchemy_bigquery/_core/__init__.py`](../../sqlalchemy_bigquery/_core/__init__.py) (Create)
+##### 1. [`sqlalchemy_bigquery/_core/__init__.py`](../../sqlalchemy_bigquery/_core/__init__.py) (Create)
 
 * **Type / Scope:** Private subpackage marker.
-* **Proposed Changes:** Add an internal-only module docstring stating that `sqlalchemy_bigquery._core` is private and not part of the public API; leave `__all__ = []`.
+* **Proposed Changes:** Add an internal-only module docstring stating that `sqlalchemy_bigquery._core` is private and not part of the public API, and define `__all__ = []`.
 
-##### 2. [`../../sqlalchemy_bigquery/_core/base.py`](../../sqlalchemy_bigquery/_core/base.py) (Move from `../../sqlalchemy_bigquery/base.py` & Modify; Delete old path)
+##### 2. [`sqlalchemy_bigquery/_core/base.py`](../../sqlalchemy_bigquery/_core/base.py) (Move from `sqlalchemy_bigquery/base.py` & Modify)
 
-* **Type / Scope:** Private core dialect, compilers, `SafeCast`, `safe_cast`, and `unnest`.
+* **Type / Scope:** Private core dialect, compilers, `SafeCast`, `safe_cast`, `unnest`, and conditional Alembic hooks.
 * **Proposed Changes:**
-  * Add an internal-only module docstring noting that end users should import public symbols (`BigQueryDialect`, `SafeCast`, `safe_cast`) from `sqlalchemy_bigquery`.
+  * Add an internal-only module docstring noting that callers should import public symbols (`BigQueryDialect`, `SafeCast`, `safe_cast`) from `sqlalchemy_bigquery`.
   * Update sibling relative imports to `from . import helpers, struct, types` and `from .parse_url import parse_url`, and update internal references (`_helpers.` → `helpers.`, `_struct.` → `struct.`, `_types.` → `types.`).
-  * Extract the conditional `alembic` block (`SqlalchemyBigqueryImpl`, `visit_column_name`, `visit_column_type`) into `sqlalchemy_bigquery/_core/alembic.py` and replace it with a `try: from . import alembic as _alembic` / `except ImportError: pass` guard at module load so Alembic auto-registration behaves identically without changing runtime behavior.
-  * Update `BigQueryDialect.__doc__` to replace the GitHub-only `docs/designs/engine-and-connection-lifecycle.md` reference with user-facing guidance directing callers to `sqlalchemy.create_engine("bigquery://...")` and the Sphinx `connection` guide.
-  * Add a concise docstring to `safe_cast` (with a standard `>>>` Tier A offline compilation doctest using `BigQueryDialect()`) and `unnest` (noting `sqlalchemy.func.unnest` usage).
+  * Retain the existing 35-line `try: import alembic # noqa` / `except ImportError: # pragma: NO COVER` block (`SqlalchemyBigqueryImpl`, `visit_column_name`, `visit_column_type`) intact in `_core/base.py`.
+  * Update `BigQueryDialect.__doc__` to replace the GitHub-only `docs/designs/engine-and-connection-lifecycle.md` link with instructions directing users to `sqlalchemy.create_engine("bigquery://...")` and `https://googleapis.dev/python/sqlalchemy-bigquery/latest/connection.html`.
+  * Preserve and extend `safe_cast`'s existing Google-style docstring with a `>>>` Tier A offline compilation doctest using `BigQueryDialect(paramstyle="pyformat")`.
+  * Add a docstring to `unnest` documenting `sqlalchemy.func.unnest` usage and the dialect-load import precondition.
 
-##### 3. [`../../sqlalchemy_bigquery/_core/alembic.py`](../../sqlalchemy_bigquery/_core/alembic.py) (Create)
-
-* **Type / Scope:** Private optional Alembic dialect hooks.
-* **Proposed Changes:**
-  * Add an internal-only module docstring.
-  * Move `SqlalchemyBigqueryImpl`, `visit_column_name`, and `visit_column_type` from `base.py` here using standard Python 3 absolute imports (`import alembic`, `from alembic.ddl import impl`, `from alembic.ddl.base import ...`) and `@compiles(..., "bigquery")`. Because this module is imported conditionally from `_core/base.py` inside `try ... except ImportError`, missing `[alembic]` raises `ImportError` at import time and is caught identically to today.
-
-##### 4. [`../../sqlalchemy_bigquery/_core/parse_url.py`](../../sqlalchemy_bigquery/_core/parse_url.py) (Move from `../../sqlalchemy_bigquery/parse_url.py` & Modify; Delete old path)
+##### 3. [`sqlalchemy_bigquery/_core/parse_url.py`](../../sqlalchemy_bigquery/_core/parse_url.py) (Move from `sqlalchemy_bigquery/parse_url.py` & Modify)
 
 * **Type / Scope:** Private URL parser.
-* **Proposed Changes:** Relocate into `_core/` and add an internal-only module docstring (`__all__ = []`). Keep runtime parsing logic unchanged (URL contract evolution remains owned by `engine-and-connection-lifecycle.md` Stage `1c`).
+* **Proposed Changes:** Relocate into `_core/`, add an internal-only module docstring, and define `__all__ = []`. Keep runtime parsing logic unchanged (URL contract changes are owned by `engine-and-connection-lifecycle.md` Stage `1c`).
 
-##### 5. [`../../sqlalchemy_bigquery/_core/helpers.py`](../../sqlalchemy_bigquery/_core/helpers.py) (Move/Rename from `../../sqlalchemy_bigquery/_helpers.py` & Modify; Delete old path)
+##### 4. [`sqlalchemy_bigquery/_core/helpers.py`](../../sqlalchemy_bigquery/_core/helpers.py) (Move from `sqlalchemy_bigquery/_helpers.py` & Modify)
 
 * **Type / Scope:** Private client-creation and regex helpers.
 * **Proposed Changes:** Relocate and drop the redundant leading underscore; add an internal-only module docstring. Keep helper signatures and runtime behavior unchanged.
 
-##### 6. [`../../sqlalchemy_bigquery/_core/struct.py`](../../sqlalchemy_bigquery/_core/struct.py) (Move/Rename from `../../sqlalchemy_bigquery/_struct.py` & Modify; Delete old path)
+##### 5. [`sqlalchemy_bigquery/_core/struct.py`](../../sqlalchemy_bigquery/_core/struct.py) (Move from `sqlalchemy_bigquery/_struct.py` & Modify)
 
 * **Type / Scope:** Private implementation module for public `STRUCT` type.
 * **Proposed Changes:**
   * Relocate and drop the redundant leading underscore (`from .base import BigQueryDialect` stays valid inside `_core/`).
-  * Rewrite `STRUCT.__doc__` to remove the dead `https://googleapis.dev/python/sqlalchemy-bigquery/latest/struct.html` link and document keyword and positional tuple constructor forms (`STRUCT(a=String, b=Integer)` and `STRUCT(("from", Integer))`), bracket and attribute subfield access, the `[A-Za-z0-9_]+` bind-parameter field restriction, and a standard `>>>` Tier A offline compilation doctest using `BigQueryDialect()`.
+  * Rewrite `STRUCT.__doc__`: remove the 404 `https://googleapis.dev/python/sqlalchemy-bigquery/latest/struct.html` link; document keyword (`STRUCT(a=String, b=Integer)`) and positional tuple (`STRUCT(("from", Integer))`) constructor forms, bracket and attribute subfield access, and the `[A-Za-z0-9_]+` bind-parameter field restriction; and add a `>>>` Tier A offline compilation doctest using `BigQueryDialect(paramstyle="pyformat")`.
 
-##### 7. [`../../sqlalchemy_bigquery/_core/types.py`](../../sqlalchemy_bigquery/_core/types.py) (Move/Rename from `../../sqlalchemy_bigquery/_types.py` & Modify; Delete old path)
+##### 6. [`sqlalchemy_bigquery/_core/types.py`](../../sqlalchemy_bigquery/_core/types.py) (Move from `sqlalchemy_bigquery/_types.py` & Modify)
 
 * **Type / Scope:** Private type map and reflection helpers.
 * **Proposed Changes:**
   * Relocate and drop the redundant leading underscore; add an internal-only module docstring.
-  * Update relative imports to `from ..geography import GEOGRAPHY` (inside `try ... except ImportError`) and `from .struct import STRUCT`.
+  * Update relative imports to `from ..geography import GEOGRAPHY` (preserving `except ImportError:  # pragma: NO COVER`) and `from .struct import STRUCT`, and preserve `# pragma: NO COVER` on the `except NameError:` guard in `_type_map` initialization.
 
-##### 8. [`../../sqlalchemy_bigquery/_core/testing/__init__.py`](../../sqlalchemy_bigquery/_core/testing/__init__.py) (Create)
+##### 7. [`sqlalchemy_bigquery/_core/testing/__init__.py`](../../sqlalchemy_bigquery/_core/testing/__init__.py) (Create)
 
 * **Type / Scope:** Private compliance test-helper subpackage marker.
-* **Proposed Changes:** Add an internal-only module docstring stating that `_core.testing` holds SQLAlchemy compliance test helpers and is never imported at runtime; leave `__all__ = []`.
+* **Proposed Changes:** Add an internal-only module docstring stating that `_core.testing` holds SQLAlchemy compliance test helpers and is never imported at runtime, and define `__all__ = []`.
 
-##### 9. [`../../sqlalchemy_bigquery/_core/testing/provision.py`](../../sqlalchemy_bigquery/_core/testing/provision.py) (Move from `../../sqlalchemy_bigquery/provision.py` & Modify; Delete old path)
+##### 8. [`sqlalchemy_bigquery/_core/testing/provision.py`](../../sqlalchemy_bigquery/_core/testing/provision.py) (Move from `sqlalchemy_bigquery/provision.py` & Modify)
 
 * **Type / Scope:** Private SQLAlchemy compliance dataset provisioning hooks.
 * **Proposed Changes:** Relocate into `_core/testing/` and add an internal-only module docstring. Keep provisioning logic unchanged.
 
-##### 10. [`../../sqlalchemy_bigquery/_core/testing/requirements.py`](../../sqlalchemy_bigquery/_core/testing/requirements.py) (Move from `../../sqlalchemy_bigquery/requirements.py` & Modify; Delete old path)
+##### 9. [`sqlalchemy_bigquery/_core/testing/requirements.py`](../../sqlalchemy_bigquery/_core/testing/requirements.py) (Move from `sqlalchemy_bigquery/requirements.py` & Modify)
 
 * **Type / Scope:** Private SQLAlchemy compliance capability matrix.
 * **Proposed Changes:** Relocate into `_core/testing/` and add an internal-only module docstring noting exclusion from runtime use and public docs. Keep requirement properties unchanged.
 
-##### 11. [`../../sqlalchemy_bigquery/__init__.py`](../../sqlalchemy_bigquery/__init__.py) (Modify)
+##### 10. [`sqlalchemy_bigquery/__init__.py`](../../sqlalchemy_bigquery/__init__.py) (Modify)
 
 * **Type / Scope:** Tier 1 public package root.
 * **Proposed Changes:**
   * Update imports to `from ._core.types import (...)` and `from ._core.base import BigQueryDialect, SafeCast, dialect, safe_cast`; keep `from .version import __version__` and the conditional `from .geography import GEOGRAPHY, WKB, WKT` unchanged.
   * Set `__module__ = "sqlalchemy_bigquery"` on dialect-defined public exports only (`BigQueryDialect`, `SafeCast`, `safe_cast`, `STRUCT`). Do **not** alter `__module__` on the 15 upstream `sqlalchemy.types.*` aliases.
-  * Expand the module docstring to state the three-tier public surface briefly (directing users to `sqlalchemy.create_engine("bigquery://...")` and Alembic) with a basic standard `>>>` usage doctest verified by `tests/unit/test_doctests.py`.
+  * Expand the module docstring to state the three-tier public API contract (directing users to `sqlalchemy.create_engine("bigquery://...")` and Alembic) with a `>>>` Tier B execution doctest (using `bigquery://my-project/my_dataset` and unqualified table `my_table`, executed via `DocTestParser` in `tests/unit/test_doctests.py`).
 
-##### 12. [`../../sqlalchemy_bigquery/geography.py`](../../sqlalchemy_bigquery/geography.py) (Modify)
+##### 11. [`sqlalchemy_bigquery/geography.py`](../../sqlalchemy_bigquery/geography.py) (Modify)
 
 * **Type / Scope:** Tier 2 public optional submodule (`[geography]`).
 * **Proposed Changes:**
-  * Add a module docstring stating that this submodule requires `pip install "sqlalchemy-bigquery[geography]"` and exports `GEOGRAPHY`, `WKB`, and `WKT`.
-  * Fix `GEOGRAPHY.__doc__`: replace `column(GEOGRAPHY)` typo with `Column(GEOGRAPHY)`, replace the dead external `geography.html` URL with a Sphinx `:doc:` reference or updated public link (`geography.html` now exists via `docs/geography.rst`), note fixed SRID 4326, and add a standard `>>>` Tier A offline compilation doctest.
-  * Clean up raw URL formatting and `"GeoAlchemy2"` capitalization in `WKB` and `WKT` docstrings.
+  * Add a module docstring stating that this submodule requires `pip install "sqlalchemy-bigquery[geography]"` and exports `GEOGRAPHY`, `WKB`, and `WKT` (single-sourcing the install requirement so it renders across `help()`, Sphinx HTML, and `docfx`).
+  * Update `GEOGRAPHY.__doc__`: replace `column(GEOGRAPHY)` with `Column(GEOGRAPHY)`, keep the HTTPS link `https://googleapis.dev/python/sqlalchemy-bigquery/latest/geography.html` (generated from `docs/geography.rst`), note fixed SRID 4326, and replace the incomplete `class Lake(Base):` snippet (which lacks a primary key) with a `>>>` Tier A offline compilation doctest compiling a SQLAlchemy Core `Table("lakes", MetaData(), Column("name", String), Column("geog", GEOGRAPHY))` `CreateTable` statement against `BigQueryDialect(paramstyle="pyformat")`.
+  * Convert bare `<https://...>` URLs in `WKB.__doc__` and `WKT.__doc__` to named reST hyperlinks and standardize `"Geoalchemy2"` casing to `"GeoAlchemy2"`.
 
-##### 13. [`../../sqlalchemy_bigquery/version.py`](../../sqlalchemy_bigquery/version.py) (Modify — remains at package root)
+##### 12. [`sqlalchemy_bigquery/version.py`](../../sqlalchemy_bigquery/version.py) (Modify — remains at package root)
 
 * **Type / Scope:** Tier 3 release metadata module.
 * **Proposed Changes:** Add a one-line internal-only module docstring directing callers to `sqlalchemy_bigquery.__version__`. Keep `__version__` format and file path untouched for `setup.py` and monorepo `librarian.yaml`.
 
-#### Phase 1 — Packaging and Configuration
-
-##### 14. [`../../setup.py`](../../setup.py) (Modify)
+##### 13. [`setup.py`](../../setup.py) (Modify)
 
 * **Type / Scope:** Python packaging and extras metadata.
 * **Proposed Changes:**
-  * Keep `extras["tests"]` defined (marked with an internal-only comment because `noxfile.py` installs `[tests]`).
-  * Build `extras["all"]` as `sorted(set(itertools.chain.from_iterable(v for k, v in extras.items() if k != "tests")))` so `[all]` includes only Tier 2 user extras (`geography`, `alembic`, `bqstorage`) in deterministic order and drops transitive `pytz`.
-  * Replace the stale `"Keep the no-op bqstorage extra"` comment with an accurate description of the optional BigQuery Storage Read API dependencies.
+  * Keep `extras["tests"]` defined through `1.x` (marked with an internal-only comment noting `noxfile.py` and `1.x` SemVer compatibility).
+  * Build `extras["all"]` as `sorted(set(itertools.chain.from_iterable(v for k, v in extras.items() if k != "tests")))` so `[all]` includes only Tier 2 user extras (`geography`, `alembic`, `bqstorage`) and drops transitive `pytz`.
+  * Replace the `"Keep the no-op bqstorage extra"` comment with a description of the optional BigQuery Storage Read API dependencies.
   * Fix the `package_dir` key typo (`"sqlalchemy-bigquery"` → `"sqlalchemy_bigquery"`) and remove deprecated `tests_require`.
   * Verify `packages` discovery (`setuptools.find_namespace_packages()` filtered by `startswith("sqlalchemy_bigquery")`) includes `sqlalchemy_bigquery`, `sqlalchemy_bigquery._core`, and `sqlalchemy_bigquery._core.testing` alongside `sqlalchemy_bigquery_vendored`.
 
-##### 15. [`../../setup.cfg`](../../setup.cfg) (Modify)
+##### 14. [`setup.cfg`](../../setup.cfg) (Modify)
 
 * **Type / Scope:** SQLAlchemy compliance runner configuration.
 * **Proposed Changes:** Update `[sqla_testing]` `requirement_cls` from `sqlalchemy_bigquery.requirements:Requirements` to `sqlalchemy_bigquery._core.testing.requirements:Requirements`.
 
-##### 16. [`../../.coveragerc`](../../.coveragerc) (Modify)
+##### 15. [`.coveragerc`](../../.coveragerc) (Modify)
 
 * **Type / Scope:** Branch coverage enforcement (`fail_under = 100`).
 * **Proposed Changes:** Update both `[run]` and `[report]` `omit` entries from `sqlalchemy_bigquery/requirements.py` to `sqlalchemy_bigquery/_core/testing/requirements.py`. Keep `*/core/*.py` intact (it does not match `_core/`).
 
-#### Phase 1 — End-User Documentation and Sphinx Configuration
-
-##### 17. [`../../README.rst`](../../README.rst) & [`../README.rst`](../README.rst) (Modify — byte-identical `100644` regular files)
-
-* **Type / Scope:** PyPI landing page and Sphinx/`docfx` mirrored README (strictly pure `docutils` reST with absolute HTTPS URLs and zero Sphinx-only roles or `.. doctest::` directives).
-* **Proposed Changes:**
-  * If Phase 1 merges ahead of Lifecycle Stage `1b`, replace the broken SQLAlchemy 1.x quickstart (`MetaData(bind=engine)`, `autoload=True`, `table().scalar()`, `engine.execute(...)`) with a verified SQLAlchemy 1.4/2.x quickstart (`with engine.connect() as conn:`, `Table(..., MetaData(), autoload_with=engine)`, `select(func.count()).select_from(table)`, `text(...)`) and fix stale URLs (`docs.sqlalchemy.org/en/20/dialects/`, `bigquerystorage.googleapis.com` for Storage API enablement vs. `bigquery.googleapis.com` for BigQuery API, current `cloud.google.com` / `googleapis.dev` links), `SQLAlchemy` capitalization, missing `MetaData()` args, `import datetime`, and tab indentation.
-  * Replace the broken `Column('mycolumn', doc='my column description')` example with `Column('mycolumn', comment='my column description')` (matching `BigQueryDDLCompiler.get_column_specification()`).
-  * Add an **Optional Extras** installation summary covering shell-quoted `pip install "sqlalchemy-bigquery[geography]"`, `"sqlalchemy-bigquery[alembic]"`, `"sqlalchemy-bigquery[bqstorage]"`, and `"sqlalchemy-bigquery[all]"` (replacing unquoted `pip install sqlalchemy-bigquery[bqstorage]`).
-  * Add a brief **Public API vs. Internal Modules** note and absolute HTTPS links into the Sphinx User Guide, Optional Extras pages, and API Reference.
-
-##### 18. [`../index.rst`](../index.rst) (Modify)
-
-* **Type / Scope:** Sphinx root landing page.
-* **Proposed Changes:** Add a top-level H1 heading (`SQLAlchemy Dialect for BigQuery`), short three-tier orientation paragraph (explaining Tier 1 Core Public APIs, Tier 2 Optional Extras, and that anything outside documented public APIs is private), and four caption-grouped `toctree` sections: `User Guide` (`README`, `connection`, `types_and_sql`), `Optional Extras` (`extras`, `geography`, `alembic`, `bqstorage`), `API Reference` (`reference`), and `Release Notes` (`CHANGELOG.md`).
-
-##### 19. [`../connection.rst`](../connection.rst) (Create)
-
-* **Type / Scope:** Tier 1 non-import connection configuration guide (`1.19.x` baseline in Phase 1).
-* **Proposed Changes:** Standard H1 (`=`) / H2 (`-`) / H3 (`^`) guide documenting `bigquery://[project]/[dataset]` URL syntax, all currently shipped `create_engine()` kwargs (`arraysize`, `list_tables_page_size`, `location`, `billing_project_id`, `client_options`, `credentials_path`, `credentials_info`, `credentials_base64`), `connect_args` (`client`, `bqstorage_client`, `prefer_bqstorage_client`), `execution_options(job_config=...)` (noting it applies to `do_execute()` only), URL `QueryJobConfig` query parameters, credential-safety guidance, and threading/multiprocessing (`os.fork()`).
-
-##### 20. [`../types_and_sql.rst`](../types_and_sql.rst) (Create)
-
-* **Type / Scope:** Tier 1 tables, BigQuery types, SQL constructs, and dialect limitations guide.
-* **Proposed Changes:**
-  * Document all `Table(..., bigquery_*)` options (`bigquery_description` / `comment`, `bigquery_friendly_name`, `bigquery_expiration_timestamp`, `bigquery_require_partition_filter`, `bigquery_default_rounding_mode`, `bigquery_time_partitioning` including the `DATE` granularity constraint, `bigquery_range_partitioning`, `bigquery_clustering_fields`) and `Column(..., comment=...)`.
-  * Include a hand-authored **BigQuery ↔ SQLAlchemy Type Mapping** table covering all 17 exported BigQuery type names, explicitly documenting the `BIGNUMERIC` precision/scale rule (`BIGNUMERIC` aliases `sqlalchemy.types.Numeric` and compiles to `NUMERIC` unless `precision > 38` or `scale > 9`), `sqlalchemy.JSON` DDL/query support and reflection `NullType` caveat, and `GEOGRAPHY` (linking to `geography.rst`).
-  * Document `STRUCT`/`RECORD` (both constructor forms, subfield access, bindparam field-name restriction), `safe_cast` / `sqlalchemy.try_cast`, and `func.unnest` (`.alias(...).column` / `.column_valued()` usage and the import-order precondition that `sqlalchemy_bigquery` or a `bigquery://` engine must load before calling `func.unnest`), with standard `>>>` Tier A compilation doctests.
-  * Add a scannable **Dialect Limitations** table (silently dropped PK/FK/Unique constraints in DDL and reflection, no indexes, no multi-statement transactions or `SAVEPOINT`, no autoincrement, no `create_async_engine()`).
-
-##### 21. [`../extras.rst`](../extras.rst) (Create)
-
-* **Type / Scope:** Tier 2 Optional Extras overview hub.
-* **Proposed Changes:** Summary table of `[geography]`, `[alembic]`, `[bqstorage]`, and `[all]` listing shell-quoted install commands, installed dependencies, purpose, and `:doc:` links to `geography`, `alembic`, and `bqstorage`.
-
-##### 22. [`../geography.rst`](../geography.rst) (Create)
-
-* **Type / Scope:** Tier 2 Geography extra user guide (heals the dead `geography.html` docstring link).
-* **Proposed Changes:** Document `pip install "sqlalchemy-bigquery[geography]"`, canonical `from sqlalchemy_bigquery.geography import GEOGRAPHY, WKB, WKT` usage (noting conditional root re-exports are retained for compatibility), `ST_*` spatial functions, fixed SRID 4326, `:ref:`/`:doc:` link to `reference.rst`, and exact behavior when `[geography]` is not installed (`ModuleNotFoundError` for `geoalchemy2` on submodule import, bare `ImportError` on root import, `SAWarning` → `NullType` on reflection).
-
-##### 23. [`../alembic.rst`](../alembic.rst) (Modify)
-
-* **Type / Scope:** Tier 2 Alembic extra user guide.
-* **Proposed Changes:** Standardize heading adornment (`=` H1, `-` H2), add `pip install "sqlalchemy-bigquery[alembic]"`, add minimal `alembic.ini` (`sqlalchemy.url = bigquery://...`) and `env.py` setup, document automatic dialect registration on load (no manual `SqlalchemyBigqueryImpl` import needed), add `new_column_name` to `alter_column(...)`, fix typos (`shemas` → `schemas`, `constrains` → `constraints`) and single-backtick `` `execute` `` → `` ``execute`` ``, and link to BigQuery DDL limitations in `types_and_sql.rst`.
-
-##### 24. [`../bqstorage.rst`](../bqstorage.rst) (Create)
-
-* **Type / Scope:** Tier 2 BigQuery Storage Read API extra user guide.
-* **Proposed Changes:** Document `pip install "sqlalchemy-bigquery[bqstorage]"`, required BigQuery Storage Read API enablement (`bigquerystorage.googleapis.com`) and `bigquery.readsessions.create` IAM permission, exact runtime activation behavior (`prefer_bqstorage_client=True` default, per-connection `UserWarning` REST fallback when absent, disabling via `connect_args={"prefer_bqstorage_client": False}`, supplying custom `connect_args={"bqstorage_client": ...}`, and multi-page destination-table streaming vs. single-page REST cache and custom endpoint fallback).
-
-##### 25. [`../reference.rst`](../reference.rst) (Modify)
-
-* **Type / Scope:** Tier 1 and Tier 2 curated Python API reference.
-* **Proposed Changes:**
-  * Standardize heading adornment (`=` H1, `-` H2, `^` H3) and add an opening public-API stability note stating that symbols documented here are public, optional submodules are marked with their extra, and everything else (including `sqlalchemy_bigquery._core`, `version.py`, and `sqlalchemy_bigquery_vendored`) is private.
-  * **Core Public API (`sqlalchemy_bigquery`):** `.. autoclass:: sqlalchemy_bigquery.BigQueryDialect` with `:no-members:`, `.. autofunction:: sqlalchemy_bigquery.safe_cast`, `.. autoclass:: sqlalchemy_bigquery.SafeCast` with `:no-members:`, `.. autoclass:: sqlalchemy_bigquery.STRUCT` with `:no-members:` (noting `RECORD` alias), `sqlalchemy_bigquery.__version__`, cross-reference to the BigQuery SQL type-mapping table in `types_and_sql.rst` (instead of autodoc'ing the 15 `sqlalchemy.types.*` aliases), and a brief footnote that legacy `dialect` is retained as a SQLAlchemy entry-point alias.
-  * **Optional Extra: Geography (`sqlalchemy_bigquery.geography`):** Badged as requiring `sqlalchemy-bigquery[geography]`, with `.. automodule:: sqlalchemy_bigquery.geography` placed *before* member directives (`GEOGRAPHY` with `:exclude-members: bind_expression, ElementType, bind_processor`, plus `WKB` and `WKT`) to avoid Sphinx `-W` duplicate-object errors and keep `docfx` module attachment valid.
-
-##### 26. [`../conf.py`](../conf.py) (Modify)
-
-* **Type / Scope:** Sphinx build configuration.
-* **Proposed Changes:**
-  * Populate `__version__` / `release` / `version` dynamically from `sqlalchemy_bigquery.__version__` instead of `""`.
-  * Update `html_theme_options["github_repo"]` from `"python-bigquery-sqlalchemy"` to `"google-cloud-python"`.
-  * Update reachability-guarded `intersphinx_mapping` to fix Python's inventory URL (`https://docs.python.org/3/`) and add `sqlalchemy` (`https://docs.sqlalchemy.org/en/20/`) and `google-cloud-bigquery` (`https://cloud.google.com/python/docs/reference/bigquery/latest/`) behind the same timeout guard so offline builds do not fail `-W`.
-  * Audit `suppress_warnings = ["ref.python"]` under `nox -s docs` (`-W`); remove it if zero warnings occur or retain it with a brief accurate justification if upstream monorepo targets still collide.
-
-##### 27. [`../_templates/layout.html`](../_templates/layout.html) (Modify)
-
-* **Type / Scope:** Sphinx HTML layout template.
-* **Proposed Changes:** Remove the obsolete 2020 Python 2 EOL `<div class="admonition" id="python2-eol">` banner block.
-
-#### Phase 1 — Test Suite Updates and New Verification Tests
-
-##### 28. [`../../tests/unit/test_doctests.py`](../../tests/unit/test_doctests.py) (Create)
-
-* **Type / Scope:** Automated unit-test doctest runner (executes automatically in `nox -s unit`, `prerelease_deps`, and `core_deps_from_source` across Python 3.11–3.15 / SQLAlchemy 1.4.41–2.x without editing `noxfile.py`).
-* **Proposed Changes:**
-  * **Tier A (Offline SQL/DDL compilation doctests):** Run `doctest.testmod` on public dialect docstrings (`sqlalchemy_bigquery._core.base.safe_cast`, `sqlalchemy_bigquery._core.struct.STRUCT`, and `sqlalchemy_bigquery.geography` guarded by `pytest.importorskip("geoalchemy2")`) and `doctest.testfile` on `docs/types_and_sql.rst` compilation blocks using `BigQueryDialect()` (zero mocks), asserting `result.attempted > 0 and result.failed == 0`.
-  * **Tier B (Basic execution doctests):** Run `doctest.testmod(sqlalchemy_bigquery)` and `doctest.testfile` on `README.rst` quickstart snippets inside an invisible `fauxdbi` fixture context patching `google.cloud.bigquery.dbapi.connection.Connection`, `sqlalchemy_bigquery._core.helpers.create_bigquery_client`, and `google.auth.default`, seeding SQLite's `comments` table and any demo table referenced by the quickstart, and asserting `result.attempted > 0 and result.failed == 0`.
-
-##### 29. [`../../tests/unit/test_public_api.py`](../../tests/unit/test_public_api.py) (Create)
-
-* **Type / Scope:** Public API boundary and documentation parity contract tests.
-* **Proposed Changes:**
-  * Assert `README.rst` and `docs/README.rst` are both regular non-symlink files and byte-identical.
-  * Assert every dialect-defined export in `sqlalchemy_bigquery.__all__` (`BigQueryDialect`, `SafeCast`, `safe_cast`, `STRUCT`, `RECORD`) reports `__module__ == "sqlalchemy_bigquery"` (zero `_core` leakage), and assert upstream `sqlalchemy.types.*` aliases (`INT64`, `STRING`, `BIGNUMERIC`, etc.) retain their original `sqlalchemy.*` `__module__`.
-  * Assert `sqlalchemy_bigquery._core.testing` is not imported in `sys.modules` by a fresh `import sqlalchemy_bigquery` subprocess check (or equivalent import isolation test).
-  * Assert `setup.py` `extras["all"]` (via `importlib.metadata.requires("sqlalchemy-bigquery")` or AST/packaging metadata inspection) excludes `pytz` and includes the public optional extras (`GeoAlchemy2`, `alembic`, `google-cloud-bigquery-storage`).
-
-##### 30. [`../../tests/unit/conftest.py`](../../tests/unit/conftest.py) & [`../../tests/unit/fauxdbi.py`](../../tests/unit/fauxdbi.py) (Modify)
+##### 16. [`tests/unit/conftest.py`](../../tests/unit/conftest.py) & [`tests/unit/fauxdbi.py`](../../tests/unit/fauxdbi.py) (Modify)
 
 * **Type / Scope:** Shared unit test fixtures and fake DB-API.
-* **Proposed Changes:** Update imports and mock patch paths from `sqlalchemy_bigquery.base` and `sqlalchemy_bigquery._helpers` to `sqlalchemy_bigquery._core.base` and `sqlalchemy_bigquery._core.helpers`.
+* **Proposed Changes:** Update imports and `mock.patch` targets from `sqlalchemy_bigquery.base` and `sqlalchemy_bigquery._helpers` to `sqlalchemy_bigquery._core.base` and `sqlalchemy_bigquery._core.helpers`.
 
-##### 31. Existing Unit Test Import Updates (Modify)
+##### 17. Existing Unit Test Import Updates (Modify)
 
 * **Type / Scope:** Unit test suites importing relocated private modules.
 * **Proposed Changes:** Update internal module imports and `mock.patch` targets to `sqlalchemy_bigquery._core.*` in:
-  * [`../../tests/unit/test_alembic.py`](../../tests/unit/test_alembic.py) (`visit_column_name`, `visit_column_type` from `sqlalchemy_bigquery._core.alembic`)
-  * [`../../tests/unit/test_compiler.py`](../../tests/unit/test_compiler.py) (`BigQueryTypeCompiler` from `sqlalchemy_bigquery._core.base`)
-  * [`../../tests/unit/test_dialect_types.py`](../../tests/unit/test_dialect_types.py) (`importlib.import_module("sqlalchemy_bigquery._core.types")`)
-  * [`../../tests/unit/test_engine.py`](../../tests/unit/test_engine.py) (`sqlalchemy_bigquery._core.base`, `sqlalchemy_bigquery._core.helpers`, `sqlalchemy_bigquery.BigQueryDialect`)
-  * [`../../tests/unit/test_helpers.py`](../../tests/unit/test_helpers.py) (`sqlalchemy_bigquery._core.helpers`)
-  * [`../../tests/unit/test_like_reescape.py`](../../tests/unit/test_like_reescape.py) (`sqlalchemy_bigquery._core.base`)
-  * [`../../tests/unit/test_parse_url.py`](../../tests/unit/test_parse_url.py) (`sqlalchemy_bigquery._core.parse_url`)
-  * [`../../tests/unit/test_provision.py`](../../tests/unit/test_provision.py) (`sqlalchemy_bigquery._core.testing.provision`)
-  * [`../../tests/unit/test_sqlalchemy_bigquery.py`](../../tests/unit/test_sqlalchemy_bigquery.py) (`sqlalchemy_bigquery._core.base`, `sqlalchemy_bigquery._core.helpers`, updating `test_follow_dialect_attribute_convention` to verify `sqlalchemy_bigquery.dialect` and `sqlalchemy_bigquery._core.base.dialect`)
-  * [`../../tests/unit/test__types.py`](../../tests/unit/test__types.py) (`sqlalchemy_bigquery._core.types`)
-  * [`../../tests/unit/test_universe_domain.py`](../../tests/unit/test_universe_domain.py) (`sqlalchemy_bigquery._core.base`, `sqlalchemy_bigquery._core.helpers`)
+  * [`tests/unit/test_alembic.py`](../../tests/unit/test_alembic.py) (`visit_column_name`, `visit_column_type` from `sqlalchemy_bigquery._core.base`)
+  * [`tests/unit/test_compiler.py`](../../tests/unit/test_compiler.py) (`BigQueryTypeCompiler` from `sqlalchemy_bigquery._core.base`)
+  * [`tests/unit/test_dialect_types.py`](../../tests/unit/test_dialect_types.py) (`importlib.import_module("sqlalchemy_bigquery._core.types")`)
+  * [`tests/unit/test_engine.py`](../../tests/unit/test_engine.py) (`sqlalchemy_bigquery._core.base`, `sqlalchemy_bigquery._core.helpers`, `sqlalchemy_bigquery.BigQueryDialect`)
+  * [`tests/unit/test_helpers.py`](../../tests/unit/test_helpers.py) (`sqlalchemy_bigquery._core.helpers`)
+  * [`tests/unit/test_like_reescape.py`](../../tests/unit/test_like_reescape.py) (`sqlalchemy_bigquery._core.base`)
+  * [`tests/unit/test_parse_url.py`](../../tests/unit/test_parse_url.py) (`sqlalchemy_bigquery._core.parse_url`)
+  * [`tests/unit/test_provision.py`](../../tests/unit/test_provision.py) (`sqlalchemy_bigquery._core.testing.provision`)
+  * [`tests/unit/test_sqlalchemy_bigquery.py`](../../tests/unit/test_sqlalchemy_bigquery.py) (`sqlalchemy_bigquery._core.base`, `sqlalchemy_bigquery._core.helpers`, updating `test_follow_dialect_attribute_convention` to verify `sqlalchemy_bigquery.dialect` and `sqlalchemy_bigquery._core.base.dialect`)
+  * [`tests/unit/test__types.py`](../../tests/unit/test__types.py) (`sqlalchemy_bigquery._core.types`)
+  * [`tests/unit/test_universe_domain.py`](../../tests/unit/test_universe_domain.py) (`sqlalchemy_bigquery._core.base`, `sqlalchemy_bigquery._core.helpers`)
 
-##### 32. System and Compliance Test Updates (Modify)
+##### 18. System and Compliance Test Updates (Modify)
 
 * **Type / Scope:** System and SQLAlchemy dialect compliance suites.
 * **Proposed Changes:**
-  * [`../../tests/system/test_alembic.py`](../../tests/system/test_alembic.py): remove the dead `from sqlalchemy_bigquery.base import SqlalchemyBigqueryImpl` import and no-op `op.implementation_for(SqlalchemyBigqueryImpl)` call so the test verifies automatic Alembic registration without private imports.
-  * [`../../tests/system/test_helpers.py`](../../tests/system/test_helpers.py): update import to `sqlalchemy_bigquery._core.helpers`.
-  * [`../../tests/sqlalchemy_dialect_compliance/conftest.py`](../../tests/sqlalchemy_dialect_compliance/conftest.py): update imports and references from `sqlalchemy_bigquery.base` and `sqlalchemy_bigquery.provision` to `sqlalchemy_bigquery._core.base` and `sqlalchemy_bigquery._core.testing.provision`.
+  * [`tests/system/test_alembic.py`](../../tests/system/test_alembic.py): remove the redundant `from sqlalchemy_bigquery.base import SqlalchemyBigqueryImpl` import and no-op `op.implementation_for(SqlalchemyBigqueryImpl)` call so the test exercises automatic Alembic registration without private imports.
+  * [`tests/system/test_helpers.py`](../../tests/system/test_helpers.py): update import to `sqlalchemy_bigquery._core.helpers`.
+  * [`tests/sqlalchemy_dialect_compliance/conftest.py`](../../tests/sqlalchemy_dialect_compliance/conftest.py): update imports and references from `sqlalchemy_bigquery.base` and `sqlalchemy_bigquery.provision` to `sqlalchemy_bigquery._core.base` and `sqlalchemy_bigquery._core.testing.provision`.
 
-#### Phase 1 — Companion Design Documents and Release Notes
+##### 19. Companion Design Reconciliation: [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md), [`configurable-oauth-scopes.md`](./configurable-oauth-scopes.md), & [`docs/designs/README.md`](./README.md) (Modify)
 
-##### 33. [`./engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md), [`./configurable-oauth-scopes.md`](./configurable-oauth-scopes.md), & [`./README.md`](./README.md) (Modify)
-
-* **Type / Scope:** Contributor design documentation alignment.
+* **Type / Scope:** Contributor design documentation alignment (reconciling private module moves and doc ownership in `1.x`).
 * **Proposed Changes:**
-  * Update tracked file paths in `engine-and-connection-lifecycle.md` and `configurable-oauth-scopes.md` from `sqlalchemy_bigquery/{base,parse_url,_helpers,_struct,_types,provision,requirements}.py` to `sqlalchemy_bigquery/_core/{base,parse_url,helpers,struct,types,testing/provision,testing/requirements}.py` (and `alembic.py` for `SqlalchemyBigqueryImpl`).
-  * Align `configurable-oauth-scopes.md` with `engine-and-connection-lifecycle.md` §6 / Stage 2 Item 23 so retired `1.x` warning classes in `sqlalchemy_bigquery.exceptions` remain inert through `2.x` and are removed in `3.0.0`.
-  * Register this design document in `docs/designs/README.md` alongside `engine-and-connection-lifecycle.md` and `configurable-oauth-scopes.md`, clarifying ownership boundaries across all three designs.
+  * In [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md):
+    * Update all tracked file paths from `sqlalchemy_bigquery/{base,parse_url,_helpers,_struct,_types,provision,requirements}.py` to `sqlalchemy_bigquery/_core/{base,parse_url,helpers,struct,types,testing/provision,testing/requirements}.py`.
+    * Update Items 14–15 (and Stage 2 deletion notes) to drop the `1.x` external backward-compatibility retention rationale for `_helpers.create_bigquery_client()` and `_helpers.SCOPES` (noting `_core/helpers.py` is private Tier 3; Stage `1c` retains internal helpers only if needed by `BigQueryDialect.connect()` or unit tests).
+    * Update Stage `1b` Item 9 so it does not duplicate `README.rst` parity already enforced in `tests/unit/test_public_api.py` (or cross-reference the single parity check).
+    * Update Stage `1c` Item 16 so Stage `1c` updates `docs/connection.rst` as the canonical connection guide (plus a brief `README.rst` quickstart/link update) instead of duplicating a full connection manual into `README.rst`.
+    * Update stale deferred-policy notes in `Non-Goals`, `Alternatives #16`, `Future Improvements`, and `Explicitly Untouched Files` to cross-reference `public-api-extras-and-private-internals.md`.
+  * In [`configurable-oauth-scopes.md`](./configurable-oauth-scopes.md):
+    * Update tracked file paths to `sqlalchemy_bigquery/_core/{base,parse_url,helpers,testing/provision,testing/requirements}.py` and drop stale `1.x` external-caller compatibility claims for `_helpers.create_bigquery_client()`. (Note: `2.x` inert retention / `3.0.0` removal for retired warning classes is already present in `HEAD`; full Stage `1a`–`1d` reconciliation remains owned by `engine-and-connection-lifecycle.md`.)
+  * In [`docs/designs/README.md`](./README.md):
+    * Update the existing table row for `public-api-extras-and-private-internals.md` to reflect Phase 1a/1b and single-source `docs/connection.rst` ownership.
 
-##### 34. Release Notes Guidance (applied in release PR / [`../../CHANGELOG.md`](../../CHANGELOG.md))
+##### 20. Release Notes Guidance (Included in Phase 1a PR description for release-PR generation; do not hand-edit generated `CHANGELOG.md` / `docs/CHANGELOG.md`)
 
 * **Type / Scope:** End-user upgrade communication.
-* **Proposed Changes:** Include a concise migration table mapping removed undocumented internal module paths (`sqlalchemy_bigquery.base`, `sqlalchemy_bigquery.parse_url`, `sqlalchemy_bigquery._helpers`, `sqlalchemy_bigquery.provision`, `sqlalchemy_bigquery.requirements`) to public entry points (`sqlalchemy_bigquery.BigQueryDialect`, `sqlalchemy_bigquery.__version__`, `sqlalchemy.create_engine()`), and note that `sqlalchemy-bigquery[all]` no longer installs test-only `pytz`.
+* **Proposed Changes:** Provide a migration table in the PR release-notes block mapping removed private module paths (`sqlalchemy_bigquery.base`, `sqlalchemy_bigquery.base.SqlalchemyBigqueryImpl`, `sqlalchemy_bigquery.parse_url`, `sqlalchemy_bigquery._helpers`, `sqlalchemy_bigquery._struct`, `sqlalchemy_bigquery._types`, `sqlalchemy_bigquery.provision`, `sqlalchemy_bigquery.requirements`) to public replacements (`sqlalchemy_bigquery.BigQueryDialect`, remove explicit `SqlalchemyBigqueryImpl` import as registration is automatic, `sqlalchemy.create_engine()`, `sqlalchemy_bigquery.STRUCT`, `sqlalchemy_bigquery.<TYPE>`, `sqlalchemy_bigquery.__version__`), noting the cross-version `1.19.0` unpickling caveat for `STRUCT`/`_CredentialsHidingURL` and that `sqlalchemy-bigquery[all]` no longer installs `pytz`.
 
-#### Phase 2 — Post-Lifecycle Stage `1c` Follow-Up PR
+#### Phase 1b (PR 2) — End-User Docs, Sphinx Configuration, & Verification Tests
 
-##### 35. [`../connection.rst`](../connection.rst) (Modify)
+##### 21. [`README.rst`](../../README.rst) & [`docs/README.rst`](../README.rst) (Modify — byte-identical `100644` regular files)
 
-* **Type / Scope:** Tier 1 connection guide alignment with Stage `1c`.
-* **Proposed Changes:** Update `connection.rst` (complementing Stage `1c`'s `README.rst` rewrite) to center on the curated 46 keyword-only (49 total) flat `connect_args` parameters (including lazy service-account `credentials_path` and `credentials_info`), 1:1 scalar URL parameters (`?billing_project_id=`, `?default_job_creation_mode=`, `?prefer_bqstorage_client=`, 5 `?client_options_<field>=`, and 31 `?default_query_job_config_<field>=`), bare `"bigquery://"` + `connect_args={"client": ...}` with live-client reflection, cross-project billing recipes, pre-scoped `connect_args={"credentials": shared_creds}` pooling guidance, `client_options_api_key` masking, and `1.x` deprecation notices for the 6 legacy `BigQueryDialect.__init__` kwargs and 11 unprefixed URL keys.
-
-##### 36. [`../reference.rst`](../reference.rst) (Modify)
-
-* **Type / Scope:** Tier 1 API reference alignment with Stage `1c`/`1d`.
-* **Proposed Changes:** Verify and refine the `sqlalchemy_bigquery.exceptions` section introduced in Stage `1c`/`1d` under Tier 1 Core Public API, documenting `category=` filtering and the `2.x` inert retention / `3.0.0` removal contract.
-
-##### 37. [`../../tests/unit/test_doctests.py`](../../tests/unit/test_doctests.py), [`../../sqlalchemy_bigquery/_core/base.py`](../../sqlalchemy_bigquery/_core/base.py), [`../../sqlalchemy_bigquery/_core/struct.py`](../../sqlalchemy_bigquery/_core/struct.py), [`../../sqlalchemy_bigquery/geography.py`](../../sqlalchemy_bigquery/geography.py), & [`../types_and_sql.rst`](../types_and_sql.rst) (Modify)
-
-* **Type / Scope:** Post-Stage `1c` doctest upgrade.
+* **Type / Scope:** Concise PyPI landing page and `docfx` mirrored README (pure `docutils` reST with canonical `https://googleapis.dev/python/sqlalchemy-bigquery/latest/` links and zero Sphinx-only roles or `.. doctest::` directives).
 * **Proposed Changes:**
-  * Upgrade Tier A offline compilation doctests to construct engines directly via zero-I/O `create_engine("bigquery://...")` instead of `BigQueryDialect()`.
-  * Update Tier B in `tests/unit/test_doctests.py` to remove the obsolete `sqlalchemy_bigquery._core.helpers.create_bigquery_client` patch and rely on Stage `1c`'s updated 49-parameter `fauxdbi.Connection`.
+  * Trim duplicated connection and DDL subsections so `docs/connection.rst` and `docs/types_and_sql.rst` are the single canonical references, keeping `README.rst` focused on installation, quickstart, optional extras, and links to Sphinx guides.
+  * Replace the SQLAlchemy 2.x-incompatible quickstart with a single `.. code-block:: pycon` doctest block using a default-dataset URL and unqualified table name so `faux_conn` executes it cleanly on SQLAlchemy `1.4.41` and `2.x`:
+    ```rst
+    .. code-block:: pycon
+
+        >>> from sqlalchemy import MetaData, Table, create_engine, func, select
+        >>> engine = create_engine("bigquery://my-project/my_dataset")
+        >>> table = Table("my_table", MetaData(), autoload_with=engine)
+        >>> with engine.connect() as conn:
+        ...     count = conn.execute(select(func.count()).select_from(table)).scalar()
+        >>> count
+        3
+    ```
+    Keep all other `README.rst` code examples in non-executed `.. code-block:: python` blocks (never putting `>>>` inside `.. code-block:: python`, which fails Pygments checks in `lint_setup_py`).
+  * Fix stale URLs (`docs.sqlalchemy.org/en/20/dialects/`, `bigquerystorage.googleapis.com` for Storage API enablement vs. `bigquery.googleapis.com` for BigQuery API, current `cloud.google.com` / `googleapis.dev` links), `SQLAlchemy` capitalization, tab indentation, and `Column(..., doc=...)` → `Column(..., comment=...)`.
+  * Add a shell-quoted **Optional Extras** install summary covering `"sqlalchemy-bigquery[geography]"`, `"sqlalchemy-bigquery[alembic]"`, `"sqlalchemy-bigquery[bqstorage]"`, and `"sqlalchemy-bigquery[all]"`.
+  * Add a **Public API vs. Internal Modules** note (phrased generically without naming literal `_core` paths) and links to `https://googleapis.dev/python/sqlalchemy-bigquery/latest/{connection,types_and_sql,geography,alembic,bqstorage,reference}.html`.
+
+##### 22. [`docs/index.rst`](../index.rst) (Modify)
+
+* **Type / Scope:** Sphinx root landing page.
+* **Proposed Changes:** Add an H1 heading (`SQLAlchemy Dialect for BigQuery`), a three-tier orientation paragraph, and four caption-grouped `toctree` blocks:
+  * `User Guide`: `Quickstart <README>` (explicit title avoids repeating the root H1 in the sidebar), `connection`, `types_and_sql`
+  * `Optional Extras`: `geography`, `alembic`, `bqstorage`
+  * `API Reference`: `reference`
+  * `Release Notes`: `CHANGELOG.md`
+
+##### 23. [`docs/connection.rst`](../connection.rst) (Create)
+
+* **Type / Scope:** Single canonical Tier 1 connection configuration guide (`1.19.x` baseline in Phase 1b).
+* **Proposed Changes:** Create an H1 (`=`) / H2 (`-`) / H3 (`^`) guide covering:
+  * `bigquery://[project]/[dataset]` and three-slash `bigquery:///?...` URL syntax.
+  * All 6 non-`QueryJobConfig` URL query parameters in `1.19.x` (`location`, `credentials_path`, `credentials_base64`, `arraysize`, `list_tables_page_size`, `user_supplied_client`) plus URL `QueryJobConfig` query parameters.
+  * All `1.19.x` `create_engine()` dialect kwargs (`arraysize`, `list_tables_page_size`, `location`, `billing_project_id`, `client_options`, `credentials_path`, `credentials_info`, `credentials_base64`).
+  * `connect_args` (`client`, `bqstorage_client`, `prefer_bqstorage_client`), explicitly documenting that `1.19.x` requires `?user_supplied_client=true` with `connect_args={"client": my_client}` to avoid eager ADC authentication (and raises `ValueError` if `client` is omitted or `None`).
+  * `1.19.x` URL-vs-kwarg precedence rules (URL overrides `arraysize`, `list_tables_page_size`, and `location`; kwargs override URL for `credentials_*`) and `_CredentialsHidingURL` masking of `credentials_base64`.
+  * `execution_options(job_config=...)` (noting it applies to `do_execute()` only, not `do_executemany()` or `do_execute_no_params()`).
+  * Credential-safety guidance (preferring ADC over `credentials_base64`) and threading / `os.fork()` behavior.
+
+##### 24. [`docs/types_and_sql.rst`](../types_and_sql.rst) (Create)
+
+* **Type / Scope:** Single canonical Tier 1 tables, BigQuery types, SQL constructs, and dialect limitations guide.
+* **Proposed Changes:**
+  * Document all `Table(..., bigquery_*)` options (`bigquery_description` / `comment`, `bigquery_friendly_name`, `bigquery_expiration_timestamp`, `bigquery_require_partition_filter`, `bigquery_default_rounding_mode`, `bigquery_time_partitioning` including the `DATE` `MONTH`/`YEAR`-only granularity constraint, `bigquery_range_partitioning`, `bigquery_clustering_fields`) and `Column(..., comment=...)`.
+  * Add a hand-authored **BigQuery ↔ SQLAlchemy Type Mapping** table covering all 17 exported BigQuery type names (15 upstream `sqlalchemy.types.*` aliases plus `STRUCT` and `RECORD`), documenting the `BIGNUMERIC` rule (`precision > 38` or `scale > 9`), `sqlalchemy.JSON` DDL/query support and `NullType` reflection caveat, and `GEOGRAPHY` (linking to `geography.rst`).
+  * Document `STRUCT`/`RECORD` constructors, subfield access, and `[A-Za-z0-9_]+` bindparam field restriction; `safe_cast` and `sqlalchemy.try_cast` (`SQLAlchemy 2.0.14+`, in a non-doctest `.. code-block:: python` block so `unit-3.11` passes); and `func.unnest` (`.alias(...).column` / `.column_valued()` and dialect-load precondition). Include `.. code-block:: pycon` Tier A offline compilation doctests using `BigQueryDialect(paramstyle="pyformat")` (pinning `func.unnest` to a single-table query and keeping `GEOGRAPHY` out of `>>>` blocks here).
+  * Add a **Dialect Limitations** table (dropped PK/FK/Unique constraints, no indexes, no multi-statement transactions or `SAVEPOINT`, no autoincrement, no `create_async_engine()`).
+
+##### 25. [`docs/geography.rst`](../geography.rst) (Create), [`docs/alembic.rst`](../alembic.rst) (Modify), & [`docs/bqstorage.rst`](../bqstorage.rst) (Create)
+
+* **Type / Scope:** Tier 2 Optional Extra user guides.
+* **Proposed Changes:**
+  * [`docs/geography.rst`](../geography.rst) (Create — resolves the 404 `geography.html` link): document `pip install "sqlalchemy-bigquery[geography]"`, canonical `from sqlalchemy_bigquery.geography import GEOGRAPHY, WKB, WKT` usage (noting conditional root re-exports remain for compatibility), `ST_*` spatial functions, fixed SRID 4326, GCP API note (no APIs beyond BigQuery), link to `reference.rst`, and missing-extra behavior (`ModuleNotFoundError` for `geoalchemy2` on submodule import, `ImportError` on root import, `SAWarning` → `NullType` on reflection).
+  * [`docs/alembic.rst`](../alembic.rst) (Modify): standardize heading adornment (`=` H1, `-` H2), add `pip install "sqlalchemy-bigquery[alembic]"`, add minimal `alembic.ini` (`sqlalchemy.url = bigquery://...`) and `env.py` setup, document automatic dialect registration on load, add `new_column_name` to `alter_column(...)`, note GCP API requirements (none beyond BigQuery) and missing-extra behavior (silent skip of Alembic dialect registration), fix typos (`shemas` → `schemas`, `constrains` → `constraints`) and `` `execute` `` → `` ``execute`` ``, and link to DDL limitations in `types_and_sql.rst`.
+  * [`docs/bqstorage.rst`](../bqstorage.rst) (Create): document `pip install "sqlalchemy-bigquery[bqstorage]"`, BigQuery Storage Read API enablement (`bigquerystorage.googleapis.com`) and `bigquery.readsessions.create` IAM permission, `prefer_bqstorage_client=True` default, per-connection `UserWarning` REST fallback when absent, disabling via `connect_args={"prefer_bqstorage_client": False}`, custom `connect_args={"bqstorage_client": ...}`, and multi-page destination-table streaming vs. single-page REST cache and custom endpoint fallback.
+
+##### 26. [`docs/reference.rst`](../reference.rst) (Modify)
+
+* **Type / Scope:** Manually maintained Tier 1 and Tier 2 Python API reference.
+* **Proposed Changes:**
+  * Standardize heading adornment (`=` H1, `-` H2, `^` H3) and add an opening stability note stating that symbols documented on this page (`sqlalchemy_bigquery.__all__` and documented public submodules) form the public Python API and all underscore-prefixed internal modules, `version.py`, unlisted modules, and vendored packages are private (never printing the literal string `sqlalchemy_bigquery._core`).
+  * Use the following explicit reST directive structure (backed by `docs/conf.py`'s `autoclass_content = "class"` and opt-in members):
+    ```rst
+    Core Public API
+    ---------------
+
+    .. automodule:: sqlalchemy_bigquery
+
+    .. autodata:: sqlalchemy_bigquery.__version__
+
+    .. autoclass:: sqlalchemy_bigquery.BigQueryDialect()
+
+    .. autofunction:: sqlalchemy_bigquery.safe_cast
+
+    .. autoclass:: sqlalchemy_bigquery.SafeCast
+
+    .. autoclass:: sqlalchemy_bigquery.STRUCT
+    ```
+    Include a note that `RECORD` aliases `STRUCT`, a `:doc:` cross-reference to the BigQuery SQL type-mapping table in `types_and_sql.rst` (instead of generating autodoc entries for the 15 upstream `sqlalchemy.types.*` aliases), and a footnote that legacy `dialect` is retained as a SQLAlchemy entry-point alias.
+  * Under **Optional Extra: Geography (`sqlalchemy_bigquery.geography`)**, place `.. automodule:: sqlalchemy_bigquery.geography` (rendering the module docstring's `pip install "sqlalchemy-bigquery[geography]"` notice across both Sphinx HTML and `docfx`) followed by explicit `.. autoclass::` directives:
+    ```rst
+    .. automodule:: sqlalchemy_bigquery.geography
+
+    .. autoclass:: sqlalchemy_bigquery.geography.GEOGRAPHY
+
+    .. autoclass:: sqlalchemy_bigquery.geography.WKB
+       :members: wkt
+
+    .. autoclass:: sqlalchemy_bigquery.geography.WKT
+       :members: wkb
+    ```
+
+##### 27. [`docs/conf.py`](../conf.py) (Modify) & [`docs/_templates/layout.html`](../_templates/layout.html) (Delete)
+
+* **Type / Scope:** Sphinx build configuration and obsolete template removal.
+* **Proposed Changes:**
+  * Delete [`docs/_templates/layout.html`](../_templates/layout.html) outright (sole file in `docs/_templates/`) and remove `templates_path = ["_templates"]` in `docs/conf.py`.
+  * Import `__version__` from `sqlalchemy_bigquery.version` (zero dialect-import side effects) to populate `release` and `version` instead of `""`.
+  * Set `autoclass_content = "class"`, remove `"members": True` from `autodoc_default_options`, and remove `"sphinx.ext.viewcode"` from `extensions`.
+  * Update `html_theme_options["github_repo"]` from `"python-bigquery-sqlalchemy"` to `"google-cloud-python"`.
+  * Replace the single `try`/`except` block around `intersphinx_mapping["python"]` with an independent per-inventory probe loop over `("python", "https://docs.python.org/3/")`, `("sqlalchemy", "https://docs.sqlalchemy.org/en/20/")`, and `("google-cloud-bigquery", "https://googleapis.dev/python/bigquery/latest/")` probing `<url>objects.inv` with `timeout=2`, so one unreachable host never drops the others and offline builds pass `-W`.
+  * Audit `suppress_warnings = ["ref.python"]` under `nox -s docs` (`-W`); remove it if zero warnings occur or retain it with a justification comment if external monorepo targets collide.
+
+##### 28. [`tests/unit/test_doctests.py`](../../tests/unit/test_doctests.py) (Create)
+
+* **Type / Scope:** Unit-test runner executing standard Python `doctest` across Python 3.11–3.15 (`nox -s unit`, `prerelease_deps`, `core_deps_from_source`) without editing `noxfile.py`.
+* **Proposed Changes:**
+  * Resolve repo paths via `REPO_ROOT = Path(__file__).resolve().parents[2]` and pass `optionflags=doctest.NORMALIZE_WHITESPACE` on all runners.
+  * **Tier A (Offline SQL/DDL compilation doctests — zero mocks):**
+    * Run `doctest.DocTestFinder().find(obj, module=False)` + `doctest.DocTestRunner(optionflags=doctest.NORMALIZE_WHITESPACE)` directly on `[sqlalchemy_bigquery.safe_cast, sqlalchemy_bigquery.STRUCT]`, asserting `result.attempted > 0 and result.failed == 0`.
+    * Run `doctest.testmod(sqlalchemy_bigquery.geography, optionflags=doctest.NORMALIZE_WHITESPACE)` guarded by `pytest.importorskip("geoalchemy2")`, asserting `result.attempted > 0 and result.failed == 0`.
+    * Run `doctest.testfile(str(path), module_relative=False, optionflags=doctest.NORMALIZE_WHITESPACE)` on `REPO_ROOT / "docs" / "types_and_sql.rst"` (calling `pytest.skip` if `path` does not exist in an sdist), asserting `result.attempted > 0 and result.failed == 0`.
+  * **Tier B (Execution doctests — reusing `conftest.py`'s `faux_conn` fixture):**
+    * Accept the existing `faux_conn` fixture (avoiding duplicate DB-API `mock.patch` setup), seed the quickstart demo table via `faux_conn.ex("CREATE TABLE my_table (id INTEGER)")` and `faux_conn.ex("INSERT INTO my_table VALUES (1), (2), (3)")`.
+    * Execute `sqlalchemy_bigquery.__doc__` via `doctest.DocTestParser().get_doctest(sqlalchemy_bigquery.__doc__, globs={}, name="sqlalchemy_bigquery", filename=sqlalchemy_bigquery.__file__, lineno=0)` + `doctest.DocTestRunner(optionflags=doctest.NORMALIZE_WHITESPACE)` (not `doctest.testmod(sqlalchemy_bigquery)`), asserting `result.attempted > 0 and result.failed == 0`.
+    * Execute `doctest.testfile(str(REPO_ROOT / "README.rst"), module_relative=False, optionflags=doctest.NORMALIZE_WHITESPACE)`, asserting `result.attempted > 0 and result.failed == 0`.
+
+##### 29. [`tests/unit/test_public_api.py`](../../tests/unit/test_public_api.py) (Create)
+
+* **Type / Scope:** Public API boundary, packaging extras, and `README.rst` parity contract tests.
+* **Proposed Changes:**
+  * Assert partitioned `__module__` invariants across every name in `sqlalchemy_bigquery.__all__`:
+    * Core dialect-defined exports (`BigQueryDialect`, `SafeCast`, `safe_cast`, `STRUCT`, `RECORD`) and `sqlalchemy_bigquery.dialect` report `__module__ == "sqlalchemy_bigquery"`.
+    * Optional geography exports (`GEOGRAPHY`, `WKB`, `WKT`, when present in `__all__`) report `__module__ == "sqlalchemy_bigquery.geography"`.
+    * The 15 upstream SQLAlchemy type aliases (`ARRAY`, `BIGNUMERIC`, `BOOL`, `BOOLEAN`, `BYTES`, `DATE`, `DATETIME`, `FLOAT`, `FLOAT64`, `INT64`, `INTEGER`, `NUMERIC`, `STRING`, `TIME`, `TIMESTAMP`) retain `__module__ == "sqlalchemy.sql.sqltypes"`.
+    * `__version__` is a `str`, and no symbol in `__all__` has `"_core"` in `getattr(obj, "__module__", "")`.
+  * Run `subprocess.run([sys.executable, "-c", "import sys, sqlalchemy_bigquery; assert not any(m.startswith('sqlalchemy_bigquery._core.testing') for m in sys.modules)"], check=True)` to verify `_core.testing` is never imported at runtime.
+  * Parse `importlib.metadata.requires("sqlalchemy-bigquery")` with `packaging.requirements.Requirement`, filter requirements with `req.marker is not None and req.marker.evaluate({"extra": "all"}) and not req.marker.evaluate({"extra": ""})`, and assert that `GeoAlchemy2`, `shapely`, `alembic`, `mako`, `google-cloud-bigquery-storage`, `grpcio`, and `pyarrow` are present and `pytz` is absent.
+  * Resolve `REPO_ROOT / "README.rst"` and `REPO_ROOT / "docs" / "README.rst"`; skip if `docs/README.rst` does not exist (PyPI sdist), otherwise assert both are regular files (not symlinks) and byte-identical.
+
+#### Phase 2 (Follow-Up PR) — Post-Lifecycle Stage `1c` Updates
+
+##### 30. [`docs/connection.rst`](../connection.rst) (Modify)
+
+* **Type / Scope:** Tier 1 connection guide update for Lifecycle Stage `1c` (if not already updated directly inside Stage `1c`).
+* **Proposed Changes:**
+  * Document flat `connect_args` (including lazy service-account `credentials_path` and `credentials_info`) and matching 1:1 scalar URL parameters (`?billing_project_id=`, `?default_job_creation_mode=`, `?prefer_bqstorage_client=`, `?client_options_<field>=`, `?default_query_job_config_<field>=`).
+  * Document bare `"bigquery://"` + `connect_args={"client": ...}` with live-client reflection, cross-project billing examples, credential sharing across pooled connections (`connect_args={"credentials": shared_creds}`), and `client_options_api_key` masking.
+  * Add `1.x` deprecation notices for legacy `BigQueryDialect.__init__` kwargs and unprefixed URL query keys.
+
+##### 31. [`docs/reference.rst`](../reference.rst) (Modify)
+
+* **Type / Scope:** Tier 1 API reference verification for Stage `1c`/`1d`.
+* **Proposed Changes:** Review and update the `sqlalchemy_bigquery.exceptions` section added in Stage `1c`/`1d` to confirm it appears under Tier 1 Core Public API and documents `warnings.filterwarnings(..., category=...)` filtering plus the `2.x` inert retention / `3.0.0` removal contract.
+
+##### 32. [`sqlalchemy_bigquery/_core/base.py`](../../sqlalchemy_bigquery/_core/base.py), [`sqlalchemy_bigquery/_core/struct.py`](../../sqlalchemy_bigquery/_core/struct.py), [`sqlalchemy_bigquery/geography.py`](../../sqlalchemy_bigquery/geography.py), & [`docs/types_and_sql.rst`](../types_and_sql.rst) (Modify)
+
+* **Type / Scope:** Post-Stage `1c` Tier A doctest upgrade.
+* **Proposed Changes:** Upgrade Tier A offline compilation doctests from `BigQueryDialect(paramstyle="pyformat")` to zero-I/O `create_engine("bigquery://...")` (and update `BigQueryDialect.__doc__` if needed). Because Tier B in `tests/unit/test_doctests.py` reuses `conftest.py`'s `faux_conn` fixture (updated directly in Stage `1c`), `test_doctests.py` requires zero Tier B patch edits in Phase 2.
 
 ### Explicitly Untouched Files
 
-* [`../../noxfile.py`](../../noxfile.py) — no edits required by this design (doctests and contract tests execute inside `tests/unit/`, and `README.rst` lint parity is owned by Stage `1b`'s `scripts/check_readme_parity.py`).
-* [`../../third_party/sqlalchemy_bigquery_vendored/`](../../third_party/sqlalchemy_bigquery_vendored/) — no code changes; classified as Tier 3 private internal in docs.
-* [`../../scripts/check_compiler_safety.py`](../../scripts/check_compiler_safety.py) — recursively walks `sqlalchemy_bigquery/` and scans `sqlalchemy_bigquery/_core/` automatically.
-* Sibling package `packages/google-cloud-bigquery/` — no edits required by this design (DB-API expansion is owned by `engine-and-connection-lifecycle.md`).
+* [`noxfile.py`](../../noxfile.py) — doctests and public API contract tests execute inside `tests/unit/` automatically across `unit`, `prerelease_deps` (prerelease upstream dependencies), and `core_deps_from_source` (monorepo source dependencies).
+* [`MANIFEST.in`](../../MANIFEST.in) — synthtool-generated file; sdist safety is handled by skipping `docs/`-backed tests when `docs/` is absent.
+* [`third_party/sqlalchemy_bigquery_vendored/`](../../third_party/sqlalchemy_bigquery_vendored/) — no code changes; classified as Tier 3 private.
+* [`scripts/check_compiler_safety.py`](../../scripts/check_compiler_safety.py) — recursively walks `sqlalchemy_bigquery/` and scans `sqlalchemy_bigquery/_core/`.
+* Sibling package `packages/google-cloud-bigquery/` — DB-API expansion is owned by `engine-and-connection-lifecycle.md`.
 
 ### Verification Plan
 
-* **Unit Tests, Doctests, & 100% Branch Coverage (`.coveragerc`: `branch = True`, `fail_under = 100`):**
+* **Phase 1a & 1b — Unit Tests, Doctests, & 100% Branch Coverage (`.coveragerc`: `branch = True`, `fail_under = 100`):**
   ```bash
   rm -f .coverage
   nox -s "unit-3.11(protobuf_implementation='upb')" "unit-3.15(protobuf_implementation='upb')"
   nox -s cover
   ```
-  Verify `tests/unit/test_doctests.py` (both Tier A compilation and Tier B `fauxdbi` execution doctests, `attempted > 0` and `failed == 0`) and `tests/unit/test_public_api.py` pass on both SQLAlchemy `1.4.41` (Python 3.11) and `2.x` (Python 3.15), and `nox -s cover` reports `100%` branch coverage.
-* **Linting, Compiler Safety, PyPI reST, & `README.rst` Parity:**
+  `protobuf_implementation='upb'` selects the default C-extension protobuf runtime parameterized in `noxfile.py`. Running `rm -f .coverage` followed by both `unit-3.11` (`sqlalchemy==1.4.41`) and `unit-3.15` (`sqlalchemy 2.x`) accumulates branch coverage across version-guarded 1.4/2.x branches into one `.coverage` file before `nox -s cover` enforces `100%`. Verify `tests/unit/test_doctests.py` (`attempted > 0` and `failed == 0`) and `tests/unit/test_public_api.py` pass on both versions.
+* **Phase 1a & 1b — Linting, Compiler Safety, PyPI reST, & `README.rst` Parity:**
   ```bash
   nox -s lint lint_setup_py
   diff -u README.rst docs/README.rst
   git ls-files -s README.rst docs/README.rst
   ```
-  Confirm `lint` (including `scripts/check_compiler_safety.py` scanning `sqlalchemy_bigquery/_core/`), `lint_setup_py` (strict `docutils` check), `diff -u` exit `0`, and mode `100644` for both README files.
-* **Sphinx HTML (`-W`), `docfx` Build, & Zero-`_core` Leak Audit:**
+  Confirm `lint` (including `scripts/check_compiler_safety.py` scanning `sqlalchemy_bigquery/_core/`), `lint_setup_py` (valid `docutils` + Pygments reST for PyPI), and `diff -u` exit `0`, and that both README files have mode `100644`.
+* **Phase 1b — Sphinx HTML (`-W`), `docfx` Build, & Private Symbol Exposure Audit:**
   ```bash
   nox -s docs
-  grep -rn "sqlalchemy_bigquery\._core" docs/_build/html/ && exit 1 || true
+  grep -rn --include="*.html" --exclude="CHANGELOG.html" "sqlalchemy_bigquery\._core" docs/_build/html/ && exit 1 || true
   find docs/_build/html -iname '*design*'
   nox -s docfx
   ```
-  Confirm `nox -s docs` passes with `-W` (warnings as errors), zero occurrences of `sqlalchemy_bigquery._core` appear in built Sphinx HTML, zero design documents appear in published HTML, `geography.html` exists and resolves from `reference.html`, and `nox -s docfx` exits `0`.
-* **Prerelease Dependencies, System Tests, & Live Compliance Suite (resolving Open Question 1):**
+  Confirm `nox -s docs` passes with `-W`, zero occurrences of `sqlalchemy_bigquery._core` appear in non-changelog Sphinx HTML (and `_modules/` does not exist with `viewcode` disabled), zero design docs appear in built HTML, `geography.html` exists and resolves from `reference.html`, and `nox -s docfx` exits `0`.
+* **Phase 1a & 1b — Prerelease Dependencies, System Tests, & Live Compliance Suite:**
   ```bash
   nox -s "prerelease_deps(protobuf_implementation='upb')"
   nox -s "system-3.12(test_type='system')"
   nox -s compliance
   ```
-  Confirm `nox -s compliance` (`pytest -n 4` with `GOOGLE_APPLICATION_CREDENTIALS`) loads `sqlalchemy_bigquery._core.testing.requirements:Requirements` and `sqlalchemy_bigquery._core.testing.provision` across xdist workers without import or teardown errors.
+  `test_type='system'` selects the standard BigQuery system suite; both `system-3.12` and `compliance` require `GOOGLE_APPLICATION_CREDENTIALS` pointing to a GCP test project. Verify `tests/system/test_alembic.py` locally with `[alembic]` installed (since `nox -s system` skips it) and confirm `nox -s compliance` (`pytest -n 4`) loads `sqlalchemy_bigquery._core.testing.requirements:Requirements` and `sqlalchemy_bigquery._core.testing.provision` across xdist workers without import or teardown errors.
+* **Phase 2 — Zero-I/O Compilation Doctests & Exceptions Reference Verification:**
+  ```bash
+  env -u GOOGLE_APPLICATION_CREDENTIALS pytest tests/unit/test_doctests.py -k "not execution"
+  nox -s docs
+  grep -n "sqlalchemy_bigquery.exceptions" docs/_build/html/reference.html
+  ```
+  Confirm Tier A compilation doctests pass with zero GCP credentials in the environment and `sqlalchemy_bigquery.exceptions` renders under Tier 1 in `reference.html`.
 
 --------------------------------------------------------------------------------
 
