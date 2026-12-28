@@ -219,7 +219,7 @@ third_party/                                       └── testing/      (comp
 #### 3. [`sqlalchemy_bigquery/_core/parse_url.py`](../../sqlalchemy_bigquery/_core/parse_url.py) (Move from `sqlalchemy_bigquery/parse_url.py` & Modify)
 
 * **Type / Scope:** Private URL parser.
-* **Proposed Changes:** Relocate into `_core/`, preserving or adding the internal-only module docstring and `__all__ = []` (already added if [`parsed-url-refactor.md`](./parsed-url-refactor.md) merged first). Keep runtime parsing logic unchanged.
+* **Proposed Changes:** Relocate into `_core/`, preserving or adding the internal-only module docstring (already added if [`parsed-url-refactor.md`](./parsed-url-refactor.md) merged first). Keep runtime parsing logic unchanged.
 
 #### 4. [`sqlalchemy_bigquery/_core/helpers.py`](../../sqlalchemy_bigquery/_core/helpers.py) (Move from `sqlalchemy_bigquery/_helpers.py` & Modify)
 
