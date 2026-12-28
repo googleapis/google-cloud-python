@@ -2,102 +2,117 @@
 
 * **Author:** Tim Sweña
 * **Status:** Draft
-* **Date:** 2026-12-22
-* **Audience:** Contributors and reviewers working on `sqlalchemy-bigquery` who may not be familiar with SQLAlchemy internals, plus maintainers implementing the `1.x` → `2.0.0` lifecycle migration.
+* **Date:** 2026-12-28
+* **Audience:** Contributors and reviewers working on `sqlalchemy-bigquery` and `google-cloud-bigquery`'s DB-API layer, plus maintainers implementing the `1.x` → `2.0.0` standardization roadmap.
 * **Baseline:** `sqlalchemy-bigquery` `1.19.0` (plus `HEAD` guard in `BigQueryDialect.connect()`), declared `sqlalchemy>=1.4.41,<3.0.0`, `google-cloud-bigquery>=3.20.1,<4.0.0`.
 * **Owners:** `@googleapis/bigquery-team`, `@googleapis/bigquery-dataframe-team` (per repository [`CODEOWNERS`](../../../../.github/CODEOWNERS)).
 * **Companion design:** [`configurable-oauth-scopes.md`](./configurable-oauth-scopes.md)
-* **Maintenance:** Revisit alongside PRs touching tracked files in [Appendix: Tracked Source Files & Maintenance](#appendix-tracked-source-files--maintenance) or the declared SQLAlchemy version range.
+* **Maintenance:** Revisit alongside PRs that touch tracked connection files, `google.cloud.bigquery.dbapi.connect()`, or the declared SQLAlchemy version range.
 
 ---
 
 ## Overview
 
-This document maps SQLAlchemy's public engine and connection APIs into `sqlalchemy-bigquery` and `google-cloud-bigquery`'s DB-API layer, and defines the phased migration to align `create_engine()` and client pooling with standard SQLAlchemy conventions:
+This document maps SQLAlchemy's engine and connection APIs into `sqlalchemy-bigquery` and `google-cloud-bigquery`'s DB-API layer, and defines the phased `1.x` → `2.0.0` roadmap to align `create_engine()`, connection arguments, reflection, and client pooling with standard SQLAlchemy and Google Cloud conventions:
 
-1. [Current Lifecycle Architecture (Baseline Reference)](#current-lifecycle-architecture-baseline-reference) describes how `sqlalchemy-bigquery` works today, including parameter precedence, client ownership, and known quirks.
-2. [Proposed Migration Roadmap](#proposed-migration-roadmap) defines the architectural contracts across an upstream `google-cloud-bigquery` `3.48.0` release, Migration Stage 1 (`1.x`, ahead of OAuth Scopes Phase 1 in [`configurable-oauth-scopes.md`](./configurable-oauth-scopes.md)), and Migration Stage 2 (`2.0.0`).
-3. [Detailed Implementation Plan](#detailed-implementation-plan) specifies the concrete PR-by-PR edits and verification steps for the upstream `3.48.0` PR and Migration Stage 1.
+1. **Current Lifecycle Architecture (Baseline Reference)** describes how `sqlalchemy-bigquery` works today at `HEAD` (`1.19.0`), including parameter precedence, client ownership, and known quirks.
+2. **Technical Plan (Architecture & Migration Roadmap)** specifies how upstream `google-cloud-bigquery` (`3.48.0`) will expand `dbapi.connect()` and `dbapi.Connection.__init__()` with explicit, flat, keyword-only typed parameters—including prefixed `client_options_<field>` and `default_query_job_config_<field>` parameters—so `dbapi.Connection` natively creates and owns `bigquery.Client` and SQLAlchemy's shallow `_cparams.union(connect_args)` composes every setting without nested-object clobbering. Across Stage 1 (`1.x`, ahead of OAuth Scopes Phase 1 in [`configurable-oauth-scopes.md`](./configurable-oauth-scopes.md)) and Stage 2 (`2.0.0`, with a `3.0.0` backup path for legacy dialect kwargs if `2.0.0` must ship early), `sqlalchemy-bigquery` will:
+   * Emit all URL-derived parameters (including `client_info`, `default_query_job_config_default_dataset`, locally loaded `credentials`, `client_options_*`, and `default_query_job_config_*`) from `BigQueryDialect.create_connect_args(url)` into `_cparams` with zero BigQuery API or GCP authentication I/O, eliminating the `BigQueryDialect.connect()` override completely in `2.0.0`.
+   * Deprecate nested configuration objects (`BigQueryDialect.__init__(client_options=...)`), the 6 legacy `BigQueryDialect.__init__` client/auth kwargs (`location`, `billing_project_id`, `client_options`, `credentials_path`, `credentials_info`, `credentials_base64`), and the 11 legacy unprefixed URL `QueryJobConfig` keys in `1.x` for `2.0.0` removal, while adding `?billing_project_id=` and prefixed `?client_options_*=` / `?default_query_job_config_*=` URL keys (updating [`configurable-oauth-scopes.md`](./configurable-oauth-scopes.md) to `?client_options_scopes=` and `connect_args={"client_options_scopes": ...}`).
+   * Derive reflection defaults from the live checked-out `connection.connection._client`, align hostless project resolution with upstream `google-cloud-core` precedence, and modernize [`README.rst`](../../README.rst) / [`docs/README.rst`](../README.rst) to SQLAlchemy 2.0 idioms.
 
-When updating this document, cite relative repository paths and symbol names rather than line numbers. Keep unimplemented work inside [Proposed Migration Roadmap](#proposed-migration-roadmap), [Future Improvements](#future-improvements), and [Detailed Implementation Plan](#detailed-implementation-plan), and update [Current Lifecycle Architecture (Baseline Reference)](#current-lifecycle-architecture-baseline-reference) and [Appendix: Tracked Source Files & Maintenance](#appendix-tracked-source-files--maintenance) in the PR that implements each stage.
+When updating this document, cite relative repository paths and symbol names rather than line numbers, keep unimplemented changes outside the Baseline Reference section, and update the Baseline Reference and Tracked Source Files sections in the PR that implements each stage.
 
 ---
 
 ## The Problem
 
-`sqlalchemy-bigquery` is a third-party SQLAlchemy dialect: users call `sqlalchemy.create_engine()` (or a related SQLAlchemy entry point) rather than constructing [`BigQueryDialect`](../../sqlalchemy_bigquery/base.py) directly, and SQLAlchemy invokes dialect hooks (`create_connect_args()`, `connect()`, `engine_created()`, `do_execute()`). Recent changes to this connection surface touched `credentials_base64` URL redaction, project resolution before job-config creation, `client_options` support, keyword-over-URL credential precedence, and raising `ValueError` in `BigQueryDialect.connect()` when `?user_supplied_client=true` is passed without a client.
+`sqlalchemy-bigquery` is a third-party SQLAlchemy dialect: callers use `sqlalchemy.create_engine()` (or `engine_from_config()` via Alembic) rather than constructing [`BigQueryDialect`](../../sqlalchemy_bigquery/base.py) directly. Today, its engine and connection interface breaks standard SQLAlchemy and Google Cloud client conventions in five ways that cause connection failures, silent misconfigurations, and integrator friction:
 
-Today, that connection surface breaks standard SQLAlchemy conventions, causing connection failures and silent configuration conflicts:
-
-* **Inconsistent multi-channel parameter rules:** Inputs enter through URL path, URL query string, `create_engine()` keyword arguments, `connect_args`, and `execution_options` with opposite precedence rules across parameters and silent drops of unrecognized query keys (including typos such as `?scope=` or `?credential_base64=`).
-* **Out-of-band `?user_supplied_client=true` flag and silent option conflicts:** Because `BigQueryDialect.create_connect_args()` constructs a shared `bigquery.Client` eagerly during `create_engine()` before SQLAlchemy inspects `connect_args`, `creator=`, or `pool=`, callers supplying `connect_args={"client": my_client}` must also append `?user_supplied_client=true` (see [Why `?user_supplied_client=true` Exists Today](#why-user_supplied_clienttrue-exists-today)). Omitting it loads ambient Application Default Credentials (ADC), failing with `DefaultCredentialsError` when no ADC exists, or builds and discards an unused `bigquery.Client` while silently applying dialect options such as `location`, `credentials_*`, or `client_options` to the discarded client instead of `my_client`.
-* **Broken credential-free engine creation (offline SQL generation):** Callers invoking `create_engine("bigquery://...")` only to compile or inspect SQL statements without connecting—a standard pattern across other SQLAlchemy dialects (see [`sqlalchemy/sqlalchemy#7459`](https://github.com/sqlalchemy/sqlalchemy/discussions/7459) and [`googleapis/google-cloud-python#15808`](https://github.com/googleapis/google-cloud-python/issues/15808))—fail inside `create_engine()` when no GCP credentials exist in the environment.
-* **Dialect-owned singleton client overrides SQLAlchemy pooling and teardown:** Holding one shared `bigquery.Client` created inside `create_connect_args()` ignores `NullPool`, `pool_recycle`, and `engine.dispose()`, never closes the client's HTTP session, and reuses pre-fork clients across `os.fork()`.
+* **Non-standard `BigQueryDialect.__init__` kwargs and nested config objects clash with SQLAlchemy's `connect_args` model:** Driver and authentication options (`location`, `billing_project_id`, `client_options`, `credentials_path`, `credentials_info`, `credentials_base64`) live as top-level `create_engine()` dialect kwargs rather than `connect_args`, because [`google.cloud.bigquery.dbapi.connect()`](../../../google-cloud-bigquery/google/cloud/bigquery/dbapi/connection.py) accepts only `(client, bqstorage_client, prefer_bqstorage_client)`. Tools exposing only `(url, connect_args)` cannot pass those options; Python callers cannot pass a `google.auth.credentials.Credentials` object without building a full `bigquery.Client`; and nested objects (`client_options`, `default_query_job_config`) get shallowly clobbered whenever SQLAlchemy runs `immutabledict(_cparams).union(connect_args)` across URL and `connect_args` settings.
+* **Eager GCP authentication in `create_engine()`, magic `?user_supplied_client=true`, and singleton client break pooling and offline SQL generation:** `BigQueryDialect.create_connect_args()` eagerly authenticates with GCP (`google.auth.default()`) and builds one shared `bigquery.Client` inside `create_engine()`. Callers compiling SQL offline without GCP credentials fail immediately ([`sqlalchemy/sqlalchemy#7459`](https://github.com/sqlalchemy/sqlalchemy/discussions/7459), [`googleapis/google-cloud-python#15808`](https://github.com/googleapis/google-cloud-python/issues/15808)); callers passing `connect_args={"client": my_client}` must append `?user_supplied_client=true` to avoid loading ambient ADC and building a throwaway client; and the shared dialect-owned client ignores `NullPool`, `pool_recycle`, `engine.dispose()`, and pre-connect `os.fork()`, never closing its HTTP session.
+* **Reflection-vs-execution split-brain:** Reflection reads `self.project_id` and `self.dataset_id` from URL-parsed attributes on `BigQueryDialect`, while query execution uses `connection.connection._client` unchanged. Passing `create_engine("bigquery://url-project/url_dataset", connect_args={"client": my_client})` reflects tables from `url-project.url_dataset` with `schema=None`, then fails on `select(table)` with `400 Table name "..." missing dataset` or silently queries a different dataset configured on `my_client`. Any `connect_args` override of `project` or `default_query_job_config_default_dataset` creates the same split-brain unless reflection reads from the live client.
+* **Inconsistent precedence, silent drops, and project-resolution divergence:** Existing parameters have opposite silent precedence (`credentials_*` kwargs override URL, while URL overrides `location`, `arraysize`, and `list_tables_page_size`); unrecognized URL query keys (such as `?scope=` or `?credential_base64=`) are silently dropped; and on hostless URLs with explicit service-account credentials, `_helpers.create_bigquery_client()` lets `credentials.project_id` override `GOOGLE_CLOUD_PROJECT`, contradicting upstream `google-cloud-core`'s intentional `GOOGLE_CLOUD_PROJECT > credentials.project_id` rule (`python-cloud-core#27`).
+* **Outdated end-user documentation:** [`README.rst`](../../README.rst) and [`docs/README.rst`](../README.rst) still show removed SQLAlchemy 1.4 APIs (`MetaData(bind=engine)`, `autoload=True`, `engine.execute(...)`), teach the split-brain `bigquery://some-project/some-dataset?user_supplied_client=True` snippet, link to EOL SQLAlchemy 1.4 docs and the wrong API enablement URL for Storage API, and omit existing connection options (`billing_project_id`, `client_options`, `connect_args`).
 
 ---
 
 ## Goals
 
-* Align engine creation, connection checkout, pooling, and teardown with standard SQLAlchemy conventions across `sqlalchemy>=1.4.41,<3.0.0`.
-* **Upstream `google-cloud-bigquery` (`3.48.0`) client ownership and close safety:** Support explicit client-teardown ownership on `dbapi.connect()` / `dbapi.Connection`, isolate REST and `BigQueryReadClient` teardown errors in `Connection.close()` and `bigquery.Client.close()`, and avoid creating an HTTP session when closing an unused `bigquery.Client`.
-* **Migration Stage 1 (`1.x`, ahead of OAuth Scopes Phase 1 in [`configurable-oauth-scopes.md`](./configurable-oauth-scopes.md)):**
-  * Replace internal `parse_url()`'s positional 9-tuple with a named, immutable `ParsedURL` contract that tracks explicit URL `QueryJobConfig` keys, unknown query keys, and `user_supplied_client` presence without side effects.
-  * Close leaked `Engine` checkouts during reflection (inspecting catalog metadata such as datasets, tables, views, and columns), decouple hostless-URL project fallback from dialect-level backfill, and make `create_job_config()` safe for concurrent pooled checkouts.
-  * Include the `sqlalchemy-bigquery` package version in BigQuery client user-agent telemetry so active versions are observable ahead of `2.0.0`.
-  * Move `bigquery.Client` creation out of `BigQueryDialect.create_connect_args()` (zero credential or network I/O during `create_engine()`) into `BigQueryDialect.connect()`, raising `google-cloud-bigquery>=3.48.0,<4.0.0` so each pooled `dbapi.Connection` owns and closes its dialect-created `bigquery.Client` directly.
-  * Introduce dedicated, filterable `FutureWarning` subclasses in `sqlalchemy_bigquery.exceptions` as each warning ships: deprecate `?user_supplied_client=...` (while preserving `ValueError` when `?user_supplied_client=true` is passed without a client), warn on unrecognized URL query keys without echoing values, and warn when legacy dialect client options are combined with `connect_args={"client": ...}`.
+* **Upstream `google-cloud-bigquery` (`3.48.0`) — flat keyword-only DB-API parameters, native client ownership, and safe teardown:**
+  * Expand `dbapi.connect()` and `dbapi.Connection.__init__()` with explicit, flat, keyword-only typed parameters recursively flattened down to scalar leaves for all fixed-schema structs (51 keyword-only parameters total, no `**kwargs`, no `close_client`, no nested fixed-schema objects): 5 top-level `bigquery.Client` parameters (`project`, `credentials`, `location`, `client_info`, `default_job_creation_mode`), 10 `client_options_<field>` parameters, 19 direct `default_query_job_config_<field>` parameters (including `default_query_job_config_labels: Optional[dict[str, str]]`), and 17 recursively flattened `QueryJobConfig` sub-struct leaf parameters (`connection_properties_*` for the 5 documented [BigQuery REST v2 `ConnectionProperty`](https://cloud.google.com/bigquery/docs/reference/rest/v2/ConnectionProperty) keys, `destination_encryption_configuration_kms_key_name`, `time_partitioning_*`, `range_partitioning_*`, and `script_options_*`).
+  * Construct and own `bigquery.Client` natively whenever `client is None` (`_owns_client = (client is None)`), qualifying an unqualified `default_query_job_config_default_dataset` string against `client.project` inside `Connection.__init__()`, ignoring telemetry-only `client_info` when `client is not None`, and raising `ValueError` when `client is not None` is combined with any other non-`None` client-building keyword argument.
+  * Copy `client_info` and mutable config containers per connection, roll back an owned `bigquery.Client` if `_ensure_bqstorage_client()` raises in `Connection.__init__()`, isolate REST vs. Storage teardown errors in `Connection.close()`, and guard `bigquery.Client.close()` on `self._http_internal is not None`.
+* **Migration Stage 1 (`1.x`, split into independently revertible PRs landing before OAuth Scopes Phase 1 in [`configurable-oauth-scopes.md`](./configurable-oauth-scopes.md)):**
+  * Have `BigQueryDialect.create_connect_args(url)` perform zero BigQuery API or GCP authentication I/O (local `?credentials_path=` file reading and `?credentials_base64=` decoding are allowed) and return a fresh mutable `dict` containing **all** URL-derived `dbapi.connect()` kwargs (`client_info`, `project`, `location`, `credentials`, `client_options_*`, and `default_query_job_config_*`, including `default_query_job_config_default_dataset` and `default_query_job_config_connection_properties_dataset_project_id`). SQLAlchemy's standard shallow `.union(connect_args)` merges every individual field cleanly across URL and `connect_args`, and exposes all URL-derived parameters to `DialectEvents.do_connect` with zero sentinel tracking.
+  * Add `?billing_project_id=` (keeping `url.host` as the data project) plus prefixed `?client_options_<field>=` and `?default_query_job_config_<field>=` URL parameters (extending `_CredentialsHidingURL` to mask `client_options_api_key` alongside `credentials_base64`), keep SQLAlchemy-layer kwargs (`arraysize`, `list_tables_page_size`, with `engine_config_types` coercion) on `BigQueryDialect.__init__`, and deprecate the 6 legacy `BigQueryDialect.__init__` client/auth kwargs (`location`, `billing_project_id`, `client_options`, `credentials_path`, `credentials_info`, `credentials_base64`) plus the 11 legacy unprefixed URL `QueryJobConfig` keys (`?dry_run=`, `?maximum_bytes_billed=`, etc.) for `2.0.0` removal (isolating deprecated `__init__` kwargs in one adapter so `3.0.0` deferral remains a backup plan if `2.0.0` ships early, and tracking an upstream Apache Superset PR migrating `BigQueryEngineSpec` off `credentials_info=` ahead of `2.0.0`).
+  * Keep a minimal temporary `1.x` `BigQueryDialect.connect()` override strictly for `1.x` transition behaviors (`?user_supplied_client=true` validation, `1.x` legacy `client`-conflict warning-and-strip shim, `1.x` 3-scope default injection + `DefaultScopesFutureWarning` whenever `client_options_scopes` is unset, and `1.x` hostless `GOOGLE_CLOUD_PROJECT` warning), to be deleted completely in `2.0.0`.
+  * Follow upstream `google-cloud-core` project precedence (`explicit project > GOOGLE_CLOUD_PROJECT > credentials.project_id > ADC`) immediately for `connect_args={"credentials": ...}`, warning in `1.x` before switching existing hostless URL/legacy service-account credential callers in `2.0.0`.
+  * Drive reflection defaults from the live checked-out `connection.connection._client` (`default_dataset.project`, `dataset_project_id` connection property, `client.project`) and close the four unclosed `Engine` reflection checkouts.
+  * Modernize [`README.rst`](../../README.rst) and [`docs/README.rst`](../README.rst) to SQLAlchemy 2.0 idioms with complete flat `connect_args` / URL / pooling documentation and an automated `noxfile.py` byte-identity check, and reconcile [`configurable-oauth-scopes.md`](./configurable-oauth-scopes.md) (updating `?scopes=` to `?client_options_scopes=` and `client_options={"scopes": ...}` to `connect_args={"client_options_scopes": ...}`) and [`docs/designs/README.md`](./README.md) in place before OAuth Scopes Phase 1 ships.
 * **Migration Stage 2 (`2.0.0`):**
-  * Remove `user_supplied_client` support (raising `ValueError` with migration guidance), reject unrecognized URL query keys with `ValueError`, and promote Stage 1's legacy `connect_args={"client": ...}` option-conflict warnings to `ValueError`.
-  * Stop emitting the `1.x` transition warnings while retaining the retired warning classes in `sqlalchemy_bigquery.exceptions` as documented inert classes through `2.x` (scheduled for removal in `3.0.0`) so cross-version `warnings.filterwarnings` snippets do not fail at import time.
+  * Delete the `BigQueryDialect.connect()` override completely so `BigQueryDialect` inherits `DefaultDialect.connect()` verbatim.
+  * Remove `?user_supplied_client=`, the 11 legacy unprefixed URL `QueryJobConfig` keys, and the 6 deprecated `BigQueryDialect.__init__` client/auth kwargs (including nested `client_options=`, unless deferred to `3.0.0` under the backup plan); reject unknown URL query keys with `ValueError`; rely directly on `dbapi.connect()` for `client`-vs-kwarg `ValueError` enforcement; complete the hostless project-precedence switch to upstream `google-cloud-core`; narrow default scopes to `bigquery.Client.SCOPE` (`cloud-platform`); and retain retired `1.x` warning subclasses in `sqlalchemy_bigquery.exceptions` as documented inert classes through `2.x` (removed in `3.0.0`).
 
 ---
 
 ## Non-Goals
 
-* Duplicating upstream SQLAlchemy documentation or documenting `google-cloud-bigquery` internals beyond the DB-API and client-construction boundary.
-* Designing unrelated features inline: OAuth scope overrides (`?scopes=...`, `client_options.scopes`, `DefaultScopesFutureWarning`, and adopting `google.api_core.client_options.normalize_client_options()` in OAuth Scopes Phase 0a) remain owned by [`configurable-oauth-scopes.md`](./configurable-oauth-scopes.md); async engine support and dropping end-of-life (EOL) SQLAlchemy 1.4 (internal tracking ID `b/598317359`) remain separate items.
-* Preserving undocumented or non-standard eager behaviors during the lazy migration: `cparams["client"]` inspection (no lazy client proxy shim), `engine.dialect.project_id` / `billing_project_id` backfill from `client.project` on hostless URLs (URLs omitting `project_id`, such as `bigquery:///my_dataset`, where those attributes now remain `None` both before and after `engine.connect()`), eager startup credential errors inside `create_engine()`, and deletion of temporary `credentials_path` files immediately after `create_engine()` before `engine.connect()`.
-* Adding a dialect-level `bigquery.Client` or `Credentials` cache outside SQLAlchemy's `Pool` (callers who want reuse configure SQLAlchemy's pool or pass `connect_args={"client": shared_client}`).
-* Rejecting `url.username`, `url.password`, or `url.port` slots (to avoid breaking generic URL builders and password-masking tests).
-* Enforcing `connect_args` conflict checks on custom `creator=` or `pool=` paths that bypass `BigQueryDialect.connect()`.
+* Defining a broader package-wide public API policy (module visibility of `base.py`, `parse_url.py`, `provision.py`, `requirements.py`, full `docs/reference.rst` coverage of types/`safe_cast`/`STRUCT`, and the `geography`/`GeoAlchemy2` extra) — deferred to a separate plan.
+* Changing per-statement `execution_options(job_config=QueryJobConfig(...))` (this design flattens engine/connection configuration only).
+* Owning OAuth scope narrowing details, RFC 6749 scope validation, or `DefaultScopesFutureWarning` semantics (owned by companion [`configurable-oauth-scopes.md`](./configurable-oauth-scopes.md), reconciled to `?client_options_scopes=` and `connect_args={"client_options_scopes": ...}`).
+* Adding `pydata-google-auth` or interactive user-OAuth flows to `sqlalchemy-bigquery`.
+* Creating a third design document in `docs/designs/` or a separate `sqlalchemy_bigquery.dbapi` wrapper subpackage.
+* Adding `credentials_path`, `credentials_info`, or `credentials_base64` service-account JSON helpers to upstream `google.cloud.bigquery.dbapi.connect()`.
+* Preserving undocumented eager behaviors during the lazy migration: inspecting `cparams["client"]` (no lazy client proxy shim), pre-connect `engine.dialect.project_id` backfill on hostless URLs, or eager ADC / BigQuery API errors inside `create_engine()`.
+* Adding a dialect-level `bigquery.Client` or `Credentials` cache outside SQLAlchemy's `Pool` (callers wanting shared tokens pass `connect_args={"credentials": shared_creds}` or configure SQLAlchemy's pool).
+* Rejecting `url.username`, `url.password`, or `url.port` slots, enforcing `connect_args` checks on custom `creator=` or `pool=` paths, adding async engine support (`create_async_engine()`), or dropping SQLAlchemy 1.4 (`b/598317359`).
+
+---
+
+## Open Questions
+
+None — all architectural questions raised during drafting have been resolved (deprecated `BigQueryDialect.__init__` kwargs and legacy unprefixed URL keys emit `FutureWarning` subclasses in `1.x`, and both `client_options` and `default_query_job_config` are flattened with uniform `client_options_<field>` and `default_query_job_config_<field>` prefixes).
 
 ---
 
 ## Critical User Journeys (CUJs)
 
-### CUJ 1: Supplying a Custom `bigquery.Client` Without `?user_supplied_client=true`
+### CUJ 1: Composing Flat URL and `connect_args` Options (Including Shared Credentials & Superset Migration)
 
-* **Given:** A user constructs their own `bigquery.Client` (for custom credentials, transport, or sharing one client across engines) and passes `create_engine("bigquery://my-project/my_dataset", connect_args={"client": my_client})` without `?user_supplied_client=true`, in an environment with no ambient GCP credentials.
-* **When:** After Migration Stage 1, the user creates the engine and opens a connection with `engine.connect()` (or inspects tables via reflection).
-* **Then:**
-  * `create_engine()` succeeds without reading ambient ADC, and `engine.connect()` uses `my_client` directly without constructing a dialect-owned client.
-  * Neither `conn.close()` nor `engine.dispose()` closes `my_client`.
-  * Reflection uses URL `my-project` / `my_dataset` (falling back to `my_client.project` on hostless URLs). URL `my_dataset` applies to reflection only and is not attached to `my_client.default_query_job_config.default_dataset`; callers executing unqualified table names (including tables reflected via `Table(..., autoload_with=engine)`) must set `default_dataset` on `my_client` or qualify table schemas.
-  * Combining legacy dialect client-construction options (such as `location` or `credentials_path`) with `connect_args={"client": my_client}` emits a filterable `FutureWarning` subclass naming those option keys in Stage 1, becoming `ValueError` in Stage 2.
-  * Once OAuth Scopes Phase 1 in [`configurable-oauth-scopes.md`](./configurable-oauth-scopes.md) is released, combining `scopes` with `connect_args={"client": my_client}` raises `ValueError` immediately on `engine.connect()`.
+* **Given:** A Python developer, Alembic user (`alembic.ini` + `env.py`), BI connector, or Apache Superset (`BigQueryEngineSpec`) wants to configure BigQuery credentials, client options, and default query job settings across URL strings and `connect_args` without nested-object clobbering or manual `bigquery.Client` lifecycle code.
+* **When:** After Stage 1 (`sqlalchemy-bigquery >= 1.20.0`, `google-cloud-bigquery >= 3.48.0`), the caller invokes `create_engine("bigquery://my-project/my_dataset?default_query_job_config_dry_run=true&default_query_job_config_labels=env:dev,team:data&client_options_scopes=https://www.googleapis.com/auth/cloud-platform,https://www.googleapis.com/auth/drive", connect_args={"credentials": creds, "location": "EU", "client_options_universe_domain": "example.com", "default_query_job_config_connection_properties_time_zone": "America/New_York"})` and executes queries or reflects tables.
+* **Then:** `create_engine()` performs zero BigQuery API or GCP auth I/O and returns flat `_cparams`; SQLAlchemy's shallow `.union(connect_args)` merges every individual option without wiping `dry_run`, `default_dataset`, or `scopes`; on checkout, `google.cloud.bigquery.dbapi.connect()` builds and owns one `bigquery.Client` per pooled connection; shared `creds` reuses cached OAuth tokens across `NullPool` or `QueuePool` overflow checkouts; reflection and execution both target `my-project.my_dataset`; and `conn.close()` / `engine.dispose()` closes each DB-API-owned client cleanly.
 
-### CUJ 2: Creating a BigQuery `Engine` Without GCP Credentials (Offline SQL Generation)
+### CUJ 2: Supplying a Custom `bigquery.Client` Without `?user_supplied_client=true` or Split-Brain Reflection
 
-* **Given:** A developer runs in a CI, build, or SQL-generation environment with no GCP credentials configured (as raised in [`sqlalchemy/sqlalchemy#7459`](https://github.com/sqlalchemy/sqlalchemy/discussions/7459) and [`googleapis/google-cloud-python#15808`](https://github.com/googleapis/google-cloud-python/issues/15808)).
-* **When:** After Migration Stage 1, the developer calls `engine = create_engine("bigquery://my-project/my_dataset")` and compiles SQL statements against `engine.dialect` without calling `engine.connect()`.
-* **Then:** `create_engine()` performs zero credential or network I/O (still catching malformed URLs or invalid `client_options` types eagerly), returns an `Engine`, and allows SQL compilation without dummy credentials or `?user_supplied_client=true`.
+* **Given:** A caller constructs a pre-configured `bigquery.Client` (for custom transport, mTLS, or sharing one client across engines) in an environment with no ambient GCP credentials.
+* **When:** After Stage 1, the caller invokes `create_engine("bigquery://", connect_args={"client": my_client})` without `?user_supplied_client=true`, reflects tables via `Table("my_table", metadata, autoload_with=engine)`, and executes `select(table)`.
+* **Then:** `create_engine()` performs zero GCP auth I/O and returns `([], {"client_info": ...})`; `dbapi.connect()` ignores telemetry-only `client_info` when `client` is supplied and uses `my_client` directly without creating a dialect-owned client; reflection derives its default project and dataset directly from `my_client` (`default_query_job_config.default_dataset` / `dataset_project_id` / `my_client.project`), matching query execution; and neither `conn.close()` nor `engine.dispose()` closes `my_client`. Legacy callers passing URL host/dataset/query options alongside `connect_args={"client": my_client}` receive a filterable warning in Stage 1 and `ValueError` directly from `dbapi.connect()` in Stage 2.
 
-### CUJ 3: Standard SQLAlchemy Pooling, Disposal, and Pre-Connect `os.fork()`
+### CUJ 3: Cross-Project Billing via URL `?billing_project_id=` (Python, `alembic.ini`, and URL-Only Tools)
 
-* **Given:** An application configures SQLAlchemy pooling (`QueuePool`, `NullPool`, `StaticPool`, or `pool_recycle`), calls `engine.dispose()`, or creates an `Engine` in a parent process before calling `os.fork()` (for example, Gunicorn or Celery workers).
-* **When:** After Migration Stage 1, connections are checked out, returned, recycled, or disposed through SQLAlchemy's `Pool`.
-* **Then:** Each pooled `dbapi.Connection` creates and closes its own dialect-owned `bigquery.Client` according to the configured pool:
-  * `QueuePool` reuses pooled clients across checkouts.
-  * `NullPool` closes each client on `conn.close()`.
-  * `pool_recycle` reloads rotated `credentials_path` key files on recycled connections.
-  * `engine.dispose()` closes checked-in clients without disrupting in-flight connections.
-  * Child processes forked before first `engine.connect()` open independent post-fork clients.
+* **Given:** A user queries or reflects datasets in a shared or public data project (`bigquery-public-data`, dataset `samples`) while billing query jobs to their own GCP project (`my-billing-project`), including from `alembic.ini` (`sqlalchemy.url`) or a URL-only BI tool.
+* **When:** After Stage 1, the user configures `create_engine("bigquery://bigquery-public-data/samples?billing_project_id=my-billing-project")` (or sets the same `sqlalchemy.url` in `alembic.ini`) and runs both reflection and unqualified queries.
+* **Then:** `create_connect_args(url)` emits `project="my-billing-project"`, `default_query_job_config_default_dataset="bigquery-public-data.samples"`, and `default_query_job_config_connection_properties_dataset_project_id="bigquery-public-data"` into `_cparams`. Query jobs bill `my-billing-project`, both unqualified tables (`natality`) and dataset-qualified tables (`samples.natality` or other datasets in `bigquery-public-data`) resolve against `bigquery-public-data` (and callers can also set sibling connection properties such as `default_query_job_config_connection_properties_time_zone` without clobbering `dataset_project_id`), and live-client reflection inspects `bigquery-public-data.samples`.
+
+### CUJ 4: Creating a BigQuery `Engine` Without GCP Credentials (Offline SQL Generation)
+
+* **Given:** A developer runs in a CI, build, or SQL-generation environment with no GCP credentials configured ([`sqlalchemy/sqlalchemy#7459`](https://github.com/sqlalchemy/sqlalchemy/discussions/7459), [`googleapis/google-cloud-python#15808`](https://github.com/googleapis/google-cloud-python/issues/15808)).
+* **When:** After Stage 1, the developer calls `engine = create_engine("bigquery://my-project/my_dataset")` and compiles SQL statements against `engine.dialect` without calling `engine.connect()`.
+* **Then:** `create_engine()` performs zero GCP authentication or BigQuery API I/O (still catching malformed URLs eagerly), returns an `Engine`, and allows SQL compilation without dummy credentials or `?user_supplied_client=true`.
+
+### CUJ 5: Standard SQLAlchemy Pooling, Disposal, and Pre-Connect `os.fork()`
+
+* **Given:** An application configures SQLAlchemy pooling (`QueuePool`, `NullPool`, `StaticPool`, or `pool_recycle`), calls `engine.dispose()`, or creates an `Engine` in a parent process before `os.fork()` (for example, Gunicorn or Celery workers).
+* **When:** After Stage 1, connections are checked out, returned, recycled, or disposed through SQLAlchemy's `Pool`.
+* **Then:** Each pooled `dbapi.Connection` natively creates and closes its own `bigquery.Client` and `BigQueryReadClient` according to the configured pool (`QueuePool` reuses pooled clients, `NullPool` closes each client on `conn.close()`, `engine.dispose()` closes checked-in clients without disrupting in-flight connections, and child processes forked before first `engine.connect()` open independent post-fork clients).
 
 ---
 
 ## Current Lifecycle Architecture (Baseline Reference)
 
-This section documents how `sqlalchemy-bigquery` connects to BigQuery today (at `HEAD` on top of `1.19.0`). All proposed changes are isolated in [Proposed Migration Roadmap](#proposed-migration-roadmap), [Future Improvements](#future-improvements), and [Detailed Implementation Plan](#detailed-implementation-plan).
+This section documents how `sqlalchemy-bigquery` connects to BigQuery today (at `HEAD` on top of `1.19.0`). All proposed changes are isolated in [Technical Plan (Architecture & Migration Roadmap)](#technical-plan-architecture--migration-roadmap), [Future Improvements](#future-improvements), and [Detailed Implementation Plan](#detailed-implementation-plan).
 
 ### End-to-End Mental Model
 
@@ -135,7 +150,7 @@ Passing `connect_args={"client": my_client}` (or a custom `creator=` / `pool=`) 
 1. **`BigQueryDialect.create_connect_args(url)` builds `bigquery.Client` eagerly** (rather than waiting for `dbapi.connect()`), so one shared client can be reused across pooled connections and `client.project` is available upfront.
 2. **SQLAlchemy merges `connect_args` (and inspects `creator=` / `pool=`) only *after* `create_connect_args(url)` returns**, so the dialect cannot tell from `url` alone that the caller supplied a client.
 
-Without an opt-out flag in the URL, `create_connect_args()` loads ambient ADC (failing with `DefaultCredentialsError` when no ADC exists) and constructs an unused `bigquery.Client` that SQLAlchemy immediately overwrites with `connect_args["client"]`. `?user_supplied_client=true` exists only as that out-of-band opt-out signal (see [Proposed Migration Roadmap](#proposed-migration-roadmap) for its deprecation and removal).
+Without an opt-out flag in the URL, `create_connect_args()` loads ambient ADC (failing with `DefaultCredentialsError` when no ADC exists) and constructs an unused `bigquery.Client` that SQLAlchemy immediately overwrites with `connect_args["client"]`. `?user_supplied_client=true` exists only as that out-of-band opt-out signal (see [Technical Plan (Architecture & Migration Roadmap)](#technical-plan-architecture--migration-roadmap) for its deprecation and removal).
 
 #### Five-Phase Call Flow (Current Behavior)
 
@@ -187,7 +202,7 @@ This table maps SQLAlchemy's [Engine Configuration](https://docs.sqlalchemy.org/
 | `create_engine(url, **kwargs)` | Implemented here | Primary entry point; routes matching keyword arguments to `BigQueryDialect.__init__` (including inherited `DefaultDialect.__init__` arguments), remaining known arguments to `Engine`/`Pool`, and raises `TypeError` on unknown names. |
 | `URL.create()` / `make_url()` | Handled by SQLAlchemy | Produces a `URL` object (not wrapped by `_CredentialsHidingURL`, the secret-masking `URL` subclass added in [Step 8](#phase-2-engine-creation-eager)). Repeated query keys become `tuple` values (see [Known Quirks, Silent Drops, and Telemetry](#known-quirks-silent-drops-and-telemetry)). |
 | `engine_from_config(cfg, prefix, **kwargs)` | Handled by SQLAlchemy (caveat) | Forwards stripped keys to `create_engine()`, but does not coerce string values from `.ini` files for BigQuery keyword arguments (for example, `arraysize="1000"` stays `str`). |
-| `connect_args` | Implemented here (boundary) | Merged onto `cparams` after `create_connect_args()` (overriding matching keys) and passed to `dbapi.connect()` via `BigQueryDialect.connect()`. Only `client`, `bqstorage_client`, and `prefer_bqstorage_client` are accepted (upstream `google-cloud-bigquery 3.48.0`'s `close_client` will be rejected by `BigQueryDialect.connect()` in Stage 1d). |
+| `connect_args` | Implemented here (boundary) | Merged onto `cparams` after `create_connect_args()` (overriding matching keys) and passed to `dbapi.connect()` via `BigQueryDialect.connect()`. Only `client`, `bqstorage_client`, and `prefer_bqstorage_client` are accepted (see [Technical Plan (Architecture & Migration Roadmap)](#technical-plan-architecture--migration-roadmap) for upstream `google-cloud-bigquery 3.48.0` flat parameter expansion). |
 | `Engine` / `Pool` pass-through options (`pool`, `poolclass`, `pool_*`, `echo`, `echo_pool`, `hide_parameters`, `query_cache_size`) | Handled by SQLAlchemy (caveat) | Defaults to `QueuePool` around one shared `bigquery.Client`. Passing an existing `pool` still runs `create_connect_args()` first and eagerly builds and discards an unused `bigquery.Client` unless `?user_supplied_client=true` is set. `pool_pre_ping=True` runs `SELECT 1` as a BigQuery query job (`is_disconnect()` is not overridden and always returns `False`, so a failed ping raises instead of invalidating and reconnecting). `pool_reset_on_return` defaults to rollback (`"rollback"` / `True`), which calls the no-op `do_rollback()`. `query_cache_size` has no effect because `supports_statement_cache = False` (compiled-SQL statement caching is disabled). |
 | `plugins` / URL `?plugin=` | Handled by SQLAlchemy | SQLAlchemy strips `?plugin=` before `parse_url()` sees `url.query`. |
 | `module` | Handled by SQLAlchemy (caveat) | Overrides `import_dbapi()`/`dbapi()`. Reflection assumes `connection.connection._client` exists. |
@@ -340,9 +355,10 @@ See [`parse_url.py`](../../sqlalchemy_bigquery/parse_url.py) as the source of tr
 * **Unclosed reflection connections when passed an `Engine`:** Four reflection methods—`_get_table()`, `get_schema_names()`, `get_table_names()`, and `get_view_names()`—call `connection.connect()` when given an `Engine` without closing the checked-out connection (`has_table()`, `get_columns()`, `get_table_comment()`, and `get_view_definition()` delegate to `_get_table()`).
 * **Two distinct in-place `QueryJobConfig` mutations:** (1) `BigQueryDialect.create_job_config()` mutates `provided_config` in place (becoming a thread race once `connect()` calls it concurrently across pooled connections; fixed in Migration Stage 1b); (2) `dbapi.Cursor._execute()` assigns `query_parameters` directly onto a truthy `job_config` passed through `execution_options["job_config"]`, mutating shared caller instances in place (upstream `google-cloud-bigquery` behavior, unchanged by this migration).
 
+
 ---
 
-## Proposed Migration Roadmap
+## Technical Plan (Architecture & Migration Roadmap)
 
 > **Proposed — not implemented yet.** Do not treat this section as current behavior.
 
@@ -350,13 +366,13 @@ See [`parse_url.py`](../../sqlalchemy_bigquery/parse_url.py) as the source of tr
 
 Three SQLAlchemy hooks participate in connection creation:
 
-| Hook | Owner | When SQLAlchemy invokes it | Role in target lazy design |
+| Hook | Owner | When SQLAlchemy invokes it | Role in target design (`1.x` → `2.0.0`) |
 | :--- | :--- | :--- | :--- |
-| `BigQueryDialect.create_connect_args(url)` | `sqlalchemy-bigquery` | Once inside `create_engine()`, **before** `connect_args`, `creator=`, or `pool=` are read. | Zero-I/O URL parsing, eager structural validation, URL warning emission, and immutable config snapshotting; returns `([], {})`. |
-| `DialectEvents.do_connect` | User event listener | On each new DB-API connection checkout, **before** `BigQueryDialect.connect()`. | Receives opaque `cargs`/`cparams` (containing user `connect_args`); may inject `cparams["client"]` or return a connection directly. |
-| `BigQueryDialect.connect(*cargs, **cparams)` | `sqlalchemy-bigquery` | On each new pooled DB-API connection checkout (unless bypassed by `creator=`, `pool=`, or a `do_connect` listener returning a connection). | Rejects `connect_args["close_client"]`, detects caller-supplied `client`, checks option compatibility, lazily builds one dialect-owned `bigquery.Client` per `dbapi.Connection` when absent, and delegates to `super().connect(...)` with `close_client=True`. |
+| `BigQueryDialect.create_connect_args(url)` | `sqlalchemy-bigquery` | Once inside `create_engine()`, **before** `connect_args`, `creator=`, or `pool=` are read. | Parses `url` into frozen `ParsedURL`, runs eager structural validation and `1.x` warnings, locally loads `?credentials_path=`/`?credentials_base64=` (zero GCP auth / BigQuery API I/O), and returns `([], cparams)` containing **100%** of URL-derived flat `dbapi.connect()` kwargs (`client_info`, `project`, `location`, `credentials`, `client_options_*`, `default_query_job_config_*`). |
+| `DialectEvents.do_connect` | User event listener | On each new DB-API connection checkout, **before** `dialect.connect()`. | Receives the full flat `cparams` dict (URL defaults overridden field-by-field by caller `connect_args`); safe to inspect or reassign individual flat keys per checkout without mutating shared nested objects. |
+| `BigQueryDialect.connect(*cargs, **cparams)` | `sqlalchemy-bigquery` (`1.x` only; **deleted in `2.0.0`**) | On each new pooled DB-API connection checkout (unless bypassed by `creator=`, `pool=`, or a `do_connect` listener returning a connection). | **Temporary `1.x` bridge only:** enforces `?user_supplied_client=true`, emits `1.x` legacy `client`-conflict warning-and-strip shim, injects `1.x` 3-scope defaults + `DefaultScopesFutureWarning` when `client_options_scopes` is unset, and emits `1.x` hostless `GOOGLE_CLOUD_PROJECT` warning. **Removed in `2.0.0`**, leaving `DefaultDialect.connect()` verbatim. |
 
-### Target Five-Phase Call Flow (After Migration Stage 1 and Stage 2)
+### Target Five-Phase Call Flow (After Stage 1 and Stage 2)
 
 ```mermaid
 sequenceDiagram
@@ -365,239 +381,291 @@ sequenceDiagram
     participant Dialect as sqlalchemy-bigquery
     participant BQ as google-cloud-bigquery
 
-    Caller->>SA: create_engine(url, **kwargs)
+    Caller->>SA: create_engine(url, connect_args=..., **dialect_kwargs)
     Note over SA,BQ: Phase 1 - Import (unchanged)
-    Note over SA,BQ: Phase 2 - Engine Creation (zero I/O)
+    Note over SA,BQ: Phase 2 - Engine Creation (zero BigQuery API or GCP auth I/O)
     SA->>Dialect: BigQueryDialect(**dialect_kwargs)
     SA->>Dialect: create_connect_args(url)
-    Dialect->>Dialect: parse_url(url), validate client_options, emit URL warnings, snapshot config
-    Dialect-->>SA: ([], {})
-    SA->>Dialect: engine_created(engine)
+    Dialect->>Dialect: parse_url(url), unpack legacy __init__ kwargs, load local SA creds if set, emit eager 1.x warnings
+    Dialect-->>SA: ([], flat cparams: client_info, project, location, credentials, client_options_*, default_query_job_config_*)
+    SA->>SA: Shallow merge connect_args over cparams (per-field override, no nested clobbering)
+    SA->>Dialect: engine_created(engine) (masks credentials_base64 and client_options_api_key)
 
     Note over Caller,BQ: Phase 3 - Pooled Checkout (lazy, per pooled DB-API connection)
     Caller->>SA: engine.connect()
-    SA->>Dialect: connect(*cargs, **cparams merged with connect_args)
-    Dialect->>Dialect: Reject close_client in cparams with ValueError
-    alt Caller supplied client in cargs[0] or cparams["client"]
-        Dialect->>Dialect: Check option conflicts (warn in Stage 1f, ValueError in OAuth Scopes Phase 1 or Stage 2)
-        Dialect->>BQ: super().connect(*cargs, **cparams)
-    else Dialect builds client
-        Dialect->>Dialect: create_bigquery_client() and clone QueryJobConfig
-        Dialect->>BQ: bigquery.Client(...)
-        Dialect->>BQ: super().connect(..., client=client, close_client=True)
+    SA->>SA: Fire DialectEvents.do_connect(dialect, conn_rec, cargs, cparams)
+    SA->>Dialect: connect(*cargs, **cparams) (1.x bridge only; 2.0 inherits DefaultDialect.connect directly)
+    Dialect->>BQ: dbapi.connect(*cargs, **cparams)
+    alt Caller supplied client
+        BQ->>BQ: Ignore client_info; reject any other non-None client-building kwarg with ValueError; _owns_client=False
+    else DB-API builds client
+        BQ->>BQ: Assemble ClientOptions + QueryJobConfig from flat kwargs, copy client_info, build bigquery.Client (_owns_client=True)
+        opt Unqualified default_query_job_config_default_dataset
+            BQ->>BQ: Qualify against client.project and attach to client.default_query_job_config
+        end
     end
-    BQ->>BQ: Create BigQueryReadClient if enabled
+    BQ->>BQ: Create BigQueryReadClient if enabled (roll back owned Client on error)
 
-    Note over Caller,BQ: Phase 4 - Execution Time (unchanged, reflection falls back to client.project)
+    Note over Caller,BQ: Phase 4 - Execution & Reflection (live connection.connection._client drives reflection defaults)
 
     Note over Caller,BQ: Phase 5 - Teardown (NullPool return, pool_recycle, overflow, engine.dispose)
     Caller->>SA: conn.close() / engine.dispose()
-    SA->>BQ: dbapi_connection.close() closes owned Client and owned BigQueryReadClient (leaves caller-supplied Client open)
+    SA->>BQ: dbapi.Connection.close() closes owned Client and owned BigQueryReadClient (leaves caller-supplied Client open)
 ```
 
 ### Cross-Design Merge Sequence
 
-Migration Stage 1 is partitioned into focused, independently revertible `sqlalchemy-bigquery` PRs (`1a`–`1f`, with `1c` foldable into `1b` and `1e`+`1f` combinable if desired) plus one upstream prerequisite PR in sibling package `google-cloud-bigquery` (`3.48.0`). All of Stage 1 merges **before** OAuth Scopes Phase 1 in [`configurable-oauth-scopes.md`](./configurable-oauth-scopes.md) so OAuth scopes ships directly on lazy `BigQueryDialect.connect()` without recommending `?user_supplied_client=true`:
+Migration Stage 1 is split into independently revertible PRs across `google-cloud-bigquery` (`3.48.0`) and `sqlalchemy-bigquery` (`1.x`), all landing **before** OAuth Scopes Phase 1 in [`configurable-oauth-scopes.md`](./configurable-oauth-scopes.md) so OAuth Scopes ships directly on `?client_options_scopes=` and `connect_args={"client_options_scopes": (...)}`:
 
 | Order | Milestone | Package / Design Owner | Scope Summary |
 | :--- | :--- | :--- | :--- |
-| 0 *(prerequisite for 1d)* | **Upstream Client Ownership (`3.48.0`)** | `google-cloud-bigquery` (this design) | Add keyword-only `close_client: Optional[bool] = None` (with strict `bool \| None` validation and rollback on Storage init error) to `dbapi.connect()` / `dbapi.Connection`, isolate REST vs. Storage teardown in `Connection.close()` and `bigquery.Client.close()`, and guard `bigquery.Client.close()` on `_http_internal is not None`. Released to PyPI ahead of Stage 1d. |
-| 0 *(parallel)* | OAuth Scopes Phase 0a (`normalize_client_options`) | [`configurable-oauth-scopes.md`](./configurable-oauth-scopes.md) | Raise `google-api-core>=2.46.0` and replace local `_helpers._normalize_client_options()` with upstream `google.api_core.client_options.normalize_client_options()`. *(Can merge before or after Stage 1d; if after Stage 1d, also updates `base.py`'s call site.)* |
-| 1 | **Migration Stage 1a (`ParsedURL`)** | This design (`1.x`) | Mark `parse_url.py` non-public; replace 9-tuple with frozen `ParsedURL` dataclass; pop all 11 `QueryJobConfig` keys; record explicit URL job-config keys, unknown keys, and `user_supplied_client` presence; reject repeated non-`str` `user_supplied_client` values with `ValueError`. |
-| 2 | **Migration Stage 1b (Reflection & Job-Config Fixes)** | This design (`1.x`) | Close `Engine` reflection checkouts across all reflection paths (consolidated to 3 sites); remove `project_id` / `billing_project_id` backfill from `client.project` permanently on hostless URLs and fall back to `client.project` in reflection and `create_job_config()`; clone `provided_config` in `create_job_config()`. |
-| 3 *(independent)* | **Migration Stage 1c (User-Agent Telemetry)** | This design (`1.x`) | Append `sqlalchemy-bigquery/<version>` inside `google_client_info()` while keeping 1-slot `USER_AGENT_TEMPLATE` compatibility. *(Independent of 1a/1b; can merge first or fold into Stage 1b.)* |
-| 4 | **Migration Stage 1d (Lazy `connect()`, `google-cloud-bigquery>=3.48.0`, & `user_supplied_client` Deprecation)** | This design (`1.x`) | Raise `google-cloud-bigquery>=3.48.0,<4.0.0` (and `google-api-core>=2.28.0,<3.0.0` if Phase 0a has not merged yet); add `_helpers._find_caller_stacklevel()`; introduce frozen `_InitConfig` and `_ConnectConfig`; move `bigquery.Client` creation out of `create_connect_args()` (`([], {})`) into `BigQueryDialect.connect()` rejecting `connect_args["close_client"]` and passing `close_client=True` unconditionally; preserve existing `ValueError` for `?user_supplied_client=true` without a client; create `sqlalchemy_bigquery.exceptions` with `UserSuppliedClientFutureWarning`. |
-| 5 | **Migration Stage 1e (Unknown URL Key Warning)** | This design (`1.x`) | Add `UnknownQueryParameterFutureWarning` to `sqlalchemy_bigquery.exceptions` and emit it in `create_connect_args()` after eager validation succeeds when unknown query keys are present. |
-| 6 | **Migration Stage 1f (Legacy Client-Option Conflict Warning)** | This design (`1.x`) | Add `ClientOptionConflictFutureWarning` to `sqlalchemy_bigquery.exceptions` and emit it in `BigQueryDialect.connect()` when legacy incompatible options are combined with a caller-supplied client. |
-| 7 | OAuth Scopes Phase 1 | [`configurable-oauth-scopes.md`](./configurable-oauth-scopes.md) | Add `DefaultScopesFutureWarning` to `sqlalchemy_bigquery.exceptions`, honor `client_options.scopes` and `?scopes=...`, reject `?user_supplied_client=true` + `scopes` eagerly in `create_connect_args()`, and reject `connect_args={"client": ...}` + `scopes` in `BigQueryDialect.connect()` before Stage 1f's warning check. |
-| 8 | **Migration Stage 2** + OAuth Scopes Phase 2 | `2.0.0` (both designs) | Remove `user_supplied_client`, reject unknown URL query keys and legacy client-option conflicts with `ValueError`, narrow default scopes to `cloud-platform`, and stop emitting the `1.x` transition warnings while retaining the retired warning classes in `sqlalchemy_bigquery.exceptions` as documented inert classes through `2.x` (removal targeted for `3.0.0`). |
+| 0 *(prerequisite for 1d)* | **Upstream Flat DB-API Expansion & Safe Teardown (`3.48.0`)** | `google-cloud-bigquery` (this design) | Add explicit flat keyword-only parameters (51 keyword-only params: 5 top-level `Client`, 10 `client_options_*`, 19 direct `default_query_job_config_*`, and 17 recursively flattened `QueryJobConfig` sub-struct leaves for `connection_properties_*`, `destination_encryption_configuration_kms_key_name`, `time_partitioning_*`, `range_partitioning_*`, and `script_options_*`) to `dbapi.connect()` and `dbapi.Connection.__init__()` (no `**kwargs`, no `close_client`, no nested fixed-schema objects); ignore `client_info` when `client` is passed; reject `client` + any other non-`None` client-building kwarg with `ValueError`; qualify unqualified `default_query_job_config_default_dataset` against `client.project`; copy `client_info` and mutable config containers; close owned `Client` on `_ensure_bqstorage_client()` failure; isolate `Connection.close()`; guard `bigquery.Client.close()` on `_http_internal is not None`. Published to PyPI ahead of Stage 1d. |
+| 0 *(parallel)* | OAuth Scopes Phase 0a (`normalize_client_options`) | [`configurable-oauth-scopes.md`](./configurable-oauth-scopes.md) | Raise `google-api-core>=2.46.0` and replace local `_helpers._normalize_client_options()` with upstream `google.api_core.client_options.normalize_client_options()` (used for validating legacy `1.x` `BigQueryDialect.__init__(client_options=...)` until `2.0.0`). |
+| 1 | **Stage 1a (`ParsedURL`, `?billing_project_id=`, Prefixed URL Keys, & Secret Masking)** | This design (`1.x`) | Mark `parse_url.py` non-public; replace 9-tuple with frozen `ParsedURL` dataclass storing flat `client_options` and `default_query_job_config` field dicts; add `?billing_project_id=`, URL-parseable `?client_options_<field>=`, and `?default_query_job_config_<field>=` keys; retain the 11 legacy unprefixed URL keys in `1.x` (recording `legacy_unprefixed_keys` and rejecting simultaneous prefixed + legacy unprefixed spelling of the same key with `ValueError`); extend `_CredentialsHidingURL` to mask `client_options_api_key` alongside `credentials_base64`. |
+| 2 | **Stage 1b (Live-Client Reflection SSOT, Checkout Leak Fix, & `engine_config_types`)** | This design (`1.x`) | Close unclosed `Engine` reflection checkouts (consolidated to 3 context-managed sites); add `_resolve_client_project_and_dataset()` reading live `connection.connection._client` (`default_dataset.project`, `dataset_project_id`, `client.project`); remove hostless `project_id`/`billing_project_id` backfill; deep-copy `provided_config` in `create_job_config()`; add `engine_config_types` coercion for `arraysize` and `list_tables_page_size`. |
+| 3 *(independent)* | **Stage 1c (User-Agent Telemetry & Docs Modernization)** | This design (`1.x`) | Append `sqlalchemy-bigquery/<__version__>` in `google_client_info()`; modernize `README.rst` / `docs/README.rst` to SQLAlchemy 2.0 idioms (fixing broken snippets and Storage API link); add `noxfile.py` byte-identity check (`README.rst` == `docs/README.rst`, mode `100644`). |
+| 4 | **Stage 1d (Standard Flat `_cparams` → Expanded `dbapi.connect()`, `google-cloud-bigquery>=3.48.0`, & Legacy Adapters)** | This design (`1.x`) | Raise `google-cloud-bigquery>=3.48.0,<4.0.0`; add `_helpers._find_caller_stacklevel()`; create `sqlalchemy_bigquery.exceptions` with `UserSuppliedClientFutureWarning`, `DialectKeywordArgumentFutureWarning`, `LegacyQueryParameterFutureWarning`, and `HostlessProjectPrecedenceFutureWarning`; isolate the 6 deprecated `__init__` kwargs in `_LegacyInitConfig` (unpacking legacy `client_options` into `client_options_*`); emit 100% of URL-derived flat kwargs (including `client_info`, local `credentials`, `default_query_job_config_default_dataset`, `client_options_*`, `default_query_job_config_*`) from `create_connect_args(url)`; keep temporary `1.x` `BigQueryDialect.connect()` bridge; update `fauxdbi.py` / `conftest.py` and `README.rst` / `docs/README.rst`. |
+| 5 | **Stage 1e (`UnknownQueryParameterFutureWarning`)** | This design (`1.x`) | Add `UnknownQueryParameterFutureWarning` to `sqlalchemy_bigquery.exceptions` and emit it in `create_connect_args()` after eager validation when unrecognized query keys exist (sanitized, bounded key names only). |
+| 6 | **Stage 1f (`ClientOptionConflictFutureWarning`)** | This design (`1.x`) | Add `ClientOptionConflictFutureWarning` to `sqlalchemy_bigquery.exceptions` and emit it in `BigQueryDialect.connect()` when legacy URL host/dataset/query options or legacy `__init__` kwargs are combined with `connect_args={"client": ...}` (stripping legacy `_cparams` keys in `1.x`) or when legacy `__init__` kwargs overlap URL params. |
+| 7 | OAuth Scopes Phase 1 | [`configurable-oauth-scopes.md`](./configurable-oauth-scopes.md) | Add `DefaultScopesFutureWarning` (recommending `?client_options_scopes=...` and `connect_args={"client_options_scopes": (...)}`), emit validated `?client_options_scopes=` into `_cparams["client_options_scopes"]`, inject `1.x` 3-scope default + warn in `BigQueryDialect.connect()` whenever `client` is absent and `cparams.get("client_options_scopes") is None` (preserving `drive` compatibility even when sibling keys like `client_options_universe_domain` are passed), and let `dbapi.connect()` reject `?client_options_scopes=` + `connect_args={"client": ...}` with `ValueError`. |
+| 7b *(ecosystem gate)* | **Apache Superset Upstream Upgrade PR** | External (`apache/superset`) | Contribute PR migrating Superset's `BigQueryEngineSpec` off deprecated `credentials_info=` onto `connect_args={"credentials": ...}` and verifying against `sqlalchemy-bigquery` `1.x` before cutting `2.0.0`. |
+| 8 | **Stage 2 (`2.0.0`)** + OAuth Scopes Phase 2 | `2.0.0` (both designs) | **Delete `BigQueryDialect.connect()` completely** (inherit `DefaultDialect.connect()` verbatim); remove `?user_supplied_client=`, the 11 legacy unprefixed URL keys, and `_LegacyInitConfig` + the 6 deprecated `__init__` kwargs (including `client_options=`, or defer `_LegacyInitConfig` to `3.0.0` under the backup plan); reject unknown URL query keys with `ValueError`; rely on `bigquery.Client.SCOPE` (`cloud-platform`) natively; retain retired `1.x` warning subclasses in `sqlalchemy_bigquery.exceptions` as documented inert classes through `2.x` (removed in `3.0.0`). |
 
 ### Architectural Contracts
 
-#### 1. Upstream `google-cloud-bigquery` Client Ownership & Safe Teardown (`3.48.0`)
+#### 1. Upstream `google.cloud.bigquery.dbapi.connect()` and `Connection` (`3.48.0`)
 
-* **Explicit ownership with strict validation in `dbapi.connect()` and `dbapi.Connection`:** Add keyword-only `*, close_client: Optional[bool] = None`. Validate before constructing `bigquery.Client()` that `close_client` is `None` or a `bool` (raising `TypeError` on non-`bool` values such as `0` or `"false"`), and reject `client is None and close_client is False` with `ValueError` so DB-API never leaks a client it created itself. When `close_client is None`, preserve current behavior (`_owns_client = client is None`); otherwise set `_owns_client = close_client`. If `Connection.__init__` constructs a `bigquery.Client` internally and Storage initialization (`_ensure_bqstorage_client()`) raises, close that created client before re-raising. Passing `close_client=True` lets `dbapi.Connection.close()` manage dialect-created client teardown directly, including after `Connection.detach()`.
-* **Isolated REST vs. Storage teardown in `Connection.close()`:** Isolate REST `self._client.close()` and owned `BigQueryReadClient` transport/gRPC teardown so an exception closing the REST session does not prevent closing an owned `BigQueryReadClient` channel.
-* **Lazy-session guard and isolated teardown in `bigquery.Client.close()`:** `bigquery.Client._http` is a lazy `@property` backed by `self._http_internal`. Guard REST teardown on `self._http_internal is not None` (matching [`google-cloud-core`'s `Client.close()`](../../../google-cloud-core/google/cloud/client/__init__.py)) so closing an unused `bigquery.Client` never instantiates `AuthorizedSession`, runs `_validate_universe_domain()`, or invokes mTLS `client_cert_source` callbacks. Isolate auth-request session close (guarding optional `_auth_request` on custom `_http` objects), `_http_internal.close()`, and `_shared_bqstorage_client` (the client's optional cached `BigQueryReadClient`, distinct from `dbapi.Connection._bqstorage_client`) transport teardown so an error in one step does not skip the others.
+* **Explicit flat keyword-only typed signature (no `**kwargs`, no `close_client`, no nested `client_options`/`default_query_job_config`):** Both `dbapi.connect()` and `dbapi.Connection.__init__()` in [`connection.py`](../../../google-cloud-bigquery/google/cloud/bigquery/dbapi/connection.py) preserve the three existing positional arguments and append explicit keyword-only parameters covering:
+  * **Top-level `bigquery.Client` parameters (5):** `project: Optional[str] = None`, `credentials: Optional[Credentials] = None`, `location: Optional[str] = None`, `client_info: Optional[ClientInfo] = None`, `default_job_creation_mode: Optional[str] = None`.
+  * **Flattened `ClientOptions` parameters (10, prefix `client_options_`):** `client_options_api_endpoint`, `client_options_client_cert_source`, `client_options_client_encrypted_cert_source`, `client_options_quota_project_id`, `client_options_credentials_file`, `client_options_scopes`, `client_options_api_key`, `client_options_api_audience`, `client_options_universe_domain`, `client_options_tracer_provider`.
+  * **Flattened Standard-SQL `QueryJobConfig` direct parameters (19, prefix `default_query_job_config_`):** `default_query_job_config_clustering_fields`, `default_query_job_config_create_disposition`, `default_query_job_config_create_session`, `default_query_job_config_default_dataset`, `default_query_job_config_destination`, `default_query_job_config_dry_run`, `default_query_job_config_job_timeout_ms`, `default_query_job_config_labels` (`Optional[dict[str, str]] = None`), `default_query_job_config_max_slots`, `default_query_job_config_maximum_bytes_billed`, `default_query_job_config_priority`, `default_query_job_config_query_parameters`, `default_query_job_config_reservation`, `default_query_job_config_schema_update_options`, `default_query_job_config_table_definitions`, `default_query_job_config_udf_resources`, `default_query_job_config_use_query_cache`, `default_query_job_config_write_disposition`, `default_query_job_config_write_incremental_results`.
+  * **Recursively flattened fixed-schema `QueryJobConfig` sub-struct leaves (17):**
+    * **`ConnectionProperty` (5, prefix `default_query_job_config_connection_properties_`, per [BigQuery REST v2 `ConnectionProperty`](https://cloud.google.com/bigquery/docs/reference/rest/v2/ConnectionProperty)):** `dataset_project_id`, `time_zone`, `session_id`, `query_label`, `service_account` (`Optional[str] = None`).
+    * **`EncryptionConfiguration` (1):** `default_query_job_config_destination_encryption_configuration_kms_key_name` (`Optional[str] = None`).
+    * **`TimePartitioning` (4, prefix `default_query_job_config_time_partitioning_`):** `type`, `field`, `expiration_ms`, `require_partition_filter` (omitting Python's trailing `_` escape on `type_`).
+    * **`RangePartitioning` / `PartitionRange` (4, prefix `default_query_job_config_range_partitioning_`):** `field`, `range_start`, `range_end`, `range_interval`.
+    * **`ScriptOptions` (3, prefix `default_query_job_config_script_options_`):** `statement_timeout_ms`, `statement_byte_budget`, `key_result_statement`.
+  * *(Excludes private `_http`, non-query `default_load_job_config`, and legacy-SQL/deprecated `QueryJobConfig` fields `allow_large_results`, `flatten_results`, `maximum_billing_tier`, `use_legacy_sql`.)*
+* **Client ownership, telemetry `client_info` exemption, and mutual exclusion:**
+  * Explicit `None` values are treated as unset.
+  * When `client is not None`: `client_info` is ignored (telemetry-only, matching sibling [`sqlalchemy-spanner`](../../../sqlalchemy-spanner/google/cloud/sqlalchemy_spanner/sqlalchemy_spanner.py) unconditionally emitting `user_agent` from `create_connect_args()` and [`spanner_dbapi.connect()`](../../../google-cloud-spanner/google/cloud/spanner_dbapi/connection.py) ignoring `user_agent` when `client` is passed); if any of the other 50 client-building keyword arguments is not `None`, raise `ValueError` listing the sorted conflicting parameter names; set `self._owns_client = False`.
+  * When `client is None`: assemble `ClientOptions(**client_opt_kwargs)` if any `client_options_*` argument is non-`None`; assemble `QueryJobConfig(...)` from non-`None` `default_query_job_config_*` arguments (reconstructing `ConnectionProperty`, `EncryptionConfiguration`, `TimePartitioning`, `RangePartitioning`/`PartitionRange`, and `ScriptOptions` sub-objects whenever any of their leaf kwargs is non-`None`, deep-copying mutable containers such as `labels`, `clustering_fields`, `schema_update_options`, and deferring unqualified `default_dataset` strings); shallow-copy `client_info` via `copy.copy(client_info)` (preventing in-place mutation in [`_http.py`](../../../google-cloud-bigquery/google/cloud/bigquery/_http.py) across pooled checkouts); construct `bigquery.Client(...)`; and set `self._owns_client = True`.
+  * **Unqualified `default_query_job_config_default_dataset` resolution:** If `default_query_job_config_default_dataset` is an unqualified `str` (contains no `"."`, such as `"my_dataset"` from hostless `bigquery:///my_dataset`), qualify it via `DatasetReference.from_string(value, default_project=client.project)` immediately after constructing `bigquery.Client(...)` and assign it onto a copy of `client.default_query_job_config` (avoiding any redundant `google.auth.default()` call and honoring upstream `GOOGLE_CLOUD_PROJECT > credentials.project_id > ADC` resolution).
+* **Rollback and isolated teardown:**
+  * If `Connection.__init__()` builds `bigquery.Client` internally and `_ensure_bqstorage_client()` (or post-build `default_dataset` attachment) raises, close the newly created `bigquery.Client` (suppressing secondary close errors) before re-raising.
+  * In `Connection.close()`, isolate REST `self._client.close()` from owned `BigQueryReadClient` transport/gRPC teardown so a failure closing REST does not leak the gRPC channel.
+  * In [`bigquery.Client.close()`](../../../google-cloud-bigquery/google/cloud/bigquery/client.py), guard REST session close on `self._http_internal is not None` (matching [`google-cloud-core`'s `Client.close()`](../../../google-cloud-core/google/cloud/client/__init__.py)) and isolate `_auth_request.session.close()` (guarded via `getattr`), `_http_internal.close()`, and `_shared_bqstorage_client._transport.close()`.
+* **`default_job_creation_mode` telemetry caveat:** `Cursor._execute()` calls `client.query_and_wait()`, which honors `default_job_creation_mode="JOB_CREATION_OPTIONAL"`. Document that on jobless queries `Cursor.query_job` and `rows.job_id` are `None`.
 
-#### 2. Side-Effect-Free `ParsedURL` Parsing and Zero-I/O `create_connect_args(url)` (Stages 1a, 1d)
+#### 2. Side-Effect-Free `ParsedURL`, `_CredentialsHidingURL`, and Full-`_cparams` `create_connect_args(url)` (Stages 1a, 1d)
 
-* **Pure `parse_url()` contract (Stage 1a):** `sqlalchemy_bigquery/parse_url.py` is documented as non-public and remains side-effect-free (no warning emissions, no I/O, and no circular imports—allowing OAuth Scopes Phase 1 to share `_validate_scopes` from `_helpers.py`). `parse_url()` returns a frozen `ParsedURL` dataclass with optional defaults, pops all 11 recognized `QueryJobConfig` keys, records explicit URL job-config keys (`url_job_config_keys`), unrecognized keys (`unknown_query_keys`), and `"user_supplied_client"` presence (`user_supplied_client_present`), and rejects repeated non-`str` `user_supplied_client` values with `ValueError` instead of silently coercing them to `False`. To preserve compatibility with existing tests, `parse_url()` keeps returning an empty `QueryJobConfig()` when `dataset_id` is set, while returning `None` when only unknown keys (and no `dataset_id`) are present.
-* **Immutable dialect configuration & zero-I/O `create_connect_args()` (Stage 1d):** `BigQueryDialect` separates immutable constructor options (`_InitConfig`) from the per-URL resolved connection snapshot (`_ConnectConfig`, initialized in `BigQueryDialect.__init__()` from constructor inputs so direct `BigQueryDialect(...).connect()` works without calling `create_connect_args()`). `create_connect_args(url)` performs zero filesystem or network I/O:
-  1. Parses `url` into `ParsedURL`.
-  2. Eagerly normalizes constructor `client_options` (failing fast at `create_engine()` on invalid types or unknown keys) and shallow-copies `credentials_info` (if a `Mapping`) so post-`create_engine()` caller mutations cannot affect later connections, while preserving `engine.dialect.client_options` object identity.
-  3. Recomputes merged settings only from immutable constructor inputs plus `ParsedURL` (no state carryover across repeated `create_connect_args()` calls, with `_should_use_credentials_from_url()` reading immutable constructor credentials).
-  4. Emits URL lifecycle warnings (`UserSuppliedClientFutureWarning` in Stage 1d, `UnknownQueryParameterFutureWarning` in Stage 1e) **only after** all eager URL and `client_options` validation succeeds (preventing warnings under `-W error` from masking underlying `TypeError`/`ValueError` failures).
-  5. Replaces the frozen connect snapshot and updates public dialect attributes only after validation succeeds, then returns `([], {})`. `cparams` is treated as an opaque internal dialect-to-DBAPI contract.
+* **Pure `parse_url()` (Stage 1a):** `sqlalchemy_bigquery/parse_url.py` is marked non-public and remains side-effect-free (no warnings, no I/O, no circular imports). `parse_url()` returns a frozen `ParsedURL` dataclass holding:
+  * Top-level fields: `project_id`, `dataset_id`, `billing_project_id`, `location`, `arraysize`, `list_tables_page_size`, `credentials_path`, `credentials_base64`, `user_supplied_client`, `user_supplied_client_present`.
+  * **Consistent URL serialization rules by type:**
+    * *Fixed-schema nested structs:* recursively flattened with `_` prefixes down to scalar leaves (`str`, `int`, `bool`, enum `str`), aligning with SQLAlchemy's flat URL-to-`connect_args` composition model so every leaf works directly in `alembic.ini` (`sqlalchemy.url`) and composes across URL + `connect_args` via SQLAlchemy's shallow `.union()`.
+    * *String sequences (`Sequence[str]`):* comma-separated (`a,b,c`) for `client_options_scopes`, `default_query_job_config_clustering_fields`, and `default_query_job_config_schema_update_options` (matching existing `parse_url.py` and SQLAlchemy PostgreSQL's comma-separated list syntax).
+    * *Dynamic `dict[str, str]` (`default_query_job_config_labels`):* `k:v,k2:v2` format (`?default_query_job_config_labels=env:dev,team:data`), retained from `sqlalchemy-bigquery`'s existing `parse_url.py` `?labels=` syntax for backward compatibility and `alembic.ini` usability (first-party SQLAlchemy dialects otherwise keep open-ended dicts in `connect_args` only).
+    * *Python callables, runtime objects, and variable-length object collections (`client_options_client_cert_source`, `client_options_client_encrypted_cert_source`, `client_options_tracer_provider`, `default_query_job_config_query_parameters`, `default_query_job_config_table_definitions`, `default_query_job_config_udf_resources`):* `connect_args`-only (rejected in URL query strings), aligning with first-party SQLAlchemy dialects (`mysqldb`, `pg8000`, `psycopg`).
+  * Flat mapping fields: `client_options_params: tuple[tuple[str, Any], ...]` (URL-parseable `?client_options_<field>=` keys: `scopes`, `universe_domain`, `api_endpoint`, `quota_project_id`, `api_audience`, `api_key`, `credentials_file`) and `job_config_params: tuple[tuple[str, Any], ...]` (URL-parseable `?default_query_job_config_<field>=` keys: all 15 direct scalar/list/dict fields plus all 17 flattened sub-struct leaves for `connection_properties_*`, `destination_encryption_configuration_kms_key_name`, `time_partitioning_*`, `range_partitioning_*`, and `script_options_*`).
+  * Transition tracking: `legacy_unprefixed_keys: frozenset[str]` (any of the 11 legacy unprefixed URL `QueryJobConfig` keys parsed in `1.x`, with legacy `?destination_encryption_configuration=` mapping to `default_query_job_config_destination_encryption_configuration_kms_key_name`) and `unknown_query_keys: frozenset[str]`.
+  * Validation: reject legacy-SQL keys (`use_legacy_sql`, `allow_large_results`, `flatten_results`, `maximum_billing_tier`), reject `default_dataset`/`dataset_id`/`project_id`/`default_query_job_config_default_dataset` in URL query (use URL host/database instead), reject repeated non-`str` values for `user_supplied_client` / `billing_project_id` / `client_options_*`, and raise `ValueError` if a URL supplies *both* a legacy unprefixed key (e.g., `?dry_run=true`) and its prefixed name (`?default_query_job_config_dry_run=false`).
+* **Secret masking in `_CredentialsHidingURL`:** Update `BigQueryDialect.engine_created()` and `_CredentialsHidingURL` to mask **both** `credentials_base64` and `client_options_api_key` wherever SQLAlchemy masks `url.password` (such as `repr(engine)` and `render_as_string(hide_password=True)`).
+* **Isolated legacy `__init__` adapter (`_LegacyInitConfig`):** `BigQueryDialect.__init__()` retains `arraysize=5000` and `list_tables_page_size=1000` permanently (paired with `engine_config_types = {**DefaultDialect.engine_config_types, "arraysize": util.asint, "list_tables_page_size": util.asint}` for `.ini` coercion). The six deprecated client/auth kwargs (`location`, `billing_project_id`, `client_options`, `credentials_path`, `credentials_info`, `credentials_base64`) are captured in a single frozen `_LegacyInitConfig` dataclass (shallow-copying `credentials_info` if a `Mapping`) so `2.0.0` removes them by deleting one block (or defers that deletion to `3.0.0` under the backup plan).
+* **Full-`_cparams` `create_connect_args(url) -> ([], cparams)` (Stage 1d):**
+  1. Performs **zero BigQuery API or GCP authentication I/O** (local reading of `?credentials_path=` and in-memory decoding of `?credentials_base64=` are permitted).
+  2. Parses `url` into `ParsedURL` and eagerly validates legacy `_LegacyInitConfig.client_options` via `normalize_client_options()` (without mutating caller objects).
+  3. Emits eager `1.x` warnings **only after** eager validation succeeds: `DialectKeywordArgumentFutureWarning` (deprecated `__init__` kwargs), `LegacyQueryParameterFutureWarning` (11 legacy unprefixed URL keys), `UserSuppliedClientFutureWarning` (`user_supplied_client` present), and `UnknownQueryParameterFutureWarning` (Stage 1e, sanitized bounded key names only).
+  4. Builds and returns a **fresh mutable `dict`** `cparams` (safe for SQLAlchemy 1.4's in-place `cparams.update(connect_args)`) containing **100%** of URL-derived (and `1.x` legacy `__init__`-derived) flat `dbapi.connect()` arguments:
+     * `"client_info"`: fresh `_helpers.google_client_info()` (`sqlalchemy/<sa_ver> sqlalchemy-bigquery/<pkg_ver>`).
+     * `"project"`: `parsed.billing_project_id or legacy.billing_project_id or parsed.project_id` (when truthy).
+     * `"location"`: `parsed.location or legacy.location` (when truthy).
+     * `"credentials"`: unscoped `service_account.Credentials` loaded locally from URL/legacy `credentials_path` / `credentials_base64` / `credentials_info` (never loading WIF/external-account JSON from `credentials_path`/`credentials_base64`).
+     * `"default_query_job_config_default_dataset"`: `f"{parsed.project_id}.{parsed.dataset_id}"` if both set, or bare `parsed.dataset_id` on hostless `bigquery:///my_dataset`.
+     * `"default_query_job_config_connection_properties_dataset_project_id"`: `parsed.project_id` when `parsed.project_id` and effective `billing_project_id` are both truthy and differ (unless explicitly set via `?default_query_job_config_connection_properties_dataset_project_id=`, which raises `ValueError` if combined with a differing URL host + `?billing_project_id=`).
+     * Each parsed `"client_options_<field>"` from `ParsedURL.client_options_params` (and unpacked from legacy `_LegacyInitConfig.client_options` in `1.x`).
+     * Each parsed `"default_query_job_config_<field>"` from `ParsedURL.job_config_params`.
+  5. Records `self._legacy_cparam_keys: frozenset[str]` (the set of legacy `1.x`-warnable keys emitted into `cparams`, excluding `"client_info"` and excluding new `?billing_project_id=` / `?client_options_*=` / `?default_query_job_config_*=` keys) solely for the temporary `1.x` `BigQueryDialect.connect()` bridge, and returns `([], cparams)`.
 
-#### 3. Reflection Checkout Fix, Hostless Project Fallback, and Thread-Safe `create_job_config()` (Stage 1b)
+#### 3. Temporary `1.x` `BigQueryDialect.connect()` Bridge → Deleted Completely in `2.0.0`
 
-* **Reflection checkout leak fix:** Consolidate `Engine`-input checkout handling into three context-managed sites: `_get_table()`, `get_schema_names()`, and `_get_table_or_view_names()` (removing duplicate `Engine` checks from `get_table_names()` and `get_view_names()`; `get_view_definition()`, `has_table()`, `get_columns()`, and `get_table_comment()` already delegate to `_get_table()`).
-* **Permanent removal of hostless project backfill:** `create_connect_args()` stops backfilling `self.project_id` and `self.billing_project_id` from `client.project`, and `BigQueryDialect.connect()` does not backfill them either—so on hostless URLs they remain `None` permanently (both before and after `engine.connect()`). Reflection methods (`_get_table()`, `_get_table_or_view_names()`, and `get_schema_names()`) resolve the target project as `self.project_id or client.project`.
-* **Thread-safe `create_job_config(self, provided_config, client_project=None)`:**
-  * Keeps `client_project=None` optional for 1-argument compatibility and continues reading public `self.project_id`, `self.dataset_id`, and `self.billing_project_id` attributes (preserving direct callers and tests that configure attributes on `BigQueryDialect`).
-  * Deep-copies `provided_config` up front whenever non-`None` (including on early return) so concurrent `QueuePool` checkouts never share a mutable `QueryJobConfig`.
-  * Attaches `ConnectionProperty(key="dataset_project_id", value=self.project_id)` only when both `self.project_id` and `self.billing_project_id` are truthy and differ, and uses the matching early-return predicate (`self.dataset_id is None` and `dataset_project_id` is not needed) so hostless URLs with `billing_project_id=` neither emit `dataset_project_id=None` nor allocate an empty `QueryJobConfig()`.
-  * Resolves `default_dataset`'s project as `self.project_id or client_project or self.billing_project_id`, falling back to `google.auth.default()` only when all three are unset.
+* **In `2.0.0` (target steady state):** **`BigQueryDialect` does NOT override `connect()`**—it inherits `DefaultDialect.connect()` verbatim. Every checkout flows directly: `create_connect_args(url)` → SQLAlchemy shallow `.union(connect_args)` → `DialectEvents.do_connect` → `DefaultDialect.connect()` → `google.cloud.bigquery.dbapi.connect()`.
+* **In `1.x` (temporary transition bridge only, deleted in `2.0.0`):** `BigQueryDialect.connect(*cargs, **cparams)` handles strictly four `1.x` transition shims before delegating to `super().connect(...)`:
+  1. **Caller-supplied `client` (positional `cargs[0]` or `cparams.get("client")`):** If `self._legacy_cparam_keys` is non-empty and no new incompatible keys (`?billing_project_id=`, `?client_options_*=`, `?default_query_job_config_*=`, or client-building keys outside `self._legacy_cparam_keys`) are present, emit `ClientOptionConflictFutureWarning` (Stage 1f) and strip `self._legacy_cparam_keys` from a shallow copy of `cparams` before calling `super().connect(...)`. Otherwise pass straight through so `dbapi.connect()` raises `ValueError` immediately.
+  2. **Missing `client` with `?user_supplied_client=true`:** Continue raising `ValueError` requiring `connect_args={"client": ...}`.
+  3. **`1.x` legacy 3-scope default fallback:** When `client` is absent and `cparams.get("client_options_scopes") is None`, inject `client_options_scopes=LEGACY_SCOPES` into a shallow copy of `cparams` and emit `DefaultScopesFutureWarning` (owned by `configurable-oauth-scopes.md`, gated on `cparams.get("client_options_api_key") is None` and `(credentials is None or getattr(credentials, "requires_scopes", False))`). Because `client_options_scopes` is its own flat key, callers passing sibling options (such as `connect_args={"client_options_universe_domain": "..."}` or deprecated `create_engine(..., client_options={"universe_domain": "..."})`) keep `1.x` `drive` compatibility and receive `DefaultScopesFutureWarning` until they explicitly pass `client_options_scopes` or upgrade to `2.0.0`.
+  4. **`1.x` hostless `GOOGLE_CLOUD_PROJECT` warning:** When `client` is absent, URL was hostless, URL/legacy service-account `credentials` were loaded, `cparams.get("project") is None`, and `os.getenv("GOOGLE_CLOUD_PROJECT") or os.getenv("GCLOUD_PROJECT")` differs from `credentials.project_id`, emit `HostlessProjectPrecedenceFutureWarning` and preserve `project=credentials.project_id` through `1.x` (in `2.0.0`, removing `BigQueryDialect.connect()` switches automatically to upstream `google-cloud-core`'s `GOOGLE_CLOUD_PROJECT > credentials.project_id > ADC`).
 
-#### 4. Lazy `BigQueryDialect.connect()` and Client Ownership Teardown (Stage 1d)
+#### 4. Cross-Channel Precedence and Conflict Matrix (Flat SQLAlchemy `.union()` + `dbapi.connect()` Mutual Exclusion)
 
-* **Rejecting `connect_args["close_client"]`:** `BigQueryDialect.connect()` rejects `"close_client"` in `cparams` with `ValueError`. In SQLAlchemy, client lifetime is controlled by whether the caller supplied `client` (dialect-owned clients always close with their pooled `dbapi.Connection`; caller-supplied clients are never closed by SQLAlchemy), so forwarding `connect_args["close_client"]` would either leak dialect-created clients or close a shared caller client underneath concurrent pooled checkouts.
-* **Caller-supplied client detection:** `BigQueryDialect.connect(*cargs, **cparams)` treats a client as caller-supplied when positional `cargs[0]` is not `None` or keyword `cparams.get("client")` is not `None`. `connect_args={"client": None}` (or positional `cargs=(None, ...)`) is treated as no caller-supplied client; when injecting a dialect-built client into non-empty `cargs`, the dialect replaces positional slot 0 and strips any `"client"` key from a copy of `cparams` (avoiding duplicate-argument `TypeError` and never mutating caller dicts).
-* **Delegating through `super().connect()`:** Always delegates via `super().connect(...)` rather than calling `dbapi.connect()` directly, preserving `create_engine(..., module=...)`, SQLAlchemy 2.x `self.loaded_dbapi`, and SQLAlchemy 1.4 `self.dbapi`.
-* **Preserving existing `?user_supplied_client=true` guard in `1.x`:** When no caller-supplied client is present and `?user_supplied_client=true` was set, `BigQueryDialect.connect()` continues raising `ValueError` (matching `HEAD` and existing unit tests, extended to recognize positional `cargs[0]`).
-* **Per-connection client construction, rollback safety, and ownership teardown:**
-  * Builds one `bigquery.Client` per pooled `dbapi.Connection` from the frozen connect snapshot and attaches a cloned `QueryJobConfig` via `create_job_config(..., client_project=client.project)`.
-  * If `create_job_config()` or `super().connect()` raises, closes the newly built `client` (suppressing secondary teardown exceptions) before re-raising so failed checkouts never leak sessions or mask the original error.
-  * Stage 1d raises `google-cloud-bigquery>=3.48.0,<4.0.0` and passes `close_client=True` unconditionally to `super().connect(...)` for dialect-created clients (no runtime signature probing). `dbapi.Connection.close()` therefore owns REST client teardown directly across pool teardown, `Connection.detach()`, and `create_engine(pool=create_pool_from_url(...))` dialect swaps (where the standalone pool's creator uses a different `BigQueryDialect` instance than the `Engine`, so per-dialect `BigQueryDialect.do_close()`—SQLAlchemy's pool teardown hook—would not match).
-* **Pooling and fork boundaries:** Each pooled `dbapi.Connection` owns its own `bigquery.Client` and credentials with no dialect-level cache. `os.fork()` is safe when `create_engine()` runs before fork and `engine.connect()` runs after fork; post-connect `os.fork()` with `google-cloud-bigquery-storage` (`grpcio`) remains fork-unsafe even with `engine.dispose(close=False)`.
+| Combination | Stage 1 (`1.x`) | Stage 2 (`2.0.0`) |
+| :--- | :--- | :--- |
+| Any URL `_cparams` key (`project`, `location`, `credentials`, `client_info`, `client_options_<field>`, `default_query_job_config_<field>`) + same key in `connect_args` | `connect_args` overrides that exact field via SQLAlchemy's standard shallow `.union()`—other fields (including sibling `client_options_*` and `default_query_job_config_*` fields) are preserved untouched | Same |
+| `connect_args["client"]` + `"client_info"` (URL default or explicit) | Allowed—`dbapi.connect()` ignores telemetry-only `client_info` when `client` is supplied | Same |
+| `connect_args["client"]` + any non-`None` client-building `connect_args` or new URL `?billing_project_id=` / `?client_options_*=` / `?default_query_job_config_*=` | `ValueError` immediately (enforced natively by `dbapi.connect()`) | `ValueError` (enforced natively by `dbapi.connect()`) |
+| `connect_args["client"]` + legacy URL host (`bigquery://proj`), URL `/dataset`, legacy URL `?location=`/`?credentials_*=`/11 unprefixed keys, or legacy `__init__` kwargs | `ClientOptionConflictFutureWarning` (Stage 1f; legacy `_cparams` keys stripped during `1.x`) | `ValueError` (enforced natively by `dbapi.connect()` with no dialect `connect()` override) |
+| Legacy unprefixed URL key (`?dry_run=`) alone vs. paired with prefixed key (`?default_query_job_config_dry_run=`) | Alone: `LegacyQueryParameterFutureWarning`; paired in same URL: `ValueError` immediately | Legacy unprefixed key rejected as unknown URL query key (`ValueError`) |
+| Deprecated `BigQueryDialect.__init__` kwargs (`location`, `billing_project_id`, `client_options`, `credentials_path`, `credentials_info`, `credentials_base64`) | `DialectKeywordArgumentFutureWarning` (Stage 1d; plus `ClientOptionConflictFutureWarning` in Stage 1f if overlapping URL params) | `TypeError` (removed from `__init__`; backup plan: retain `_LegacyInitConfig` through `2.x` to `3.0.0`) |
+| Compatible with `connect_args["client"]` | `arraysize`, `list_tables_page_size`, `bqstorage_client`, `prefer_bqstorage_client`, `execution_options["job_config"]` | Same |
 
-#### 5. Dedicated `FutureWarning` Subclasses, Telemetry, and Redaction (Stages 1c–1f)
+#### 5. Live-Client Reflection Single Source of Truth and Checkout Leak Fix (Stage 1b)
 
-* **Public `sqlalchemy_bigquery.exceptions` module:** Exported in `sqlalchemy_bigquery.__all__` and documented under `Exceptions` in [`docs/reference.rst`](../reference.rst). Each dedicated `FutureWarning` subclass is added in the PR that first emits it and relies on Python's standard `warnings` deduplication plus `_helpers._find_caller_stacklevel()`:
-  * `UserSuppliedClientFutureWarning(FutureWarning)` (Stage 1d) — emitted in `create_connect_args()` after eager validation when `"user_supplied_client"` is present in `url.query` (any string value, including `"false"`), advising callers to remove it on `sqlalchemy-bigquery >= <Stage 1d version>` and pass `connect_args={"client": ...}` directly.
-  * `UnknownQueryParameterFutureWarning(FutureWarning)` (Stage 1e) — emitted in `create_connect_args()` after eager validation when `unknown_query_keys` is non-empty, formatting only sorted, sanitized, bounded key names (never echoing `url` or query values).
-  * `ClientOptionConflictFutureWarning(FutureWarning)` (Stage 1f) — emitted in `BigQueryDialect.connect()` before `super().connect()` when a caller-supplied client is combined with legacy incompatible options, naming only the sorted offending option keys and remediation. Because emission runs inside `connect()`, Python's default deduplication keys on each checkout call site rather than once per `create_engine()`.
-  * **Caller-frame filter caveat & `2.x` retention:** Because `_find_caller_stacklevel()` attributes these warnings to the caller's frame, `warnings.filterwarnings("ignore", module="sqlalchemy_bigquery")` will **not** suppress them—callers must filter by `category=<WarningClass>` (or their own module). To avoid breaking cross-version `warnings.filterwarnings` snippets at import time after upgrading, all retired `1.x` warning subclasses remain defined in `sqlalchemy_bigquery.exceptions` as documented inert classes through `2.x` and are scheduled for removal in `3.0.0`.
-* **Telemetry (Stage 1c) and `stacklevel` helper (Stage 1d):** `_helpers.google_client_info()` appends `sqlalchemy-bigquery/<__version__>` after `sqlalchemy/<sqlalchemy.__version__>` (matching sibling BigQuery tokens such as `pandas-gbq/<version>` while keeping 1-slot `USER_AGENT_TEMPLATE` compatibility) so BigQuery API telemetry identifies active package versions ahead of `2.0.0`. `_helpers._find_caller_stacklevel()` (introduced in Stage 1d alongside its first caller, and reused by OAuth Scopes Phase 1) provides Python 3.11-compatible frame skipping across `sqlalchemy_bigquery`, `sqlalchemy` (excluding `sqlalchemy.testing`), and `alembic`.
+* **Checkout leak fix:** Consolidate `Engine`-input checkout handling into three context-managed sites: `_get_table()`, `get_schema_names()`, and `_get_table_or_view_names()` (removing duplicate `Engine` checks from `get_table_names()` and `get_view_names()`; `get_view_definition()`, `has_table()`, `get_columns()`, and `get_table_comment()` delegate to `_get_table()`).
+* **Live-client reflection helper (`_resolve_client_project_and_dataset(client)`):**
+  1. Inspect `job_config = getattr(client, "default_query_job_config", None)`.
+  2. Resolve `default_dataset`: if `job_config` has a non-`None` `default_dataset`, parse it (accepting either `bigquery.DatasetReference` or `"project.dataset"` `str`) to obtain `(ds_project, ds_id)`.
+  3. Resolve `dataset_project_id`: inspect `getattr(job_config, "connection_properties", None)` for `prop.key == "dataset_project_id"` → `prop.value`.
+  4. Return `(effective_project, effective_dataset)` where `effective_project = ds_project or dataset_project_id or client.project` and `effective_dataset = ds_id`.
+* **Eliminating reflection split-brain:** `_get_table_or_view_names()`, `_table_reference()`, `_get_table()`, and `get_schema_names()` derive default `(project_id, dataset_id)` from `_resolve_client_project_and_dataset(connection.connection._client)` (explicit `schema=` arguments still override `effective_dataset`; `get_table_names()` switches between `"table_id"` and `"dataset.table_id"` formatting based on `effective_dataset is None`). During the `1.x` warning period only, if a legacy caller passes `bigquery://proj/ds` + `connect_args={"client": my_client}` where `my_client` has no `default_dataset` or `dataset_project_id`, reflection falls back to `self.project_id` / `self.dataset_id` so existing `1.x` callers receive a warning instead of an immediate break; that fallback is deleted in `2.0.0`.
+* **Permanent removal of hostless backfill:** Neither `create_connect_args()` nor `connect()` mutates `self.project_id` or `self.billing_project_id` from `client.project`.
 
-#### 6. Parameter Compatibility Matrix with `connect_args={"client": ...}`
+#### 6. Public Warning Taxonomy (`sqlalchemy_bigquery.exceptions`) and Retention Policy
 
-| Category | Parameters | Stage 1 (`1.x`) behavior with `connect_args={"client": ...}` | Stage 2 (`2.0.0`) behavior with `connect_args={"client": ...}` |
+All transition warnings are dedicated, filterable `FutureWarning` subclasses exported in `sqlalchemy_bigquery.exceptions.__all__` (and exposed via `sqlalchemy_bigquery.exceptions` in root `__all__` and [`docs/reference.rst`](../reference.rst)), emitted with `_helpers._find_caller_stacklevel()` (Python 3.11-compatible frame walker skipping `sqlalchemy_bigquery`, `sqlalchemy` excluding `sqlalchemy.testing`, and `alembic`):
+
+| Warning Class | Introduced | Emitted Where | Trigger |
 | :--- | :--- | :--- | :--- |
-| **Compatible (honored)** | `project_id` (URL host), `dataset_id` (URL database — **reflection only**, not attached as `client.default_query_job_config.default_dataset`), `arraysize`, `list_tables_page_size`, `bqstorage_client`, `prefer_bqstorage_client`, `execution_options["job_config"]` | Allowed (no warning or error). Reflection falls back to `client.project` when URL host is omitted. | Allowed (no warning or error). |
-| **Disallowed in `connect_args`** | `connect_args["close_client"]` (with or without `client`) | Raises `ValueError` immediately in `BigQueryDialect.connect()` (Stage 1d). | Raises `ValueError` in `BigQueryDialect.connect()`. |
-| **Legacy incompatible** | Truthy `location`, truthy `credentials_path` / `credentials_info` / `credentials_base64`, explicit `__init__` `billing_project_id`, non-empty `client_options` (any non-`None` field), explicit URL `QueryJobConfig` keys (`url_job_config_keys`) | Emits `ClientOptionConflictFutureWarning` in `BigQueryDialect.connect()` before `super().connect()`, naming the offending option keys (Stage 1f). | Raises `ValueError` in `BigQueryDialect.connect()` before `super().connect()`. |
-| **New incompatible (OAuth Scopes Phase 1)** | `scopes` (`?scopes=...` or `client_options.scopes` once OAuth Scopes Phase 1 in [`configurable-oauth-scopes.md`](./configurable-oauth-scopes.md) merges) | Raises `ValueError` immediately in `BigQueryDialect.connect()` before any `ClientOptionConflictFutureWarning` or `super().connect()`. Combining `scopes` with deprecated `?user_supplied_client=true` raises `ValueError` eagerly in `create_connect_args()` (see [`configurable-oauth-scopes.md`](./configurable-oauth-scopes.md#validation-conflict--check-ordering-rules)). *(Prior to OAuth Scopes Phase 1, `client_options={"scopes": ...}` is handled as a non-empty `client_options` field by Stage 1f.)* | Raises `ValueError` in `BigQueryDialect.connect()`. |
-| **Falsy / empty values** | `location=""`, `credentials_path=""`, `credentials_info={}`, `credentials_base64=""`, `billing_project_id=""`, `client_options={}`, `ClientOptions()` | Treated as unset (no warning or error). | Treated as unset (no warning or error). |
+| `UserSuppliedClientFutureWarning` | Stage 1d | `create_connect_args()` | `"user_supplied_client"` present in `url.query` (any value) |
+| `DialectKeywordArgumentFutureWarning` | Stage 1d | `create_connect_args()` | Any of the 6 deprecated `BigQueryDialect.__init__` kwargs passed (`location`, `billing_project_id`, `client_options`, `credentials_path`, `credentials_info`, `credentials_base64`) |
+| `LegacyQueryParameterFutureWarning` | Stage 1d | `create_connect_args()` | Any of the 11 legacy unprefixed URL `QueryJobConfig` keys present in `url.query` (advising `?default_query_job_config_<field>=`) |
+| `HostlessProjectPrecedenceFutureWarning` | Stage 1d | `BigQueryDialect.connect()` | Hostless URL with URL/legacy service-account credentials when `GOOGLE_CLOUD_PROJECT`/`GCLOUD_PROJECT` is set and differs from `credentials.project_id` |
+| `UnknownQueryParameterFutureWarning` | Stage 1e | `create_connect_args()` | Unrecognized keys in `url.query` (sanitized, bounded key names only) |
+| `ClientOptionConflictFutureWarning` | Stage 1f | `BigQueryDialect.connect()` | Legacy URL host/dataset/query options or legacy `__init__` kwargs combined with `connect_args["client"]`, or legacy `__init__` kwargs overlapping URL params |
+| `DefaultScopesFutureWarning` | OAuth Scopes Phase 1 | `BigQueryDialect.connect()` | Owned by [`configurable-oauth-scopes.md`](./configurable-oauth-scopes.md) |
 
-* **`creator=` and `pool=` boundary:** Custom `creator=` and `pool=` bypass `BigQueryDialect.connect()`, so no dialect client is constructed and connect-time compatibility checks do not fire on those paths.
+* **Caller-frame filter caveat & `2.x` inert retention:** Because `_find_caller_stacklevel()` points warnings at the caller's frame, callers must filter by `category=<WarningClass>` (not `module="sqlalchemy_bigquery"`). All retired `1.x` warning classes remain importable as documented inert classes in `sqlalchemy_bigquery.exceptions` through `2.x` and are removed in `3.0.0`, preventing `ImportError` in cross-version `warnings.filterwarnings` snippets.
 
-#### 7. Migration Stage 2 (`2.0.0`) Cutover Contract
+#### 7. Two-Document SSOT Boundary and `README.rst` Modernization
 
-Migration Stage 2 merges alongside OAuth Scopes Phase 2 in `2.0.0` (a detailed file-by-file plan will be drafted when `2.0.0` is scheduled, matching [`configurable-oauth-scopes.md`](./configurable-oauth-scopes.md)'s Phase 2 approach):
-
-* **Remove `user_supplied_client`:** Reject `"user_supplied_client"` in `parse_url()` with a `ValueError` directing callers to remove it and pass `connect_args={"client": ...}` directly; delete `user_supplied_client` handling from `ParsedURL`, `BigQueryDialect` (including OAuth Scopes Phase 1's eager `?user_supplied_client=true` + `scopes` check in `create_connect_args()`), and user docs (`README.rst` / `docs/README.rst`).
-* **Reject unrecognized URL query keys:** Replace `UnknownQueryParameterFutureWarning` in `create_connect_args()` (after `client_options` validation) with `ValueError` reporting sanitized, bounded sorted key names only.
-* **Promote legacy `connect_args={"client": ...}` conflicts to errors:** Replace `ClientOptionConflictFutureWarning` in `BigQueryDialect.connect()` with `ValueError` reporting offending option names only.
-* **Stop emitting `1.x` transition warnings while retaining inert exception classes through `2.x`:** Remove all `warnings.warn()` calls and unused `warnings`/`.exceptions` imports from `base.py` (and decide whether to retire `_helpers._find_caller_stacklevel()` once all callers across both designs are removed). Keep `UserSuppliedClientFutureWarning`, `UnknownQueryParameterFutureWarning`, and `ClientOptionConflictFutureWarning` (alongside OAuth Scopes' `DefaultScopesFutureWarning`) defined in `sqlalchemy_bigquery.exceptions` as documented inert classes through `2.x`—explaining in their docstrings and `docs/reference.rst` that they remain importable so cross-version `warnings.filterwarnings` snippets do not raise `ModuleNotFoundError`/`ImportError`—and schedule their removal for `3.0.0`.
-* **Test cutover scope:** Update unit tests across `tests/unit/test_parse_url.py`, `tests/unit/test_engine.py`, `tests/unit/test_universe_domain.py`, `tests/unit/test_sqlalchemy_bigquery.py`, and `tests/unit/test_view.py` to assert `ValueError` on `user_supplied_client`, unknown query keys, and legacy client-option conflicts.
-
----
-
-## Alternatives Considered
-
-This section separates existing architecture trade-offs from alternatives evaluated while designing [Proposed Migration Roadmap](#proposed-migration-roadmap).
-
-### Current Architecture Trade-Offs
-
-#### Passing client options in `connect_args` instead of `BigQueryDialect.__init__`
-
-* **Pros:** Matches SQLAlchemy's convention that complex, non-string driver options (dicts, objects, sequences) live in `connect_args` instead of `Dialect.__init__`, and works in integrations whose UI exposes only `url` and `connect_args`.
-* **Cons:** [`dbapi.connect()`](../../../google-cloud-bigquery/google/cloud/bigquery/dbapi/connection.py) accepts only `client`, `bqstorage_client`, and `prefer_bqstorage_client` (plus `close_client` in `3.48.0`, which `BigQueryDialect.connect()` rejects in `connect_args`). In addition, SQLAlchemy merges `connect_args` onto `cparams` *after* `create_connect_args()` returns, overriding matching keys, so the dialect cannot detect URL-versus-`connect_args` conflicts inside `create_connect_args()`.
-* **Reason for Rejection:** `BigQueryDialect.__init__` owns `client_options` (shipped in `1.19.0`) and `credentials_*` because the dialect constructs `bigquery.Client` itself, and keeping them there lets `create_connect_args()` validate both keyword arguments and URL query parameters eagerly with zero I/O.
-
-#### Copying `google.cloud.bigquery.dbapi` into `sqlalchemy-bigquery`
-
-* **Pros:** Lets `sqlalchemy-bigquery` evolve `dbapi.connect()` signatures and connection lifecycle without coordinating releases or minimum-version bumps of `google-cloud-bigquery`.
-* **Cons:** `google.cloud.bigquery.dbapi` spans six modules (roughly 1,500 lines, plus its test suite to keep 100% branch coverage), is also imported by `bigquery-magics`, accesses internal `google-cloud-bigquery` helpers (such as `_ensure_bqstorage_client` and `_should_use_bqstorage`), and is a public General Availability module whose exception classes SQLAlchemy exposes via `exc.orig` (SQLAlchemy's attribute wrapping the underlying DB-API exception).
-* **Reason for Rejection:** Duplicating and maintaining all six modules carries higher version-skew and test-maintenance cost than adding `close_client` upstream in `google-cloud-bigquery` and overriding `BigQueryDialect.connect()`.
-
-#### Single input channel (URL query string only, or Python keyword arguments only)
-
-* **Pros:** Eliminates cross-channel precedence rules and conflicting-value errors.
-* **Cons:** A URL-only interface cannot pass complex Python objects (`ClientOptions`, `dict`, `bigquery.Client`) and pushes secrets like `credentials_base64` into connection strings. A keyword-only interface blocks string-only integrations (such as plain `alembic.ini` or URL-only BI tool configs).
-* **Reason for Rejection:** `sqlalchemy-bigquery` supports both channels for a subset of options, restricting complex objects to keyword arguments and using `_CredentialsHidingURL` where secrets can appear in the URL.
-
-### Phased Migration Alternatives Considered
-
-#### Keep eager client creation in `1.x` with replacement detection in `BigQueryDialect.connect()`, deferring lazy `create_engine()` to `2.0.0`
-
-* **Pros:** Avoids any eager-to-lazy behavioral shift in `1.x` (preserving eager startup credential errors, keeping `DefaultScopesFutureWarning` at `create_engine()`, and avoiding `1.x` unit-test rewrites).
-* **Cons:** Leaves `create_engine()` eagerly hitting ambient ADC and discarding an unused `bigquery.Client` whenever callers omit `?user_supplied_client=true`, keeps credential-free offline SQL generation ([`sqlalchemy/sqlalchemy#7459`](https://github.com/sqlalchemy/sqlalchemy/discussions/7459), [`googleapis/google-cloud-python#15808`](https://github.com/googleapis/google-cloud-python/issues/15808)) broken until `2.0.0`, and forces OAuth Scopes Phase 1 to recommend `?user_supplied_client=true` inside `DefaultScopesFutureWarning` only to deprecate that flag immediately afterward.
-* **Reason for Rejection:** Deferring client creation into `BigQueryDialect.connect()` ahead of OAuth Scopes Phase 1 solves both `connect_args={"client": ...}` conflicts and credential-free engine creation in `1.x` and lets `2.0.0` retire `user_supplied_client` alongside narrowing default scopes.
-
-#### One lazily created shared `bigquery.Client` per `Engine` (or keeping lazy Engine-scoped client in `1.x` and moving to per-connection clients in `2.0.0`)
-
-* **Pros:** Avoids creating multiple `requests.Session` pools under `QueuePool` and avoids per-checkout credential loading and OAuth token exchanges under `NullPool` or `QueuePool` overflow.
-* **Cons:** Overrides SQLAlchemy's user-configured pooling contract: a shared client cached on `BigQueryDialect` ignores `NullPool`, cannot be closed safely during `engine.dispose()` while another checked-out connection is running queries, prevents `pool_recycle` from reloading rotated `credentials_path` key files, and requires dialect-managed locking and PID/fork invalidation state. Shipping a lazy shared client in `1.x` only to rewrite pooling and tests again for per-connection clients in `2.0.0` doubles migration churn.
-* **Reason for Rejection:** Matching SQLAlchemy's one-driver-connection-per-pool-slot model in Stage 1 preserves SQLAlchemy's standard pooling contract without dialect-owned client cache state; callers wanting shared HTTP/token reuse configure `QueuePool` or pass `connect_args={"client": shared_client}`.
-
-#### Dialect-level `Credentials` cache with per-connection `bigquery.Client` instances
-
-* **Pros:** Keeps per-connection `bigquery.Client` HTTP session ownership and teardown intact while avoiding repeated credential file reads and OAuth2/STS/IAM token exchanges under `NullPool` and `QueuePool` overflow.
-* **Cons:** Requires thread-safe caching state on `BigQueryDialect`, PID/fork invalidation after `os.fork()`, explicit invalidation hooks on `engine.dispose()`, and rotation/TTL tracking for `credentials_path` key files—reintroducing stateful credential management outside SQLAlchemy's `Pool` and conflicting with [Non-Goals](#non-goals).
-* **Reason for Rejection:** Rejected to keep `BigQueryDialect` free of stateful credential caches; workloads needing token reuse should use `QueuePool` (sized for BigQuery query concurrency) or supply a shared `bigquery.Client` via `connect_args={"client": shared_client}`.
-
-#### Lazy client proxy in `cparams["client"]` plus lazy `@property` getters on `project_id`/`billing_project_id` in `1.x`, removed in `2.0.0`
-
-* **Pros:** Preserves compatibility during `1.x` for callers reading attributes off `cparams["client"]` inside `DialectEvents.do_connect` or direct `dialect.create_connect_args()` calls, and for callers reading `engine.dialect.project_id` on hostless URLs.
-* **Cons:** `cparams` is an internal dialect-to-DBAPI handoff rather than a public API, and `dialect.project_id` is undocumented in [`README.rst`](../../README.rst) and [`docs/reference.rst`](../reference.rst). A proxy introduces Python transparency quirks (dunder methods such as `with client:` bypass `__getattr__`, `type()` reveals the proxy, and `do_connect` listeners returning connections directly leave `conn.connection._client` wrapped), adds re-entrancy and 100%-branch-coverage overhead for a transitional shim, and still does not preserve eager startup auth errors.
-* **Reason for Rejection:** Treating `cparams` as opaque and falling back to `client.project` inside reflection and `create_job_config()` (permanently removing hostless `dialect.project_id` backfill) eliminates the proxy and lazy properties.
-
-#### Dialect-side ownership tracking in `BigQueryDialect.do_close()` instead of raising `google-cloud-bigquery>=3.48.0` in `1.x`
-
-* **Pros:** Avoids raising `google-cloud-bigquery` from `>=3.20.1` to `>=3.48.0` (a 28-minor-version jump that also pulls in `google-api-core[grpc]>=2.28.0` and `packaging>=24.2.0` and gates OAuth Scopes Phase 1 behind `3.48.0`), and avoids waiting for `google-cloud-bigquery 3.48.0` to publish to PyPI before merging Stage 1d.
-* **Cons:** Requires implementing, testing at 100% branch coverage, and later deleting a `BigQueryDialect.do_close()` override (either a per-connection attribute or an `id()`-keyed/weak-reference lookup map with fork/locking concerns). Even a simple per-connection attribute fallback still leaks clients after `Connection.detach()`, breaks across `create_engine(pool=create_pool_from_url(...))` dialect swaps, and leaves `< 3.48.0` `bigquery.Client.close()` eagerly constructing `_http` on unused clients.
-* **Reason for Rejection:** Raising `google-cloud-bigquery>=3.48.0,<4.0.0` in `1.x` fixes `Connection.detach()`, dialect swaps, and unused-client `Client.close()` at the root component, avoids transitional dialect teardown code, and limits exposure to older dependency security vulnerabilities.
-
-#### Upstream `dbapi.connect()` ownership enum (or `close_supplied_client: bool = False`) vs. `close_client: Optional[bool] = None`
-
-* **Pros:** A two-state enum (such as `ClientClosePolicy.IF_CREATED` / `ALWAYS`) or `close_supplied_client: bool = False` eliminates the invalid `client=None, close_client=False` state by construction.
-* **Cons:** [`google.cloud.bigquery.dbapi`](../../../google-cloud-bigquery/google/cloud/bigquery/dbapi/__init__.py) exports only PEP 249 symbols (zero enums), so adding a public enum expands the GA DB-API export surface and forces extra imports at call sites while still requiring runtime type validation and still requiring `BigQueryDialect.connect()` to reject the parameter in `connect_args`.
-* **Reason for Rejection:** Keyword-only `close_client: Optional[bool] = None` with strict `bool | None` type validation and `ValueError` on `client is None and close_client is False` is direct to call without new imports, matches `prefer_bqstorage_client: bool = True` next to it, and fails fast on invalid combinations.
-
-#### Single shared `BigQueryFutureWarning` class instead of per-change `FutureWarning` subclasses
-
-* **Pros:** Smaller public surface in `sqlalchemy_bigquery.exceptions`.
-* **Cons:** Callers running under `-W error` cannot selectively acknowledge and filter one transition (for example, ignoring `UnknownQueryParameterFutureWarning` from a BI tool's extra query parameters) without also silencing `UserSuppliedClientFutureWarning` or `ClientOptionConflictFutureWarning`.
-* **Reason for Rejection:** Per-change `FutureWarning` subclasses let callers acknowledge each migration item explicitly by category; adding each class only in the PR that emits it avoids unemitted public classes, and retaining the retired classes as inert stubs through `2.x` (removing in `3.0.0`) avoids import-time breakage for cross-version callers.
-
-#### Eager detection inside `create_engine()` via `connect_args=None` on `BigQueryDialect.__init__` or `engine.pool._creator` closure inspection in `engine_created()`
-
-* **Pros:** Detects `connect_args={"client": ...}` conflicts eagerly during `create_engine()` rather than lazily on first `engine.connect()`.
-* **Cons:** Accepting `connect_args=None` on `BigQueryDialect.__init__` intercepts a built-in SQLAlchemy `create_engine()` keyword by relying on SQLAlchemy's internal keyword-popping order (altering `CreateEnginePlugin.handle_dialect_kwargs`—SQLAlchemy's engine-creation plugin hook—and `create_mock_engine()`). Inspecting `engine.pool._creator` closures inside `engine_created()` couples directly to private SQLAlchemy internals, breaks on custom `creator=`/`pool=`, and still runs after eager client creation.
-* **Reason for Rejection:** Both approaches depend on undocumented SQLAlchemy internals; overriding the public `BigQueryDialect.connect()` hook stays within SQLAlchemy's supported dialect interface across 1.4 and 2.x.
-
-#### Separate companion design document (`docs/designs/lazy-client-lifecycle.md`)
-
-* **Pros:** Keeps `engine-and-connection-lifecycle.md` shorter and limited to current runtime behavior, matching the pattern used by [`configurable-oauth-scopes.md`](./configurable-oauth-scopes.md).
-* **Cons:** Splits the current engine/connection lifecycle map and the target SQLAlchemy-aligned lifecycle across two documents that touch the same methods, hooks, and tables.
-* **Reason for Rejection:** Separating [Current Lifecycle Architecture (Baseline Reference)](#current-lifecycle-architecture-baseline-reference) and [Proposed Migration Roadmap](#proposed-migration-roadmap) into distinct top-level H2 sections inside one document gives contributors a single map from today's eager lifecycle to the target lazy lifecycle, while preserving drift-check boundaries via explicit banners and current-only tracked symbols.
+* **Two-document SSOT in `docs/designs/`:**
+  * [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md) owns the master cross-design merge sequence, upstream flat `dbapi.connect()`, `ParsedURL`, `BigQueryDialect.create_connect_args()` / `connect()`, reflection SSOT, `sqlalchemy_bigquery.exceptions` retention policy, and `README.rst` structure.
+  * [`configurable-oauth-scopes.md`](./configurable-oauth-scopes.md) is reconciled in place to own only OAuth scope narrowing, RFC 6749 §3.3 validation, `?client_options_scopes=` parsing, credential-type behavior, `DefaultScopesFutureWarning`, and `normalize_client_options()`—updating all examples, parameter names, and warnings from `?scopes=` / `client_options={"scopes": ...}` to `?client_options_scopes=` / `connect_args={"client_options_scopes": (...)}` and referencing this document by anchor instead of duplicating `base.py` flow.
+  * [`docs/designs/README.md`](./README.md) documents ownership and dependency order across the two design docs (and notes that broader package-wide public API policy is deferred to a separate design).
+* **`README.rst` / `docs/README.rst` modernization & CI parity check:** Update both files (kept byte-identical regular `100644` files, enforced by a new check in [`noxfile.py`](../../noxfile.py)) to SQLAlchemy 2.0 idioms (`autoload_with=engine`, `with engine.connect() as conn:`, `select(func.count()).select_from(table)`, `text(...)`, SQLAlchemy 2.0 doc link, corrected `bigquerystorage.googleapis.com` Quick Start link), reorganize `Usage` around flat `connect_args` and matching URL query keys (`?billing_project_id=`, `?client_options_*=`, `?default_query_job_config_*=`) plus dialect kwargs (`arraysize`, `list_tables_page_size`), show bare `"bigquery://"` for `connect_args={"client": ...}`, and document pooling economics (`connect_args={"credentials": shared_creds}`, `QueuePool` vs. `NullPool`) and pre- vs. post-connect `os.fork()`.
 
 ---
 
 ## Non-Functional Requirements
 
-* **Compatibility & Deprecation Window:** Maintain compatibility across `sqlalchemy>=1.4.41,<3.0.0` and `python_requires=">=3.11"`. Ship filterable `FutureWarning` subclasses in `1.x` ahead of `2.0.0` errors, and retain retired warning classes as documented inert classes through `2.x` (removal targeted for `3.0.0`) so cross-version `warnings.filterwarnings` snippets remain importable.
-* **Security & Privacy:** Never embed real credentials or base64-encoded service account keys in this document or linked examples. Because `create_connect_args()` runs before `engine_created()` wraps `engine.url` in `_CredentialsHidingURL`, all new warnings and `ValueError` messages must report option/parameter key names only—never `url`, query values, or credential paths/payloads. Stripping unknown query keys at `=`, escaping with `repr()`, and capping length/count serves as defense-in-depth against `%3D`-smuggled values, control-character log injection, and unbounded output (it cannot redact a secret placed directly inside a malformed query key name before `=`, such as `?eyJrZXkiOiJzZWNyZXQifQ==1`). Never mutate caller `dict`, `MappingProxyType`, `ClientOptions`, or `list` inputs.
-* **Resource & Concurrency Safety:** `create_connect_args()` performs zero filesystem or network I/O; dialect-created `bigquery.Client` instances close deterministically on pool teardown, `Connection.detach()`, and connect-time exceptions; and `create_job_config()` clones `provided_config` before mutation so concurrent `QueuePool` checkouts are thread-safe.
-* **Rollout & Quality Gates:** Partition Stage 1 into focused, independently revertible PRs (`1a`–`1f`) with zero uncalled intermediate helpers. Every PR must maintain 100% branch coverage under [`.coveragerc`](../../.coveragerc), pass linting and Sphinx/DocFX (Google Cloud's YAML API reference generator) builds, and keep [`README.rst`](../../README.rst) and [`docs/README.rst`](../README.rst) byte-identical regular files (exact commands in [Verification Plan](#verification-plan)).
+* **SQLAlchemy & Google Cloud Conventions:** Align `connect_args` 1:1 with flat `google.cloud.bigquery.dbapi.connect()` parameters (and matching URL query keys), inherit `DefaultDialect.connect()` verbatim in `2.0.0`, align hostless project resolution with `google-cloud-core`, and maintain compatibility across `sqlalchemy>=1.4.41,<3.0.0` and `python_requires=">=3.11"`.
+* **Security & Privacy:** Never echo `url`, query values, credential paths/payloads, API keys, or unbounded raw keys in warnings or exceptions (especially before `engine_created()` installs `_CredentialsHidingURL`). Mask both `credentials_base64` and `client_options_api_key` in `_CredentialsHidingURL` wherever SQLAlchemy masks `url.password`. Keep `?credentials_path=` and `?credentials_base64=` restricted to `service_account.Credentials`; document explicitly that `?client_options_credentials_file=` delegates to `google.auth.load_credentials_from_file()` (including external-account/WIF JSON) and should only be used with trusted URLs and filesystems. Never mutate caller `dict`, `Mapping`, `ClientInfo`, or `Credentials` inputs.
+* **Performance & Resource Management:** `create_connect_args()` performs zero BigQuery API or GCP authentication I/O (local reading of `?credentials_path=` and in-memory decoding of `?credentials_base64=` are permitted). Each pooled `dbapi.Connection` natively owns and closes its `bigquery.Client` and `BigQueryReadClient`; failed checkouts roll back newly created clients; `ClientInfo` and mutable `QueryJobConfig` containers (`labels`, `clustering_fields`, `schema_update_options`) are copied per connection so concurrent `QueuePool` checkouts are thread-safe.
+* **Rollout & Rollback:** Publish `google-cloud-bigquery 3.48.0` to PyPI ahead of Stage 1d (backward-compatible with `sqlalchemy-bigquery <= 1.19.0`, so `sqlalchemy-bigquery` can roll back safely). Stage `1a`–`1f` as independently revertible PRs. Land an upstream Apache Superset PR migrating `BigQueryEngineSpec` off `credentials_info=` ahead of `2.0.0`; keep `_LegacyInitConfig` isolated so `3.0.0` deferral stays available as a backup plan if `2.0.0` ships early.
+* **Quality Gates:** Maintain 100% branch coverage under [`.coveragerc`](../../.coveragerc) in `sqlalchemy-bigquery` (and `>=99%` + `mypy` + `unit_noextras` in `google-cloud-bigquery`), verify across SQLAlchemy `1.4.41` (`unit-3.11`) and `2.x` (`unit-3.15`), and enforce `README.rst` == `docs/README.rst` (`100644`) in `noxfile.py`.
 
 ---
 
 ## Risks & Limits
 
-* **OAuth2 / STS / IAM token-exchange latency, session multiplication, and quota amplification under `NullPool` and `QueuePool` overflow:** Because each newly opened `dbapi.Connection` creates a fresh `bigquery.Client` with uncached `Credentials`, every `NullPool` checkout and `QueuePool` overflow connection performs a cold credential load, TLS handshake, and OAuth2 / STS / IAM `generateAccessToken` network round trip (adding latency and token-endpoint quota usage). Default `QueuePool(pool_size=5, max_overflow=10)` can hold up to 15 `bigquery.Client` instances (**30 `requests.Session` pools**: `AuthorizedSession` + `_auth_request.session`) and 15 independent credential refresh loops per `Engine` per worker process; under `NullPool`, a workload running 50 short queries/sec jumps from roughly 1 token refresh/hour to 3,000 token exchanges/minute on upgrade. Mitigate with a dedicated pooling migration section in the `1.x` release notes and `README.rst`:
-  * Recommend `QueuePool(pool_size=N, max_overflow=M, pool_timeout=...)` sized for BigQuery's multi-second OLAP query concurrency (avoiding `max_overflow=0` unless burst `TimeoutError`s are acceptable).
-  * Restrict `StaticPool` explicitly to single-threaded scripts (it shares one `dbapi.Connection` across threads, ignores `pool_recycle`, and invalidation/disposal sets `Connection._closed = True`, failing active cursors on other threads with `ProgrammingError`).
-  * Document `connect_args={"client": shared_client}` for callers wanting a single shared client, noting that it forbids dialect client options (`location`, `billing_project_id`, `credentials_*`, `client_options`, URL `QueryJobConfig`, `scopes`, and execution `default_dataset`).
-* **`1.x` behavioral shifts from Stage 1b and Stage 1d:** Starting in Stage 1b, `engine.dialect.project_id` and `engine.dialect.billing_project_id` (when no `billing_project_id=` kwarg is set) remain `None` permanently on hostless URLs—both before and after `engine.connect()` (including `create_engine("bigquery://", billing_project_id="bar")` leaving `project_id` as `None`); callers needing the resolved project should read `conn.connection._client.project`. Starting in Stage 1d, shifting client construction to `BigQueryDialect.connect()` moves credential/auth errors to first `engine.connect()`, leaves `cparams` empty for `DialectEvents.do_connect` listeners expecting `cparams["client"]`, and breaks callers who delete temporary `credentials_path` files immediately after `create_engine()`. Mitigate with release notes, startup-probe guidance (`with engine.connect(): pass`), and migration notes for temporary key files (switch to `credentials_info=` / `credentials_base64=` or retain the temp file for the engine's lifetime).
-* **Strict `-W error` breakage on Stage 1d/1e/1f warnings:** Existing `1.x` callers running under `-W error` who currently follow `README.rst` (`?user_supplied_client=true`), whose BI tools append custom query parameters (such as `?application_name=...`), or who pass legacy client options alongside `connect_args={"client": ...}` will see exceptions on upgrade until they remove the parameter or filter the specific `FutureWarning` subclass by `category=` (note that `warnings.filterwarnings("ignore", module="sqlalchemy_bigquery")` will **not** suppress caller-attributed warnings, and Stage 1f deduplicates per checkout call site). Mitigate with dedicated filterable warning classes, actionable warning messages, and release notes.
-* **CUJ 1 reflection-vs-execution `default_dataset` mismatch:** With `create_engine("bigquery://my-project/my_dataset", connect_args={"client": my_client})`, reflection succeeds using URL `my_dataset` (`Table("t", ..., autoload_with=engine)`), but executing `select(table)` fails with BigQuery `400 Table name "t" missing dataset` unless `my_client.default_query_job_config.default_dataset` is also configured. Mitigate by stating this explicitly in `README.rst` under `Supplying Your Own BigQuery Client`.
-* **Multi-version span (`<=1.19.0` to `2.0.0`) and downgrade hazard:** Callers who drop `?user_supplied_client=true` after Stage 1d break if downgraded to `<=1.19.0` in environments without ambient ADC; libraries spanning both `<=1.19.0` and `2.0.0` without ADC cannot use a single static URL. Mitigate by documenting minimum versions (`sqlalchemy-bigquery >= <Stage 1d version>`) in warnings, `README.rst`, and release notes.
-* **`google-cloud-bigquery>=3.48.0` lower-bound increase and OAuth Scopes Phase 1 coupling:** Stage 1d raises `google-cloud-bigquery` from `>=3.20.1` to `>=3.48.0` in `1.x` ahead of OAuth Scopes Phase 1. Per `google-cloud-bigquery`'s metadata, `3.48.0` also requires `google-api-core[grpc]>=2.28.0,<3.0.0` (making `grpcio` / `grpcio-status` mandatory even without `[bqstorage]`, unless OAuth Scopes Phase 0a has already raised `google-api-core` to `>=2.46.0`), `google-cloud-core>=2.4.1`, and `packaging>=24.2.0`. Environments pinned to older `google-cloud-bigquery` (such as some Airflow or dbt stacks) must upgrade `google-cloud-bigquery` before adopting Stage 1d or OAuth Scopes Phase 1, and `google-cloud-bigquery 3.48.0` must publish to PyPI before Stage 1d CI can resolve `testing/constraints-3.11.txt`. This trade-off is accepted to fix client teardown at the root component and limit exposure to older dependency security vulnerabilities; mitigate by publishing `3.48.0` first and documenting the raised floors in Stage 1d release notes.
-* **Custom `module=` compatibility with `close_client`:** Because `BigQueryDialect.connect()` passes `close_client=True` unconditionally for dialect-created clients without runtime signature probing, custom DB-API `module=` doubles passed to `create_engine(..., module=...)` must conform to `google-cloud-bigquery>=3.48.0`'s `connect(..., close_client=...)` signature (or supply `connect_args={"client": ...}`).
-* **Documentation drift and unowned sibling packages:** Automated drift checks are out of scope, and `google-cloud-core` is owned by `@googleapis/cloud-sdk-python-team` rather than `@googleapis/bigquery-team` in [`CODEOWNERS`](../../../../.github/CODEOWNERS). Mitigate with periodic and PR-triggered reviews against [Appendix: Tracked Source Files & Maintenance](#appendix-tracked-source-files--maintenance).
-* **`creator=`/`pool=` and post-connect `os.fork()` limits:** Custom `creator=`/`pool=` bypass `BigQueryDialect.connect()` conflict checks, and post-connect `os.fork()` with `bqstorage` (`grpcio`) remains fork-unsafe. Document both boundaries explicitly in `README.rst`.
+* **Upstream signature breadth (54 parameters) and drift against `google-api-core` / `QueryJobConfig` / `ConnectionProperty`:** Recursively flattening 10 `ClientOptions` fields, 19 direct Standard-SQL `QueryJobConfig` fields, and 17 sub-struct leaves (`ConnectionProperty`, `EncryptionConfiguration`, `TimePartitioning`, `RangePartitioning`/`PartitionRange`, `ScriptOptions`) onto `google.cloud.bigquery.dbapi.connect()` and `Connection.__init__()` creates a wide GA signature (with long names such as `default_query_job_config_destination_encryption_configuration_kms_key_name`) that requires additive updates whenever `ClientOptions`, `QueryJobConfig`, or BigQuery REST `ConnectionProperty` adds new keys (callers needing an unmapped server-side `ConnectionProperty` before a library release can pass `connect_args={"client": ...}` or `execution_options(job_config=...)`). Note also that `default_query_job_config_labels` remains a `dict[str, str]` (encoded as `k:v,k2:v2` in URLs), so passing `connect_args={"default_query_job_config_labels": ...}` replaces URL-supplied labels shallowly. Mitigate drift by grouping the parameter list cleanly with clear docstrings and adding a unit test in `google-cloud-bigquery` asserting that every non-legacy public property of `ClientOptions`, `QueryJobConfig`, and its flattened sub-structs is either explicitly mapped or explicitly listed as excluded.
+* **11 existing unprefixed URL query keys deprecated for `2.0.0`:** Existing connection URLs and `alembic.ini` files using `?dry_run=`, `?maximum_bytes_billed=`, `?labels=`, `?priority=`, `?use_query_cache=`, `?destination=`, `?clustering_fields=`, `?create_disposition=`, `?write_disposition=`, `?schema_update_options=`, or `?destination_encryption_configuration=` will emit `LegacyQueryParameterFutureWarning` in `1.x` and require renaming to `?default_query_job_config_<field>=` before `2.0.0`. Mitigate with an extended `1.x` deprecation window and actionable warning messages naming the exact replacement key.
+* **Eager local file/base64 loading in `create_connect_args()`:** Loading `?credentials_path=` and `?credentials_base64=` inside `create_connect_args()` means (1) passing a missing `?credentials_path=` or invalid `?credentials_base64=` fails in `create_engine()` even if `connect_args={"credentials": ...}` or `connect_args={"client": ...}` is also supplied, and (2) `pool_recycle` reuses the `Credentials` object loaded at `create_engine()` rather than re-reading rotated key files from disk (matching `1.19.0`; callers needing dynamic key rotation use ADC / Workload Identity / `DialectEvents.do_connect`).
+* **`client_options_credentials_file` hostless-URL ordering gap in `google-cloud-core`:** Passing `client_options_credentials_file` on a hostless URL (`bigquery://`) without `GOOGLE_CLOUD_PROJECT` or ambient ADC fails with `EnvironmentError` because [`_ClientProjectMixin.__init__`](../../../google-cloud-core/google/cloud/client/__init__.py) runs before `Client.__init__` loads `credentials_file`. Document that callers using `client_options_credentials_file` must specify a project in the URL or `connect_args={"project": ...}` (or pass `connect_args={"credentials": google.auth.load_credentials_from_file(...)[0]}`).
+* **OAuth2 / STS / IAM token-exchange amplification under `NullPool` and `QueuePool` overflow:** Each newly opened `dbapi.Connection` creates a fresh `bigquery.Client` and eagerly calls `client._ensure_bqstorage_client()` (opening a gRPC channel even for reflection, DDL, or `pool_pre_ping`). Mitigate by documenting **`connect_args={"credentials": shared_creds}`** (reuses cached OAuth tokens across short-lived connections while keeping per-connection client teardown), `connect_args={"prefer_bqstorage_client": False}` for metadata/small-query engines, and `QueuePool` sizing in `README.rst`, and tracking lazy `BigQueryReadClient` creation in `dbapi.Connection` under Future Improvements.
+* **`-W error` blast radius on `FutureWarning` subclasses:** `DialectKeywordArgumentFutureWarning` and `LegacyQueryParameterFutureWarning` are visible by default in `1.x` and break `-W error` suites (including applications running older Apache Superset versions) until filtered by category or upgraded. Mitigate with dedicated filterable warning classes, copy-paste migration snippets, and proactive Apache Superset migration ahead of `2.0.0`.
+* **Dependency floor bump (`google-cloud-bigquery>=3.48.0`) & downgrade hazard:** Raising `google-cloud-bigquery` from `>=3.20.1` to `>=3.48.0` pulls `google-api-core[grpc]>=2.28.0` (making `grpcio` mandatory even without `[bqstorage]`) and requires PyPI publication of `3.48.0` ahead of Stage 1d CI. Callers adopting flat `connect_args`, `?billing_project_id=`, `?client_options_*=`, or `?default_query_job_config_*=` must pin `sqlalchemy-bigquery >= 1.20.0` and `google-cloud-bigquery >= 3.48.0`.
+* **Telemetry `client_info` ignored with `client=`, custom `module=` / `creator=` / `pool=`, and `os.fork()`:** Explicit `dbapi.connect(client=my_client, client_info=custom)` silently ignores `client_info`; `dbapi.Connection.__init__()` currently calls `_ensure_bqstorage_client()` without `client_info` (attributing Storage Read API traffic as `pandas-gbq`); `do_execute_no_params()` / `do_executemany()` still do not forward `execution_options["job_config"]`; custom `creator=`/`pool=` bypass `connect()` warnings; and post-connect `os.fork()` with `bqstorage` (`grpcio`) remains fork-unsafe.
+
+---
+
+## Alternatives Considered
+
+### Connection-Arguments and DB-API Boundary Alternatives
+
+#### 1. Keep client/auth kwargs on `BigQueryDialect.__init__` with `create_connect_args() -> ([], {})` and upstream `close_client` (prior draft of this document)
+
+* **Pros:** Avoids deprecating existing `1.x` top-level `create_engine()` kwargs and flat `alembic.ini` keys (`sqlalchemy.location`, `sqlalchemy.credentials_path`), adds only one parameter (`close_client`) to `google.cloud.bigquery.dbapi.connect()`, and keeps eager validation inside `create_engine()`.
+* **Cons:** Violates standard SQLAlchemy dialect conventions (first-party dialects reserve `Dialect.__init__` for SQLAlchemy-layer behavior such as `arraysize`, reflection, and type conversion, routing driver/auth/transport options through `create_connect_args(url)` + `connect_args` → `dbapi.connect()`); prevents tools exposing only `(url, connect_args)` (such as BI connectors and Airflow hooks) from passing client/auth options; hides URL-derived parameters from `DialectEvents.do_connect`; and requires `BigQueryDialect.connect()` to construct `bigquery.Client` and manage an upstream `close_client=True` ownership flag.
+* **Reason for Rejection:** Expanding upstream `dbapi.connect()` with flat parameters lets `dbapi.Connection` own `bigquery.Client` natively, exposes all URL parameters to `DialectEvents.do_connect`, and lets `2.0.0` remove `BigQueryDialect.connect()` completely.
+
+#### 2. Return `([], {})` from `create_connect_args(url)` while expanding `dbapi.connect()` (raising `ValueError` on all URL-vs-`connect_args` overlaps)
+
+* **Pros:** Delivers strictly caller `connect_args` to `BigQueryDialect.connect()`, enabling unconditional `ValueError` on any URL-vs-`connect_args` overlap without object-identity sentinel tracking.
+* **Cons:** Breaks standard SQLAlchemy `create_connect_args(url) -> _cparams` flow, hides URL parameters from `DialectEvents.do_connect`, and requires maintaining a permanent `BigQueryDialect.connect()` override in `2.0.0`.
+* **Reason for Rejection:** Relaxing same-key URL-vs-`connect_args` `ValueError` to SQLAlchemy's standard shallow `.union()` override and flattening nested parameters eliminates composite clobbering while letting `BigQueryDialect` inherit `DefaultDialect.connect()` verbatim in `2.0.0`.
+
+#### 3. Pass nested `client_options` and `default_query_job_config` objects on `dbapi.connect()` (or pack prefixed URL keys into nested objects like `MySQLDialect_mysqldb`)
+
+* **Pros:** Mirrors `bigquery.Client.__init__` and `spanner_dbapi.connect()` with only ~8 keyword-only parameters on `dbapi.connect()`, and automatically tracks future `ClientOptions` and `QueryJobConfig` fields without signature updates.
+* **Cons:** SQLAlchemy's shallow `immutabledict(_cparams).union(connect_args)` replaces the entire nested object whenever URL and `connect_args` set sibling subfields—passing `connect_args={"client_options": {"universe_domain": "..."}}` wipes URL `?scopes=`, passing `connect_args={"default_query_job_config": QueryJobConfig(labels=...)}` wipes URL `?dry_run=true` and `/dataset`, and passing `connection_properties` wipes `dataset_project_id`. Additionally, `DialectEvents.do_connect` listeners receive shared references to mutable nested objects and can corrupt state across pooled connections.
+* **Reason for Rejection:** Recursively flattening all fixed-schema structs (`ClientOptions`, `QueryJobConfig`, `ConnectionProperty`, `EncryptionConfiguration`, `TimePartitioning`, `RangePartitioning`/`PartitionRange`, `ScriptOptions`) into prefixed leaf parameters makes every subfield compose cleanly under SQLAlchemy's shallow `.union()` and work in `alembic.ini`.
+
+#### 4. Unprefixed `QueryJobConfig` parameter names or permanent unprefixed URL aliases
+
+* **Pros:** Leaving `QueryJobConfig` kwargs unprefixed (`dry_run`, `maximum_bytes_billed`, `labels`) avoids deprecating the 11 existing unprefixed URL keys; keeping the 11 unprefixed keys as permanent URL aliases in `parse_url()` avoids breaking existing URL strings while prefixing `dbapi.connect()`.
+* **Cons:** Unprefixed kwargs place ~24 job-config names (including `labels`, `reservation`, `priority`, and `destination`) directly on `dbapi.connect()`, risking collisions with future `bigquery.Client` parameters. Permanent aliases maintain two URL spellings indefinitely (requiring dual-key conflict checks) and break 1:1 URL-to-`connect_args` naming. Mixing prefixed and unprefixed names by collision likelihood creates an unpredictable API where callers must look up each field individually.
+* **Reason for Rejection:** Uniform `client_options_<field>` and `default_query_job_config_<field>` prefixing (with `LegacyQueryParameterFutureWarning` in `1.x` ahead of `2.0.0` removal) provides one predictable naming rule across URLs, `connect_args`, `do_connect`, and `dbapi.connect()`.
+
+#### 5. JSON-encoded URL query values or `**kwargs` prefix matching for dynamic `labels` keys
+
+* **Pros:** JSON strings in URL query parameters can represent arbitrary nested structs without flattening; accepting `**kwargs` on `dbapi.connect()` for `default_query_job_config_labels_<user_key>` allows merging individual labels across URL and `connect_args`.
+* **Cons:** Percent-encoded JSON is difficult to read and requires `%%` double-escaping in `alembic.ini` (`configparser`); accepting `**kwargs` on `dbapi.connect()` breaks the explicit typed-signature constraint and weakens static type checking for typoed keys.
+* **Reason for Rejection:** Keeping `default_query_job_config_labels: Optional[dict[str, str]]` as an explicit typed parameter encoded via `parse_url.py`'s existing `k:v,k2:v2` URL convention (and comma separation for string lists) keeps URLs readable in `alembic.ini` and keeps `dbapi.connect()` strictly typed with no `**kwargs`.
+
+#### 6. Unconstrained `**kwargs` forwarding to `bigquery.Client` on `dbapi.connect()`
+
+* **Pros:** Forwards future `bigquery.Client.__init__` parameters automatically without modifying `dbapi.connect()`.
+* **Cons:** Exposes private `_http` and non-query `default_load_job_config` on a GA PEP 249 function, degrades `mypy` and Sphinx documentation, and turns typoed kwargs combined with `client=` into misleading mutual-exclusion `ValueError`s instead of `TypeError`.
+* **Reason for Rejection:** Explicit keyword-only typed parameters keep private internals out of the GA API and preserve accurate `TypeError` diagnostics.
+
+#### 7. Intercept client/auth options in `BigQueryDialect.connect()` without changing `google.cloud.bigquery.dbapi.connect()`
+
+* **Pros:** Enables `(url, connect_args)` tools without expanding `google-cloud-bigquery`'s DB-API signature.
+* **Cons:** Violates SQLAlchemy's core contract that `connect_args` matches `BigQueryDialect.import_dbapi().connect()` (breaking `creator=lambda: dbapi.connect(...)`), keeps `BigQueryDialect` constructing `bigquery.Client`, and still requires upstream `close_client`.
+* **Reason for Rejection:** Expanding `google.cloud.bigquery.dbapi.connect()` upstream aligns `connect_args` 1:1 with `import_dbapi().connect()` and benefits standalone PEP 249 callers too.
+
+#### 8. Thin `sqlalchemy_bigquery.dbapi` (or `_dbapi`) wrapper subpackage or copying `google.cloud.bigquery.dbapi` into `sqlalchemy-bigquery`
+
+* **Pros:** Decouples `sqlalchemy-bigquery`'s `connect()` signature from `google-cloud-bigquery` release cycles.
+* **Cons:** Creates a competing BigQuery DB-API surface (or duplicates ~1,500 lines across six modules), breaks `BigQueryDialect.import_dbapi() is google.cloud.bigquery.dbapi` and `create_engine(..., module=google.cloud.bigquery.dbapi)`, and still requires upstream `google-cloud-bigquery` teardown fixes (`bigquery.Client.close()` and `Connection.close()`).
+* **Reason for Rejection:** Expanding upstream `google.cloud.bigquery.dbapi.connect()` preserves one canonical BigQuery DB-API module.
+
+### Lifecycle, Compatibility, and Documentation Alternatives
+
+#### 9. Deprecating URL credential parameters (`?credentials_path=`, `?credentials_base64=`) alongside `__init__` kwargs
+
+* **Pros:** Removes service-account loading code and `_CredentialsHidingURL` redaction from `sqlalchemy-bigquery`.
+* **Cons:** Breaks `alembic.ini` (`sqlalchemy.url`) and URL-only connectors that cannot pass Python `Credentials` objects in `connect_args`.
+* **Reason for Rejection:** Keeping URL credential parameters preserves `alembic.ini` and URL-only workflows while migrating Python callers to `connect_args={"credentials": ...}`.
+
+#### 10. Overriding upstream `google-cloud-core` project precedence (`credentials.project_id > GOOGLE_CLOUD_PROJECT`)
+
+* **Pros:** Avoids any `1.x` → `2.0.0` project-resolution shift on hostless URLs with explicit service-account credentials when `GOOGLE_CLOUD_PROJECT` is set.
+* **Cons:** Contradicts `google-cloud-core`'s intentional precedence (`explicit project > GOOGLE_CLOUD_PROJECT > credentials.project_id > ADC`, per `python-cloud-core#27`): an explicitly passed standalone `project` (via URL host, `?billing_project_id=`, or `connect_args["project"]`) always overrides `GOOGLE_CLOUD_PROJECT`, and only when `project` is omitted does `GOOGLE_CLOUD_PROJECT` take precedence over `credentials.project_id`. Overriding that rule causes `sqlalchemy-bigquery` to ignore environment project selection on hostless URLs unlike `google.cloud.bigquery.Client`.
+* **Reason for Rejection:** Following upstream `google-cloud-core` precedence (staged with `HostlessProjectPrecedenceFutureWarning` in `1.x` before switching in `2.0.0`) keeps project resolution consistent across Google Cloud Python libraries.
+
+#### 11. Value-matching URL host/dataset against `client.project` / `default_dataset` when `connect_args={"client": ...}` is passed
+
+* **Pros:** Avoids breaking callers whose URL happens to repeat the exact project and dataset already configured on `my_client`.
+* **Cons:** Requires fragile equality checks (`DatasetReference` vs. `str`, cross-project `dataset_project_id`), still lets subsequent client mutations diverge from the URL, and prevents deleting `BigQueryDialect.connect()` in `2.0.0`.
+* **Reason for Rejection:** Unconditional `1.x` warning → `2.0.0` `ValueError` enforced natively by `dbapi.connect()` is unambiguous and removes `BigQueryDialect.connect()` in `2.0.0`.
+
+#### 12. One lazily created shared `bigquery.Client` per `Engine` (or a dialect-level `Credentials` cache) instead of one `bigquery.Client` per pooled `dbapi.Connection`
+
+* **Pros:** Avoids multiple `requests.Session` pools and per-checkout OAuth token exchanges under `NullPool` or `QueuePool` burst overflow.
+* **Cons:** Overrides SQLAlchemy's user-configured pooling contract (`NullPool`, `engine.dispose()` during active checkouts, and `os.fork()` safety) and introduces custom dialect locking and fork-invalidation state.
+* **Reason for Rejection:** Matching SQLAlchemy's one-driver-connection-per-pool-slot model keeps pooling predictable; callers who want shared OAuth tokens pass `connect_args={"credentials": shared_creds}` or configure `QueuePool` / `StaticPool`.
+
+#### 13. Using `DeprecationWarning` instead of `FutureWarning` for deprecated `__init__` kwargs, or committing to a mandatory three-version (`1.x` → `2.0.0` → `3.0.0`) schedule
+
+* **Pros:** `DeprecationWarning` avoids breaking `-W error` production runs for users of older Apache Superset versions; a mandatory `3.0.0` schedule guarantees a full `2.x` migration window.
+* **Cons:** `DeprecationWarning` is silent by default in production Python runs, delaying migration until `2.0.0` breaks callers; carrying deprecated `__init__` kwargs across both `1.x` and `2.x` increases multi-year maintenance under 100% branch coverage.
+* **Reason for Rejection:** `FutureWarning` subclasses maximize migration visibility during an extended `1.x` runway paired with a proactive upstream Apache Superset upgrade PR ahead of `2.0.0`, while isolating `_LegacyInitConfig` keeps `3.0.0` deferral available as a backup plan if `2.0.0` ships early.
+
+#### 14. Creating a third design document in `docs/designs/`
+
+* **Pros:** Preserves the earlier unmerged `close_client` / `([], {})` draft verbatim for comparison.
+* **Cons:** Leaves three contradictory unmerged design documents in `docs/designs/` while [`base.py`](../../sqlalchemy_bigquery/base.py) points contributors directly to `engine-and-connection-lifecycle.md`.
+* **Reason for Rejection:** Revising `engine-and-connection-lifecycle.md` and reconciling `configurable-oauth-scopes.md` in place maintains a single two-document source of truth.
 
 ---
 
 ## Additional Resources
 
 * SQLAlchemy 2.1 docs: [Engine Configuration](https://docs.sqlalchemy.org/en/21/core/engines.html) and [Working with Engines and Connections](https://docs.sqlalchemy.org/en/21/core/connections.html) (also [2.0 Engine Configuration](https://docs.sqlalchemy.org/en/20/core/engines.html) and [1.4 Engine Configuration](https://docs.sqlalchemy.org/en/14/core/engines.html))
+* BigQuery REST API v2: [`ConnectionProperty`](https://cloud.google.com/bigquery/docs/reference/rest/v2/ConnectionProperty) and [`JobConfigurationQuery`](https://cloud.google.com/bigquery/docs/reference/rest/v2/Job#jobconfigurationquery)
 * Companion design: [`configurable-oauth-scopes.md`](./configurable-oauth-scopes.md)
 * Offline SQL generation / credential-free `create_engine()` motivation: [`sqlalchemy/sqlalchemy#7459`](https://github.com/sqlalchemy/sqlalchemy/discussions/7459) and [`googleapis/google-cloud-python#15808`](https://github.com/googleapis/google-cloud-python/issues/15808)
+* Upstream project precedence decision (`GOOGLE_CLOUD_PROJECT > credentials.project_id`): [`googleapis/python-cloud-core#27`](https://github.com/googleapis/python-cloud-core/issues/27)
 * Package end-user documentation: [`README.rst`](../../README.rst), [`docs/README.rst`](../README.rst), [`docs/reference.rst`](../reference.rst), and [`docs/alembic.rst`](../alembic.rst)
 * Packaging and dependency metadata: [`setup.py`](../../setup.py) and [`testing/constraints-3.11.txt`](../../testing/constraints-3.11.txt)
 * BigQuery DB-API and Client implementation (sibling package): [`connection.py`](../../../google-cloud-bigquery/google/cloud/bigquery/dbapi/connection.py) and [`client.py`](../../../google-cloud-bigquery/google/cloud/bigquery/client.py)
@@ -606,498 +674,295 @@ This section separates existing architecture trade-offs from alternatives evalua
 
 ## Future Improvements
 
-> **Proposed — not implemented yet.** Out-of-scope follow-ups outside the active Lazy Lifecycle and OAuth Scopes designs. Move an item to a dedicated design document or GitHub issue when active, and delete its row in the PR that ships it.
-
-### Short-Term Additive Improvements & Parameter Design Goals
-
-| Item | Impacted file / symbol | Notes |
-| :--- | :--- | :--- |
-| Fail fast on conflicting multi-channel values for **new** parameters | `parse_url`, `BigQueryDialect.create_connect_args`, `BigQueryDialect.connect` | When a new parameter is accepted across more than one of URL, keyword arguments, and `client_options`, raise `ValueError` on differing values across channels ("unless equal"); when incompatible with `connect_args={"client": ...}`, raise `ValueError` in `BigQueryDialect.connect()`. *(Note: `scopes` in [`configurable-oauth-scopes.md`](./configurable-oauth-scopes.md) adopts a stricter rule that rejects simultaneous `?scopes=...` and `client_options.scopes` even when equal.)* |
-| Reject repeated URL query keys with `ValueError` | `parse_url` | Replace current `AttributeError`/`TypeError` on `tuple` values across remaining query parameters with an explicit `ValueError` (already adopted for `user_supplied_client` in Stage 1a and `scopes` in [`configurable-oauth-scopes.md`](./configurable-oauth-scopes.md)). |
-| Audit unscoped `google.auth.default()` fallback | `BigQueryDialect.create_job_config` | Check whether the `google.auth.default()` fallback when `project_id` is falsy is reachable and document its discarded credentials (noted in OAuth Scopes Phase 1 of [`configurable-oauth-scopes.md`](./configurable-oauth-scopes.md)). |
-| Document missing connection parameters in `README.rst` | [`README.rst`](../../README.rst), [`docs/README.rst`](../README.rst) | Add `billing_project_id`, `client_options`, `credentials_base64` keyword argument, and `connect_args` (`bqstorage_client`, `prefer_bqstorage_client`). |
-| Optional `DEBUG` lifecycle logging | `BigQueryDialect.connect` | Emit non-secret `logging.DEBUG` records on dialect client creation to correlate with SQLAlchemy's `echo_pool="debug"`. |
-| Repository maintenance | `_helpers.create_bigquery_client`, [`docs/conf.py`](../conf.py), [`tests/conftest.py`](../../tests/conftest.py) | Fix `user_agent` annotation (`Optional[ClientInfo]` → `Optional[str]`); update legacy `github_repo` (`python-bigquery-sqlalchemy` → `googleapis/google-cloud-python`) in `docs/conf.py`; verify with `nox -s compliance` and remove redundant test-only `bigquery.bigquery` registration in `tests/conftest.py`. |
-
-### Longer-Term Cleanup & Potentially Applicable Unsupported Features
+> **Proposed — not implemented yet.** Out-of-scope follow-ups outside the active Lifecycle and OAuth Scopes designs. Move an item to a dedicated design document or GitHub issue when active, and delete its row in the PR that ships it.
 
 | Item | Impacted area | Notes |
 | :--- | :--- | :--- |
-| Migrate **existing** parameters to fail-fast cross-channel checks | `create_connect_args`, `_should_use_credentials_from_url` | Requires a phased rollout, customer notifications, and a separate design (notably `credentials_*`, where [`googleapis/google-cloud-python#19561`](https://github.com/googleapis/google-cloud-python/pull/19561) tests keyword arguments overriding URL credentials, and `arraysize`/`location`/`list_tables_page_size`, where URL currently wins). |
-| Replace `or` with `is not None` for numeric/string URL overrides | `create_connect_args` | Prevents `?arraysize=0` or `?location=` from silently falling back; breaking for callers relying on empty-string fallback. |
-| Support additional JSON credential types and `Credentials` objects | `_helpers.create_bigquery_client` | Needs a separate design and security review because external-account JSON can reference arbitrary URLs or local files. |
-| Fail fast on unsupported URL slots (`username`, `password`, `port`) | `parse_url` | Warn first and consider raising `ValueError` in a future major release (breaking for generic URL builders or placeholder credentials; [`tests/unit/test_engine.py`](../../tests/unit/test_engine.py) uses `user:pa55word@` to test masking). |
-| `create_pool_from_url()` URL redaction & `engine_from_config()` scalar coercion | `BigQueryDialect`, `_CredentialsHidingURL` | Audit `engine_config_types` (SQLAlchemy's dictionary mapping `.ini` config keys to scalar coercion functions) for `arraysize`/`list_tables_page_size` and confirm `create_pool_from_url()` URL-redaction expectations. |
-| Drop EOL SQLAlchemy 1.4 support | `BigQueryDialect.dbapi()`, [`setup.py`](../../setup.py) | Remove `BigQueryDialect.dbapi()` and SQLAlchemy 1.4 compatibility branches once `setup.py` raises its lower bound to `sqlalchemy>=2.0` (internal tracking ID `b/598317359`). |
-| Remove retired `1.x` transition warning classes (`3.0.0`) | `sqlalchemy_bigquery/exceptions.py`, [`docs/reference.rst`](../reference.rst) | Remove the inert `1.x` transition warning classes kept through `2.x` (`UserSuppliedClientFutureWarning`, `UnknownQueryParameterFutureWarning`, `ClientOptionConflictFutureWarning`, and `DefaultScopesFutureWarning`) in `3.0.0`. |
-| Async engine support (`create_async_engine()`) | `BigQueryDialect`, DB-API | Re-evaluate only if an async BigQuery DB-API exists. |
+| Lazy `BigQueryReadClient` creation in `dbapi.Connection` | `google-cloud-bigquery` `dbapi/connection.py` | Defer `_ensure_bqstorage_client()` until `_bqstorage_fetch()` so reflection, DDL, and `pool_pre_ping` checkouts do not open unused gRPC channels. |
+| Storage Read API `client_info` attribution | `google-cloud-bigquery` `dbapi/connection.py` | Propagate `sqlalchemy-bigquery` user-agent token to auto-created `BigQueryReadClient` instances (currently attributed as `pandas-gbq`). |
+| Forward `execution_options["job_config"]` in `do_execute_no_params()` & defensive copy in `Cursor._execute()` | `sqlalchemy_bigquery/base.py`, `google-cloud-bigquery` `dbapi/cursor.py` | Ensure parameterless SQL preserves `QueryJobConfig(labels=...)`, avoid in-place `query_parameters` mutation on shared caller `job_config`, and chain `raise exceptions.DatabaseError(exc) from exc`. |
+| Package-wide public API and extras policy | `sqlalchemy_bigquery/`, `docs/reference.rst`, `setup.py` | Separate design covering module visibility (`base.py`, `parse_url.py`, `provision.py`, `requirements.py`), full `docs/reference.rst` coverage of types/`safe_cast`/`STRUCT`, and the `geography`/`GeoAlchemy2` extra. |
+| Fix `client_options.credentials_file` hostless project resolution | `google-cloud-core` `google/cloud/client/__init__.py` | Coordinate with `@googleapis/cloud-sdk-python-team` so `_ClientProjectMixin` can discover `project_id` from `client_options.credentials_file` when `project=None`. |
+| Reject repeated URL query keys uniformly & audit unsupported URL slots (`username`, `password`, `port`) | `sqlalchemy_bigquery/parse_url.py` | Replace accidental `AttributeError`/`TypeError` on `tuple` values across remaining URL keys with `ValueError`; evaluate rejecting placeholder `username`/`password`/`port` in a future major release. |
+| Minor repo housekeeping | `sqlalchemy_bigquery/_helpers.py`, `docs/conf.py`, `tests/conftest.py` | Fix `user_agent` annotation (`Optional[ClientInfo]` → `Optional[str]`); update legacy `github_repo` (`python-bigquery-sqlalchemy` → `googleapis/google-cloud-python`) in `docs/conf.py`; remove redundant test-only `bigquery.bigquery` registration in `tests/conftest.py`. |
+| Drop EOL SQLAlchemy 1.4 support & evaluate async DB-API | `BigQueryDialect.dbapi()`, `setup.py` | Remove SQLAlchemy 1.4 compatibility branches once `setup.py` raises its lower bound to `sqlalchemy>=2.0` (`b/598317359`); revisit `create_async_engine()` only if an async BigQuery DB-API exists. |
 
 ---
 
 ## Detailed Implementation Plan
 
-> **Proposed — not implemented yet.** Relative paths resolve from `docs/designs/engine-and-connection-lifecycle.md`; files not yet created are rendered in inline code.
-> **PR Dependency DAG:** Upstream `google-cloud-bigquery 3.48.0` (published to PyPI), OAuth Scopes Phase 0a, Stage 1a, Stage 1b, and Stage 1c are independent; `Upstream 3.48.0 + 1a + 1b + 1c -> 1d -> 1e, 1f -> OAuth Scopes Phase 1 -> Stage 2 (2.0.0)`. Stage 1c (telemetry only) can fold into Stage 1b and Stages 1e+1f can merge together if preferred. Migration Stage 2 (`2.0.0`) is governed at contract level by [§7 Migration Stage 2 (`2.0.0`) Cutover Contract](#7-migration-stage-2-200-cutover-contract) and will receive a file-level plan when `2.0.0` is scheduled.
-
 ### Target Files to Create/Modify
 
-#### Upstream PR (`google-cloud-bigquery` `3.48.0`) — DB-API Client Ownership & Safe Teardown
+#### Upstream PR (`packages/google-cloud-bigquery/`, target `3.48.0`) — Flat DB-API Expansion & Safe Teardown
 
-##### 1. [`packages/google-cloud-bigquery/google/cloud/bigquery/dbapi/connection.py`](../../../google-cloud-bigquery/google/cloud/bigquery/dbapi/connection.py) (Modify)
+##### 1. [`../../../google-cloud-bigquery/google/cloud/bigquery/dbapi/connection.py`](../../../google-cloud-bigquery/google/cloud/bigquery/dbapi/connection.py) (Modify)
 
-* **Type / Scope:** Upstream DB-API `Connection` and `connect()` client ownership, strict validation, and teardown isolation.
+* **Type / Scope:** Upstream DB-API Python module.
 * **Proposed Changes:**
-  * Import `contextlib` and `from typing import Optional`.
-  * Update `Connection.__init__(self, client=None, bqstorage_client=None, prefer_bqstorage_client=True, *, close_client: Optional[bool] = None)` and `connect(client=None, bqstorage_client=None, prefer_bqstorage_client=True, *, close_client: Optional[bool] = None)`:
-    * **Before** `if client is None: client = bigquery.Client()`:
-      * Validate `if close_client is not None and not isinstance(close_client, bool): raise TypeError("close_client must be a bool or None.")`.
-      * Record `created_client = client is None` and compute `owns_client = created_client if close_client is None else close_client`.
-      * If `created_client and not owns_client`: raise `ValueError("close_client cannot be False when client is None.")`.
-    * Set `self._owns_client = owns_client`.
-    * Wrap Storage initialization (`client._ensure_bqstorage_client(...)`) so that if `created_client` is `True` and an exception (`BaseException`) is raised, `client.close()` runs inside `contextlib.suppress(Exception)` before re-raising.
-    * Forward `close_client=close_client` from `connect()` to `Connection(...)`.
-  * In `Connection.close()`, wrap REST `self._client.close()` and owned `BigQueryReadClient` transport/gRPC teardown in `try: ... finally:` so an exception in `self._client.close()` does not prevent closing an owned `BigQueryReadClient` channel.
-  * Update docstrings on `Connection`, `Connection.close()`, and `connect()` to document `close_client` and clarify that explicitly passed clients are closed when `close_client=True`.
+  * Expand `connect()` and `Connection.__init__()` signatures to keep `(client=None, bqstorage_client=None, prefer_bqstorage_client=True)` positional and add the 51 explicit typed keyword-only parameters (5 top-level `bigquery.Client` params, 10 `client_options_*`, 19 direct `default_query_job_config_*`, and 17 recursively flattened sub-struct leaves for `connection_properties_*`, `destination_encryption_configuration_kms_key_name`, `time_partitioning_*`, `range_partitioning_*`, and `script_options_*`). Do not add `close_client`, `**kwargs`, or nested `client_options`/`default_query_job_config` parameters.
+  * When `client is not None`: ignore `client_info` (telemetry-only), raise `ValueError` listing sorted conflicting parameter names if any of the other 50 client-building keyword arguments is non-`None`, and set `self._owns_client = False`.
+  * When `client is None`: assemble `ClientOptions` (when any `client_options_*` is non-`None`) and `QueryJobConfig` (reconstructing `ConnectionProperty`, `EncryptionConfiguration`, `TimePartitioning`, `RangePartitioning`/`PartitionRange`, and `ScriptOptions` sub-objects, deep-copying mutable containers `labels`, `clustering_fields`, and `schema_update_options`, and deferring unqualified `default_query_job_config_default_dataset` strings); shallow-copy `client_info` via `copy.copy(client_info)`; build `bigquery.Client(...)`; set `self._owns_client = True`.
+  * If `default_query_job_config_default_dataset` is an unqualified string (contains no `"."`), qualify it via `DatasetReference.from_string(value, default_project=client.project)` after `bigquery.Client(...)` initializes and assign it onto a deep copy of `client.default_query_job_config`.
+  * Guard `_ensure_bqstorage_client()` and post-init `default_dataset` attachment inside `try/except` so an owned `bigquery.Client` is closed (suppressing secondary close errors) before re-raising if initialization fails.
+  * In `Connection.close()`, isolate REST `self._client.close()` from owned `BigQueryReadClient` transport and `_grpc_channel` close using `try/finally` so a REST teardown error never skips closing the gRPC channel.
+  * Update docstrings for `connect()` and `Connection` documenting every parameter, mutual-exclusion behavior, `client_info` exemption, and the `JOB_CREATION_OPTIONAL` `Cursor.query_job` caveat.
 
-##### 2. [`packages/google-cloud-bigquery/google/cloud/bigquery/client.py`](../../../google-cloud-bigquery/google/cloud/bigquery/client.py) (Modify)
+##### 2. [`../../../google-cloud-bigquery/google/cloud/bigquery/client.py`](../../../google-cloud-bigquery/google/cloud/bigquery/client.py) (Modify)
 
-* **Type / Scope:** Upstream `bigquery.Client.close()` lazy-HTTP guard and teardown isolation.
+* **Type / Scope:** Upstream BigQuery client teardown bugfix.
 * **Proposed Changes:**
-  * `bigquery.Client._http` is a lazy `@property` backed by `self._http_internal`. In `Client.close()`, guard REST teardown with `if self._http_internal is not None:` (matching `google-cloud-core`'s `Client.close()`) so closing an unused `bigquery.Client` does not lazily construct `AuthorizedSession`, run `_validate_universe_domain()`, or invoke `client_cert_source`.
-  * Guard `auth_request = getattr(self._http_internal, "_auth_request", None)` (supporting custom `_http` objects without `_auth_request`), and isolate `auth_request.session.close()`, `self._http_internal.close()`, and `_shared_bqstorage_client._transport.close()` with `try/finally` so an error in one teardown step does not skip the others.
+  * Update `Client.close()` to check `if self._http_internal is not None:` before closing `_auth_request.session` (guarded via `getattr` for custom `_http` objects lacking `_auth_request`) and `self._http_internal`, isolating REST session close from `_shared_bqstorage_client._transport.close()` via `try/finally` so closing an unused client never instantiates `AuthorizedSession` or runs mTLS hooks.
 
-##### 3. [`packages/google-cloud-bigquery/tests/unit/test_dbapi_connection.py`](../../../google-cloud-bigquery/tests/unit/test_dbapi_connection.py) & [`packages/google-cloud-bigquery/tests/unit/test_client.py`](../../../google-cloud-bigquery/tests/unit/test_client.py) (Modify)
+##### 3. [`../../../google-cloud-bigquery/tests/unit/test_dbapi_connection.py`](../../../google-cloud-bigquery/tests/unit/test_dbapi_connection.py) & [`../../../google-cloud-bigquery/tests/unit/test_client.py`](../../../google-cloud-bigquery/tests/unit/test_client.py) (Modify)
 
-* **Type / Scope:** Upstream unit tests.
+* **Type / Scope:** Upstream unit test suites.
 * **Proposed Changes:**
-  * In `test_dbapi_connection.py`, verify:
-    * `connect(client=c, close_client=True)` closes `c` on `connection.close()`; `connect(client=c, close_client=False)` and default `connect(client=c)` leave `c` open.
-    * `connect(client=None, close_client=False)` raises `ValueError` without constructing `bigquery.Client()`.
-    * `connect(client=None, close_client=True)` closes the created client.
-    * Non-`bool` `close_client` values (`0`, `"false"`) raise `TypeError` before constructing `bigquery.Client()`.
-    * When `client=None` and `_ensure_bqstorage_client()` raises, the internally created `bigquery.Client` is closed before the error propagates.
-    * An exception in `self._client.close()` during `Connection.close()` still closes an owned `bqstorage_client` transport and gRPC channel.
-  * In `test_client.py`, verify `Client.close()` on a freshly constructed client with `_http_internal is None` does not instantiate `_http` or invoke `client_cert_source`, closes any `_shared_bqstorage_client`, handles custom `_http` without `_auth_request`, and isolates errors across `_auth_request.session.close()`, `_http_internal.close()`, and `_shared_bqstorage_client._transport.close()`.
+  * Add unit tests covering all 51 keyword-only parameters, `ClientOptions` and `QueryJobConfig` sub-struct reconstruction (`ConnectionProperty`, `EncryptionConfiguration`, `TimePartitioning`, `RangePartitioning`/`PartitionRange`, `ScriptOptions`), unqualified `default_query_job_config_default_dataset` qualification against `client.project`, `client_info` copy protection and exemption when `client` is passed, `ValueError` on `client` + conflicting kwargs, `TypeError` on unknown kwargs, `Connection.__init__` rollback on `_ensure_bqstorage_client()` error, isolated `Connection.close()` teardown, and `Client.close()` lazy `_http_internal` guard.
+  * Add a drift-guard test inspecting `ClientOptions.__init__`, `QueryJobConfig` properties, and its flattened sub-struct `__init__` signatures to assert every non-legacy public property is either mapped on `dbapi.connect()` or explicitly listed in an exclusion set.
 
----
+#### Companion Design Doc Reconciliation (in `packages/sqlalchemy-bigquery/`, before OAuth Scopes Phase 1)
 
-#### Migration Stage 1a PR — Frozen `ParsedURL` Dataclass & Side-Effect-Free `parse_url()`
+##### 4. [`./configurable-oauth-scopes.md`](./configurable-oauth-scopes.md) (Modify)
 
-##### 4. [`sqlalchemy_bigquery/parse_url.py`](../../sqlalchemy_bigquery/parse_url.py) (Modify)
-
-* **Type / Scope:** Internal URL parser (`ParsedURL` and `parse_url()`), moved from [`configurable-oauth-scopes.md`](./configurable-oauth-scopes.md).
+* **Type / Scope:** Companion contributor design document.
 * **Proposed Changes:**
-  * Add a module docstring stating that `parse_url` is not part of the public API and that only symbols listed in `sqlalchemy_bigquery.__all__` and the `__all__` of public submodules (such as `sqlalchemy_bigquery.geography` and `sqlalchemy_bigquery.exceptions`) are public.
-  * Keep `parse_url.py` free of I/O, warning emissions, and circular imports.
-  * Import `from dataclasses import dataclass` and define frozen `ParsedURL` with defaults on every field so `ParsedURL()` constructs empty defaults:
-    ```python
-    @dataclass(frozen=True)
-    class ParsedURL:
-        project_id: str | None = None
-        location: str | None = None
-        dataset_id: str | None = None
-        arraysize: int | None = None
-        credentials_path: str | None = None
-        credentials_base64: str | None = None
-        job_config: QueryJobConfig | None = None
-        list_tables_page_size: int | None = None
-        user_supplied_client: bool = False
-        user_supplied_client_present: bool = False
-        url_job_config_keys: tuple[str, ...] = ()
-        unknown_query_keys: tuple[str, ...] = ()
-    ```
-  * When `"user_supplied_client"` is in `query`: set `user_supplied_client_present = True`, pop `raw_usc = query.pop("user_supplied_client")`, raise `ValueError("The 'user_supplied_client' URL query parameter must be specified at most once.")` if `not isinstance(raw_usc, str)`, and compute `user_supplied_client = raw_usc.lower() == "true"`.
-  * Convert all 11 supported `QueryJobConfig` branches from `query[key]` reads to `raw_val = query.pop(key)` bound **before** `try:`, update all six `except` blocks (`dry_run`, `maximum_bytes_billed`, `priority`, `schema_update_options`, `use_query_cache`, `write_disposition`) to format `raw_val` instead of re-indexing `query[key]`, and append each popped key name to `job_config_keys: list[str]`.
-  * Compute `url_job_config_keys = tuple(sorted(job_config_keys))` and `unknown_query_keys = tuple(sorted(query))`.
-  * Return `job_config = job_config if (url_job_config_keys or dataset_id) else None`, eliminating empty `QueryJobConfig()` allocation for unknown-key-only URLs without `dataset_id` while preserving `dataset_id`-only `QueryJobConfig()` compatibility.
-  * Replace all three tuple `return` statements with `ParsedURL(...)` (passing `user_supplied_client_present=user_supplied_client_present` on all three returns, including both early `if not query:` returns, and preserving `# noqa: C901`).
+  * Replace `?scopes=` with `?client_options_scopes=` and replace `create_engine(..., client_options={"scopes": (...)})` recommendations/examples/warnings with `connect_args={"client_options_scopes": (...)}` and `?client_options_scopes=...`.
+  * Remove duplicated `BigQueryDialect.connect()` / `([], {})` plumbing prose and reference [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md) by section anchor for the connection lifecycle, while retaining ownership of OAuth scope narrowing, RFC 6749 §3.3 validation, credential-type behavior, `DefaultScopesFutureWarning`, and Phase 0a `normalize_client_options()`.
 
-##### 5. [`sqlalchemy_bigquery/base.py`](../../sqlalchemy_bigquery/base.py) (Modify)
+##### 5. [`./README.md`](./README.md) (Modify)
 
-* **Type / Scope:** Update `parse_url()` call site in `BigQueryDialect.create_connect_args()`.
-* **Proposed Changes:** Replace 9-tuple unpacking with `parsed = parse_url(url)` and read named attributes (`parsed.project_id`, `parsed.location`, `parsed.dataset_id`, `parsed.arraysize`, `parsed.credentials_path`, `parsed.credentials_base64`, `parsed.job_config`, `parsed.list_tables_page_size`, `parsed.user_supplied_client`). No behavior change.
-
-##### 6. [`tests/unit/test_parse_url.py`](../../tests/unit/test_parse_url.py) (Modify)
-
-* **Type / Scope:** Unit tests for `ParsedURL`, key popping, and validation.
+* **Type / Scope:** Contributor design doc index.
 * **Proposed Changes:**
-  * Update `test_basic`, `test_all_values`, `test_empty_url`, `test_empty_with_non_config`, and `test_only_dataset` to assert named `ParsedURL` attributes.
-  * Verify `ParsedURL()` empty defaults, immutability (`FrozenInstanceError`), and `TypeError` on positional unpacking.
-  * Verify `url_job_config_keys`, `unknown_query_keys`, and `user_supplied_client_present` across all three return paths (`bigquery:///?user_supplied_client=true`, `bigquery:///ds?user_supplied_client=true`, `bigquery://proj/ds?user_supplied_client=false&priority=BATCH`).
-  * Verify repeated `user_supplied_client` tuples (`?user_supplied_client=true&user_supplied_client=true`) raise `ValueError`.
-  * Verify `job_config is None` for unknown-key-only URLs without `dataset_id`, and `isinstance(job_config, QueryJobConfig)` for both `bigquery://proj/ds` and `bigquery://proj/ds?unknown=1` (covering the `url_job_config_keys == ()` with truthy `dataset_id` branch under 100% branch coverage).
-  * Verify all six invalid-value `except` handlers still raise `ValueError` (not `KeyError`) after popping.
+  * Update the summary table to document strict ownership boundaries and dependency order between [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md) (foundational DB-API expansion, flat `connect_args`, reflection SSOT, and `README.rst` modernization) and [`configurable-oauth-scopes.md`](./configurable-oauth-scopes.md) (OAuth scope narrowing), noting that broader package-wide public API policy is deferred to a separate design.
 
-##### 7. [`docs/designs/engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md) (Modify)
+#### Migration Stage 1a PR — `ParsedURL`, `?billing_project_id=`, Prefixed URL Keys, & Secret Masking
 
-* **Type / Scope:** Design doc update.
-* **Proposed Changes:** Update `Phase 2 — Step 4`, the `Unknown keys` row in `URL Query QueryJobConfig and Rejected Keys`, and [Appendix: Tracked Source Files & Maintenance](#appendix-tracked-source-files--maintenance) (`parse_url.py`) for `ParsedURL` and key popping.
+##### 6. [`../../sqlalchemy_bigquery/parse_url.py`](../../sqlalchemy_bigquery/parse_url.py) (Modify)
 
----
-
-#### Migration Stage 1b PR — Reflection Checkout Fix, Decoupled Project Fallback, and Thread-Safe `create_job_config()`
-
-##### 8. [`sqlalchemy_bigquery/base.py`](../../sqlalchemy_bigquery/base.py) (Modify)
-
-* **Type / Scope:** Reflection checkout closing, permanent removal of hostless project backfill, and thread-safe `create_job_config()`.
+* **Type / Scope:** Internal URL parser.
 * **Proposed Changes:**
-  * Import `contextlib` and `copy` (ordered per `ruff check --select I`).
-  * Add helper method `_reflection_connection(self, connection)` returning `connection.connect() if isinstance(connection, Engine) else contextlib.nullcontext(connection)`.
-  * Wrap `_get_table()`, `get_schema_names()`, and `_get_table_or_view_names()` in `with self._reflection_connection(connection) as conn:`, and remove the redundant `if isinstance(connection, Engine): connection = connection.connect()` blocks from `get_table_names()` and `get_view_names()` (which delegate immediately to `_get_table_or_view_names()`, consolidating reflection checkout handling to 3 sites).
-  * Update `_get_table_or_view_names()` and `get_schema_names()` to pass `self.project_id or client.project` (`_get_table()` already does this).
-  * Update `create_job_config(self, provided_config: QueryJobConfig | None, client_project: str | None = None)`:
-    * Deep-copy `provided_config` up front whenever non-`None`.
-    * Compute `needs_dataset_project = bool(self.project_id and self.billing_project_id and self.project_id != self.billing_project_id)`.
-    * Return `provided_copy` early when `self.dataset_id is None and not needs_dataset_project`.
-    * Otherwise allocate `job_config = provided_copy or QueryJobConfig()`, set `job_config.connection_properties = [ConnectionProperty(key="dataset_project_id", value=self.project_id)]` when `needs_dataset_project` is `True`, and when `self.dataset_id` is truthy resolve `dataset_project = self.project_id or client_project or self.billing_project_id` (falling back to `auth.default()` only when unset) to set `job_config.default_dataset`.
-  * In `create_connect_args()`, remove eager `self.project_id = self.project_id or client.project` and `self.billing_project_id = self.billing_project_id or client.project` backfill, and pass `client_project=client.project` into `self.create_job_config(provided_job_config, client_project=client.project)`.
+  * Mark the module non-public and replace the positional 9-tuple return value with a frozen `ParsedURL` dataclass holding top-level fields (`project_id`, `dataset_id`, `billing_project_id`, `location`, `arraysize`, `list_tables_page_size`, `credentials_path`, `credentials_base64`, `user_supplied_client`, `user_supplied_client_present`), flat tuple pairs (`client_options_params`, `job_config_params`), `legacy_unprefixed_keys`, and `unknown_query_keys`.
+  * Pop and validate `?billing_project_id=`, the 7 URL-parseable `?client_options_<field>=` keys (`scopes`, `universe_domain`, `api_endpoint`, `quota_project_id`, `api_audience`, `api_key`, `credentials_file`), and all 32 URL-parseable `?default_query_job_config_<field>=` keys (15 direct scalar/list/dict fields + 17 flattened sub-struct leaves using comma separation for string sequences and `k:v,k2:v2` for `labels`).
+  * Retain parsing for the 11 legacy unprefixed URL `QueryJobConfig` keys in `1.x` (mapping `?destination_encryption_configuration=` to `default_query_job_config_destination_encryption_configuration_kms_key_name`), recording them in `legacy_unprefixed_keys` and raising `ValueError` if a URL passes both the legacy unprefixed key and its prefixed equivalent.
+  * Reject repeated non-`str` values for `user_supplied_client`, `billing_project_id`, and `client_options_*`, reject `default_dataset`/`dataset_id`/`project_id`/`default_query_job_config_default_dataset` in URL query, and reject Python-only object/callable fields (`query_parameters`, `table_definitions`, `udf_resources`, `client_options_client_cert_source`, `client_options_client_encrypted_cert_source`, `client_options_tracer_provider`) in URL query strings. Keep `parse_url()` side-effect-free (no warnings or I/O).
 
-##### 9. [`tests/unit/fauxdbi.py`](../../tests/unit/fauxdbi.py) (Modify)
+##### 7. [`../../sqlalchemy_bigquery/base.py`](../../sqlalchemy_bigquery/base.py) (Modify)
 
-* **Type / Scope:** Unit-test client test double fallback.
-* **Proposed Changes:** Update `FauxClient.list_datasets(self, project=None)` to fall back to `self.project` when `project is None` (matching `bigquery.Client.list_datasets`). *(Defer `Connection.close()` / `FauxClient.close()` / `close_client` to Stage 1d so no unused test-double branches land ahead of their callers.)*
-
-##### 10. [`tests/unit/test_sqlalchemy_bigquery.py`](../../tests/unit/test_sqlalchemy_bigquery.py) & [`tests/unit/test_engine.py`](../../tests/unit/test_engine.py) (Modify)
-
-* **Type / Scope:** Unit tests for reflection checkouts, project fallback, and `create_job_config()`.
+* **Type / Scope:** Dialect URL consumption and secret masking.
 * **Proposed Changes:**
-  * In `tests/unit/test_sqlalchemy_bigquery.py`, set `mock_bigquery_client.project = "some-project-id"` on the `mock_bigquery_client` fixture (because `create_autospec(bigquery.Client, instance=True)` lacks dynamically assigned `.project`, which `_get_table_or_view_names()` now reads when `dialect.project_id is None`).
-  * Verify both `Engine`-input and `Connection`-input calls across `_get_table`, `get_schema_names`, `_get_table_or_view_names` (via `get_table_names` and `get_view_names`), and `get_view_definition` close checked-out connections and fall back to `client.project` when `self.project_id is None` (while honoring `self.project_id` when `self.project_id != billing_project_id`).
-  * Verify `create_job_config()` deep-copies `provided_config` on both early-return and mutation paths, returns `None` (no spurious `QueryJobConfig()` or `ConnectionProperty("dataset_project_id", None)`) on hostless 1-argument or 2-argument calls (with or without explicit `billing_project_id`), uses `self.billing_project_id` before `auth.default()` on `bigquery:///ds` with `billing_project_id`, and preserves `test_create_job_config_falls_back_to_auth_default_when_project_unset`.
-  * In `tests/unit/test_engine.py`, add an assertion verifying that on a hostless URL, `engine.dialect.project_id is None` while `conn.connection._client.project` holds the resolved project.
+  * Update `create_connect_args()` to consume `ParsedURL` fields (preserving temporary `1.x` compatibility until Stage 1d switches to flat `_cparams`).
+  * Update `_CredentialsHidingURL` and `BigQueryDialect.engine_created()` to mask both `credentials_base64` and `client_options_api_key` in `render_as_string(hide_password=True)` and `repr(engine)`.
 
-##### 11. [`docs/designs/engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md) (Modify)
+##### 8. [`../../tests/unit/test_parse_url.py`](../../tests/unit/test_parse_url.py) & [`../../tests/unit/test_engine.py`](../../tests/unit/test_engine.py) (Modify)
 
-* **Type / Scope:** Design doc update.
-* **Proposed Changes:** Move Stage 1b behavior into [Current Lifecycle Architecture (Baseline Reference)](#current-lifecycle-architecture-baseline-reference) (removing the unclosed-reflection-connection and `create_job_config()` in-place mutation quirks, and documenting permanent removal of hostless `dialect.project_id` / `billing_project_id` backfill).
-
----
-
-#### Migration Stage 1c PR — User-Agent Telemetry
-
-*(Independent of Stages 1a and 1b; can merge first so BigQuery API telemetry identifies active `sqlalchemy-bigquery` versions ahead of `2.0.0`, or fold into Stage 1b. Introduces no unused helpers or warning classes.)*
-
-##### 12. [`sqlalchemy_bigquery/_helpers.py`](../../sqlalchemy_bigquery/_helpers.py) (Modify)
-
-* **Type / Scope:** User-agent telemetry.
+* **Type / Scope:** Unit tests for URL parsing and secret redaction.
 * **Proposed Changes:**
-  * Import `from .version import __version__` (importing from `.version` avoids circular imports through `__init__.py`).
-  * Keep 1-slot `USER_AGENT_TEMPLATE = "sqlalchemy/{}"` compatible for direct callers, and inside `google_client_info()` when `user_agent is None` format `f"{USER_AGENT_TEMPLATE.format(sqlalchemy.__version__)} sqlalchemy-bigquery/{__version__}"` (preserving explicit non-`None` `user_agent` arguments and `startswith("sqlalchemy/...")` compatibility).
+  * Update existing `parse_url()` assertions to `ParsedURL` fields; add branch-complete coverage for `?billing_project_id=`, all URL-parseable `?client_options_*=` and `?default_query_job_config_*=` keys (including flattened `connection_properties_*`, `time_partitioning_*`, `range_partitioning_*`, `script_options_*`, `destination_encryption_configuration_kms_key_name`, and `labels` `k:v`), legacy-vs-prefixed dual-key `ValueError`, unknown key recording, and `_CredentialsHidingURL` redaction of `client_options_api_key` across SQLAlchemy 1.4 and 2.x.
 
-##### 13. [`tests/unit/test_helpers.py`](../../tests/unit/test_helpers.py) (Modify)
+##### 9. [`./engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md) (Modify)
 
-* **Type / Scope:** Unit tests for `google_client_info()`.
-* **Proposed Changes:** Update `google_client_info()` assertions to verify `f"sqlalchemy/{sqlalchemy.__version__} sqlalchemy-bigquery/{__version__}"` and verify explicit `user_agent` overrides remain unchanged.
-
-##### 14. [`docs/designs/engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md) (Modify)
-
-* **Type / Scope:** Design doc update.
-* **Proposed Changes:** Update `Known Quirks, Silent Drops, and Telemetry` (package version now included in user agent).
-
----
-
-#### Migration Stage 1d PR — Lazy `BigQueryDialect.connect()`, `google-cloud-bigquery>=3.48.0`, `_find_caller_stacklevel()`, `sqlalchemy_bigquery.exceptions`, and `UserSuppliedClientFutureWarning`
-
-*(Requires Upstream `google-cloud-bigquery 3.48.0` published to PyPI plus Stages 1a, 1b, and 1c.)*
-
-##### 15. [`setup.py`](../../setup.py) & [`testing/constraints-3.11.txt`](../../testing/constraints-3.11.txt) (Modify)
-
-* **Type / Scope:** Raise `google-cloud-bigquery` dependency floor to `3.48.0`.
+* **Type / Scope:** Design doc baseline sync (repeated at the end of Stages 1b–1f and Stage 2).
 * **Proposed Changes:**
-  * In `setup.py`, raise `google-cloud-bigquery` in `install_requires` from `>=3.20.1,<4.0.0` to `>=3.48.0,<4.0.0`. If OAuth Scopes Phase 0a (`google-api-core>=2.46.0`) has not merged yet, also raise `google-api-core` from `>=2.25.0,<3.0.0` to `>=2.28.0,<3.0.0` to satisfy `google-cloud-bigquery 3.48.0`'s transitive floor.
-  * In `testing/constraints-3.11.txt`, update `google-cloud-bigquery==3.20.1` to `google-cloud-bigquery==3.48.0` (and raise `google-api-core==2.25.0` to `==2.28.0` if Phase 0a has not raised it to `==2.46.0`), verifying pip resolves dependencies without version conflicts in `unit-3.11`.
+  * Update `Current Lifecycle Architecture (Baseline Reference)` and `Appendix: Tracked Source Files & Maintenance` to reflect landed Stage 1a symbols (`ParsedURL`, extended `_CredentialsHidingURL`).
 
-##### 16. `sqlalchemy_bigquery/exceptions.py` (Create)
+#### Migration Stage 1b PR — Live-Client Reflection SSOT, Checkout Leak Fix, Thread-Safe `create_job_config()`, & `engine_config_types`
 
-* **Type / Scope:** New public module (packaged automatically by `setup.py`'s `setuptools.find_namespace_packages()`).
-* **Proposed Changes:** Add MIT license header (matching `_helpers.py`), module docstring explaining that `1.x` transition warning classes will stop being emitted in `2.0.0` but remain defined as inert classes through `2.x` (scheduled for removal in `3.0.0`) so cross-version `warnings.filterwarnings` filters remain importable, `__all__ = ["UserSuppliedClientFutureWarning"]`, and:
-  ```python
-  class UserSuppliedClientFutureWarning(FutureWarning):
-      """Emitted when the deprecated ``user_supplied_client`` URL query parameter is used.
+##### 10. [`../../sqlalchemy_bigquery/base.py`](../../sqlalchemy_bigquery/base.py) (Modify)
 
-      Passing ``connect_args={"client": my_client}`` no longer requires
-      ``?user_supplied_client=true``. Remove ``user_supplied_client`` from the
-      connection URL before upgrading to ``sqlalchemy-bigquery`` 2.0.0.
-      """
-  ```
-
-##### 17. [`sqlalchemy_bigquery/__init__.py`](../../sqlalchemy_bigquery/__init__.py) & [`docs/reference.rst`](../reference.rst) (Modify)
-
-* **Type / Scope:** Package root exports and Sphinx/DocFX API reference.
+* **Type / Scope:** Reflection lifecycle, live-client resolution, and `.ini` scalar coercion.
 * **Proposed Changes:**
-  * In `sqlalchemy_bigquery/__init__.py`, import `exceptions` (ordered per `ruff check --select I`) and add `"exceptions"` to `__all__`.
-  * In `docs/reference.rst`, add an `Exceptions` subsection (`~~~~~~~~~~`, matching `Geography`) with `.. automodule:: sqlalchemy_bigquery.exceptions` and `:members:`.
+  * Consolidate `Engine`-input checkout handling into three context-managed sites (`_get_table()`, `get_schema_names()`, `_get_table_or_view_names()`), removing duplicate `Engine` branches from `get_table_names()` and `get_view_names()`.
+  * Add `_resolve_client_project_and_dataset(client)` reading `default_query_job_config.default_dataset` (`.project` / `.dataset_id`), `connection_properties["dataset_project_id"]`, and `client.project`, and update `_get_table_or_view_names()`, `_table_reference()`, `_get_table()`, and `get_schema_names()` to derive defaults from the checked-out `connection.connection._client` (with `1.x`-only legacy URL fallback when `connect_args={"client": my_client}` has no `default_dataset` or `dataset_project_id`).
+  * Stop backfilling `self.project_id` and `self.billing_project_id` from `client.project` on hostless URLs; deep-copy `provided_config` in `create_job_config()`; and add `engine_config_types = {**DefaultDialect.engine_config_types, "arraysize": util.asint, "list_tables_page_size": util.asint}` on `BigQueryDialect`.
 
-##### 18. [`sqlalchemy_bigquery/_helpers.py`](../../sqlalchemy_bigquery/_helpers.py) (Modify)
+##### 11. [`../../tests/unit/fauxdbi.py`](../../tests/unit/fauxdbi.py), [`../../tests/unit/test_sqlalchemy_bigquery.py`](../../tests/unit/test_sqlalchemy_bigquery.py), [`../../tests/unit/test_view.py`](../../tests/unit/test_view.py), & [`../../tests/unit/test_engine.py`](../../tests/unit/test_engine.py) (Modify)
 
-* **Type / Scope:** Shared Python 3.11-compatible warning `stacklevel` helper (introduced alongside its first caller and reused by OAuth Scopes Phase 1).
+* **Type / Scope:** Unit tests for reflection, checkout cleanup, and `.ini` coercion.
 * **Proposed Changes:**
-  * Import `inspect`.
-  * Define `_INTERNAL_WARNING_MODULES = ("sqlalchemy_bigquery", "sqlalchemy", "alembic")`, `_INTERNAL_WARNING_PREFIXES = ("sqlalchemy_bigquery.", "sqlalchemy.", "alembic.")`, and `_find_caller_stacklevel() -> int`: walk frames starting at `inspect.currentframe()` (deleting `frame` in `finally`), skipping frames whose `__name__` is in `_INTERNAL_WARNING_MODULES` or starts with `_INTERNAL_WARNING_PREFIXES` while excluding `"sqlalchemy.testing"` and `"sqlalchemy.testing."` (so SQLAlchemy compliance tests act as caller frames), returning the first external frame level (or `1` if `currentframe()` is `None` or the stack ends).
+  * Verify `Engine` reflection checkouts are closed across all reflection methods, verify live-client reflection across `default_dataset.project != client.project` and `dataset_project_id`, verify `create_job_config()` deep-copy thread safety, and test `engine_from_config()` coercing string `arraysize` / `list_tables_page_size` to `int`.
 
-##### 19. [`sqlalchemy_bigquery/base.py`](../../sqlalchemy_bigquery/base.py) (Modify)
+#### Migration Stage 1c PR — User-Agent Telemetry, SQLAlchemy 2.0 `README.rst` Modernization, & CI Parity Check
 
-* **Type / Scope:** Frozen `_InitConfig` and `_ConnectConfig`, zero-I/O `create_connect_args()`, lazy `connect()` rejecting `connect_args["close_client"]` and passing `close_client=True` unconditionally, and `UserSuppliedClientFutureWarning`.
+##### 12. [`../../sqlalchemy_bigquery/_helpers.py`](../../sqlalchemy_bigquery/_helpers.py) & [`../../tests/unit/test_helpers.py`](../../tests/unit/test_helpers.py) (Modify)
+
+* **Type / Scope:** Telemetry helper and unit test.
 * **Proposed Changes:**
-  * Import `warnings`, `Mapping` (from `collections.abc`), `dataclass` (from `dataclasses`), `ParsedURL` alongside `parse_url` (from `.parse_url`), and `UserSuppliedClientFutureWarning` (from `.exceptions`). *(Do not import `inspect`; no runtime signature probing.)*
-  * Define constant `_USER_SUPPLIED_CLIENT_WARNING_MESSAGE` specifying the release version (the next minor above [`sqlalchemy_bigquery/version.py`](../../sqlalchemy_bigquery/version.py), currently `1.19.0`, so `1.20.0`; do not merge a placeholder):
-    ```python
-    _USER_SUPPLIED_CLIENT_WARNING_MESSAGE = (
-        "The 'user_supplied_client' URL query parameter is deprecated and will "
-        "be removed in sqlalchemy-bigquery 2.0.0. On sqlalchemy-bigquery >= 1.20.0, "
-        "remove 'user_supplied_client' from the URL and pass "
-        "connect_args={'client': ...} directly. To suppress this warning: "
-        "import warnings; from sqlalchemy_bigquery.exceptions import "
-        "UserSuppliedClientFutureWarning; warnings.filterwarnings('ignore', "
-        "category=UserSuppliedClientFutureWarning)"
-    )
-    ```
-  * Define frozen internal `_InitConfig` and `_ConnectConfig` dataclasses (storing `url_job_config_keys` instead of embedding the full `ParsedURL`):
-    ```python
-    @dataclass(frozen=True)
-    class _InitConfig:
-        arraysize: int | None
-        credentials_path: str | None
-        billing_project_id: str | None
-        location: str | None
-        credentials_info: Mapping[str, Any] | None
-        credentials_base64: str | None
-        list_tables_page_size: int | None
-        client_options: Any
+  * Append `sqlalchemy-bigquery/<__version__>` after `sqlalchemy/<sqlalchemy.__version__>` inside `google_client_info()` while keeping 1-slot `USER_AGENT_TEMPLATE` compatibility, and add unit tests asserting both version tokens.
 
-    @dataclass(frozen=True)
-    class _ConnectConfig:
-        credentials_path: str | None
-        credentials_info: dict[str, Any] | None
-        credentials_base64: str | None
-        billing_project_id: str | None
-        location: str | None
-        client_options: Any
-        job_config: QueryJobConfig | None
-        user_supplied_client: bool = False
-        url_job_config_keys: tuple[str, ...] = ()
-    ```
-  * In `BigQueryDialect.__init__`, assign `self._init_config = _InitConfig(...)` alongside existing public attributes, and initialize `self._connect_config` from `self._init_config` (shallow-copying `credentials_info` if a `Mapping`, preserving raw `client_options`, `job_config=None`, `user_supplied_client=False`, `url_job_config_keys=()`) so direct `BigQueryDialect(...).connect()` preserves constructor arguments without `AttributeError` and without changing `parse_url()`-before-`client_options` validation order.
-  * Update `_should_use_credentials_from_url()` to read immutable `self._init_config.credentials_path`, `self._init_config.credentials_info`, and `self._init_config.credentials_base64`.
-  * Refactor `BigQueryDialect.create_connect_args(self, url)` to perform zero I/O:
-    1. Parse `parsed = parse_url(url)`.
-    2. Validate `normalized_co = _helpers._normalize_client_options(self._init_config.client_options)` (or `google.api_core.client_options.normalize_client_options` once OAuth Scopes Phase 0a merges; if Stage 1d merges before Phase 0a, Phase 0a updates this call site alongside `_helpers.py`).
-    3. Shallow-copy `self._init_config.credentials_info` if it is a `Mapping`.
-    4. Compute merged local values strictly from `self._init_config` plus `parsed` (no carryover from prior URLs; `billing_project_id = self._init_config.billing_project_id or parsed.project_id`; do not mutate `self.client_options` or caller dicts) and build `new_config = _ConnectConfig(..., url_job_config_keys=parsed.url_job_config_keys)`.
-    5. If `parsed.user_supplied_client_present`, emit `UserSuppliedClientFutureWarning` using `stacklevel=_helpers._find_caller_stacklevel()`.
-    6. Assign `self._connect_config = new_config` and update public dialect attributes (`self.project_id`, `self.dataset_id`, `self.arraysize`, `self.list_tables_page_size`, `self.location`, `self.credentials_path`, `self.credentials_base64`, `self.billing_project_id`, `self._user_supplied_client`) only after all validation succeeds.
-    7. Return `([], {})`.
-  * Update `BigQueryDialect.connect(self, *cargs: Any, **cparams: Any) -> Any`:
-    1. If `"close_client"` in `cparams`, raise `ValueError("Passing 'close_client' in connect_args is not supported; SQLAlchemy manages client teardown automatically for dialect-created clients and never closes caller-supplied clients.")`.
-    2. Compute `caller_supplied = (len(cargs) >= 1 and cargs[0] is not None) or (cparams.get("client") is not None)`. If `caller_supplied`, return `super().connect(*cargs, **cparams)`.
-    3. If `self._connect_config.user_supplied_client`, raise `ValueError("user_supplied_client=True requires passing a BigQuery client via connect_args={'client': ...}.")`.
-    4. Construct `client = _helpers.create_bigquery_client(...)` from `self._connect_config`.
-    5. Build DB-API call arguments: if `cargs` is non-empty, set `call_args = (client, *cargs[1:])`, `call_kwargs = dict(cparams)`, and `call_kwargs.pop("client", None)`; otherwise set `call_args = ()` and `call_kwargs = {**cparams, "client": client}`. Unconditionally set `call_kwargs["close_client"] = True`.
-    6. Inside `try:`, attach `client.default_query_job_config = self.create_job_config(cfg.job_config, client_project=client.project)` and return `super().connect(*call_args, **call_kwargs)`; on `except BaseException:`, call `client.close()` inside `contextlib.suppress(Exception)` and re-raise.
+##### 13. [`../../noxfile.py`](../../noxfile.py) (Modify)
 
-##### 20. [`tests/unit/fauxdbi.py`](../../tests/unit/fauxdbi.py) (Modify)
-
-* **Type / Scope:** Unit-test DB-API connection and client teardown test doubles.
+* **Type / Scope:** CI lint/docs configuration.
 * **Proposed Changes:**
-  * Add `self.closed = False`, `self.close_count = 0`, and `.close()` (setting `self.closed = True` and executing `self.close_count += 1`) on both `FauxClient` and `Connection`. **Do not** call `self.connection.close()` inside `fauxdbi.Connection.close()`—`tests/unit/conftest.py`'s `faux_conn` fixture shares one in-memory `sqlite3.Connection` across every `fauxdbi.Connection` in a test.
-  * Update `fauxdbi.Connection.__init__(self, connection, test_data, client=None, *args, close_client: bool | None = None, **kw)` (note `faux_conn` patches `google.cloud.bigquery.dbapi.connection.Connection` directly so real `dbapi.connect()` forwards into `fauxdbi.Connection`; there is no `fauxdbi.connect()`):
-    * Mirror upstream `google-cloud-bigquery 3.48.0`: validate `close_client` is `bool | None` (`TypeError` otherwise), compute `created_client = client is None` and `self._owns_client = created_client if close_client is None else close_client`, raise `ValueError` if `created_client and not self._owns_client`, construct `FauxClient()` when `client is None`, and close `self._client` in `fauxdbi.Connection.close()` when `self._owns_client` is `True`.
+  * Add an automated check in the `lint` (or `lint_setup_py` / `docs`) session verifying that `README.rst` and `docs/README.rst` are both regular files (not symlinks) and byte-identical, failing CI on drift.
 
-##### 21. [`README.rst`](../../README.rst) & [`docs/README.rst`](../README.rst) (Modify — keep byte-identical mode `100644`)
+##### 14. [`../../README.rst`](../../README.rst) & [`../README.rst`](../README.rst) (Modify — byte-identical `100644` regular files)
 
-* **Type / Scope:** User-facing connection, pooling, and multiprocessing documentation.
+* **Type / Scope:** PyPI and Sphinx end-user documentation.
 * **Proposed Changes:**
-  * Mark `` ``user_supplied_client`` `` as deprecated under `Connection String Parameters`.
-  * Update `Supplying Your Own BigQuery Client` to remove `?user_supplied_client=True` from the example, note the minimum version (`sqlalchemy-bigquery >= 1.20.0`, next minor above `version.py`) for removing `?user_supplied_client=true`, and state that URL `project_id`/`dataset_id` apply to reflection only (callers executing unqualified tables must configure `default_dataset` on their `bigquery.Client`).
-  * Update `Threading and Multiprocessing` to document that `create_engine()` is lazy and safe before `os.fork()` (noting post-connect `os.fork()` with `bqstorage`/`grpcio` remains unsafe).
-  * Add bullets covering:
-    * Lazy `create_engine()` (offline SQL compilation without GCP credentials and `with engine.connect(): pass` for eager startup validation).
-    * Standard SQLAlchemy pooling behavior: one `bigquery.Client` per pooled `dbapi.Connection`; recommend `QueuePool(pool_size=N, max_overflow=M, pool_timeout=...)` sized for BigQuery OLAP query concurrency, limit `StaticPool` explicitly to single-threaded scripts (never multi-threaded apps), and document `connect_args={"client": shared_client}` option limits for callers sharing a single client.
-    * Custom `creator=`/`pool=` bypassing `BigQueryDialect.connect()` conflict checks.
+  * Replace removed SQLAlchemy 1.4 snippets (`MetaData(bind=engine)`, `autoload=True`, broken `table().scalar()`, `engine.execute(...)`) with runnable SQLAlchemy 2.0 examples (`autoload_with=engine`, `select(func.count()).select_from(table)`, `with engine.connect() as conn:`, `text(...)`).
+  * Fix dead/outdated links (`docs.sqlalchemy.org/en/20/dialects/`, `bigquerystorage.googleapis.com` for Storage API enablement, current `googleapis.dev` / `cloud.google.com` links, `SQLAlchemy` capitalization, and tab indentation).
 
-##### 22. `tests/unit/test_exceptions.py` (Create) & [`tests/unit/test_helpers.py`](../../tests/unit/test_helpers.py), [`tests/unit/test_engine.py`](../../tests/unit/test_engine.py), [`tests/unit/test_universe_domain.py`](../../tests/unit/test_universe_domain.py), [`tests/unit/test_sqlalchemy_bigquery.py`](../../tests/unit/test_sqlalchemy_bigquery.py), [`tests/unit/test_view.py`](../../tests/unit/test_view.py) (Modify)
+#### Migration Stage 1d PR — Full Flat `_cparams` → Expanded `dbapi.connect()`, `google-cloud-bigquery>=3.48.0`, `_LegacyInitConfig`, & `sqlalchemy_bigquery.exceptions`
 
-* **Type / Scope:** Unit tests covering `exceptions`, `_find_caller_stacklevel()`, lazy `connect()`, upstream `close_client=True` ownership teardown, pooling, and `UserSuppliedClientFutureWarning`.
+##### 15. [`../../setup.py`](../../setup.py) & [`../../testing/constraints-3.11.txt`](../../testing/constraints-3.11.txt) (Modify)
+
+* **Type / Scope:** Packaging and lower-bound dependency pins.
 * **Proposed Changes:**
-  * **`tests/unit/test_exceptions.py`:** Verify `"exceptions"` is in `sqlalchemy_bigquery.__all__`, `"UserSuppliedClientFutureWarning"` is in `sqlalchemy_bigquery.exceptions.__all__`, `issubclass(UserSuppliedClientFutureWarning, FutureWarning)`, and both import paths resolve to the same class.
-  * **`tests/unit/test_helpers.py`:** Verify `_find_caller_stacklevel()` points to the external caller frame, skips exact-module `"sqlalchemy_bigquery"` frames, treats simulated `"sqlalchemy.testing"` and `"sqlalchemy.testing.suite"` frames as caller frames, and returns `1` when `_helpers.inspect.currentframe` returns `None` (covering all branches under 100% branch coverage).
-  * **`tests/unit/test_engine.py`:**
-    * Update eager-client tests (including `test_keyword_credentials_take_precedence_over_url`, `test_url_credentials_used_when_no_keyword_credentials_provided`, and `test_url_credentials_used_when_keyword_credentials_are_empty`, adding `faux_conn` or `dbapi.connect` mocking) to assert zero client creation during `create_engine()` and client creation on `engine.connect()`.
-    * Lazy connect & credential-free compilation: compile SQL with `google.auth.default` raising `DefaultCredentialsError`; connect with `connect_args={"client": my_client}` without `?user_supplied_client=true`; test positional `cargs=(my_client,)`, positional `cargs=(None,)` and `(None, fake_bqstorage)`, `connect_args={"client": None}`, and simultaneous `cargs=(None,)` + `cparams={"client": None}`.
-    * Rejecting `connect_args["close_client"]`: verify `connect_args={"close_client": False}` (without `client`) and `connect_args={"client": my_client, "close_client": True}` both raise `ValueError` before calling `super().connect()`.
-    * Preserve and extend `test_user_supplied_client_without_client_raises_on_connect` (confirming `ValueError` fires when `?user_supplied_client=true` is used without a client, while positional `cargs=(my_client,)` succeeds).
-    * Ownership teardown:
-      * Verify `close_client=True` is passed on `faux_conn` and real `google-cloud-bigquery >= 3.48.0`, closing dialect-owned clients on `NullPool`, `engine.dispose()`, `Connection.detach()` + `dbapi_conn.close()`, and `create_engine(pool=create_pool_from_url(...))` (gated with `@pytest.mark.skipif(not hasattr(sqlalchemy, "create_pool_from_url"), reason="create_pool_from_url requires SQLAlchemy >= 2.0.10")`, plus a SQLAlchemy 1.4-compatible `QueuePool` test) while leaving caller-supplied and `creator=`/`do_connect` clients open.
-      * Verify `client.close()` runs on `super().connect()` failure without masking the original error if `client.close()` raises.
-      * Verify real `bigquery.Client.close()` (with mocked credentials) does not instantiate `_http` on `google-cloud-bigquery==3.48.0` in `unit-3.11`.
-    * State isolation & warnings:
-      * Verify post-`create_engine()` mutation of caller `credentials_info` dicts does not alter `engine.connect()`.
-      * Verify repeated `create_connect_args()` calls reset credentials without retaining values from prior calls (including URL-1 credentials not blocking URL-2 credentials).
-      * Verify direct `BigQueryDialect(credentials_info=..., client_options=..., dbapi=base.dbapi).connect()` (with `dbapi.connect` patched) honors constructor kwargs.
-      * Verify `UserSuppliedClientFutureWarning` fires with caller `stacklevel` for `=true` and `=false`, emits after `parse_url()`/`client_options` validation under `-W error`, and is filterable by category.
-  * **`tests/unit/test_universe_domain.py`:**
-    * Update `test_dialect_forwards_client_options_to_create_bigquery_client`, `test_dialect_default_client_options_none`, and `test_create_engine_accepts_and_forwards_client_options` to assert zero `create_bigquery_client()` calls during `create_connect_args()`/`create_engine()`, then invoke `connect()` (passing `dbapi=base.dbapi` or patching `dbapi.connect`) and assert `mock_create.call_args.kwargs["client_options"]` is `None` when `client_options is None` or matches field values with `is not client_options` when non-`None` (keeping `assert engine.dialect.client_options is client_options`).
-    * Verify post-`create_engine()` dict mutation does not alter `engine.connect()`.
-    * Capture both `UserSuppliedClientFutureWarning` emissions (from `create_engine()` and `create_connect_args()`) in `test_create_engine_user_supplied_client_skips_create_bigquery_client`.
-  * **`tests/unit/test_sqlalchemy_bigquery.py`:**
-    * Update `test_create_connect_args_uses_explicit_credentials_project_for_default_dataset`, `test_create_connect_args_uses_billing_project_for_unqualified_dataset`, and `test_create_connect_args_sets_dataset_project_for_remote_dataset` to assert `create_connect_args()` performs zero client creation and verify `client.default_query_job_config` on `connect()` with `dbapi.connect` patched.
-    * Capture expected `UserSuppliedClientFutureWarning` on `?user_supplied_client=true` tests.
-  * **`tests/unit/test_view.py`:** Update `test_view_definition_user_supplied_client_project_resolution` (both URL cases) and `test_view_definition_without_project_raises_locally` to remove `?user_supplied_client=true` (or capture `UserSuppliedClientFutureWarning`).
+  * Raise `google-cloud-bigquery>=3.48.0,<4.0.0` (and align transitive floors such as `google-api-core>=2.28.0,<3.0.0` if OAuth Scopes Phase 0a's `>=2.46.0` has not merged first, plus `packaging>=24.2.0` if required by `3.48.0`) in `setup.py` and pin matching lower bounds in `testing/constraints-3.11.txt`.
 
-##### 23. [`docs/designs/engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md) & [`docs/designs/README.md`](./README.md) (Modify)
+##### 16. [`../../sqlalchemy_bigquery/exceptions.py`](../../sqlalchemy_bigquery/exceptions.py) (Create)
 
-* **Type / Scope:** Design doc update.
-* **Proposed Changes:** Move Stage 1d behavior into [Current Lifecycle Architecture (Baseline Reference)](#current-lifecycle-architecture-baseline-reference) (including the `google-cloud-bigquery>=3.48.0` floor and `connect_args["close_client"]` rejection), add `_InitConfig`, `_ConnectConfig`, `_find_caller_stacklevel`, and `sqlalchemy_bigquery/exceptions.py` (`UserSuppliedClientFutureWarning`) to [Appendix: Tracked Source Files & Maintenance](#appendix-tracked-source-files--maintenance), and update the status row in `docs/designs/README.md` when Stage 1d merges.
+* **Type / Scope:** Public exceptions and filterable warning module.
+* **Proposed Changes:**
+  * Define and export (`__all__`) `UserSuppliedClientFutureWarning(FutureWarning)`, `DialectKeywordArgumentFutureWarning(FutureWarning)`, `LegacyQueryParameterFutureWarning(FutureWarning)`, and `HostlessProjectPrecedenceFutureWarning(FutureWarning)` with clear docstrings documenting `1.x` emission and `2.x` inert retention.
 
----
+##### 17. [`../../sqlalchemy_bigquery/__init__.py`](../../sqlalchemy_bigquery/__init__.py) & [`../reference.rst`](../reference.rst) (Modify)
+
+* **Type / Scope:** Package root exports and Sphinx API reference.
+* **Proposed Changes:**
+  * Import and expose `exceptions` in `sqlalchemy_bigquery.__all__` and add an `Exceptions` section to `docs/reference.rst` using `.. automodule:: sqlalchemy_bigquery.exceptions`.
+
+##### 18. [`../../sqlalchemy_bigquery/_helpers.py`](../../sqlalchemy_bigquery/_helpers.py) (Modify)
+
+* **Type / Scope:** Internal helpers.
+* **Proposed Changes:**
+  * Add Python 3.11-compatible `_find_caller_stacklevel()` (skipping `sqlalchemy_bigquery`, `sqlalchemy` excluding `sqlalchemy.testing`, and `alembic`) for warning attribution.
+  * Add `_load_service_account_credentials(credentials_path=None, credentials_info=None, credentials_base64=None)` returning an unscoped `service_account.Credentials` (restricted strictly to service-account JSON, zero network I/O) for `create_connect_args(url)`. Keep `create_bigquery_client()` intact as a backward-compatible helper for any direct unit tests/callers during `1.x`.
+
+##### 19. [`../../sqlalchemy_bigquery/base.py`](../../sqlalchemy_bigquery/base.py) (Modify)
+
+* **Type / Scope:** Core dialect engine/connection lifecycle.
+* **Proposed Changes:**
+  * Isolate the 6 deprecated `__init__` client/auth kwargs (`location`, `billing_project_id`, `client_options`, `credentials_path`, `credentials_info`, `credentials_base64`) into frozen `_LegacyInitConfig` (shallow-copying `credentials_info` if a `Mapping`).
+  * Rewrite `create_connect_args(url)` to perform zero BigQuery API or GCP auth I/O: parse `ParsedURL`, eagerly validate legacy `client_options`, emit `DialectKeywordArgumentFutureWarning`, `LegacyQueryParameterFutureWarning`, and `UserSuppliedClientFutureWarning` after validation succeeds, load local `service_account.Credentials` if URL/legacy credentials are set, unpack legacy `client_options` into `client_options_*`, record `self._legacy_cparam_keys`, and return a fresh mutable `dict` containing 100% of URL/legacy-derived flat `dbapi.connect()` kwargs (`client_info`, `project`, `location`, `credentials`, `client_options_*`, `default_query_job_config_*`).
+  * Replace `BigQueryDialect.connect()` with the minimal temporary `1.x` bridge (handling `?user_supplied_client=true` without `client`, `1.x` `client_options_scopes` 3-scope default fallback when `client` is absent and `cparams.get("client_options_scopes") is None`, and `1.x` hostless `GOOGLE_CLOUD_PROJECT` warning + preservation, delegating via `super().connect(...)`).
+
+##### 20. [`../../README.rst`](../../README.rst) & [`../README.rst`](../README.rst) (Modify — byte-identical `100644` regular files)
+
+* **Type / Scope:** End-user connection configuration, pooling, and migration guide.
+* **Proposed Changes:**
+  * Reorganize `Usage` around flat `connect_args` and matching URL query keys (`?billing_project_id=`, `?client_options_*=`, `?default_query_job_config_*=`, `k:v` `labels`, comma-separated lists) plus SQLAlchemy-layer dialect kwargs (`arraysize`, `list_tables_page_size`).
+  * Replace the old `?user_supplied_client=True` + `bigquery://some-project/some-dataset` snippet with bare `"bigquery://"` + `connect_args={"client": custom_bq_client}` (documenting live-client reflection and `connect_args={"credentials": shared_creds}` as the multi-dataset/pooling alternative).
+  * Document pooling economics (`QueuePool` vs. `NullPool`, `prefer_bqstorage_client=False`, `connect_args={"credentials": shared_creds}`), pre- vs. post-connect `os.fork()`, `client_options_credentials_file` hostless-URL & trusted-URL caveats, `1.x` deprecation warnings with `warnings.filterwarnings(..., category=...)` examples, and minimum version pins (`sqlalchemy-bigquery >= 1.20.0`, `google-cloud-bigquery >= 3.48.0`).
+
+##### 21. [`../../tests/unit/conftest.py`](../../tests/unit/conftest.py) & [`../../tests/unit/fauxdbi.py`](../../tests/unit/fauxdbi.py) (Modify)
+
+* **Type / Scope:** Unit test fake DB-API and fixtures.
+* **Proposed Changes:**
+  * Update `fauxdbi.Connection.__init__()` and `FauxClient` so `Connection` accepts all 51 flat keyword-only parameters, constructs `FauxClient` internally when `client is None` (assembling `default_query_job_config` including qualified `default_dataset` and `connection_properties` for live-client reflection tests), ignores `client_info` when `client` is passed, mirrors `dbapi.Connection`'s `client`-vs-kwarg `ValueError`, and implements `FauxClient.close()` safely without closing the shared in-memory `sqlite3` connection.
+  * Update `faux_conn` in `tests/unit/conftest.py` to remove the obsolete `_helpers.create_bigquery_client` patch now that `BigQueryDialect` delegates directly to `dbapi.connect()`.
+
+##### 22. [`../../tests/unit/test_exceptions.py`](../../tests/unit/test_exceptions.py) (Create), [`../../tests/unit/test_engine.py`](../../tests/unit/test_engine.py), [`../../tests/unit/test_universe_domain.py`](../../tests/unit/test_universe_domain.py), [`../../tests/unit/test_sqlalchemy_bigquery.py`](../../tests/unit/test_sqlalchemy_bigquery.py), & [`../../tests/unit/test_helpers.py`](../../tests/unit/test_helpers.py) (Modify)
+
+* **Type / Scope:** Unit test suites targeting 100% branch coverage across SQLAlchemy 1.4.41 and 2.x.
+* **Proposed Changes:**
+  * Add `test_exceptions.py` testing warning hierarchy, exports, and caller-frame `stacklevel`.
+  * Update `test_engine.py` (including replacing unpadded non-JSON `FAKE_CREDENTIALS_BASE64` with a valid mock/service-account payload or helper mock where eager local loading runs), `test_universe_domain.py`, `test_sqlalchemy_bigquery.py`, and `test_helpers.py` to cover flat `connect_args`, shallow `.union()` per-field composition across URL + `connect_args`, `DialectEvents.do_connect` visibility of flat URL `_cparams`, bare `bigquery://` + `connect_args={"client": ...}`, hostless `bigquery:///my_dataset`, `HostlessProjectPrecedenceFutureWarning`, `DialectKeywordArgumentFutureWarning`, `LegacyQueryParameterFutureWarning`, `UserSuppliedClientFutureWarning`, and `1.x` `client_options_scopes` preservation when sibling `client_options_*` keys are passed.
 
 #### Migration Stage 1e PR — `UnknownQueryParameterFutureWarning`
 
-*(Requires Stage 1d; can optionally combine with Stage 1f.)*
+##### 23. [`../../sqlalchemy_bigquery/exceptions.py`](../../sqlalchemy_bigquery/exceptions.py), [`../../sqlalchemy_bigquery/base.py`](../../sqlalchemy_bigquery/base.py), [`../../tests/unit/test_exceptions.py`](../../tests/unit/test_exceptions.py), & [`../../tests/unit/test_engine.py`](../../tests/unit/test_engine.py) (Modify)
 
-##### 24. `sqlalchemy_bigquery/exceptions.py` (Modify)
-
-* **Type / Scope:** Add unknown query parameter warning class.
-* **Proposed Changes:** Add `"UnknownQueryParameterFutureWarning"` to `__all__` and define:
-  ```python
-  class UnknownQueryParameterFutureWarning(FutureWarning):
-      """Emitted when unrecognized query parameters are present in a BigQuery URL.
-
-      Unrecognized query parameters will raise ``ValueError`` in
-      ``sqlalchemy-bigquery`` 2.0.0. Remove typos or unsupported parameters from
-      the connection URL before upgrading.
-      """
-  ```
-
-##### 25. [`sqlalchemy_bigquery/base.py`](../../sqlalchemy_bigquery/base.py) (Modify)
-
-* **Type / Scope:** Deterministic unknown-key formatting and post-validation warning emission in `create_connect_args()`.
+* **Type / Scope:** Unknown URL query parameter warning and unit tests.
 * **Proposed Changes:**
-  * Import `UnknownQueryParameterFutureWarning` from `.exceptions`.
-  * Add module-level helper `_format_unknown_query_keys(keys: tuple[str, ...]) -> str` (using built-in `repr()` to escape control characters, stripping any substring from `=` onward, capping each displayed key at 64 characters + `"..."` when truncated, and capping displayed keys at 10 + `f", ... (+{len(keys) - 10} more)"`).
-  * In `BigQueryDialect.create_connect_args()`, after `parse_url()` and `client_options` validation succeed (and after `UserSuppliedClientFutureWarning` when both are present, before mutating `self`), emit `UnknownQueryParameterFutureWarning` with `stacklevel=_helpers._find_caller_stacklevel()` when `parsed.unknown_query_keys` is non-empty, naming only `_format_unknown_query_keys(parsed.unknown_query_keys)` plus the `warnings.filterwarnings` snippet.
-
-##### 26. `tests/unit/test_exceptions.py` & [`tests/unit/test_engine.py`](../../tests/unit/test_engine.py) (Modify)
-
-* **Type / Scope:** Unit tests for unknown URL query key warnings, sanitization/bounding branches, and redaction.
-* **Proposed Changes:**
-  * In `test_exceptions.py`, verify `"UnknownQueryParameterFutureWarning"` is in `__all__` and subclasses `FutureWarning`.
-  * In `test_engine.py`:
-    * Verify `UnknownQueryParameterFutureWarning` emits with caller `stacklevel` on typos (such as `?scope=a`, `?credential_base64=SECRET`), is suppressible by category, emits after `client_options` validation under `-W error` (and after `UserSuppliedClientFutureWarning` when both appear), and never echoes query values or an accompanying `credentials_base64` payload.
-    * Cover every `_format_unknown_query_keys()` branch: keys containing `=`, keys containing control characters (`\n`/`\r`), keys exceeding 64 characters, and URLs with more than 10 unknown keys.
-
-##### 27. [`docs/designs/engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md) (Modify)
-
-* **Type / Scope:** Design doc update.
-* **Proposed Changes:** Update `URL Query QueryJobConfig and Rejected Keys`, `Known Quirks, Silent Drops, and Telemetry`, and [Appendix: Tracked Source Files & Maintenance](#appendix-tracked-source-files--maintenance) (`UnknownQueryParameterFutureWarning`, `_format_unknown_query_keys`).
-
----
+  * Add `UnknownQueryParameterFutureWarning(FutureWarning)` to `exceptions.py` and emit it in `create_connect_args()` after eager validation succeeds whenever `parsed.unknown_query_keys` is non-empty, formatting only sorted, sanitized, length- and count-bounded key names (never echoing `url` or values). Add unit tests verifying redaction and filtering.
 
 #### Migration Stage 1f PR — `ClientOptionConflictFutureWarning`
 
-*(Requires Stage 1d; can optionally combine with Stage 1e.)*
+##### 24. [`../../sqlalchemy_bigquery/exceptions.py`](../../sqlalchemy_bigquery/exceptions.py), [`../../sqlalchemy_bigquery/base.py`](../../sqlalchemy_bigquery/base.py), [`../../tests/unit/test_exceptions.py`](../../tests/unit/test_exceptions.py), [`../../tests/unit/test_engine.py`](../../tests/unit/test_engine.py), [`../../tests/unit/test_universe_domain.py`](../../tests/unit/test_universe_domain.py), & [`../../tests/unit/test_view.py`](../../tests/unit/test_view.py) (Modify)
 
-##### 28. `sqlalchemy_bigquery/exceptions.py` (Modify)
-
-* **Type / Scope:** Add client-option conflict warning class.
-* **Proposed Changes:** Add `"ClientOptionConflictFutureWarning"` to `__all__` and define:
-  ```python
-  class ClientOptionConflictFutureWarning(FutureWarning):
-      """Emitted when a caller-supplied ``bigquery.Client`` is combined with dialect client options.
-
-      Dialect client-construction options are ignored when a custom client is
-      supplied via ``connect_args={"client": ...}`` and will raise
-      ``ValueError`` in ``sqlalchemy-bigquery`` 2.0.0.
-      """
-  ```
-
-##### 29. [`sqlalchemy_bigquery/base.py`](../../sqlalchemy_bigquery/base.py) (Modify)
-
-* **Type / Scope:** Connect-time option compatibility checks using standard `warnings` deduplication.
+* **Type / Scope:** Legacy client-option conflict warning and `1.x` stripping shim.
 * **Proposed Changes:**
-  * Import `ClientOptionConflictFutureWarning` from `.exceptions`.
-  * Add helper `_incompatible_client_options(self) -> tuple[str, ...]` inspecting `self._init_config` and `self._connect_config` and returning sorted option names from:
-    * `"billing_project_id"` when `self._init_config.billing_project_id` is truthy.
-    * `"client_options"` when `co := self._connect_config.client_options` is not `None` and `any(v is not None for v in (co.values() if isinstance(co, Mapping) else vars(co).values()))` (supporting both normalized `ClientOptions` from `create_connect_args()` and raw `Mapping` inputs on direct `BigQueryDialect(client_options={...}).connect(client=...)`, across all fields including `scopes` prior to OAuth Scopes Phase 1).
-    * `"credentials_base64"` when `self._connect_config.credentials_base64` is truthy.
-    * `"credentials_info"` when `self._connect_config.credentials_info` is truthy.
-    * `"credentials_path"` when `self._connect_config.credentials_path` is truthy.
-    * `"location"` when `self._connect_config.location` is truthy.
-    * All key names in `self._connect_config.url_job_config_keys`.
-  * In `BigQueryDialect.connect()`, when `caller_supplied` is `True`: if `conflicts := self._incompatible_client_options()` is non-empty, emit `ClientOptionConflictFutureWarning` (naming `', '.join(repr(k) for k in conflicts)` and the `warnings.filterwarnings` snippet, with `stacklevel=_helpers._find_caller_stacklevel()`) before returning `super().connect(*cargs, **cparams)`.
+  * Add `ClientOptionConflictFutureWarning(FutureWarning)` to `exceptions.py`.
+  * In `BigQueryDialect.connect()`, when a caller-supplied `client` is combined with legacy `_cparams` keys (`self._legacy_cparam_keys`), emit `ClientOptionConflictFutureWarning` naming the offending keys and strip `self._legacy_cparam_keys` before `super().connect(...)` (while letting new `?billing_project_id=`, `?client_options_*=`, `?default_query_job_config_*=`, or explicit `connect_args` client-building keys raise `ValueError` immediately in `dbapi.connect()`). Also warn when deprecated `__init__` kwargs overlap URL parameters. Update unit tests across `test_engine.py`, `test_universe_domain.py`, and `test_view.py`.
 
-##### 30. `tests/unit/test_exceptions.py`, [`tests/unit/test_engine.py`](../../tests/unit/test_engine.py), & [`tests/unit/test_universe_domain.py`](../../tests/unit/test_universe_domain.py) (Modify)
+#### External Ecosystem Rollout Gate (Ahead of Stage 2 `2.0.0`)
 
-* **Type / Scope:** Unit tests for compatibility matrix, direct `Mapping` `client_options`, `-W error` behavior, and `do_connect`/`creator`/`pool` boundaries.
+##### 25. External Repository: `apache/superset` (`superset/db_engine_specs/bigquery.py` and BigQuery engine spec tests)
+
+* **Type / Scope:** Downstream open-source integrator upgrade PR.
 * **Proposed Changes:**
-  * In `test_exceptions.py`, verify `"ClientOptionConflictFutureWarning"` is in `__all__` and subclasses `FutureWarning`.
-  * In `test_engine.py` and `test_universe_domain.py`:
-    * Verify compatible options (`bigquery://proj/ds` with its empty `dataset_id`-only `QueryJobConfig()`, `arraysize`, `list_tables_page_size`, `bqstorage_client`, `prefer_bqstorage_client`, and falsy/empty inputs `""`, `{}`, `ClientOptions()`) emit no warning.
-    * Verify every incompatible option emits `ClientOptionConflictFutureWarning` with sorted option names only (never `url` or values), pointing to the `engine.connect()` call site.
-    * Verify direct `BigQueryDialect(client_options={"universe_domain": "..."}, dbapi=base.dbapi).connect(client=my_client)` (with `dbapi.connect` patched) emits `ClientOptionConflictFutureWarning` rather than raising `TypeError` on `Mapping` `client_options` (covering the `isinstance(co, Mapping)` branch).
-    * Verify `-W error` raises before calling `super().connect()` on every attempt.
-    * Verify `DialectEvents.do_connect` injecting `cparams["client"]` triggers the check, while `creator=`/`pool=` do not emit the warning.
+  * Contribute an upstream PR to Apache Superset migrating `BigQueryEngineSpec` off deprecated `create_engine(..., credentials_info=...)` onto `connect_args={"credentials": service_account.Credentials.from_service_account_info(...)}` (and flat `connect_args` where applicable), verified against `sqlalchemy-bigquery >= 1.20.0` and `google-cloud-bigquery >= 3.48.0`, so Superset users have a clean upgrade path ahead of `sqlalchemy-bigquery 2.0.0`.
 
-##### 31. [`docs/designs/engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md) (Modify)
+#### Migration Stage 2 PR (`2.0.0`) — Delete `BigQueryDialect.connect()` & Strict Cutover
 
-* **Type / Scope:** Design doc update.
-* **Proposed Changes:** Move Stage 1f behavior into [Current Lifecycle Architecture (Baseline Reference)](#current-lifecycle-architecture-baseline-reference) and add `ClientOptionConflictFutureWarning` to [Appendix: Tracked Source Files & Maintenance](#appendix-tracked-source-files--maintenance).
+##### 26. [`../../sqlalchemy_bigquery/parse_url.py`](../../sqlalchemy_bigquery/parse_url.py) (Modify)
+
+* **Type / Scope:** Strict URL parsing for `2.0.0`.
+* **Proposed Changes:**
+  * Remove `user_supplied_client` handling (raising `ValueError` directing callers to pass `connect_args={"client": ...}` on bare `"bigquery://"`); remove the 11 legacy unprefixed URL `QueryJobConfig` keys; and raise `ValueError` on any unrecognized URL query key (reporting sanitized, bounded sorted key names only).
+
+##### 27. [`../../sqlalchemy_bigquery/base.py`](../../sqlalchemy_bigquery/base.py) (Modify)
+
+* **Type / Scope:** Remove `BigQueryDialect.connect()` override and legacy adapters.
+* **Proposed Changes:**
+  * **Delete `BigQueryDialect.connect()` completely** so `BigQueryDialect` inherits `DefaultDialect.connect()` verbatim (automatically dropping `1.x` 3-scope injection so `bigquery.Client.SCOPE` applies natively, switching hostless URL project precedence to upstream `google-cloud-core`, and relying directly on `dbapi.connect()` for `client`-vs-kwarg `ValueError`).
+  * Delete `_LegacyInitConfig` and remove the 6 deprecated client/auth kwargs (`location`, `billing_project_id`, `client_options`, `credentials_path`, `credentials_info`, `credentials_base64`) from `BigQueryDialect.__init__()` *(backup plan: if `2.0.0` must ship before downstream integrators have migrated, retain only `_LegacyInitConfig` through `2.x` and delete it in `3.0.0`)*.
+  * Delete the `1.x` reflection URL fallback for `connect_args={"client": ...}` so reflection reads strictly from live `connection.connection._client`.
+
+##### 28. [`../../sqlalchemy_bigquery/exceptions.py`](../../sqlalchemy_bigquery/exceptions.py), [`../reference.rst`](../reference.rst), [`../../README.rst`](../../README.rst), [`../README.rst`](../README.rst), [`./engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md), [`./README.md`](./README.md), & Unit Test Suites (Modify)
+
+* **Type / Scope:** `2.0.0` inert warning retention, migration guide, and tests.
+* **Proposed Changes:**
+  * Keep retired `1.x` warning classes defined in `sqlalchemy_bigquery/exceptions.py` as documented inert classes through `2.x` (scheduled for removal in `3.0.0`) so cross-version `warnings.filterwarnings` imports do not fail.
+  * Update `README.rst`, `docs/README.rst`, `docs/reference.rst`, and design docs to `2.0.0` steady-state behavior and add a `2.0.0` migration guide; update `tests/unit/test_parse_url.py`, `test_engine.py`, `test_universe_domain.py`, `test_sqlalchemy_bigquery.py`, `test_view.py`, and `test_exceptions.py` to assert `2.0.0` strict `ValueError`/`TypeError` behavior and inert warning class imports at 100% branch coverage.
 
 ### Explicitly Untouched Files
 
-* [`docs/index.rst`](../index.rst), [`.coveragerc`](../../.coveragerc), and [`noxfile.py`](../../noxfile.py) — already include `reference`, enforce 100% branch coverage, and define required CI sessions, respectively.
-* [`MANIFEST.in`](../../MANIFEST.in) — controls non-Python package data (`*.json`, `*.proto`, `py.typed`); new `.py` modules such as `sqlalchemy_bigquery/exceptions.py` are packaged automatically by `setup.py`'s `setuptools.find_namespace_packages()`.
-* Sibling package `google-cloud-core` — no source edits required (`Client.close()` already guards `self._http_internal is not None`).
+* Sibling package `google-cloud-core` — no source edits required (`Client.close()` already guards `self._http_internal is not None`; `client_options.credentials_file` hostless project discovery is tracked under Future Improvements).
+* `sqlalchemy_bigquery/geography.py`, `sqlalchemy_bigquery/_struct.py`, `sqlalchemy_bigquery/_types.py`, `sqlalchemy_bigquery/provision.py`, `sqlalchemy_bigquery/requirements.py`, and `docs/alembic.rst` — outside engine/connection lifecycle scope (broader package-wide public API and extras policy is deferred to a separate design).
 
 ### Verification Plan
 
 **Prerequisites & session notes:**
 * `protobuf_implementation='upb'` selects the default fast `upb` protobuf backend parametrized in `noxfile.py`.
-* Run `rm -f .coverage` before running **both** `unit-3.11` (pinned to SQLAlchemy `1.4.41` via `testing/constraints-3.11.txt`) and `unit-3.15` (latest SQLAlchemy `2.x`) so both sessions accumulate into `.coverage` before `nox -s cover` checks 100% branch coverage across version-guarded branches.
-* Running all sessions locally requires Python `3.11`, `3.12`, and `3.15` installed (`3.11` and `3.15` for `google-cloud-bigquery`). `system` and `compliance` require `GOOGLE_APPLICATION_CREDENTIALS` pointing to credentials with BigQuery dataset/table/job permissions in a test project (`GOOGLE_CLOUD_PROJECT` or credentials default project); `nox -s docfx` builds Google Cloud's DocFX YAML reference.
+* Run `rm -f .coverage` before running **both** `unit-3.11` (pinned to SQLAlchemy `1.4.41` via `testing/constraints-3.11.txt`) and `unit-3.15` (latest SQLAlchemy `2.x`) so both sessions accumulate into `.coverage` before `nox -s cover` verifies 100% branch coverage across SQLAlchemy version-guarded branches.
+* Running `system` and `compliance` requires `GOOGLE_APPLICATION_CREDENTIALS` pointing to credentials with BigQuery dataset/table/job permissions in a test project.
 
 #### Upstream PR (`packages/google-cloud-bigquery/`)
 
 ```bash
 rm -f .coverage
-nox -s unit-3.11 unit-3.15
+nox -s unit-3.11 unit-3.15 unit_noextras
 nox -s cover
 nox -s mypy lint docs
 ```
 
-#### `sqlalchemy-bigquery` PRs (`packages/sqlalchemy-bigquery/`, Stages 1a–1f)
+#### `sqlalchemy-bigquery` PRs (`packages/sqlalchemy-bigquery/`, Stages `1a`–`1f` and Stage 2)
 
-* **Unit Tests & 100% Branch Coverage (`.coveragerc` `branch = True`, `fail_under = 100`):**
+* **Unit Tests & 100% Branch Coverage (`.coveragerc`: `branch = True`, `fail_under = 100`):**
   ```bash
   rm -f .coverage
   nox -s "unit-3.11(protobuf_implementation='upb')" "unit-3.15(protobuf_implementation='upb')"
   nox -s cover
   ```
-* **Linting, Packaging & README Parity (run `README.rst` checks on PRs touching README: Stage 1d):**
+* **Linting, Packaging & Automated `README.rst` Parity (enforced in `noxfile.py` starting Stage 1c):**
   ```bash
   nox -s lint lint_setup_py
   diff -u README.rst docs/README.rst
   git ls-files -s README.rst docs/README.rst
   ```
   Confirm `diff -u` exits `0` and both files retain mode `100644` (not symlinks).
-* **Sphinx & DocFX Builds (required on Stages 1d, 1e, and 1f):**
+* **Sphinx & DocFX Builds (required on Stages 1c, 1d, 1e, 1f, and Stage 2):**
   ```bash
   nox -s docs docfx
   find docs/_build/html -iname '*design*'
   ```
-  Confirm `nox -s docs` passes under `-W` (warnings as errors), `find` returns no design documents in published HTML, and `reference.html` / `docfx_yaml/toc.yml` render `sqlalchemy_bigquery.exceptions`.
-* **Prerelease Dependencies, System & Compliance Suites (CI with `GOOGLE_APPLICATION_CREDENTIALS` exported so `system` and `compliance` do not silently skip):**
+  Confirm `nox -s docs` passes under `-W` (warnings as errors), no design documents appear in published HTML, and `reference.html` / `docfx_yaml/toc.yml` render `sqlalchemy_bigquery.exceptions`.
+* **Prerelease Dependencies, System & Compliance Suites:**
   ```bash
   nox -s "prerelease_deps(protobuf_implementation='upb')"
   nox -s "system-3.12(test_type='system')"
   nox -s compliance
   ```
+* **Downstream Integrator Gate (before Stage 2 `2.0.0` release):**
+  Verify Apache Superset's BigQuery test suite passes against `sqlalchemy-bigquery >= 1.20.0` and `google-cloud-bigquery >= 3.48.0` with the upgraded `BigQueryEngineSpec` PR and zero `DialectKeywordArgumentFutureWarning` emissions.
 
 ---
 
 ## Appendix: Tracked Source Files & Maintenance
 
-Run maintenance reviews periodically and on PRs touching any file below, the `sqlalchemy` version range in [`setup.py`](../../setup.py), or SQLAlchemy minor/major bumps. Only currently implemented symbols belong in this table; add new symbols (`ParsedURL`, `_InitConfig`, `_ConnectConfig`, `sqlalchemy_bigquery/exceptions.py`, `_find_caller_stacklevel`) in the PRs that implement them. Sibling packages (`google-cloud-bigquery`, `google-cloud-core`) are excluded from this table to keep checks focused on modules owned here.
+Run maintenance reviews periodically and on PRs touching any file below, the `sqlalchemy` version range in [`setup.py`](../../setup.py), or SQLAlchemy minor/major bumps. Only currently implemented symbols belong in this table; add new symbols (`ParsedURL`, `_LegacyInitConfig`, `_resolve_client_project_and_dataset`, `sqlalchemy_bigquery/exceptions.py`, `_find_caller_stacklevel`, `_load_service_account_credentials`) in the PRs that implement them. Sibling packages (`google-cloud-bigquery`, `google-cloud-core`) are excluded from this table to keep checks focused on modules owned here.
 
 | File (relative to this document) | Tracked symbols (currently implemented) |
 | :--- | :--- |
@@ -1106,3 +971,7 @@ Run maintenance reviews periodically and on PRs touching any file below, the `sq
 | [`../../sqlalchemy_bigquery/base.py`](../../sqlalchemy_bigquery/base.py) | `BigQueryExecutionContext.create_cursor`, `_CredentialsHidingURL`, `BigQueryDialect.__init__`, `supports_statement_cache`, `dbapi`, `import_dbapi`, `create_job_config`, `do_execute`, `_should_use_credentials_from_url`, `create_connect_args`, `connect`, `engine_created`, `do_rollback`, `dialect`, `SqlalchemyBigqueryImpl` |
 | [`../../sqlalchemy_bigquery/parse_url.py`](../../sqlalchemy_bigquery/parse_url.py) | `parse_boolean`, `parse_url` |
 | [`../../sqlalchemy_bigquery/_helpers.py`](../../sqlalchemy_bigquery/_helpers.py) | `USER_AGENT_TEMPLATE`, `SCOPES`, `google_client_info`, `_normalize_client_options`, `create_bigquery_client` |
+
+---
+
+*Drafted with EGM*
