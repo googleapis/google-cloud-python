@@ -3071,3 +3071,28 @@ def test_opentelemetry_wrap_callback_error(span_exporter):
 
     spans = span_exporter.get_finished_spans()
     assert len(spans) == 0
+
+
+def test_process_requests_logs_slow_ack(caplog):
+    from google.cloud.pubsub_v1.subscriber._protocol import histogram
+
+    caplog.set_level(logging.DEBUG, logger="slow-ack")
+
+    ack_histogram = histogram.Histogram()
+    ack_histogram.add(10)
+    ack_reqs_dict = {
+        "ack_id1": requests.AckRequest(
+            ack_id="ack_id1",
+            byte_size=0,
+            time_to_ack=120,
+            ordering_key="",
+            future=None,
+            message_id="message_id1",
+        )
+    }
+    streaming_pull_manager._process_requests(None, ack_reqs_dict, None, ack_histogram)
+
+    assert (
+        "Message (id=message_id1, ack_id=ack_id1) ack duration of 120 s "
+        "is higher than the p99 ack duration"
+    ) in caplog.messages
