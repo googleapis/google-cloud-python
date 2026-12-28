@@ -1260,6 +1260,256 @@ class TestCursor(unittest.TestCase):
         self.assertEqual(len(recorded), 2)
         self.assertIsInstance(recorded[1], ChecksumStatement)
 
+    def _make_dml_result_set(self, row_count):
+        from google.cloud.spanner_v1.streamed import StreamedResultSet
+        from google.cloud.spanner_v1.types.result_set import (
+            PartialResultSet,
+            ResultSetMetadata,
+            ResultSetStats,
+        )
+
+        return StreamedResultSet(
+            iter(
+                [
+                    PartialResultSet(
+                        metadata=ResultSetMetadata(),
+                        stats=ResultSetStats(row_count_exact=row_count),
+                        last=True,
+                    )
+                ]
+            )
+        )
+
+    def test_plain_dml_records_row_count_and_detects_commit_abort_divergence(self):
+        from google.cloud.spanner_dbapi.checksum import (
+            RETRY_ABORTED_ERROR,
+            ChecksumIterator,
+        )
+        from google.cloud.spanner_dbapi.exceptions import RetryAborted
+        from google.cloud.spanner_dbapi.transaction_helper import (
+            ExecuteStatement,
+            ResultType,
+        )
+
+        debit_sql = "UPDATE accounts SET balance = balance - 100 WHERE id = 1"
+        cases = [
+            (debit_sql, 1, 0, False),
+            (debit_sql, 0, 1, False),
+            ("DELETE FROM accounts WHERE id = 1", 1, 2, False),
+            ("INSERT INTO accounts (id) VALUES (1)", 1, 1, True),
+            ("DELETE FROM accounts WHERE id = 999", 0, 0, True),
+            (
+                "@{LOCK_SCANNED_RANGES=exclusive} "
+                "UPDATE accounts SET balance = 0 WHERE id = 1",
+                1,
+                0,
+                False,
+            ),
+        ]
+
+        for sql, initial_count, replay_count, should_commit in cases:
+            with self.subTest(
+                sql=sql, initial_count=initial_count, replay_count=replay_count
+            ):
+                mock_database = mock.MagicMock()
+                tx1 = mock.MagicMock()
+                tx1._transaction_id = b"tx-1"
+                tx1.execute_sql.return_value = self._make_dml_result_set(initial_count)
+                tx1.commit.side_effect = Aborted("Commit aborted")
+
+                tx2 = mock.MagicMock()
+                tx2._transaction_id = b"tx-2"
+                tx2.execute_sql.return_value = self._make_dml_result_set(replay_count)
+                tx2.commit.return_value = None
+
+                mock_session = mock.MagicMock()
+                mock_session.transaction.side_effect = [tx1, tx2]
+                mock_database._sessions_manager.get_session.return_value = mock_session
+
+                connection = self._make_connection(self.INSTANCE, mock_database)
+                connection.autocommit = False
+                cursor = self._make_one(connection)
+
+                cursor.execute(sql)
+                self.assertEqual(cursor._row_count, initial_count)
+                self.assertEqual(cursor.rowcount, initial_count)
+                self.assertNotIsInstance(cursor._itr, ChecksumIterator)
+
+                recorded = cursor.transaction_helper._statement_result_details_list
+                self.assertEqual(len(recorded), 1)
+                self.assertIsInstance(recorded[0], ExecuteStatement)
+                self.assertEqual(recorded[0].result_type, ResultType.ROW_COUNT)
+                self.assertEqual(recorded[0].result_details, initial_count)
+
+                with mock.patch(
+                    "google.cloud.spanner_dbapi.transaction_helper.time.sleep"
+                ):
+                    if should_commit:
+                        connection.commit()
+                        tx2.commit.assert_called_once_with()
+                        tx2.rollback.assert_not_called()
+                    else:
+                        with self.assertRaisesRegex(RetryAborted, RETRY_ABORTED_ERROR):
+                            connection.commit()
+                        tx2.commit.assert_not_called()
+                        tx2.rollback.assert_called_once_with()
+
+    def test_plain_dml_aborted_on_subsequent_statement_verifies_prior_row_count(self):
+        from google.cloud.spanner_dbapi.checksum import RETRY_ABORTED_ERROR
+        from google.cloud.spanner_dbapi.exceptions import RetryAborted
+
+        for replay_count, should_succeed in ((1, True), (0, False)):
+            with self.subTest(replay_count=replay_count):
+                connection = self._make_connection(self.INSTANCE, mock.MagicMock())
+                connection.autocommit = False
+                cursor = self._make_one(connection)
+
+                connection.run_statement = mock.Mock(
+                    side_effect=[
+                        self._make_dml_result_set(1),
+                        Aborted("Aborted on second DML"),
+                        self._make_dml_result_set(replay_count),
+                        self._make_dml_result_set(2),
+                    ]
+                )
+
+                second_dml = "UPDATE accounts SET balance = 10 WHERE id = 2"
+                cursor.execute("UPDATE accounts SET balance = 90 WHERE id = 1")
+                with mock.patch(
+                    "google.cloud.spanner_dbapi.transaction_helper.time.sleep"
+                ):
+                    if should_succeed:
+                        cursor.execute(second_dml)
+                        self.assertEqual(cursor.rowcount, 2)
+                        self.assertEqual(connection.run_statement.call_count, 4)
+                    else:
+                        with self.assertRaisesRegex(RetryAborted, RETRY_ABORTED_ERROR):
+                            cursor.execute(second_dml)
+                        self.assertEqual(connection.run_statement.call_count, 3)
+
+    def test_returning_dml_with_stats_keeps_row_count_unset_and_uses_checksum_iterator(
+        self,
+    ):
+        from google.protobuf.struct_pb2 import Value
+
+        from google.cloud.spanner_dbapi.checksum import ChecksumIterator
+        from google.cloud.spanner_dbapi.transaction_helper import (
+            ChecksumStatement,
+            ExecuteStatement,
+            ResultType,
+        )
+        from google.cloud.spanner_v1.streamed import StreamedResultSet
+        from google.cloud.spanner_v1.types.result_set import (
+            PartialResultSet,
+            ResultSetMetadata,
+            ResultSetStats,
+        )
+        from google.cloud.spanner_v1.types.type import StructType, Type, TypeCode
+
+        metadata = ResultSetMetadata(
+            row_type=StructType(
+                fields=[StructType.Field(name="id", type_=Type(code=TypeCode.INT64))]
+            )
+        )
+
+        cases = [
+            (
+                "UPDATE singers SET name = 'b' WHERE id = 1 THEN RETURN id",
+                [42],
+                1,
+            ),
+            (
+                "INSERT INTO singers (id) VALUES (1) RETURNING id",
+                [],
+                0,
+            ),
+        ]
+
+        for sql, values, expected_row_count in cases:
+            with self.subTest(sql=sql, expected_row_count=expected_row_count):
+                partial = PartialResultSet(
+                    metadata=metadata,
+                    stats=ResultSetStats(row_count_exact=expected_row_count),
+                    last=True,
+                )
+                for value in values:
+                    partial.values.append(Value(string_value=str(value)))
+
+                connection = self._make_connection(self.INSTANCE, mock.MagicMock())
+                cursor = self._make_one(connection)
+                connection.run_statement = mock.Mock(
+                    return_value=StreamedResultSet(iter([partial]))
+                )
+
+                cursor.execute(sql)
+                self.assertIsNone(cursor._row_count)
+                self.assertEqual(cursor.rowcount, expected_row_count)
+                self.assertIsInstance(cursor._itr, ChecksumIterator)
+                self.assertEqual(cursor.fetchall(), [(v,) for v in values])
+
+                recorded = cursor.transaction_helper._statement_result_details_list
+                self.assertEqual(len(recorded), 2)
+                self.assertIsInstance(recorded[0], ExecuteStatement)
+                self.assertEqual(recorded[0].result_type, ResultType.NONE)
+                self.assertIsNone(recorded[0].result_details)
+                self.assertIsInstance(recorded[1], ChecksumStatement)
+
+    def test_reused_cursor_dml_then_select_resets_row_count_for_retry(self):
+        from google.cloud.spanner_dbapi.checksum import ChecksumIterator
+        from google.cloud.spanner_dbapi.transaction_helper import (
+            ChecksumStatement,
+            ExecuteStatement,
+            ResultType,
+        )
+
+        mock_database = mock.MagicMock()
+        tx1 = mock.MagicMock()
+        tx1._transaction_id = b"tx-1"
+        tx1.execute_sql.side_effect = [
+            self._make_dml_result_set(1),
+            self._make_streamed_result_set([7]),
+        ]
+        tx1.commit.side_effect = Aborted("Commit aborted")
+
+        tx2 = mock.MagicMock()
+        tx2._transaction_id = b"tx-2"
+        tx2.execute_sql.side_effect = [
+            self._make_dml_result_set(1),
+            self._make_streamed_result_set([7]),
+        ]
+        tx2.commit.return_value = None
+
+        mock_session = mock.MagicMock()
+        mock_session.transaction.side_effect = [tx1, tx2]
+        mock_database._sessions_manager.get_session.return_value = mock_session
+
+        connection = self._make_connection(self.INSTANCE, mock_database)
+        connection.autocommit = False
+        cursor = self._make_one(connection)
+
+        cursor.execute("UPDATE singers SET name = 'a' WHERE id = 1")
+        self.assertEqual(cursor._row_count, 1)
+
+        cursor.execute("SELECT id FROM singers WHERE id = 1")
+        self.assertIsNone(cursor._row_count)
+        self.assertEqual(cursor.rowcount, -1)
+        self.assertIsInstance(cursor._itr, ChecksumIterator)
+        self.assertEqual(cursor.fetchall(), [(7,)])
+
+        recorded = cursor.transaction_helper._statement_result_details_list
+        self.assertEqual(len(recorded), 3)
+        self.assertIsInstance(recorded[0], ExecuteStatement)
+        self.assertEqual(recorded[0].result_type, ResultType.ROW_COUNT)
+        self.assertEqual(recorded[0].result_details, 1)
+        self.assertIsInstance(recorded[1], ExecuteStatement)
+        self.assertEqual(recorded[1].result_type, ResultType.NONE)
+        self.assertIsInstance(recorded[2], ChecksumStatement)
+
+        with mock.patch("google.cloud.spanner_dbapi.transaction_helper.time.sleep"):
+            connection.commit()
+
+        tx2.commit.assert_called_once_with()
+
     def test_fetchall_w_autocommit(self):
         connection = self._make_connection(self.INSTANCE, mock.MagicMock())
         connection.autocommit = True

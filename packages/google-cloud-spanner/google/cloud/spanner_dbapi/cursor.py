@@ -237,6 +237,12 @@ class Cursor(object):
             )
         return tuple(columns)
 
+    def _result_row_count_exact(self) -> Optional[int]:
+        stats = getattr(self._result_set, "stats", None)
+        if stats is not None and "row_count_exact" in stats:
+            return stats.row_count_exact
+        return None
+
     @property
     def rowcount(self):
         """The number of rows updated by the last INSERT, UPDATE, DELETE request's `execute()` call.
@@ -249,9 +255,9 @@ class Cursor(object):
         if self._row_count is not None or self._result_set is None:
             return self._row_count
 
-        stats = getattr(self._result_set, "stats", None)
-        if stats is not None and "row_count_exact" in stats:
-            return stats.row_count_exact
+        row_count = self._result_row_count_exact()
+        if row_count is not None:
+            return row_count
 
         return -1
 
@@ -460,7 +466,7 @@ class Cursor(object):
             self._result_set = None
         else:
             self._execute_in_rw_transaction(call_from_execute_many)
-            return (
+            return self._row_count is None and (
                 self._parsed_statement.statement_type
                 not in (StatementType.INSERT, StatementType.UPDATE)
                 or self._result_fields() is not None
@@ -509,6 +515,8 @@ class Cursor(object):
                 _run_statement,
                 in_retry_mode=self._in_retry_mode or call_from_execute_many,
             )
+            if self._result_fields() is None:
+                self._row_count = self._result_row_count_exact()
         else:
             self.connection.database.run_in_transaction(
                 self._do_execute_update_in_autocommit,
