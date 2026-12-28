@@ -879,7 +879,9 @@ def download_many_to_path(
             is_existing_file = os.path.isfile(resolved_path)
             real_target = os.path.realpath(resolved_path)
             abs_target = os.path.abspath(resolved_path)
-            is_canonical = os.path.normcase(real_target) == os.path.normcase(abs_target)
+            norm_real = os.path.normcase(os.path.normpath(real_target))
+            norm_abs = os.path.normcase(os.path.normpath(abs_target))
+            is_canonical = norm_real == norm_abs
             is_within_root = Path(real_target).is_relative_to(root)
             if is_existing_file and is_canonical and is_within_root:
                 msg = f"The blob {blob_name} is skipped because destination file already exists"

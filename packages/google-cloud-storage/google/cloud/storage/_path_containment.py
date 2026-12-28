@@ -811,6 +811,11 @@ def _walk_posix(root_fd, parts, *, create=False):
     return fd
 
 
+def _norm_canonical_path(path):
+    """Normalize case and trailing path separators for exact canonical comparison."""
+    return os.path.normcase(os.path.normpath(str(path)))
+
+
 def _verify_fallback_root(root, expected_root_id=None):
     """Verify ``root`` in Windows/fallback mode and return its resolved ``Path``."""
     root_str = str(root)
@@ -831,7 +836,9 @@ def _verify_fallback_root(root, expected_root_id=None):
                     raise InvalidPathError(
                         f"Destination root {root_str!r} contains a symbolic link or reparse point."
                     )
-    elif os.path.realpath(root_str) != abs_root:
+    elif _norm_canonical_path(os.path.realpath(root_str)) != _norm_canonical_path(
+        abs_root
+    ):
         raise InvalidPathError(
             f"Destination root {root_str!r} contains a symbolic link."
         )
@@ -892,8 +899,8 @@ def _walk_fallback(
                 raise InvalidPathError(
                     f"Parent directory {str(parent_dir)!r} is a symbolic link or reparse point."
                 )
-            real_parent = os.path.normcase(os.path.realpath(parent_dir))
-            if real_parent != os.path.normcase(parent_expected):
+            real_parent = _norm_canonical_path(os.path.realpath(parent_dir))
+            if real_parent != _norm_canonical_path(parent_expected):
                 raise InvalidPathError(
                     f"Parent directory {str(parent_dir)!r} escapes destination root {str(root)!r}."
                 )
@@ -915,8 +922,8 @@ def _walk_fallback(
             raise NotADirectoryError(
                 errno.ENOTDIR, os.strerror(errno.ENOTDIR), str(cur)
             )
-        real_cur = os.path.normcase(os.path.realpath(cur))
-        if real_cur != os.path.normcase(expected_cur):
+        real_cur = _norm_canonical_path(os.path.realpath(cur))
+        if real_cur != _norm_canonical_path(expected_cur):
             if created_dir:
                 try:
                     cur_st = os.lstat(cur)
@@ -936,8 +943,8 @@ def _verify_fallback_canonical_target(root, target_str, parts, expected_root_id)
     """Verify ``target_str`` resolves to the exact canonical path under ``root``."""
     root_real = _verify_fallback_root(root, expected_root_id=expected_root_id)
     expected_target = os.path.join(str(root_real), *parts)
-    real_target = os.path.normcase(os.path.realpath(target_str))
-    if real_target != os.path.normcase(expected_target):
+    real_target = _norm_canonical_path(os.path.realpath(target_str))
+    if real_target != _norm_canonical_path(expected_target):
         raise InvalidPathError(
             f"Target {target_str!r} escapes destination root {str(root)!r}."
         )
@@ -956,8 +963,8 @@ def _fallback_verify_leaf(root, target_path, expected_stat, expected_root_id=Non
     if not os.path.samestat(lst, expected_stat):
         return False
     expected_target = os.path.join(str(root_real), *parts)
-    real_target = os.path.normcase(os.path.realpath(target_path))
-    return real_target == os.path.normcase(expected_target)
+    real_target = _norm_canonical_path(os.path.realpath(target_path))
+    return real_target == _norm_canonical_path(expected_target)
 
 
 def _raise_dir_error(target_path, cause=None):

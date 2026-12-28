@@ -2297,7 +2297,7 @@ def test_windows_handle_based_containment_and_races(tmp_path, monkeypatch):
     assert "Unable to remove partial destination file" in str(
         shared_remove_warnings[0].message
     )
-    assert str(f_shared) in str(shared_remove_warnings[0].message)
+    assert repr(str(f_shared)) in str(shared_remove_warnings[0].message)
     assert f_ro_acl.read_bytes() == b"new-acl"
     assert len(env.truncated_handles) >= 3
     leaf_shares = [
@@ -3481,3 +3481,28 @@ def test_open_hard_link_leaf_treated_as_regular_file(tmp_path, containment_mode)
 
     assert leaf.read_bytes() == b"UPDATED"
     assert orig.read_bytes() == b"UPDATED"
+
+
+def test_walk_fallback_trailing_sep_on_mount_point_root(tmp_path, monkeypatch):
+    """Trailing separator from os.path.realpath on a Windows folder mount must not fail."""
+    root = tmp_path / "vol_mount"
+    root.mkdir()
+    real_realpath = os.path.realpath
+
+    def _realpath_with_trailing_sep(path):
+        res = real_realpath(path)
+        if os.path.abspath(str(path)) == os.path.abspath(str(root)):
+            return res + os.sep
+        return res
+
+    monkeypatch.setattr(pc, "SAFE_OPEN_SUPPORTED", False)
+    with mock.patch.object(
+        os.path, "realpath", side_effect=_realpath_with_trailing_sep
+    ):
+        pc.makedirs_within(str(root), str(root / "nested_in_root"))
+        target = root / "nested_in_root" / "file.txt"
+        with pc.open_for_write_within(str(root), str(target)) as cf:
+            cf.file.write(b"mount-ok")
+
+    assert (root / "nested_in_root").is_dir()
+    assert target.read_bytes() == b"mount-ok"
