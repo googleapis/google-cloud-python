@@ -1516,6 +1516,117 @@ class TestAsyncAppendableObjectWriter:
         assert bytes(server_bytes) == first
         assert result.size == len(first)
 
+    @staticmethod
+    def _fail_next_flush(mock_stream, failure, fail_on):
+        """Makes the next flush or state lookup fail once, on `send` or `recv`.
+
+        Like a real transport error, the stream still reports itself open, so
+        the writer must cancel it. The next open keeps only flushed bytes.
+        """
+        server_send = mock_stream.send.side_effect
+        server_recv = mock_stream.recv.side_effect
+        pending = [failure]
+
+        async def send(request):
+            is_flush_request = (
+                request.flush or request.state_lookup
+            ) and not request.checksummed_data.content
+            if pending and fail_on == "send" and is_flush_request:
+                raise pending.pop()
+            await server_send(request)
+
+        async def recv():
+            if pending and fail_on == "recv":
+                raise pending.pop()
+            return await server_recv()
+
+        mock_stream.send.side_effect = send
+        mock_stream.recv.side_effect = recv
+
+    async def _writer_with_unflushed_tail(self, mock_appendable_writer):
+        """Returns a writer that appended 5 MiB, of which the last 1 MiB is unflushed."""
+        payload = self._payload([(b"A", 4 * MIB), (b"a", MIB)])
+        writer = self._make_one(
+            mock_appendable_writer["mock_client"],
+            writer_options={"FLUSH_INTERVAL_BYTES": 4 * MIB},
+        )
+        server_bytes, _ = self._attach_in_memory_server(
+            mock_appendable_writer["mock_stream"],
+            100 * MIB,
+            exceptions.ServiceUnavailable("unused"),
+        )
+        await writer.open()
+        await writer.append(payload, retry_policy=self._fast_retry())
+        assert (writer._tail_offset, len(writer._tail)) == (4 * MIB, MIB)
+        return writer, server_bytes, payload
+
+    @pytest.mark.parametrize(
+        "method, fail_on",
+        [
+            ("flush", "send"),
+            ("flush", "recv"),
+            ("state_lookup", "send"),
+            ("state_lookup", "recv"),
+            ("simple_flush", "send"),
+        ],
+    )
+    @pytest.mark.asyncio
+    async def test_flush_retries_on_new_stream(
+        self, mock_appendable_writer, method, fail_on
+    ):
+        """Verify a 503 during a flush cancels the stream, reconnects, and retries.
+
+        A failed send loses the unflushed tail, so it is replayed. A failed
+        recv comes after the server persisted it, so nothing is resent.
+        """
+        writer, server_bytes, payload = await self._writer_with_unflushed_tail(
+            mock_appendable_writer
+        )
+        mock_stream = mock_appendable_writer["mock_stream"]
+        self._fail_next_flush(
+            mock_stream, exceptions.ServiceUnavailable("flush 503"), fail_on
+        )
+
+        await getattr(writer, method)()
+
+        assert mock_stream.socket_like_rpc.close.await_count == 1
+        assert mock_stream.open.await_count == 2
+        assert writer.offset == len(payload)
+        result = await writer.close(
+            finalize_on_close=True, retry_policy=self._fast_retry()
+        )
+        assert bytes(server_bytes) == payload
+        assert result.size == len(payload)
+
+    @pytest.mark.parametrize(
+        "failure",
+        [exceptions.BadRequest("flush fails"), asyncio.CancelledError()],
+        ids=["error", "cancelled"],
+    )
+    @pytest.mark.asyncio
+    async def test_failed_flush_keeps_writer_dropped_at_acknowledged_offset(
+        self, mock_appendable_writer, failure
+    ):
+        """Verify a flush that can't be retried leaves the writer to reconnect later."""
+        writer, server_bytes, payload = await self._writer_with_unflushed_tail(
+            mock_appendable_writer
+        )
+        mock_stream = mock_appendable_writer["mock_stream"]
+        self._fail_next_flush(mock_stream, failure, "send")
+
+        with pytest.raises(type(failure)):
+            await writer.flush()
+
+        assert mock_stream.socket_like_rpc.close.await_count == 1
+        assert writer.write_obj_stream is None
+        assert writer.is_stream_open
+        assert writer.offset == len(payload)
+        result = await writer.close(
+            finalize_on_close=True, retry_policy=self._fast_retry()
+        )
+        assert bytes(server_bytes) == payload
+        assert result.size == len(payload)
+
     @pytest.mark.asyncio
     async def test_finalize_retries_redirect_during_replay_with_caller_policy(
         self, mock_appendable_writer

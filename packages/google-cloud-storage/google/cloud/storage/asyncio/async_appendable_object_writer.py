@@ -417,7 +417,8 @@ class AsyncAppendableObjectWriter:
         """Returns the persisted_size
 
         If an earlier ``append()`` failed, this first reconnects and resends
-        the appended bytes the server dropped.
+        the appended bytes the server dropped. Transient errors are retried
+        the same way on a new stream.
 
         :rtype: int
         :returns: persisted size.
@@ -432,13 +433,11 @@ class AsyncAppendableObjectWriter:
             raise ValueError("Stream is not open. Call open() before state_lookup().")
 
         async with self._trace_span("Storage.AsyncAppendableObjectWriter.stateLookup"):
-            await self._reconnect_if_dropped()
-            await self.write_obj_stream.send(
+            response = await self._send_with_reconnect(
                 _storage_v2.BidiWriteObjectRequest(
                     state_lookup=True,
                 )
             )
-            response = await self.write_obj_stream.recv()
             self.persisted_size = response.persisted_size
             self._trim_tail(self.persisted_size)
             return self.persisted_size
@@ -555,7 +554,7 @@ class AsyncAppendableObjectWriter:
         return merged.with_timeout(max(0.0, deadline_at - time.monotonic()))
 
     async def _drop_stream_after_failed_append(self, start_offset: int) -> None:
-        """Forgets the stream after append() failed, so the next call reconnects.
+        """Forgets the stream after a call failed, so the next call reconnects.
 
         Bytes before `start_offset` were acknowledged by earlier appends, and
         the tail still holds the unpersisted ones. The stream is cancelled
@@ -620,6 +619,33 @@ class AsyncAppendableObjectWriter:
             # the lower offset a failed replay left behind.
             await self._drop_stream_after_failed_append(expected_offset)
             raise
+
+    async def _send_with_reconnect(
+        self, request: BidiWriteObjectRequest
+    ) -> Optional[_storage_v2.BidiWriteObjectResponse]:
+        """Sends `request`, and returns its response if it is a state lookup.
+
+        Transient errors are retried on a new stream. A failed attempt drops
+        the stream at the acknowledged offset, so the retry, or the next call
+        once retries run out, reconnects and resends the unflushed tail first.
+        """
+        retry_policy = self._merge_retry_policy()
+        deadline_at = time.monotonic() + retry_policy.timeout
+
+        async def _attempt():
+            await self._reconnect_if_dropped(
+                self._remaining_retry_policy(None, deadline_at)
+            )
+            acknowledged_offset = self.offset
+            try:
+                await self.write_obj_stream.send(request)
+                if request.state_lookup:
+                    return await self.write_obj_stream.recv()
+            except BaseException:
+                await self._drop_stream_after_failed_append(acknowledged_offset)
+                raise
+
+        return await retry_policy(_attempt)()
 
     def _raise_if_offset_lost(self, expected_offset: Optional[int]) -> None:
         """Raises DataLoss if a reconnect reports fewer bytes than were sent.
@@ -935,19 +961,21 @@ class AsyncAppendableObjectWriter:
         """Flushes the data to the server.
         Please note: Unlike `flush` it does not do `state_lookup`
 
+        Transient errors are retried on a new stream after resending the
+        appended bytes the server dropped.
+
         :rtype: None
 
         :raises ValueError: If the stream is not open (i.e., `open()` has not
             been called).
         :raises google.api_core.exceptions.DataLoss: If reconnecting after a
-            failed ``append()`` reveals that the server lost appended bytes.
+            stream failure reveals that the server lost appended bytes.
         """
         if not self._is_stream_open:
             raise ValueError("Stream is not open. Call open() before simple_flush().")
 
         async with self._trace_span("Storage.AsyncAppendableObjectWriter.simpleFlush"):
-            await self._reconnect_if_dropped()
-            await self.write_obj_stream.send(
+            await self._send_with_reconnect(
                 _storage_v2.BidiWriteObjectRequest(
                     flush=True,
                 )
@@ -957,26 +985,27 @@ class AsyncAppendableObjectWriter:
     async def flush(self) -> int:
         """Flushes the data to the server.
 
+        Transient errors are retried on a new stream after resending the
+        appended bytes the server dropped.
+
         :rtype: int
         :returns: The persisted size after flush.
 
         :raises ValueError: If the stream is not open (i.e., `open()` has not
             been called).
         :raises google.api_core.exceptions.DataLoss: If reconnecting after a
-            failed ``append()`` reveals that the server lost appended bytes.
+            stream failure reveals that the server lost appended bytes.
         """
         if not self._is_stream_open:
             raise ValueError("Stream is not open. Call open() before flush().")
 
         async with self._trace_span("Storage.AsyncAppendableObjectWriter.flush"):
-            await self._reconnect_if_dropped()
-            await self.write_obj_stream.send(
+            response = await self._send_with_reconnect(
                 _storage_v2.BidiWriteObjectRequest(
                     flush=True,
                     state_lookup=True,
                 )
             )
-            response = await self.write_obj_stream.recv()
             self.persisted_size = response.persisted_size
             self.offset = self.persisted_size
             self.bytes_appended_since_last_flush = 0
