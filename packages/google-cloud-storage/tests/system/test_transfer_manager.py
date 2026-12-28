@@ -1604,3 +1604,149 @@ def test_download_many_to_path_symlinked_destination_root_and_ancestor(
         finally:
             _remove_dir_link(link_dest)
             _remove_dir_link(link_parent)
+
+
+def test_download_many_to_path_hard_link_leaf_treated_as_regular_file(
+    shared_bucket, file_data, blobs_to_delete
+):
+    """Hard links at the destination leaf download normally as regular files (go/py-sdk-tt-cases)."""
+    blob_names = ["hardlink.txt"]
+    prefix = _upload_toctou_fixtures(
+        shared_bucket, file_data, blobs_to_delete, blob_names
+    )
+
+    with open(file_data["simple"]["path"], "rb") as sf:
+        expected_bytes = sf.read()
+
+    with tempfile.TemporaryDirectory() as root_tmp:
+        dest = os.path.join(root_tmp, "dest")
+        other = os.path.join(root_tmp, "other")
+        os.makedirs(dest)
+        os.makedirs(other)
+
+        orig = os.path.join(other, "linked_target.txt")
+        with open(orig, "wb") as f:
+            f.write(b"OLD-HARDLINK")
+        leaf = os.path.join(dest, "hardlink.txt")
+        os.link(orig, leaf)
+
+        results = transfer_manager.download_many_to_path(
+            shared_bucket,
+            blob_names,
+            destination_directory=dest,
+            blob_name_prefix=prefix,
+            raise_exception=True,
+            worker_type=transfer_manager.THREAD,
+            deadline=DEADLINE,
+        )
+        assert results == [None]
+        with open(leaf, "rb") as f:
+            assert f.read() == expected_bytes
+        with open(orig, "rb") as f:
+            assert f.read() == expected_bytes
+
+
+def test_download_many_to_path_toctou_root_replaced_rejected(
+    shared_bucket, file_data, blobs_to_delete
+):
+    """Case C08 (go/py-sdk-tt-cases): root swapped with link/junction or another real dir is rejected."""
+    import warnings
+    from unittest import mock
+
+    blob_names = ["file.txt"]
+    prefix = _upload_toctou_fixtures(
+        shared_bucket, file_data, blobs_to_delete, blob_names
+    )
+
+    with tempfile.TemporaryDirectory() as root_tmp:
+        # 1. Root replaced with a directory symlink (POSIX) or NTFS junction (Windows).
+        dest_link = os.path.join(root_tmp, "dest_link")
+        outside = os.path.join(root_tmp, "outside")
+        os.makedirs(dest_link)
+        os.makedirs(outside)
+        victim = os.path.join(outside, "file.txt")
+        with open(victim, "wb") as f:
+            f.write(b"ORIGINAL-OUTSIDE")
+
+        real_download_many = transfer_manager.download_many
+
+        def swap_root_to_link(blob_file_pairs, *args, **kwargs):
+            os.rmdir(dest_link)
+            if os.name == "nt":
+                import _winapi
+
+                _winapi.CreateJunction(outside, dest_link)
+            else:
+                os.symlink(outside, dest_link)
+            return real_download_many(blob_file_pairs, *args, **kwargs)
+
+        try:
+            with (
+                mock.patch.object(
+                    transfer_manager, "download_many", side_effect=swap_root_to_link
+                ),
+                warnings.catch_warnings(record=True) as w1,
+            ):
+                warnings.simplefilter("always")
+                res1 = transfer_manager.download_many_to_path(
+                    shared_bucket,
+                    blob_names,
+                    destination_directory=dest_link,
+                    blob_name_prefix=prefix,
+                    create_directories=False,
+                    raise_exception=True,
+                    worker_type=transfer_manager.THREAD,
+                    deadline=DEADLINE,
+                )
+
+            assert len(res1) == 1
+            assert isinstance(res1[0], UserWarning)
+            res1_msg = str(res1[0]).lower()
+            assert "will **not** be downloaded" in res1_msg
+            assert any(
+                tok in res1_msg
+                for tok in ("symbolic link", "reparse", "replaced", "escapes")
+            )
+            assert any("will **NOT** be downloaded" in str(item.message) for item in w1)
+            with open(victim, "rb") as f:
+                assert f.read() == b"ORIGINAL-OUTSIDE"
+        finally:
+            _remove_dir_link(dest_link)
+
+        # 2. Root replaced with another real directory (inode / file-index mismatch).
+        dest_real = os.path.join(root_tmp, "dest_real")
+        dest_old = os.path.join(root_tmp, "dest_old")
+        other_real = os.path.join(root_tmp, "other_real")
+        os.makedirs(dest_real)
+        os.makedirs(other_real)
+
+        def swap_root_to_other_real(blob_file_pairs, *args, **kwargs):
+            os.rename(dest_real, dest_old)
+            os.rename(other_real, dest_real)
+            return real_download_many(blob_file_pairs, *args, **kwargs)
+
+        with (
+            mock.patch.object(
+                transfer_manager, "download_many", side_effect=swap_root_to_other_real
+            ),
+            warnings.catch_warnings(record=True) as w2,
+        ):
+            warnings.simplefilter("always")
+            res2 = transfer_manager.download_many_to_path(
+                shared_bucket,
+                blob_names,
+                destination_directory=dest_real,
+                blob_name_prefix=prefix,
+                create_directories=False,
+                raise_exception=True,
+                worker_type=transfer_manager.THREAD,
+                deadline=DEADLINE,
+            )
+
+        assert len(res2) == 1
+        assert isinstance(res2[0], UserWarning)
+        res2_msg = str(res2[0]).lower()
+        assert "will **not** be downloaded" in res2_msg
+        assert "replaced" in res2_msg
+        assert any("will **NOT** be downloaded" in str(item.message) for item in w2)
+        assert not os.path.exists(os.path.join(dest_real, "file.txt"))

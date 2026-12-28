@@ -18,8 +18,11 @@ import os
 import pickle
 import shutil
 import stat
+import struct
 import subprocess
+import sys
 import types
+import warnings
 
 import mock
 import pytest
@@ -493,7 +496,7 @@ def test_contained_file_remove_deletes_only_matching_inode(tmp_path, containment
 
     # 3. If leaf is replaced in-place with a DIFFERENT regular file before remove(),
     # samestat check preserves the replacement regular file (kills M18).
-    if os.name != "nt":
+    if os.name != "nt":  # pragma: NO BRANCH
         f3 = root / "replaced_reg.txt"
         with pc.open_for_write_within(str(root), str(f3)) as cf:
             cf.file.write(b"partial")
@@ -684,8 +687,7 @@ def test_fallback_file_exists_race_branches(tmp_path):
                 )
     finally:
         _remove_link(sub_dir)
-        if (root / "sub_race_moved").exists():
-            (root / "sub_race_moved").rename(sub_dir)
+        (root / "sub_race_moved").rename(sub_dir)
 
 
 @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="POSIX FIFOs only")
@@ -764,8 +766,7 @@ def test_fallback_post_open_swap_detected_before_truncate(tmp_path):
         assert outside_victim.read_bytes() == b"KEEP-INTACT"
     finally:
         _remove_link(sub)
-        if (root / "sub_moved_out").exists():
-            (root / "sub_moved_out").rename(sub)
+        (root / "sub_moved_out").rename(sub)
 
     # 2. Parent dir swapped to another dir INSIDE root BEFORE real_open executes:
     # exact canonical path check rejects inside redirect (Cases C04/C06).
@@ -789,12 +790,11 @@ def test_fallback_post_open_swap_detected_before_truncate(tmp_path):
         assert inside_victim.read_bytes() == b"INSIDE-KEEP"
     finally:
         _remove_link(sub)
-        if (root / "sub_moved_in").exists():
-            (root / "sub_moved_in").rename(sub)
+        (root / "sub_moved_in").rename(sub)
 
     # 3. Inode replaced in-place with another regular file at the EXACT in-root
     # path: realpath still matches expected path, so ONLY samestat catches it.
-    if os.name != "nt":
+    if os.name != "nt":  # pragma: NO BRANCH
         leaf_same = root / "in_place.txt"
 
         def open_and_replace_regular(path, flags, mode=0o777):
@@ -834,7 +834,7 @@ def test_helper_predicates_and_edge_cases(tmp_path):
     reg = root / "reg.txt"
     reg.write_bytes(b"ok")
 
-    if pc.SAFE_OPEN_SUPPORTED:
+    if pc.SAFE_OPEN_SUPPORTED:  # pragma: NO BRANCH
         dir_fd = os.open(str(root), pc._DIR_FLAGS)
         try:
             assert pc._is_symlink_at("missing", dir_fd) is False
@@ -926,7 +926,7 @@ def test_posix_open_eopnotsupp_and_file_exists_stat_error(tmp_path):
             raise OSError(errno.EOPNOTSUPP, "Operation not supported")
         return real_open(path, flags, mode, dir_fd=dir_fd)
 
-    if hasattr(errno, "EOPNOTSUPP"):
+    if hasattr(errno, "EOPNOTSUPP"):  # pragma: NO BRANCH
         with mock.patch.object(os, "open", side_effect=eopnotsupp_on_leaf):
             with pytest.raises(InvalidPathError):
                 pc._open_for_write_posix(
@@ -1064,7 +1064,8 @@ def test_fallback_verify_leaf_and_contained_file_edge_cases(tmp_path, monkeypatc
             cf.remove()
 
     # POSIX ContainedFile.remove when file was already deleted before stat / before unlink.
-    if pc.os.open in os.supports_dir_fd and hasattr(os, "O_NOFOLLOW"):
+    has_dir_fd = pc.os.open in os.supports_dir_fd
+    if has_dir_fd and hasattr(os, "O_NOFOLLOW"):  # pragma: NO BRANCH
         monkeypatch.setattr(pc, "SAFE_OPEN_SUPPORTED", True)
         f4 = root / "f4.txt"
         with pc.open_for_write_within(str(root), str(f4)) as cf:
@@ -1246,6 +1247,43 @@ def test_fallback_open_remaining_race_branches(tmp_path):
             )
     finally:
         _remove_link(pre_link)
+
+    # 9. Fallback without fcntl (o_nonblock == 0 branch) opens regular file cleanly.
+    with mock.patch.object(pc, "fcntl", None):
+        f_no_fcntl = root / "no_fcntl.txt"
+        with pc._open_for_write_fallback(
+            str(root),
+            str(f_no_fcntl),
+            exclusive=False,
+            create_directories=False,
+            expected_root_id=None,
+        ) as cf_nf:
+            cf_nf.file.write(b"no-fcntl-ok")
+        assert f_no_fcntl.read_bytes() == b"no-fcntl-ok"
+
+    # 10. ELOOP / ENXIO from os.open (raced leaf symlink or FIFO) -> InvalidPathError.
+    with mock.patch.object(
+        os, "open", side_effect=OSError(errno.ELOOP, "Too many symbolic links")
+    ):
+        with pytest.raises(InvalidPathError):
+            pc._open_for_write_fallback(
+                str(root),
+                str(root / "eloop_leaf.txt"),
+                exclusive=False,
+                create_directories=False,
+                expected_root_id=None,
+            )
+    with mock.patch.object(
+        os, "open", side_effect=OSError(errno.ENXIO, "No such device or address")
+    ):
+        with pytest.raises(InvalidPathError):
+            pc._open_for_write_fallback(
+                str(root),
+                str(root / "enxio_fifo"),
+                exclusive=False,
+                create_directories=False,
+                expected_root_id=None,
+            )
 
 
 def test_makedirs_within_regular_file_error_types(tmp_path, containment_mode):
@@ -1436,13 +1474,36 @@ class _FakeWinFileProxy:
             return
         self._file.close()
         info = self._env.handles.pop(self._handle, None)
-        if info is not None:
+        if info is not None:  # pragma: NO BRANCH
             if info["delete_on_close"]:
                 os.unlink(info["real_path"])
                 self._env.deleted_paths.append(info["real_path"])
             elif info["pending_mtime"] is not None:  # pragma: NO COVER
                 mtime = info["pending_mtime"]
                 os.utime(info["real_path"], (mtime, mtime))
+
+
+def _make_reparse_data_buffer(tag, substitute_name, print_name=""):
+    """Build a raw Win32 ``REPARSE_DATA_BUFFER`` for a mount point / symlink."""
+    sub_bytes = substitute_name.encode("utf-16-le")
+    print_bytes = print_name.encode("utf-16-le")
+    sub_off = 0
+    sub_len = len(sub_bytes)
+    print_off = sub_len + 2
+    print_len = len(print_bytes)
+    payload = sub_bytes + b"\x00\x00" + print_bytes + b"\x00\x00"
+    reparse_data_len = 8 + len(payload)
+    header = struct.pack(
+        "<IHHHHHH",
+        tag,
+        reparse_data_len,
+        0,
+        sub_off,
+        sub_len,
+        print_off,
+        print_len,
+    )
+    return header + payload
 
 
 class _FakeWin32Env:
@@ -1466,9 +1527,18 @@ class _FakeWin32Env:
         self.before_create_file = None
         self.override_file_type = None
         self.override_tag_info = None
+        self.override_dir_tag_info = None
         self.fail_tag_info_err = None
         self.override_basic_info_attrs = None
         self.fail_basic_info = False
+        self.fail_by_handle_info = False
+        self.fail_file_id_info_err = None
+        self.override_root_dev = None
+        self.override_root_ino = None
+        self.override_root_file_id = None
+        self.override_root_file_index = None
+        self.reparse_buffer_bytes = None
+        self.volume_final_paths = {}
         self.override_final_path = None
         self.force_small_final_path_count = 0
         self.fail_final_path = False
@@ -1491,17 +1561,78 @@ class _FakeWin32Env:
 
         is_dir_open = bool(flags & pc._FILE_FLAG_BACKUP_SEMANTICS)
         if is_dir_open:
+            if path.startswith("\\\\?\\Volume{"):
+                vol_final = self.volume_final_paths.get(path)
+                if vol_final is None:
+                    self.last_error = pc._ERROR_PATH_NOT_FOUND
+                    return pc._INVALID_HANDLE_VALUE
+                h = self.next_handle
+                self.next_handle += 4
+                self.handles[h] = {
+                    "fd": None,
+                    "orig_path": path,
+                    "access": access,
+                    "final_path": vol_final,
+                    "is_dir": True,
+                    "is_virtual": True,
+                    "file_attrs": pc._FILE_ATTRIBUTE_DIRECTORY,
+                    "reparse_tag": 0,
+                    "st_dev": 0,
+                    "st_ino": 0,
+                    "real_st_dev": 0,
+                    "real_st_ino": 0,
+                    "delete_on_close": False,
+                    "pending_mtime": None,
+                    "real_path": path,
+                }
+                self.last_error = 0
+                return h
+
+            open_reparse = bool(flags & pc._FILE_FLAG_OPEN_REPARSE_POINT)
+            try:
+                lst = os.lstat(path)
+            except OSError:  # pragma: NO COVER
+                self.last_error = pc._ERROR_FILE_NOT_FOUND
+                return pc._INVALID_HANDLE_VALUE
+            is_symlink = stat.S_ISLNK(lst.st_mode)
+            reparse_tag = (
+                pc._IO_REPARSE_TAG_MOUNT_POINT
+                if is_symlink
+                else getattr(lst, "st_reparse_tag", 0)
+            )
+            is_reparse = open_reparse and (is_symlink or reparse_tag != 0)
+            if is_reparse:
+                file_attrs = (
+                    pc._FILE_ATTRIBUTE_DIRECTORY | pc._FILE_ATTRIBUTE_REPARSE_POINT
+                )
+            else:
+                file_attrs = pc._FILE_ATTRIBUTE_DIRECTORY
+                reparse_tag = 0
+            st_dev = (
+                self.override_root_dev
+                if self.override_root_dev is not None
+                else lst.st_dev
+            )
+            st_ino = (
+                self.override_root_ino
+                if self.override_root_ino is not None
+                else lst.st_ino
+            )
             h = self.next_handle
             self.next_handle += 4
-            if self.override_dir_final_paths:
-                final_p = self.override_dir_final_paths.pop(0)
-            else:
-                final_p = self._to_win_final(path)
             self.handles[h] = {
                 "fd": None,
+                "orig_path": path,
                 "access": access,
-                "final_path": final_p,
+                "final_path": self._to_win_final(path),
                 "is_dir": True,
+                "is_virtual": False,
+                "file_attrs": file_attrs,
+                "reparse_tag": reparse_tag,
+                "st_dev": st_dev,
+                "st_ino": st_ino,
+                "real_st_dev": lst.st_dev,
+                "real_st_ino": lst.st_ino,
                 "delete_on_close": False,
                 "pending_mtime": None,
                 "real_path": os.path.realpath(path),
@@ -1519,7 +1650,11 @@ class _FakeWin32Env:
             open_flags |= os.O_CREAT
             if disposition == pc._CREATE_NEW:
                 open_flags |= os.O_EXCL
-        fd = os.open(path, open_flags, 0o666)
+        try:
+            fd = os.open(path, open_flags, 0o666)
+        except FileExistsError:
+            self.last_error = pc._ERROR_FILE_EXISTS
+            return pc._INVALID_HANDLE_VALUE
 
         if disposition == pc._OPEN_EXISTING:
             self.last_error = 0
@@ -1528,11 +1663,20 @@ class _FakeWin32Env:
         h = self.next_handle
         self.next_handle += 4
         real_p = os.path.realpath(path)
+        fst = os.fstat(fd)
         self.handles[h] = {
             "fd": fd,
+            "orig_path": path,
             "access": access,
             "final_path": self._to_win_final(real_p),
             "is_dir": False,
+            "is_virtual": False,
+            "file_attrs": pc._FILE_ATTRIBUTE_NORMAL,
+            "reparse_tag": 0,
+            "st_dev": fst.st_dev,
+            "st_ino": fst.st_ino,
+            "real_st_dev": fst.st_dev,
+            "real_st_ino": fst.st_ino,
             "delete_on_close": False,
             "pending_mtime": None,
             "real_path": real_p,
@@ -1549,42 +1693,104 @@ class _FakeWin32Env:
             self.deleted_paths.append(info["real_path"])
         return 1
 
+    def DeviceIoControl(
+        self,
+        handle,
+        ioctl_code,
+        in_buf,
+        in_size,
+        out_buf,
+        out_size,
+        bytes_returned_ptr,
+        overlapped,
+    ):
+        assert ioctl_code == pc._FSCTL_GET_REPARSE_POINT
+        if self.reparse_buffer_bytes is None:
+            self.last_error = pc._ERROR_ACCESS_DENIED
+            return 0
+        raw = self.reparse_buffer_bytes
+        ctypes.memmove(out_buf, raw, len(raw))
+        out_len = ctypes.cast(bytes_returned_ptr, ctypes.POINTER(ctypes.c_uint32))
+        out_len.contents.value = len(raw)
+        return 1
+
     def GetFileType(self, handle):
         if self.override_file_type is not None:
             return self.override_file_type
         return pc._FILE_TYPE_DISK
 
+    def GetFileInformationByHandle(self, handle, buf_ptr):
+        info = self.handles[handle]
+        if self.fail_by_handle_info:
+            self.last_error = pc._ERROR_ACCESS_DENIED
+            return 0
+        win_types = pc._get_win32_types()
+        by_handle = ctypes.cast(
+            buf_ptr, ctypes.POINTER(win_types.BY_HANDLE_FILE_INFORMATION)
+        ).contents
+        by_handle.dwFileAttributes = info["file_attrs"]
+        by_handle.dwVolumeSerialNumber = info["st_dev"] & 0xFFFFFFFF
+        file_idx = (
+            self.override_root_file_index
+            if self.override_root_file_index is not None
+            else info["st_ino"]
+        )
+        by_handle.nFileIndexHigh = (file_idx >> 32) & 0xFFFFFFFF
+        by_handle.nFileIndexLow = file_idx & 0xFFFFFFFF
+        return 1
+
     def GetFileInformationByHandleEx(self, handle, info_class, buf_ptr, buf_size):
         info = self.handles[handle]
+        win_types = pc._get_win32_types()
         if not (info["access"] & pc._FILE_READ_ATTRIBUTES):  # pragma: NO COVER
             self.last_error = pc._ERROR_ACCESS_DENIED
             return 0
+        if info_class == pc._FILE_ID_INFO_CLASS:
+            if self.fail_file_id_info_err is not None:
+                self.last_error = self.fail_file_id_info_err
+                return 0
+            id_info = ctypes.cast(
+                buf_ptr, ctypes.POINTER(win_types.FILE_ID_INFO)
+            ).contents
+            id_info.VolumeSerialNumber = info["st_dev"] & 0xFFFFFFFFFFFFFFFF
+            file_id = (
+                self.override_root_file_id
+                if self.override_root_file_id is not None
+                else info["st_ino"]
+            )
+            id_info.FileIdLow = file_id & 0xFFFFFFFFFFFFFFFF
+            id_info.FileIdHigh = (file_id >> 64) & 0xFFFFFFFFFFFFFFFF
+            return 1
         if info_class == pc._FILE_ATTRIBUTE_TAG_INFO_CLASS:
-            if self.fail_tag_info_err is not None:
+            if not info["is_dir"] and self.fail_tag_info_err is not None:
                 self.last_error = self.fail_tag_info_err
                 return 0
             tag_info = ctypes.cast(
-                buf_ptr, ctypes.POINTER(pc._FILE_ATTRIBUTE_TAG_INFO)
+                buf_ptr, ctypes.POINTER(win_types.FILE_ATTRIBUTE_TAG_INFO)
             ).contents
-            if self.override_tag_info is not None:
+            if info["is_dir"] and self.override_dir_tag_info is not None:
+                attrs, tag = self.override_dir_tag_info
+                tag_info.FileAttributes = attrs
+                tag_info.ReparseTag = tag
+            elif not info["is_dir"] and self.override_tag_info is not None:
                 attrs, tag = self.override_tag_info
                 tag_info.FileAttributes = attrs
                 tag_info.ReparseTag = tag
             else:
-                tag_info.FileAttributes = pc._FILE_ATTRIBUTE_NORMAL
-                tag_info.ReparseTag = 0
+                tag_info.FileAttributes = info["file_attrs"]
+                tag_info.ReparseTag = info["reparse_tag"]
             return 1
         if info_class == pc._FILE_BASIC_INFO_CLASS:
-            if self.fail_basic_info:
+            if not info["is_dir"] and self.fail_basic_info:
                 self.last_error = pc._ERROR_ACCESS_DENIED
                 return 0
             basic_info = ctypes.cast(
-                buf_ptr, ctypes.POINTER(pc._FILE_BASIC_INFO)
+                buf_ptr, ctypes.POINTER(win_types.FILE_BASIC_INFO)
             ).contents
             basic_info.FileAttributes = (
                 self.override_basic_info_attrs
-                if self.override_basic_info_attrs is not None
-                else pc._FILE_ATTRIBUTE_NORMAL
+                if (not info["is_dir"] and self.override_basic_info_attrs is not None)
+                else info["file_attrs"]
             )
             return 1
         self.last_error = pc._ERROR_INVALID_PARAMETER  # pragma: NO COVER
@@ -1599,16 +1805,34 @@ class _FakeWin32Env:
         if self.fail_final_path:
             self.last_error = pc._ERROR_ACCESS_DENIED
             return 0
-        value = (
-            self.override_final_path
-            if (not info["is_dir"] and self.override_final_path is not None)
-            else info["final_path"]
-        )
+        if info["is_dir"]:
+            if info["is_virtual"]:
+                value = info["final_path"]
+            elif self.override_dir_final_paths:
+                value = self.override_dir_final_paths[0]
+            else:
+                try:
+                    cur_st = os.lstat(info["orig_path"])
+                    same = (cur_st.st_dev, cur_st.st_ino) == (
+                        info["real_st_dev"],
+                        info["real_st_ino"],
+                    )
+                except OSError:  # pragma: NO COVER
+                    same = False
+                value = info["final_path"] if same else info["final_path"] + "_renamed"
+        else:
+            value = (
+                self.override_final_path
+                if self.override_final_path is not None
+                else info["final_path"]
+            )
         if self.force_small_final_path_count > 0:
             self.force_small_final_path_count -= 1
             return max(buf_size + 16, len(value) + 1)
         if len(value) >= buf_size:  # pragma: NO COVER
             return len(value) + 1
+        if info["is_dir"] and not info["is_virtual"] and self.override_dir_final_paths:
+            self.override_dir_final_paths.pop(0)
         buf.value = value
         return len(value)
 
@@ -1630,7 +1854,10 @@ class _FakeWin32Env:
         if not (info["access"] & pc._DELETE):
             self.last_error = pc._ERROR_ACCESS_DENIED
             return 0
-        disp = ctypes.cast(buf_ptr, ctypes.POINTER(pc._FILE_DISPOSITION_INFO)).contents
+        win_types = pc._get_win32_types()
+        disp = ctypes.cast(
+            buf_ptr, ctypes.POINTER(win_types.FILE_DISPOSITION_INFO)
+        ).contents
         self.disposition_values.append(disp.DeleteFile)
         info["delete_on_close"] = bool(disp.DeleteFile)
         return 1
@@ -1643,7 +1870,8 @@ class _FakeWin32Env:
         if self.fail_set_file_time:
             self.last_error = pc._ERROR_ACCESS_DENIED
             return 0
-        ft = ctypes.cast(written_ptr, ctypes.POINTER(pc._FILETIME)).contents
+        win_types = pc._get_win32_types()
+        ft = ctypes.cast(written_ptr, ctypes.POINTER(win_types.FILETIME)).contents
         ticks = (ft.dwHighDateTime << 32) | ft.dwLowDateTime
         mtime = (ticks / 10_000_000.0) - pc._WIN_EPOCH_OFFSET_SECS
         self.mtime_calls.append((handle, ticks, accessed_ptr is not None))
@@ -1724,7 +1952,7 @@ def test_windows_volume_mount_point_at_or_above_root_allowed_while_junction_reje
     with monkeypatch.context() as mp:
         mp.setattr(pc, "SAFE_OPEN_SUPPORTED", False)
         mp.setattr(pc, "Path", type(tmp_path))
-        if os.name != "nt":
+        if os.name != "nt":  # pragma: NO BRANCH
             fake_win = _FakeWin32Env()
             fake_win.patch(mp)
         mp.setattr(pc.os, "name", "nt")
@@ -1810,8 +2038,7 @@ def test_walk_fallback_mkdir_parent_swap_and_cleanup(tmp_path):
         assert not (outside / "nested").exists()
     finally:
         _remove_link(sub)
-        if (root / "sub_orig").exists():
-            (root / "sub_orig").rename(sub)
+        (root / "sub_orig").rename(sub)
 
     # 2. Parent realpath mismatch right before os.mkdir (e.g. ancestor symlinked) -> rejected.
     real_realpath = os.path.realpath
@@ -1845,8 +2072,7 @@ def test_walk_fallback_mkdir_parent_swap_and_cleanup(tmp_path):
         assert not (outside / "raced_dir").exists()
     finally:
         _remove_link(sub)
-        if (root / "sub_orig2").exists():
-            (root / "sub_orig2").rename(sub)
+        (root / "sub_orig2").rename(sub)
 
     # 4. Cleanup rmdir OSError does not mask InvalidPathError.
     def swap_and_mkdir_rmdir_fail(path, mode=0o777):
@@ -1863,10 +2089,8 @@ def test_walk_fallback_mkdir_parent_swap_and_cleanup(tmp_path):
                 pc._walk_fallback(str(root), ("sub", "raced_dir2"), create=True)
     finally:
         _remove_link(sub)
-        if (root / "sub_orig3").exists():
-            (root / "sub_orig3").rename(sub)
-        if (outside / "raced_dir2").exists():
-            shutil.rmtree(outside / "raced_dir2")
+        (root / "sub_orig3").rename(sub)
+        shutil.rmtree(outside / "raced_dir2")
 
     # 5. Second-swap guard before os.rmdir: if cur is replaced with a different dir
     # between os.mkdir and cleanup os.rmdir, samestat rejects and does NOT delete it!
@@ -1899,8 +2123,7 @@ def test_walk_fallback_mkdir_parent_swap_and_cleanup(tmp_path):
         assert (outside / "raced_dir3").is_dir()
     finally:
         _remove_link(sub)
-        if (root / "sub_orig4").exists():
-            (root / "sub_orig4").rename(sub)
+        (root / "sub_orig4").rename(sub)
 
 
 def test_makedirs_root_safely_cases(tmp_path, containment_mode):
@@ -1983,7 +2206,7 @@ def test_windows_handle_based_containment_and_races(tmp_path, monkeypatch):
         mp.setattr(pc, "SAFE_OPEN_SUPPORTED", False)
         mp.setattr(pc, "Path", type(tmp_path))
         mp.setattr(pc.os, "name", "nt")
-        if not hasattr(os, "O_NOINHERIT"):
+        if not hasattr(os, "O_NOINHERIT"):  # pragma: NO BRANCH
             mp.setattr(pc.os, "O_NOINHERIT", patched_noinherit, raising=False)
         env.patch(mp)
 
@@ -2035,16 +2258,17 @@ def test_windows_handle_based_containment_and_races(tmp_path, monkeypatch):
         env.override_final_path = None
 
         # ERROR_SHARING_VIOLATION (32) when opening existing file with _DELETE retries
-        # via OPEN_EXISTING without _DELETE (and remove() fails harmlessly without crash).
+        # via OPEN_EXISTING without _DELETE; remove() emits UserWarning naming the file.
         env.before_create_file = lambda p, access, disp, f: (
             pc._ERROR_SHARING_VIOLATION
             if (not (f & pc._FILE_FLAG_BACKUP_SEMANTICS) and (access & pc._DELETE))
             else None
         )
-        with pc.open_for_write_within(str(root), str(f_shared)) as cf_sh:
-            cf_sh.file.write(b"new-shared")
-            # Exercise remove() on a handle opened without _DELETE (no crash, no path unlink).
-            cf_sh.remove()
+        with warnings.catch_warnings(record=True) as shared_remove_warnings:
+            warnings.simplefilter("always")
+            with pc.open_for_write_within(str(root), str(f_shared)) as cf_sh:
+                cf_sh.file.write(b"new-shared")
+                cf_sh.remove()
 
         # Write-only ACL (ERROR_ACCESS_DENIED on existing regular file with _DELETE)
         # retries via OPEN_EXISTING without _DELETE.
@@ -2068,9 +2292,26 @@ def test_windows_handle_based_containment_and_races(tmp_path, monkeypatch):
     for idx in range(3):
         assert (sub / f"nt_path_{idx}.txt").read_bytes() == b"nt-ok"
     assert f_shared.read_bytes() == b"new-shared"
+    assert len(shared_remove_warnings) == 1
+    assert issubclass(shared_remove_warnings[0].category, UserWarning)
+    assert "Unable to remove partial destination file" in str(
+        shared_remove_warnings[0].message
+    )
+    assert str(f_shared) in str(shared_remove_warnings[0].message)
     assert f_ro_acl.read_bytes() == b"new-acl"
     assert len(env.truncated_handles) >= 3
-    assert all(share == pc._FILE_SHARE_ALL for _, _, share, _, _ in env.create_calls)
+    leaf_shares = [
+        share
+        for _, _, share, _, flags in env.create_calls
+        if not (flags & pc._FILE_FLAG_BACKUP_SEMANTICS)
+    ]
+    dir_shares = [
+        share
+        for _, _, share, _, flags in env.create_calls
+        if flags & pc._FILE_FLAG_BACKUP_SEMANTICS
+    ]
+    assert all(share == pc._FILE_SHARE_ALL for share in leaf_shares)
+    assert all(share == pc._FILE_SHARE_READ_WRITE for share in dir_shares)
     # Kills M26: assert exact FILE_NAME_NORMALIZED | VOLUME_NAME_NT == 0x2.
     assert all(flag == 0x2 for flag in env.final_path_flags)
     # Kills M33: _DELETE-free file retries must use disposition == _OPEN_EXISTING.
@@ -2109,8 +2350,7 @@ def test_windows_handle_based_containment_and_races(tmp_path, monkeypatch):
         h = real_create(path, access, share, security, disposition, flags, template)
         if not (flags & pc._FILE_FLAG_BACKUP_SEMANTICS) and swapped_two["done"]:
             _remove_link(sub)
-            if (root / "sub_bak").exists():
-                (root / "sub_bak").rename(sub)
+            (root / "sub_bak").rename(sub)
         return h
 
     env2.before_create_file = two_swap_hook
@@ -2145,8 +2385,7 @@ def test_windows_handle_based_containment_and_races(tmp_path, monkeypatch):
         )
         if not (flags & pc._FILE_FLAG_BACKUP_SEMANTICS):
             _remove_link(sub)
-            if (root / "sub_bak3").exists():
-                (root / "sub_bak3").rename(sub)
+            (root / "sub_bak3").rename(sub)
         return h
 
     env3.CreateFileW = escape_new_create
@@ -2182,8 +2421,7 @@ def test_windows_handle_based_containment_and_races(tmp_path, monkeypatch):
         )
         if not (flags & pc._FILE_FLAG_BACKUP_SEMANTICS):
             _remove_link(sub)
-            if (root / "sub_bak4").exists():
-                (root / "sub_bak4").rename(sub)
+            (root / "sub_bak4").rename(sub)
         return h
 
     env4.CreateFileW = inside_swap_create
@@ -2202,8 +2440,9 @@ def test_windows_handle_based_containment_and_races(tmp_path, monkeypatch):
     assert env4.truncated_handles == []
     assert env4.deleted_paths == []
 
-    # 5. M14: Swap root to a different REAL directory between _walk_fallback and
-    # CreateFileW with expected_root_id set -> post-open _verify_fallback_root rejects!
+    # 5. M14: Swap root to a different REAL directory between pinned root open and
+    # CreateFileW with expected_root_id set -> pinned root handle detects rename via
+    # GetFinalPathNameByHandleW and rejects!
     root_m14 = tmp_path / "dest_m14"
     other_real_m14 = tmp_path / "other_real_m14"
     root_m14.mkdir()
@@ -2259,8 +2498,7 @@ def test_windows_handle_based_containment_and_races(tmp_path, monkeypatch):
         h = real_create6(path, access, share, security, disposition, flags, template)
         if not (flags & pc._FILE_FLAG_BACKUP_SEMANTICS) and not (access & pc._DELETE):
             _remove_link(sub)
-            if (root / "sub_bak6").exists():
-                (root / "sub_bak6").rename(sub)
+            (root / "sub_bak6").rename(sub)
         return h
 
     env6.before_create_file = retry_then_escape
@@ -2420,8 +2658,7 @@ def test_windows_handle_based_error_and_edge_branches(tmp_path, monkeypatch):
             )
         )
         _remove_link(sub_ex)
-        if (root / "sub_ex_moved").exists():
-            (root / "sub_ex_moved").rename(sub_ex)
+        (root / "sub_ex_moved").rename(sub_ex)
 
         calls = {"n": 0}
 
@@ -2595,3 +2832,652 @@ def test_windows_handle_based_error_and_edge_branches(tmp_path, monkeypatch):
     assert isinstance(err_eof, PermissionError)
     assert isinstance(err_fdopen, OSError)
     assert isinstance(err_mtime, PermissionError)
+
+
+def test_lazy_ctypes_import_succeeds_without_ctypes():
+    """Importing _path_containment and transfer_manager must not require ctypes."""
+    code = (
+        "import sys; "
+        "sys.modules['ctypes'] = None; "
+        "sys.modules['_ctypes'] = None; "
+        "from google.cloud.storage import _path_containment, transfer_manager; "
+        "assert sys.modules['ctypes'] is None; "
+        "assert sys.modules['_ctypes'] is None"
+    )
+    proc = subprocess.run(
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+    )
+    assert proc.returncode == 0, proc.stderr
+
+
+def test_win32_constants_and_kernel32_bindings(monkeypatch):
+    """Verify exact Win32 numeric constants, struct sizes, and kernel32 bindings."""
+    assert pc._GENERIC_WRITE == 0x40000000
+    assert pc._DELETE == 0x00010000
+    assert pc._FILE_TRAVERSE == 0x20
+    assert pc._FILE_READ_ATTRIBUTES == 0x00000080
+    assert pc._FILE_SHARE_READ_WRITE == 0x3
+    assert pc._FILE_SHARE_ALL == 0x7
+    assert pc._CREATE_NEW == 1
+    assert pc._OPEN_EXISTING == 3
+    assert pc._OPEN_ALWAYS == 4
+    assert pc._FILE_ATTRIBUTE_DIRECTORY == 0x10
+    assert pc._FILE_ATTRIBUTE_NORMAL == 0x80
+    assert pc._FILE_ATTRIBUTE_REPARSE_POINT == 0x400
+    assert pc._FILE_FLAG_BACKUP_SEMANTICS == 0x02000000
+    assert pc._FILE_FLAG_OPEN_REPARSE_POINT == 0x00200000
+    assert pc._FILE_TYPE_DISK == 1
+    assert pc._FILE_NAME_NORMALIZED == 0x0
+    assert pc._VOLUME_NAME_NT == 0x2
+    assert pc._WIN_FINAL_PATH_FLAGS == 0x2
+    assert pc._FILE_BASIC_INFO_CLASS == 0
+    assert pc._FILE_DISPOSITION_INFO_CLASS == 4
+    assert pc._FILE_ATTRIBUTE_TAG_INFO_CLASS == 9
+    assert pc._FILE_ID_INFO_CLASS == 18
+    assert pc._FSCTL_GET_REPARSE_POINT == 0x000900A8
+    assert pc._MAXIMUM_REPARSE_DATA_BUFFER_SIZE == 16384
+    assert pc._IO_REPARSE_TAG_NAME_SURROGATE == 0x20000000
+    assert pc._IO_REPARSE_TAG_MOUNT_POINT == 0xA0000003
+    assert pc._ERROR_INVALID_FUNCTION == 1
+    assert pc._ERROR_FILE_NOT_FOUND == 2
+    assert pc._ERROR_PATH_NOT_FOUND == 3
+    assert pc._ERROR_ACCESS_DENIED == 5
+    assert pc._ERROR_SHARING_VIOLATION == 32
+    assert pc._ERROR_NOT_SUPPORTED == 50
+    assert pc._ERROR_FILE_EXISTS == 80
+    assert pc._ERROR_INVALID_PARAMETER == 87
+    assert pc._ERROR_ALREADY_EXISTS == 183
+    assert pc._ERROR_CANT_RESOLVE_FILENAME == 1921
+    assert pc._INVALID_HANDLE_VALUE == ctypes.c_void_p(-1).value
+
+    # Exercise cold + cached _get_win32_types() and verify ALL Win32 struct sizes.
+    monkeypatch.setattr(pc, "_WIN32_TYPES", None)
+    win_types = pc._get_win32_types()
+    assert pc._get_win32_types() is win_types
+    assert ctypes.sizeof(win_types.FILETIME) == 8
+    assert ctypes.sizeof(win_types.FILE_BASIC_INFO) == 40
+    assert ctypes.sizeof(win_types.FILE_DISPOSITION_INFO) == 1
+    assert ctypes.sizeof(win_types.FILE_ATTRIBUTE_TAG_INFO) == 8
+    assert ctypes.sizeof(win_types.BY_HANDLE_FILE_INFORMATION) == 52
+    assert ctypes.sizeof(win_types.FILE_ID_INFO) == 24
+
+    # Exercise cold + cached _get_win32_kernel32() via mocked ctypes.WinDLL.
+    dll_calls = []
+    fake_k32 = types.SimpleNamespace(
+        CreateFileW=types.SimpleNamespace(),
+        CloseHandle=types.SimpleNamespace(),
+        DeviceIoControl=types.SimpleNamespace(),
+        GetFileType=types.SimpleNamespace(),
+        GetFinalPathNameByHandleW=types.SimpleNamespace(),
+        GetFileInformationByHandle=types.SimpleNamespace(),
+        GetFileInformationByHandleEx=types.SimpleNamespace(),
+        SetFileInformationByHandle=types.SimpleNamespace(),
+        SetEndOfFile=types.SimpleNamespace(),
+        SetFileTime=types.SimpleNamespace(),
+    )
+
+    def _fake_win_dll(name, use_last_error=False):
+        dll_calls.append((name, use_last_error))
+        return fake_k32
+
+    monkeypatch.setattr(pc, "_WIN32_KERNEL32", None)
+    monkeypatch.setattr(ctypes, "WinDLL", _fake_win_dll, raising=False)
+    k32 = pc._get_win32_kernel32()
+    assert pc._get_win32_kernel32() is k32
+    assert dll_calls == [("kernel32", True)]
+
+    assert k32.CreateFileW.restype is ctypes.c_void_p
+    assert k32.CreateFileW.restype is not ctypes.c_int
+    assert k32.CreateFileW.argtypes == [
+        ctypes.c_wchar_p,
+        ctypes.c_uint32,
+        ctypes.c_uint32,
+        ctypes.c_void_p,
+        ctypes.c_uint32,
+        ctypes.c_uint32,
+        ctypes.c_void_p,
+    ]
+    assert k32.CloseHandle.restype is ctypes.c_int
+    assert k32.CloseHandle.argtypes == [ctypes.c_void_p]
+    assert k32.DeviceIoControl.restype is ctypes.c_int
+    assert k32.DeviceIoControl.argtypes == [
+        ctypes.c_void_p,
+        ctypes.c_uint32,
+        ctypes.c_void_p,
+        ctypes.c_uint32,
+        ctypes.c_void_p,
+        ctypes.c_uint32,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+    ]
+    assert k32.GetFileType.restype is ctypes.c_uint32
+    assert k32.GetFileType.argtypes == [ctypes.c_void_p]
+    assert k32.GetFinalPathNameByHandleW.restype is ctypes.c_uint32
+    assert k32.GetFinalPathNameByHandleW.argtypes == [
+        ctypes.c_void_p,
+        ctypes.c_wchar_p,
+        ctypes.c_uint32,
+        ctypes.c_uint32,
+    ]
+    assert k32.GetFileInformationByHandle.restype is ctypes.c_int
+    assert k32.GetFileInformationByHandle.argtypes == [
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+    ]
+    assert k32.GetFileInformationByHandleEx.restype is ctypes.c_int
+    assert k32.GetFileInformationByHandleEx.argtypes == [
+        ctypes.c_void_p,
+        ctypes.c_int,
+        ctypes.c_void_p,
+        ctypes.c_uint32,
+    ]
+    assert k32.SetFileInformationByHandle.restype is ctypes.c_int
+    assert k32.SetFileInformationByHandle.argtypes == [
+        ctypes.c_void_p,
+        ctypes.c_int,
+        ctypes.c_void_p,
+        ctypes.c_uint32,
+    ]
+    assert k32.SetEndOfFile.restype is ctypes.c_int
+    assert k32.SetEndOfFile.argtypes == [ctypes.c_void_p]
+    assert k32.SetFileTime.restype is ctypes.c_int
+    assert k32.SetFileTime.argtypes == [
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+    ]
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Requires Windows NTFS")
+def test_windows_real_ntfs_junction_swap_rejected(tmp_path):  # pragma: NO COVER
+    """Verify real Windows kernel32 rejects NTFS junction swaps beneath root."""
+    import _winapi
+
+    root = tmp_path / "dest"
+    sub = root / "sub"
+    outside = tmp_path / "outside"
+    sub.mkdir(parents=True)
+    outside.mkdir()
+
+    victim = outside / "victim.txt"
+    victim.write_bytes(b"KEEP-REAL-NTFS")
+    new_escape = outside / "new_escape.txt"
+    root_id = pc.get_root_identity(str(root))
+    assert root_id is not None
+
+    # 0. Happy path with expected_root_id succeeds on real NTFS (verifies FileIdInfo).
+    ok_file = sub / "ok.txt"
+    with pc.open_for_write_within(
+        str(root), str(ok_file), expected_root_id=root_id
+    ) as cf:
+        cf.file.write(b"happy-path-ntfs")
+    assert ok_file.read_bytes() == b"happy-path-ntfs"
+
+    # 1. Pre-existing junction beneath root is rejected.
+    sub_bak = root / "sub_bak"
+    try:
+        sub.rename(sub_bak)
+        _winapi.CreateJunction(str(outside), str(sub))
+        with pytest.raises(InvalidPathError, match="symbolic link or reparse point"):
+            pc.open_for_write_within(
+                str(root), str(sub / "victim.txt"), expected_root_id=root_id
+            )
+        assert victim.read_bytes() == b"KEEP-REAL-NTFS"
+    finally:
+        if sub_bak.exists():
+            if os.path.lexists(str(sub)):
+                os.rmdir(str(sub))
+            sub_bak.rename(sub)
+
+    # 2. Mid-open NTFS junction swap after _walk_fallback: real kernel32 catches
+    # both existing-file escape (no truncation) and new-file escape (deleted on handle).
+    real_walk = pc._walk_fallback
+    for target_name in ("victim.txt", "new_escape.txt"):
+        swapped = {"done": False}
+
+        def _walk_then_junction(r, parts, **kwargs):
+            res = real_walk(r, parts, **kwargs)
+            if not swapped["done"]:
+                swapped["done"] = True
+                sub.rename(sub_bak)
+                _winapi.CreateJunction(str(outside), str(sub))
+            return res
+
+        try:
+            with mock.patch.object(
+                pc, "_walk_fallback", side_effect=_walk_then_junction
+            ):
+                with pytest.raises(InvalidPathError, match="escapes destination root"):
+                    pc.open_for_write_within(
+                        str(root), str(sub / target_name), expected_root_id=root_id
+                    )
+        finally:
+            if sub_bak.exists():
+                if os.path.lexists(str(sub)):
+                    os.rmdir(str(sub))
+                sub_bak.rename(sub)
+
+    assert victim.read_bytes() == b"KEEP-REAL-NTFS"
+    assert not new_escape.exists()
+
+
+def test_windows_three_swap_root_junction_attack_and_pinned_root_branches(
+    tmp_path, monkeypatch
+):
+    """Single pinned root handle defeats 3-swap root junction attack and verifies root identity."""
+    root = tmp_path / "dest"
+    outside = tmp_path / "outside"
+    other_real = tmp_path / "other_real"
+    root.mkdir()
+    outside.mkdir()
+    other_real.mkdir()
+    victim = outside / "victim.txt"
+    victim.write_bytes(b"KEEP-3-SWAP")
+
+    def _capture(fn):
+        try:
+            return fn(), None
+        except BaseException as err:
+            return None, err
+
+    # 1. Three-swap root junction attack:
+    # - _walk_fallback sees real dir `root`
+    # - Before pinned CreateFileW(root, OPEN_REPARSE_POINT): swap `root` -> junction to `outside`
+    # - Pinned CreateFileW opens the junction itself without following -> rejected immediately!
+    env = _FakeWin32Env()
+    env.reparse_buffer_bytes = _make_reparse_data_buffer(
+        pc._IO_REPARSE_TAG_MOUNT_POINT, r"\??\C:\outside"
+    )
+    root_bak = tmp_path / "dest_bak"
+
+    def _swap_root_to_junction(path, access, disposition, flags):
+        root.rename(root_bak)
+        _create_dir_link(outside, root)
+        return None
+
+    env.before_create_file = _swap_root_to_junction
+    try:
+        with monkeypatch.context() as mp:
+            mp.setattr(pc, "SAFE_OPEN_SUPPORTED", False)
+            mp.setattr(pc, "Path", type(tmp_path))
+            mp.setattr(pc.os, "name", "nt")
+            env.patch(mp)
+            _, err_3swap = _capture(
+                lambda: pc.open_for_write_within(str(root), str(root / "victim.txt"))
+            )
+    finally:
+        _remove_link(root)
+        root_bak.rename(root)
+
+    assert isinstance(err_3swap, InvalidPathError)
+    assert victim.read_bytes() == b"KEEP-3-SWAP"
+    # Pinned root open MUST include FILE_FLAG_OPEN_REPARSE_POINT and close the handle cleanly.
+    dir_calls = [
+        flags
+        for _, _, _, _, flags in env.create_calls
+        if flags & pc._FILE_FLAG_BACKUP_SEMANTICS
+    ]
+    assert len(dir_calls) == 1
+    assert dir_calls[0] & pc._FILE_FLAG_OPEN_REPARSE_POINT
+    assert env.handles == {}
+
+    # 2. Cover remaining _win_open_pinned_root / _win_verify_root_handle /
+    # _win_get_volume_mount_target branches:
+    root_id = pc.get_root_identity(str(root))
+    env2 = _FakeWin32Env()
+    vol_guid = r"Volume{11111111-2222-3333-4444-555555555555}\\"[:-1]
+    vol_nt_sub = "\\??\\" + vol_guid
+    vol_win_path = "\\\\?\\" + vol_guid
+    with monkeypatch.context() as mp:
+        mp.setattr(pc, "SAFE_OPEN_SUPPORTED", False)
+        mp.setattr(pc, "Path", type(tmp_path))
+        mp.setattr(pc.os, "name", "nt")
+        env2.patch(mp)
+
+        # (a) Swap root to other_real right before pinned CreateFileW(root) -> id mismatch.
+        def _swap_to_other_real(path, access, disposition, flags):
+            root.rename(root_bak)
+            other_real.rename(root)
+            return None
+
+        env2.before_create_file = _swap_to_other_real
+        _, err_id_mismatch = _capture(
+            lambda: pc.open_for_write_within(
+                str(root), str(root / "a.txt"), expected_root_id=root_id
+            )
+        )
+        env2.before_create_file = None
+        root.rename(other_real)
+        root_bak.rename(root)
+
+        # (b) Root attrs without FILE_ATTRIBUTE_DIRECTORY -> NotADirectoryError.
+        env2.override_dir_tag_info = (pc._FILE_ATTRIBUTE_NORMAL, 0)
+        _, err_root_not_dir = _capture(
+            lambda: pc.open_for_write_within(str(root), str(root / "b.txt"))
+        )
+        env2.override_dir_tag_info = None
+
+        # (c) FileIdInfo unsupported + GetFileInformationByHandle returns 0 -> PermissionError.
+        env2.fail_file_id_info_err = pc._ERROR_NOT_SUPPORTED
+        env2.fail_by_handle_info = True
+        _, err_by_handle_fail = _capture(
+            lambda: pc.open_for_write_within(
+                str(root), str(root / "c.txt"), expected_root_id=root_id
+            )
+        )
+        env2.fail_by_handle_info = False
+
+        # (d) file_index == 0 -> skips identity comparison, re-runs _verify_fallback_root, succeeds.
+        env2.override_root_file_index = 0
+        with pc.open_for_write_within(
+            str(root), str(root / "zero_idx.txt"), expected_root_id=root_id
+        ) as cf_zero:
+            cf_zero.file.write(b"zero-idx-ok")
+        env2.override_root_file_index = None
+        env2.fail_file_id_info_err = None
+
+        # (e) Genuine volume mount point at root: host root_handle resolves to
+        # \Device\HarddiskVolume3\mnt\data while mounted volume GUID resolves to
+        # \Device\HarddiskVolume4\ and leaf resolves to \Device\HarddiskVolume4\vol_ok.txt!
+        env2.override_dir_tag_info = (
+            pc._FILE_ATTRIBUTE_DIRECTORY | pc._FILE_ATTRIBUTE_REPARSE_POINT,
+            pc._IO_REPARSE_TAG_MOUNT_POINT,
+        )
+        env2.reparse_buffer_bytes = _make_reparse_data_buffer(
+            pc._IO_REPARSE_TAG_MOUNT_POINT, vol_nt_sub
+        )
+        env2.volume_final_paths = {vol_win_path: "\\Device\\HarddiskVolume4\\"}
+        env2.override_dir_final_paths = [
+            "\\Device\\HarddiskVolume3\\mnt\\data",
+            "\\Device\\HarddiskVolume3\\mnt\\data",
+        ]
+        env2.override_final_path = "\\Device\\HarddiskVolume4\\vol_ok.txt"
+        with pc.open_for_write_within(str(root), str(root / "vol_ok.txt")) as cf_vol:
+            cf_vol.file.write(b"vol-root-ok")
+        env2.override_final_path = None
+        env2.override_dir_final_paths = []
+
+        # (f) Volume mount target CreateFileW failure raises FileNotFoundError.
+        env2.volume_final_paths = {}
+        _, err_vol_open_fail = _capture(
+            lambda: pc.open_for_write_within(str(root), str(root / "vol_fail.txt"))
+        )
+
+        # (g) DeviceIoControl failure, short buffer, wrong reparse tag, malformed sub_len.
+        env2.reparse_buffer_bytes = None
+        _, err_ioctl_fail = _capture(
+            lambda: pc.open_for_write_within(str(root), str(root / "rp1.txt"))
+        )
+        env2.reparse_buffer_bytes = b"\x00" * 8
+        _, err_ioctl_short = _capture(
+            lambda: pc.open_for_write_within(str(root), str(root / "rp2.txt"))
+        )
+        env2.reparse_buffer_bytes = _make_reparse_data_buffer(0xA000000C, vol_nt_sub)
+        _, err_ioctl_symtag = _capture(
+            lambda: pc.open_for_write_within(str(root), str(root / "rp3.txt"))
+        )
+        env2.reparse_buffer_bytes = struct.pack(
+            "<IHHHHHH", pc._IO_REPARSE_TAG_MOUNT_POINT, 8, 0, 0, 0, 0, 0
+        )
+        _, err_ioctl_empty = _capture(
+            lambda: pc.open_for_write_within(str(root), str(root / "rp4.txt"))
+        )
+        # Crafted unpaired UTF-16 surrogate and embedded NUL bytes fail closed cleanly.
+        bad_surrogate_payload = b"\x00\xd8" + b"\x00\x00"
+        env2.reparse_buffer_bytes = (
+            struct.pack(
+                "<IHHHHHH",
+                pc._IO_REPARSE_TAG_MOUNT_POINT,
+                8 + len(bad_surrogate_payload),
+                0,
+                0,
+                2,
+                2,
+                0,
+            )
+            + bad_surrogate_payload
+        )
+        _, err_ioctl_surrogate = _capture(
+            lambda: pc.open_for_write_within(str(root), str(root / "rp5.txt"))
+        )
+        env2.reparse_buffer_bytes = _make_reparse_data_buffer(
+            pc._IO_REPARSE_TAG_MOUNT_POINT, vol_nt_sub + "\x00"
+        )
+        _, err_ioctl_nul = _capture(
+            lambda: pc.open_for_write_within(str(root), str(root / "rp6.txt"))
+        )
+        env2.override_dir_tag_info = None
+        env2.reparse_buffer_bytes = None
+
+        # (h) Root handle ERROR_ACCESS_DENIED on _FILE_TRAVERSE retries with
+        # _FILE_SHARE_ALL, whereas ERROR_SHARING_VIOLATION fails closed with NO retry.
+        env2.before_create_file = lambda p, a, d, f: (
+            pc._ERROR_ACCESS_DENIED
+            if (f & pc._FILE_FLAG_BACKUP_SEMANTICS) and (a & pc._FILE_TRAVERSE)
+            else None
+        )
+        with pc.open_for_write_within(str(root), str(root / "acl_retry.txt")) as cf_r:
+            cf_r.file.write(b"acl-retry-ok")
+
+        calls_before_sharing = len(env2.create_calls)
+        env2.before_create_file = lambda p, a, d, f: (
+            pc._ERROR_SHARING_VIOLATION
+            if (f & pc._FILE_FLAG_BACKUP_SEMANTICS)
+            else None  # pragma: NO COVER
+        )
+        _, err_root_sharing = _capture(
+            lambda: pc.open_for_write_within(str(root), str(root / "sharing.txt"))
+        )
+        sharing_create_attempts = len(env2.create_calls) - calls_before_sharing
+        env2.before_create_file = None
+
+    assert isinstance(err_id_mismatch, InvalidPathError)
+    assert isinstance(err_root_not_dir, NotADirectoryError)
+    assert isinstance(err_by_handle_fail, PermissionError)
+    assert (root / "zero_idx.txt").read_bytes() == b"zero-idx-ok"
+    assert (root / "vol_ok.txt").read_bytes() == b"vol-root-ok"
+    assert isinstance(err_vol_open_fail, FileNotFoundError)
+    assert isinstance(err_ioctl_fail, InvalidPathError)
+    assert isinstance(err_ioctl_short, InvalidPathError)
+    assert isinstance(err_ioctl_symtag, InvalidPathError)
+    assert isinstance(err_ioctl_empty, InvalidPathError)
+    assert isinstance(err_ioctl_surrogate, InvalidPathError)
+    assert isinstance(err_ioctl_nul, InvalidPathError)
+    assert (root / "acl_retry.txt").read_bytes() == b"acl-retry-ok"
+    assert isinstance(err_root_sharing, OSError)
+    assert sharing_create_attempts == 1
+    assert env2.handles == {}
+
+
+def test_windows_file_id_info_64bit_dev_128bit_ino_and_fallbacks(tmp_path, monkeypatch):
+    """Verify Python 3.12+ FileIdInfo (>32-bit st_dev, >64-bit st_ino) and <3.12 fallback."""
+    root = tmp_path / "dest"
+    root.mkdir()
+    big_dev = (1 << 40) | 0xDEADBEEF
+    big_ino = (1 << 80) | (1 << 40) | 0xCAFEBABE
+    real_lstat = os.lstat
+
+    def _big_id_lstat(path, *args, **kwargs):
+        st = real_lstat(path, *args, **kwargs)
+        if os.path.abspath(str(path)) == os.path.abspath(str(root)):
+            return types.SimpleNamespace(
+                st_mode=st.st_mode,
+                st_dev=big_dev,
+                st_ino=big_ino,
+                st_reparse_tag=0,
+            )
+        return st
+
+    def _capture(fn):
+        try:
+            return fn(), None
+        except BaseException as err:
+            return None, err
+
+    env = _FakeWin32Env()
+    env.override_root_dev = big_dev
+    env.override_root_ino = big_ino
+    with monkeypatch.context() as mp:
+        mp.setattr(pc, "SAFE_OPEN_SUPPORTED", False)
+        mp.setattr(pc, "Path", type(tmp_path))
+        mp.setattr(pc.os, "name", "nt")
+        mp.setattr(pc.os, "lstat", _big_id_lstat)
+        env.patch(mp)
+
+        # 1. Python 3.12+ exact 64-bit st_dev + 128-bit st_ino match via FileIdInfo.
+        mp.setattr(sys, "version_info", (3, 12, 0))
+        with pc.open_for_write_within(
+            str(root), str(root / "big_id.txt"), expected_root_id=(big_dev, big_ino)
+        ) as cf1:
+            cf1.file.write(b"big-id-ok")
+
+        # 2. FileIdInfo returns file_id == 0 -> falls back to BY_HANDLE_FILE_INFORMATION.
+        env.override_root_dev = big_dev & 0xFFFFFFFF
+        env.override_root_ino = big_ino & 0xFFFFFFFFFFFFFFFF
+        env.override_root_file_id = 0
+        small_id = (env.override_root_dev, env.override_root_ino)
+
+        def _small_id_lstat(path, *args, **kwargs):
+            st = real_lstat(path, *args, **kwargs)
+            if os.path.abspath(str(path)) == os.path.abspath(str(root)):
+                return types.SimpleNamespace(
+                    st_mode=st.st_mode,
+                    st_dev=small_id[0],
+                    st_ino=small_id[1],
+                    st_reparse_tag=0,
+                )
+            return st
+
+        mp.setattr(pc.os, "lstat", _small_id_lstat)
+        with pc.open_for_write_within(
+            str(root), str(root / "zero_fid.txt"), expected_root_id=small_id
+        ) as cf2:
+            cf2.file.write(b"zero-fid-ok")
+        env.override_root_file_id = None
+
+        # 3. FileIdInfo unexpected error -> raises PermissionError.
+        env.fail_file_id_info_err = pc._ERROR_ACCESS_DENIED
+        _, err_fid_access = _capture(
+            lambda: pc.open_for_write_within(
+                str(root), str(root / "fid_err.txt"), expected_root_id=small_id
+            )
+        )
+        env.fail_file_id_info_err = None
+
+        # 4. Python < 3.12 uses BY_HANDLE_FILE_INFORMATION directly.
+        mp.setattr(sys, "version_info", (3, 11, 9))
+        with pc.open_for_write_within(
+            str(root), str(root / "py311.txt"), expected_root_id=small_id
+        ) as cf3:
+            cf3.file.write(b"py311-ok")
+
+    assert (root / "big_id.txt").read_bytes() == b"big-id-ok"
+    assert (root / "zero_fid.txt").read_bytes() == b"zero-fid-ok"
+    assert isinstance(err_fid_access, PermissionError)
+    assert (root / "py311.txt").read_bytes() == b"py311-ok"
+
+
+def test_windows_exclusive_passes_create_new_disposition(tmp_path, monkeypatch):
+    """Fake-Windows exclusive=True must pass _CREATE_NEW for both new and existing files."""
+    root = tmp_path / "dest"
+    root.mkdir()
+    existing = root / "existing.txt"
+    existing.write_bytes(b"KEEP-EXISTING")
+
+    env = _FakeWin32Env()
+    with monkeypatch.context() as mp:
+        mp.setattr(pc, "SAFE_OPEN_SUPPORTED", False)
+        mp.setattr(pc, "Path", type(tmp_path))
+        mp.setattr(pc.os, "name", "nt")
+        env.patch(mp)
+
+        # 1. Brand-new file with exclusive=True.
+        with pc.open_for_write_within(
+            str(root), str(root / "brand_new.txt"), exclusive=True
+        ) as cf:
+            cf.file.write(b"fresh")
+
+        # 2. Existing regular file with exclusive=True must raise FileExistsError.
+        existing_err = None
+        try:
+            pc.open_for_write_within(str(root), str(existing), exclusive=True)
+        except FileExistsError as err:
+            existing_err = err
+
+    file_dispositions = [
+        disp
+        for _, _, _, disp, flags in env.create_calls
+        if not (flags & pc._FILE_FLAG_BACKUP_SEMANTICS)
+    ]
+    assert file_dispositions == [pc._CREATE_NEW, pc._CREATE_NEW]
+    assert isinstance(existing_err, FileExistsError)
+    assert (root / "brand_new.txt").read_bytes() == b"fresh"
+    assert existing.read_bytes() == b"KEEP-EXISTING"
+
+
+def test_walk_fallback_rejects_intermediate_dir_resolving_to_other_dir_inside_root(
+    tmp_path,
+):
+    """_walk_fallback exact canonical check rejects redirects to another dir inside root."""
+    root = tmp_path / "dest"
+    sub = root / "sub"
+    other_dir = root / "other_dir"
+    sub.mkdir(parents=True)
+    other_dir.mkdir(parents=True)
+
+    real_realpath = os.path.realpath
+
+    def _redirect_inside_root(p):
+        if str(p) == str(sub):
+            return str(other_dir)
+        return real_realpath(p)
+
+    with mock.patch.object(os.path, "realpath", side_effect=_redirect_inside_root):
+        with pytest.raises(InvalidPathError):
+            pc._walk_fallback(str(root), ("sub",), create=False)
+
+
+def test_makedirs_root_safely_rejects_swapped_ancestor_dir(tmp_path, containment_mode):
+    """makedirs_root_safely pins ancestor_id so swapping the deepest ancestor fails closed."""
+    base = pc.Path(os.path.realpath(str(tmp_path)))
+    ancestor = base / "ancestor"
+    other_real = base / "other_real"
+    ancestor.mkdir()
+    other_real.mkdir()
+
+    new_root = ancestor / "nested" / "dest"
+    real_rel_parts = pc._relative_parts
+
+    def _swap_ancestor_after_id_capture(root_arg, target_arg):
+        ancestor.rename(base / "ancestor_old")
+        other_real.rename(ancestor)
+        return real_rel_parts(root_arg, target_arg)
+
+    with mock.patch.object(
+        pc, "_relative_parts", side_effect=_swap_ancestor_after_id_capture
+    ):
+        with pytest.raises(InvalidPathError):
+            pc.makedirs_root_safely(str(new_root))
+
+    assert not (ancestor / "nested").exists()
+
+
+def test_open_hard_link_leaf_treated_as_regular_file(tmp_path, containment_mode):
+    """Hard links at the leaf are intentionally treated as regular files."""
+    root = tmp_path / "dest"
+    other = tmp_path / "other"
+    root.mkdir()
+    other.mkdir()
+    orig = other / "linked.txt"
+    orig.write_bytes(b"OLD")
+    leaf = root / "hardlink.txt"
+    os.link(str(orig), str(leaf))
+
+    with pc.open_for_write_within(str(root), str(leaf)) as cf:
+        cf.file.write(b"UPDATED")
+
+    assert leaf.read_bytes() == b"UPDATED"
+    assert orig.read_bytes() == b"UPDATED"

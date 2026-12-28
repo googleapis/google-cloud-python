@@ -2381,8 +2381,7 @@ def test_download_many_to_path_skip_if_exists_inside_dir_symlink_precheck_warns(
 
     def plant_inside_symlink_after_resolve(target_dir, blob_path):
         resolved = real_resolve(target_dir, blob_path)
-        if not os.path.lexists(str(sub)):
-            _create_dir_link(other, sub)
+        _create_dir_link(other, sub)
         return resolved
 
     bucket = _StubBucket(lambda name: _PickleableDownloadBlob(b"OVERWRITTEN"))
@@ -2536,8 +2535,7 @@ def test_download_many_to_path_toctou_warns_when_sibling_raises(
     real_download_many = transfer_manager.download_many
 
     def swap_before_workers(blob_file_pairs, *args, **kwargs):
-        if sub.exists():
-            shutil.rmtree(sub)
+        shutil.rmtree(sub)
         _create_dir_link(outside, sub)
         return real_download_many(blob_file_pairs, *args, **kwargs)
 
@@ -2692,3 +2690,46 @@ def test_download_many_to_path_symlinked_destination_directory_and_ancestor(tmp_
     finally:
         _remove_link(link_dest)
         _remove_link(link_parent)
+
+
+def test_download_many_to_path_hard_link_leaf_treated_as_regular_file(tmp_path):
+    """Hard links at the destination leaf are treated as regular files (go/py-sdk-tt-cases)."""
+    dest = tmp_path / "dest"
+    other = tmp_path / "other"
+    dest.mkdir()
+    other.mkdir()
+
+    orig = other / "linked_target.txt"
+    orig.write_bytes(b"OLD-HARDLINK")
+    leaf = dest / "hardlink.txt"
+    os.link(str(orig), str(leaf))
+
+    bucket = _StubBucket(lambda name: _PickleableDownloadBlob(b"NEW-HARDLINK-CONTENT"))
+
+    # 1. Default overwrite downloads normally and updates the hard-linked file.
+    results = transfer_manager.download_many_to_path(
+        bucket,
+        ["hardlink.txt"],
+        destination_directory=str(dest),
+        raise_exception=True,
+        worker_type=transfer_manager.THREAD,
+    )
+    assert results == [None]
+    assert leaf.read_bytes() == b"NEW-HARDLINK-CONTENT"
+    assert orig.read_bytes() == b"NEW-HARDLINK-CONTENT"
+
+    # 2. skip_if_exists=True skips the existing hard link like any regular file.
+    skip_results = transfer_manager.download_many_to_path(
+        bucket,
+        ["hardlink.txt"],
+        destination_directory=str(dest),
+        skip_if_exists=True,
+        raise_exception=True,
+        worker_type=transfer_manager.THREAD,
+    )
+    assert len(skip_results) == 1
+    assert isinstance(skip_results[0], UserWarning)
+    assert (
+        str(skip_results[0])
+        == "The blob hardlink.txt is skipped because destination file already exists"
+    )

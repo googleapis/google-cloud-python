@@ -710,6 +710,17 @@ def download_many_to_path(
         "/tmp/my_fav_blob"  downloads to "destination_directory/tmp/my_fav_blob"
 
 
+    Note3:
+    Symbolic links, Windows NTFS junctions, and non-regular files (such as
+    FIFOs or device nodes) along the destination path beneath
+    `destination_directory` are skipped with a `UserWarning` and will not be
+    downloaded. Hard links at the destination leaf are treated as regular
+    files and downloaded normally. On POSIX platforms without `O_PATH` (such
+    as macOS), traversed directories beneath `destination_directory` require
+    read permission; non-readable search-only directories fail closed with
+    `PermissionError`.
+
+
 
     :type bucket: :class:`google.cloud.storage.bucket.Bucket`
     :param bucket:
