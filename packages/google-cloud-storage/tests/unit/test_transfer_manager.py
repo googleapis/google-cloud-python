@@ -311,7 +311,9 @@ def test_download_many_with_file_objs():
         worker_type=transfer_manager.THREAD,
     )
     for mock_blob, file in BLOB_FILE_PAIRS:
-        mock_blob._prep_and_do_download.assert_any_call(file, **DOWNLOAD_KWARGS)
+        mock_blob._prep_and_do_download.assert_any_call(
+            file, **EXPECTED_DOWNLOAD_KWARGS
+        )
     for result in results:
         assert result == FAKE_RESULT
 
@@ -1487,3 +1489,32 @@ def test__ChecksummingSparseFileWrapper():
         wrapper.write(b"ijklmnop")
         assert wrapper.crc == google_crc32c.value(b"abcdefghijklmnop")
         handle.write.assert_called_with(b"ijklmnop")
+
+
+def test_upload_many_does_not_modify_upload_kwargs():
+    blob_mock = mock.Mock(spec=Blob)
+    blob_mock._handle_filename_and_upload.return_value = FAKE_RESULT
+    upload_kwargs = {"timeout": 60}
+
+    transfer_manager.upload_many(
+        [("file_a.txt", blob_mock)],
+        skip_if_exists=False,
+        upload_kwargs=upload_kwargs,
+        worker_type=transfer_manager.THREAD,
+    )
+
+    assert upload_kwargs == {"timeout": 60}
+
+
+def test_download_many_does_not_modify_download_kwargs():
+    blob_mock = mock.Mock(spec=Blob)
+    blob_mock._handle_filename_and_download.return_value = FAKE_RESULT
+    download_kwargs = {"timeout": 60}
+
+    transfer_manager.download_many(
+        [(blob_mock, "file_a.txt")],
+        download_kwargs=download_kwargs,
+        worker_type=transfer_manager.THREAD,
+    )
+
+    assert download_kwargs == {"timeout": 60}

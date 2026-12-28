@@ -204,9 +204,10 @@ def upload_many(
     """
     if upload_kwargs is None:
         upload_kwargs = {}
+    else:
+        upload_kwargs = upload_kwargs.copy()
 
     if skip_if_exists:
-        upload_kwargs = upload_kwargs.copy()
         upload_kwargs["if_generation_match"] = 0
 
     upload_kwargs["command"] = "tm.upload_many"
@@ -371,6 +372,8 @@ def download_many(
 
     if download_kwargs is None:
         download_kwargs = {}
+    else:
+        download_kwargs = download_kwargs.copy()
 
     download_kwargs["command"] = "tm.download_many"
 
