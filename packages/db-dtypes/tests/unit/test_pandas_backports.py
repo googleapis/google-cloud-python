@@ -12,68 +12,23 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import builtins
-import unittest.mock as mock
+import datetime
 
-import db_dtypes.pandas_backports as pandas_backports
+import numpy
+import pandas.core.arraylike
 
-REAL_IMPORT = builtins.__import__
-
-
-def _import_side_effect(module_name, result_return=None, result_raise=None):
-    """
-    Builds a side-effect for mocking the import function.
-    If the imported package matches `name`, it will return or raise based on
-    arguments. Otherwise, it will default to regular import behaviour
-    """
-
-    def _impl(name, *args, **kwargs):
-        if name == module_name:
-            if result_raise:
-                raise result_raise
-            else:
-                return result_return
-        else:  # pragma: NO COVER
-            return REAL_IMPORT(name, *args, **kwargs)
-
-    return _impl
+import db_dtypes
+from db_dtypes import pandas_backports
 
 
-@mock.patch("builtins.__import__")
-def test_import_default_module_found(mock_import):
-    mock_module = mock.MagicMock()
-    mock_module.OpsMixin = "OpsMixin_from_module"
-
-    mock_import.side_effect = _import_side_effect("module_name", mock_module)
-
-    default_class = type("OpsMixin", (), {})  # Dummy class
-    result = pandas_backports.import_default("module_name", default=default_class)
-    assert result == "OpsMixin_from_module"
-
-
-@mock.patch("builtins.__import__")
-def test_import_default_module_not_found(mock_import):
-    mock_import.side_effect = _import_side_effect(
-        "module_name", result_raise=ModuleNotFoundError
+def test_opsmixin_enables_datetime_array_comparisons():
+    early_dates = db_dtypes.DateArray(
+        [datetime.date(2024, 1, 15), datetime.date(2024, 1, 16)]
     )
+    cutoff_date = datetime.date(2024, 1, 16)
 
-    default_class = type("OpsMixin", (), {})  # Dummy class
-    result = pandas_backports.import_default("module_name", default=default_class)
-    assert result == default_class
+    is_before = early_dates < cutoff_date
 
-
-@mock.patch("builtins.__import__")
-def test_import_default_force_true(mock_import):
-    """
-    Test that when force=True, the default is returned immediately
-    without attempting an import.
-    """
-    default_class = type("ForcedMixin", (), {})  # A dummy class
-
-    result = pandas_backports.import_default(
-        "any_module_name", force=True, default=default_class
-    )
-    assert mock_import.call_count == 0
-
-    # Assert that the returned value is the default class itself
-    assert result is default_class
+    assert issubclass(db_dtypes.DateArray, pandas.core.arraylike.OpsMixin)
+    assert pandas_backports.OpsMixin is pandas.core.arraylike.OpsMixin
+    numpy.testing.assert_array_equal(is_before, numpy.array([True, False]))

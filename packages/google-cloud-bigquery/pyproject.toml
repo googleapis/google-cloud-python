@@ -83,7 +83,7 @@ ipywidgets = ["ipywidgets >= 7.7.1", "ipykernel >= 6.2.0"]
 geopandas = ["geopandas >= 0.9.0, < 2.0.0", "Shapely >= 1.8.5, < 3.0.0"]
 ipython = ["ipython >= 7.23.1", "bigquery-magics >= 0.6.0"]
 matplotlib = [
-  "matplotlib >= 3.10.3",
+  "matplotlib >= 3.10.3",  # version-scanner: ignore-rule=explicit_version_string:3.10
 ]
 tqdm = ["tqdm >= 4.23.4, < 5.0.0"]
 opentelemetry = [

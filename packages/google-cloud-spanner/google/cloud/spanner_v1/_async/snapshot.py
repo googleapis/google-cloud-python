@@ -27,10 +27,8 @@ from google.cloud.spanner_v1._async._helpers import _drain_stream
 from google.cloud.spanner_v1._async._retry import (
     _UNSET,
     StreamingRetryController,
-    execute_unary_with_retry,
+    execute_unary_rpc,
     resolve_streaming_retry_and_timeout,
-    resolve_unary_retry,
-    resolve_unary_timeout,
 )
 from google.cloud.spanner_v1._async.streamed import StreamedResultSet
 from google.cloud.spanner_v1._helpers import (
@@ -952,7 +950,7 @@ class _SnapshotBase(_SessionWrapper):
             ) as span,
             MetricsCapture(self._resource_info),
         ):
-            response = await self._execute_unary_rpc(
+            response = await execute_unary_rpc(
                 database,
                 api,
                 "partition_read",
@@ -1025,7 +1023,7 @@ class _SnapshotBase(_SessionWrapper):
             ) as span,
             MetricsCapture(self._resource_info),
         ):
-            response = await self._execute_unary_rpc(
+            response = await execute_unary_rpc(
                 database,
                 api,
                 "partition_query",
@@ -1091,7 +1089,7 @@ class _SnapshotBase(_SessionWrapper):
             ) as span,
             MetricsCapture(self._resource_info),
         ):
-            transaction_pb: Transaction = await self._execute_unary_rpc(
+            transaction_pb: Transaction = await execute_unary_rpc(
                 database,
                 api,
                 "begin_transaction",
@@ -1102,44 +1100,6 @@ class _SnapshotBase(_SessionWrapper):
 
         self._update_for_transaction_pb(transaction_pb)
         return self._transaction_id
-
-    @CrossSync.convert
-    async def _execute_unary_rpc(
-        self,
-        database: Any,
-        api: Any,
-        method_name: str,
-        request: Any,
-        *,
-        metadata: Optional[List[Tuple[str, str]]],
-        span: Any,
-        retry: Any = gapic_v1.method.DEFAULT,
-        timeout: Any = gapic_v1.method.DEFAULT,
-    ) -> Any:
-        """Execute a unary Spanner RPC with centralized retries and timeouts."""
-        retry_policy = resolve_unary_retry(api, method_name, retry)
-        timeout_policy = resolve_unary_timeout(api, method_name, timeout)
-        rpc_method = getattr(api, method_name)
-
-        async def unary_rpc(
-            call_metadata: Optional[List[Tuple[str, str]]],
-            call_timeout: Optional[float],
-        ) -> Any:
-            return await rpc_method(
-                request=request,
-                metadata=call_metadata,
-                retry=None,
-                timeout=call_timeout,
-            )
-
-        return await execute_unary_with_retry(
-            database,
-            unary_rpc,
-            metadata=metadata,
-            span=span,
-            retry_policy=retry_policy,
-            timeout_policy=timeout_policy,
-        )
 
     def _build_transaction_options_pb(self) -> TransactionOptions:
         """Builds and returns the transaction options for this snapshot."""

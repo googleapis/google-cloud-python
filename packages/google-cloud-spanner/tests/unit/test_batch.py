@@ -19,7 +19,7 @@ from datetime import timezone
 from unittest.mock import MagicMock
 
 import mock
-from google.api_core.exceptions import Aborted, Unknown
+from google.api_core.exceptions import Aborted, InternalServerError, Unknown
 from google.cloud._helpers import UTC, _datetime_to_pb_timestamp
 from google.rpc.status_pb2 import Status
 
@@ -37,7 +37,6 @@ from google.cloud.spanner_v1._helpers import (
     _augment_errors_with_request_id,
     _make_list_value_pb,
     _make_value_pb,
-    _metadata_with_request_id,
     _metadata_with_request_id_and_req_id,
 )
 from google.cloud.spanner_v1.batch import Batch, MutationGroups, _BatchBase
@@ -343,6 +342,8 @@ class TestBatch(_BaseTest, OpenTelemetryBase):
         )
         self.assertEqual(request_options, RequestOptions())
         self.assertEqual(max_commit_delay, None)
+        self.assertIsNone(api._commit_retry)
+        self.assertIsNone(api._commit_timeout)
 
         self.assertSpanAttributes(
             "CloudSpanner.Batch.commit",
@@ -394,6 +395,36 @@ class TestBatch(_BaseTest, OpenTelemetryBase):
         self.assertGreater(
             api.commit.call_count, 1, "commit should be called more than once"
         )
+
+    def test_commit_reuses_request_object_across_aborted_retry(self):
+        now = datetime.datetime.now(timezone.utc).replace(tzinfo=UTC)
+        response = CommitResponse(commit_timestamp=_datetime_to_pb_timestamp(now))
+        database = _Database()
+        api = database.spanner_api = mock.Mock()
+        api.commit.side_effect = [Aborted("aborted"), response]
+        batch = self._make_one(_Session(database))
+        batch.insert(TABLE_NAME, COLUMNS, VALUES)
+
+        with mock.patch(
+            "google.cloud.spanner_v1._helpers._delay_until_retry",
+            return_value=None,
+        ) as delay_mock:
+            committed = batch.commit()
+
+        self.assertEqual(committed, now)
+        self.assertEqual(delay_mock.call_count, 1)
+        self.assertEqual(api.commit.call_count, 2)
+        requests = [call.kwargs["request"] for call in api.commit.call_args_list]
+        self.assertIs(requests[0], requests[1])
+        for call in api.commit.call_args_list:
+            self.assertIsNone(call.kwargs["retry"])
+            self.assertIsNone(call.kwargs["timeout"])
+        request_ids = [
+            dict(call.kwargs["metadata"])["x-goog-spanner-request-id"]
+            for call in api.commit.call_args_list
+        ]
+        prefix = f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.1"
+        self.assertEqual(request_ids, [f"{prefix}.1.1", f"{prefix}.2.1"])
 
     def _test_commit_with_options(
         self,
@@ -762,10 +793,12 @@ class TestMutationGroups(_BaseTest, OpenTelemetryBase):
         group = groups.group()
         group.delete(TABLE_NAME, keyset=keyset)
 
-        with self.assertRaises(Unknown):
+        with self.assertRaises(Unknown) as context:
             groups.batch_write()
 
         req_id = f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1"
+        self.assertEqual(context.exception.request_id, req_id)
+        self.assertFalse(groups.committed)
         self.assertSpanAttributes(
             "CloudSpanner.batch_write",
             status=StatusCode.ERROR,
@@ -841,6 +874,7 @@ class TestMutationGroups(_BaseTest, OpenTelemetryBase):
         self.assertEqual(
             request_exclude_txn_from_change_streams, exclude_txn_from_change_streams
         )
+        self.assertIsNone(api._batch_write_retry)
 
         self.assertSpanAttributes(
             "CloudSpanner.batch_write",
@@ -904,6 +938,26 @@ class TestMutationGroups(_BaseTest, OpenTelemetryBase):
             exclude_txn_from_change_streams=True
         )
 
+    def test_batch_write_does_not_retry_eager_internal_error(self):
+        database = _Database()
+        api = database.spanner_api = mock.Mock()
+        api.batch_write.side_effect = InternalServerError("RST_STREAM")
+        groups = self._make_one(_Session(database))
+        groups.group().insert(TABLE_NAME, COLUMNS, VALUES)
+
+        with self.assertRaisesRegex(
+            InternalServerError, "RST_STREAM"
+        ) as raised_context:
+            groups.batch_write()
+
+        self.assertEqual(api.batch_write.call_count, 1)
+        self.assertIsNone(api.batch_write.call_args.kwargs["retry"])
+        self.assertFalse(groups.committed)
+        self.assertEqual(
+            raised_context.exception.request_id,
+            f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.1.1.1",
+        )
+
 
 class _Session(object):
     def __init__(self, database=None, name=TestBatch.SESSION_NAME):
@@ -940,18 +994,6 @@ class _Database(object):
         self._nth_request += 1
         return self._nth_request
 
-    def metadata_with_request_id(
-        self, nth_request, nth_attempt, prior_metadata=[], span=None
-    ):
-        return _metadata_with_request_id(
-            self._nth_client_id,
-            self._channel_id,
-            nth_request,
-            nth_attempt,
-            prior_metadata,
-            span,
-        )
-
     def with_error_augmentation(
         self, nth_request, nth_attempt, prior_metadata=[], span=None
     ):
@@ -970,11 +1012,17 @@ class _Database(object):
         return 1
 
 
+_UNSET = object()
+
+
 class _FauxSpannerAPI:
     _create_instance_conflict = False
     _instance_not_found = False
     _committed = None
+    _commit_retry = _UNSET
+    _commit_timeout = _UNSET
     _batch_request = None
+    _batch_write_retry = _UNSET
     _rpc_error = False
     _aborted_error = False
 
@@ -985,6 +1033,8 @@ class _FauxSpannerAPI:
         self,
         request=None,
         metadata=None,
+        retry=_UNSET,
+        timeout=_UNSET,
     ):
         max_commit_delay = None
         if type(request).pb(request).HasField("max_commit_delay"):
@@ -999,6 +1049,8 @@ class _FauxSpannerAPI:
             max_commit_delay,
             metadata,
         )
+        self._commit_retry = retry
+        self._commit_timeout = timeout
         if self._rpc_error:
             raise Unknown("error")
         if self._aborted_error:
@@ -1009,6 +1061,7 @@ class _FauxSpannerAPI:
         self,
         request=None,
         metadata=None,
+        retry=_UNSET,
     ):
         self._batch_request = (
             request.session,
@@ -1017,6 +1070,7 @@ class _FauxSpannerAPI:
             metadata,
             request.exclude_txn_from_change_streams,
         )
+        self._batch_write_retry = retry
         if self._rpc_error:
             raise Unknown("error")
         return self._batch_write_response

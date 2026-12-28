@@ -33,6 +33,7 @@ from google.cloud.spanner_v1._helpers import (
     _metadata_with_prefix,
 )
 from google.cloud.spanner_v1._opentelemetry_tracing import add_span_event, trace_call
+from google.cloud.spanner_v1._retry import execute_unary_rpc
 from google.cloud.spanner_v1.batch import _BatchBase
 from google.cloud.spanner_v1.metrics.metrics_capture import MetricsCapture
 from google.cloud.spanner_v1.snapshot import _SnapshotBase
@@ -166,7 +167,7 @@ class Transaction(_SnapshotBase, _BatchBase):
             ) as span,
             MetricsCapture(self._resource_info),
         ):
-            return self._execute_unary_rpc(
+            return execute_unary_rpc(
                 database,
                 api,
                 method_name,
@@ -209,7 +210,7 @@ class Transaction(_SnapshotBase, _BatchBase):
                 ) as span,
                 MetricsCapture(self._resource_info),
             ):
-                self._execute_unary_rpc(
+                execute_unary_rpc(
                     database,
                     api,
                     "rollback",
@@ -303,7 +304,7 @@ class Transaction(_SnapshotBase, _BatchBase):
                 commit_request_args["precommit_token"] = self._precommit_token
             commit_request = CommitRequest(**commit_request_args)
             add_span_event(span, "Starting Commit")
-            commit_response_pb: CommitResponse = self._execute_unary_rpc(
+            commit_response_pb: CommitResponse = execute_unary_rpc(
                 database, api, "commit", commit_request, metadata=metadata, span=span
             )
             if commit_response_pb._pb.HasField("precommit_token"):
@@ -312,7 +313,7 @@ class Transaction(_SnapshotBase, _BatchBase):
                     precommit_token=commit_response_pb.precommit_token,
                     **common_commit_request_args,
                 )
-                commit_response_pb = self._execute_unary_rpc(
+                commit_response_pb = execute_unary_rpc(
                     database,
                     api,
                     "commit",

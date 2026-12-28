@@ -131,7 +131,7 @@ def test_client_ctor_w_project_no_environ():
 @pytest.mark.parametrize("database_id", [None, "somedb"])
 @mock.patch.dict(os.environ, clear=True)
 def test_client_ctor_w_implicit_inputs(database_id):
-    from google.cloud.datastore.client import _CLIENT_INFO, _DATASTORE_BASE_URL, Client
+    from google.cloud.datastore.client import _CLIENT_INFO, Client
 
     other = "other"
     patch1 = mock.patch(
@@ -153,7 +153,7 @@ def test_client_ctor_w_implicit_inputs(database_id):
     assert client._client_info is _CLIENT_INFO
     assert client._http_internal is None
     assert client._client_options is None
-    assert client.base_url == _DATASTORE_BASE_URL
+    assert client.base_url == "https://datastore.googleapis.com"
 
     assert client.current_batch is None
     assert client.current_transaction is None
@@ -268,14 +268,12 @@ def test_client_ctor_w_emulator_wo_creds():
 def test_client_base_url_property():
     from google.api_core.client_options import ClientOptions
 
-    from google.cloud.datastore.client import _DATASTORE_BASE_URL
-
     alternate_url = "https://alias.example.com/"
     creds = _make_credentials()
     client_options = ClientOptions()
 
     client = _make_client(credentials=creds, client_options=client_options)
-    assert client.base_url == _DATASTORE_BASE_URL
+    assert client.base_url == "https://datastore.googleapis.com"
 
     client.base_url = alternate_url
     assert client.base_url == alternate_url
@@ -1923,7 +1921,9 @@ def _make_datastore_api(*keys, **kwargs):
 def _make_credentials():
     import google.auth.credentials
 
-    return mock.Mock(spec=google.auth.credentials.Credentials)
+    credentials = mock.Mock(spec=google.auth.credentials.Credentials)
+    credentials.universe_domain = "googleapis.com"
+    return credentials
 
 
 def _make_entity_pb(project, kind, integer_id, name=None, str_val=None, database=None):

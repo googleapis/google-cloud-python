@@ -94,6 +94,114 @@ class TestMIMEApplicationHTTP(unittest.TestCase):
         mah = self._make_one(METHOD, PATH, HEADERS, BODY)
         self.assertEqual(mah.get_payload().splitlines(), LINES)
 
+    def test_ctor_body_multiline_str(self):
+        METHOD = "POST"
+        PATH = "/path/to/api"
+        BODY = "line1\r\nline2"
+        mah = self._make_one(METHOD, PATH, {}, BODY)
+        self.assertEqual(
+            mah.get_payload(),
+            "POST /path/to/api HTTP/1.1\r\n\r\nline1\r\nline2",
+        )
+
+    def test_ctor_validates_request_fields(self):
+        cases = []
+        for char in ("\r", "\n", "\x00"):
+            cases.extend(
+                [
+                    (f"GET{char}", "/example", {}, "HTTP method"),
+                    ("GET", f"/example{char}", {}, "HTTP URI"),
+                    (
+                        "GET",
+                        "/example",
+                        {f"X-Example{char}": "value"},
+                        "HTTP header name",
+                    ),
+                    (
+                        "GET",
+                        "/example",
+                        {"X-Example": f"value{char}"},
+                        "HTTP header value",
+                    ),
+                ]
+            )
+        cases.extend(
+            [
+                ("", "/example", {}, "HTTP method"),
+                ("GET /other", "/example", {}, "HTTP method"),
+                ("GET", "", {}, "HTTP URI"),
+                ("GET", "/example extra", {}, "HTTP URI"),
+                ("GET", "/example", {"": "value"}, "HTTP header name"),
+                ("GET", "/example", {"X-Example ": "value"}, "HTTP header name"),
+                ("GET", "/example", {"X-Example: extra": "value"}, "HTTP header name"),
+                (None, "/example", {}, "HTTP method"),
+                ("GET", None, {}, "HTTP URI"),
+                ("GET", "/example", {None: "value"}, "HTTP header name"),
+                ("GET", "/example", {"X-Example": None}, "HTTP header value"),
+                ("GET", "/example", {"X-Example": "a\x01b"}, "HTTP header value"),
+                ("GET", "/example", {"X-Example": "a\x08b"}, "HTTP header value"),
+                ("GET", "/example", {"X-Example": "a\x1fb"}, "HTTP header value"),
+                ("GET", "/example", {"X-Example": "a\x7fb"}, "HTTP header value"),
+            ]
+        )
+        for method, uri, headers, field in cases:
+            with self.subTest(method=method, uri=uri, headers=headers):
+                with self.assertRaisesRegex(ValueError, field):
+                    self._make_one(method, uri, headers, None)
+
+    def test_ctor_validates_bytes_fields(self):
+        cases = []
+        for char in (b"\r", b"\n", b"\x00"):
+            cases.extend(
+                [
+                    (b"GET" + char, "/example", {}, "HTTP method"),
+                    ("GET", b"/example" + char, {}, "HTTP URI"),
+                    (
+                        "GET",
+                        "/example",
+                        {b"X-Example" + char: "value"},
+                        "HTTP header name",
+                    ),
+                    (
+                        "GET",
+                        "/example",
+                        {"X-Example": b"value" + char},
+                        "HTTP header value",
+                    ),
+                ]
+            )
+        cases.append((b"GET\xff", "/example", {}, "HTTP method"))
+        for method, uri, headers, field in cases:
+            with self.subTest(method=method, uri=uri, headers=headers):
+                with self.assertRaisesRegex(ValueError, field):
+                    self._make_one(method, uri, headers, None)
+
+    def test_ctor_header_value_allows_tab(self):
+        mah = self._make_one("GET", "/example", {"X-Example": "a\tb"}, None)
+        self.assertEqual(
+            mah.get_payload(), "GET /example HTTP/1.1\r\nX-Example: a\tb\r\n\r\n"
+        )
+
+    def test_ctor_serializes_bytes_fields_as_text(self):
+        mah = self._make_one(
+            b"GET", bytearray(b"/example"), {b"X-Example": b"value\xe9"}, None
+        )
+        self.assertEqual(
+            mah.get_payload(),
+            "GET /example HTTP/1.1\r\nX-Example: value\xe9\r\n\r\n",
+        )
+
+    def test_ctor_body_dict_copies_headers(self):
+        headers = {"X-Example": "value"}
+        mah = self._make_one("GET", "/example", headers, {"foo": "bar"})
+        self.assertEqual(headers, {"X-Example": "value"})
+        self.assertIn("Content-Type: application/json", mah.get_payload())
+
+    def test_ctor_body_dict_validates_headers(self):
+        headers = {"Content-Type": "text/plain\r\nX-Example: value"}
+        with self.assertRaisesRegex(ValueError, "HTTP header value"):
+            self._make_one("GET", "/example", headers, {"foo": "bar"})
+
 
 class TestBatch(unittest.TestCase):
     @staticmethod
@@ -261,6 +369,36 @@ class TestBatch(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             batch._make_request("POST", url, data={"foo": 1})
+
+    def test__do_request_validates_request_fields(self):
+        url = "http://example.com/api"
+        cases = [
+            ("GET\r\n", url, {}, "HTTP method"),
+            ("GET", url + " extra", {}, "HTTP URI"),
+            ("GET", url, {"X-Example:": "value"}, "HTTP header name"),
+            ("GET", url, {"X-Example": "value\r\n"}, "HTTP header value"),
+        ]
+        http = _make_requests_session([])
+        batch = self._make_one(_Client(_Connection(http=http)))
+        for method, uri, headers, field in cases:
+            with self.subTest(method=method, uri=uri, headers=headers):
+                with self.assertRaisesRegex(ValueError, field):
+                    batch._do_request(method, uri, headers, None, None)
+        self.assertEqual(batch._requests, [])
+        self.assertEqual(batch._target_objects, [])
+
+    def test__do_request_queues_validated_fields(self):
+        headers = {b"X-Example": b"value"}
+        http = _make_requests_session([])
+        batch = self._make_one(_Client(_Connection(http=http)))
+
+        batch._do_request(b"GET", b"http://example.com/api", headers, None, None)
+        headers[b"X-Example"] = b"updated"
+
+        method, url, queued_headers, _, _ = batch._requests[0]
+        self.assertEqual(method, "GET")
+        self.assertEqual(url, "http://example.com/api")
+        self.assertEqual(queued_headers, {"X-Example": "value"})
 
     def test_finish_empty(self):
         http = _make_requests_session([])

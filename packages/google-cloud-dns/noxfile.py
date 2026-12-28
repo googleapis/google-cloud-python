@@ -81,10 +81,7 @@ MYPY_CONFIG_FILE = next(
 
 
 nox.options.sessions = [
-    "unit-3.11",
-    "unit-3.12",
-    "unit-3.13",
-    "unit-3.14",
+    "unit",
     "system",
     "cover",
     "lint",
@@ -516,6 +513,7 @@ def core_deps_from_source(session):
         f"{CURRENT_DIRECTORY}/../googleapis-common-protos",
         f"{CURRENT_DIRECTORY}/../google-api-core",
         f"{CURRENT_DIRECTORY}/../google-auth",
+        f"{CURRENT_DIRECTORY}/../google-cloud-core",
         f"{CURRENT_DIRECTORY}/../grpc-google-iam-v1",
         f"{CURRENT_DIRECTORY}/../proto-plus",
     ]
