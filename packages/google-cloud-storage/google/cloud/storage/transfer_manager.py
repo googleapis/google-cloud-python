@@ -711,14 +711,19 @@ def download_many_to_path(
 
 
     Note3:
-    Symbolic links, Windows NTFS junctions, and non-regular files (such as
-    FIFOs or device nodes) along the destination path beneath
-    `destination_directory` are skipped with a `UserWarning` and will not be
-    downloaded. Hard links at the destination leaf are treated as regular
-    files and downloaded normally. On POSIX platforms without `O_PATH` (such
-    as macOS), traversed directories beneath `destination_directory` require
-    read permission; non-readable search-only directories fail closed with
-    `PermissionError`.
+    Symbolic links that already exist and resolve inside `destination_directory`
+    are followed as before. Any symbolic link, Windows NTFS junction, or
+    non-regular file (such as a FIFO or device node) encountered on the
+    resolved path afterwards is skipped with a `UserWarning` and will not be
+    downloaded. Hard links at the destination leaf are treated as regular files
+    and downloaded normally. On POSIX platforms without `O_PATH` (such as
+    macOS), traversed directories beneath `destination_directory` require read
+    permission; non-readable search-only directories fail closed with
+    `PermissionError`. On Windows, newly created destination names ending in a
+    dot or space are skipped with a `UserWarning`, concurrent readers without
+    `FILE_SHARE_DELETE` cannot open a destination file while its download is in
+    flight, and the call fails with `PermissionError` if another handle holds
+    `DELETE` access on `destination_directory`.
 
 
 
@@ -834,7 +839,9 @@ def download_many_to_path(
     :type skip_if_exists: bool
     :param skip_if_exists:
         Before downloading each blob, check if the file for the filename exists;
-        if it does, skip that blob. This only works for filenames.
+        if it does, skip that blob. This only works for filenames. If multiple
+        entries in `blob_names` resolve to the same destination path, only one
+        downloads and the remaining entries are skipped with a `UserWarning`.
 
     :raises: :exc:`concurrent.futures.TimeoutError` if deadline is exceeded.
 
@@ -1458,6 +1465,8 @@ def _download_to_contained_path(maybe_pickled_blob, target, *args, **kwargs):
             contained_file.remove()
             raise
 
+        # Matches Blob.download_to_filename(): blob.updated is None for
+        # unpopulated bucket.blob() instances unless set by a subclass or hook.
         updated = getattr(blob, "updated", None)
         if updated is not None:
             mtime = updated.timestamp()

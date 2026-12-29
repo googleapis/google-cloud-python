@@ -1189,7 +1189,8 @@ def test_download_many_to_path_toctou_post_open_mtime(
         assert results == [None, None]
         # Outside file's mtime must remain completely untouched.
         assert os.stat(victim).st_mtime == pytest.approx(old_mtime, abs=2.0)
-        # Normal downloaded file must preserve the real GCS updated timestamp.
+        # When blob.updated is populated, the downloaded file preserves that
+        # GCS updated timestamp on the opened descriptor/handle.
         good_path = os.path.join(dest, "good.txt")
         assert os.stat(good_path).st_mtime == pytest.approx(
             expected_good_mtime, abs=2.0

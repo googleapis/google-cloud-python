@@ -12,7 +12,6 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import ctypes
 import errno
 import os
 import pickle
@@ -1510,6 +1509,7 @@ class _FakeWin32Env:
     """In-process Win32 kernel32 + msvcrt simulator backed by real temp files/fds."""
 
     def __init__(self):
+        self._ctypes = pytest.importorskip("ctypes")
         self.last_error = 0
         self.next_handle = 0x1000
         self.handles = {}
@@ -1709,8 +1709,10 @@ class _FakeWin32Env:
             self.last_error = pc._ERROR_ACCESS_DENIED
             return 0
         raw = self.reparse_buffer_bytes
-        ctypes.memmove(out_buf, raw, len(raw))
-        out_len = ctypes.cast(bytes_returned_ptr, ctypes.POINTER(ctypes.c_uint32))
+        self._ctypes.memmove(out_buf, raw, len(raw))
+        out_len = self._ctypes.cast(
+            bytes_returned_ptr, self._ctypes.POINTER(self._ctypes.c_uint32)
+        )
         out_len.contents.value = len(raw)
         return 1
 
@@ -1725,8 +1727,8 @@ class _FakeWin32Env:
             self.last_error = pc._ERROR_ACCESS_DENIED
             return 0
         win_types = pc._get_win32_types()
-        by_handle = ctypes.cast(
-            buf_ptr, ctypes.POINTER(win_types.BY_HANDLE_FILE_INFORMATION)
+        by_handle = self._ctypes.cast(
+            buf_ptr, self._ctypes.POINTER(win_types.BY_HANDLE_FILE_INFORMATION)
         ).contents
         by_handle.dwFileAttributes = info["file_attrs"]
         by_handle.dwVolumeSerialNumber = info["st_dev"] & 0xFFFFFFFF
@@ -1749,8 +1751,8 @@ class _FakeWin32Env:
             if self.fail_file_id_info_err is not None:
                 self.last_error = self.fail_file_id_info_err
                 return 0
-            id_info = ctypes.cast(
-                buf_ptr, ctypes.POINTER(win_types.FILE_ID_INFO)
+            id_info = self._ctypes.cast(
+                buf_ptr, self._ctypes.POINTER(win_types.FILE_ID_INFO)
             ).contents
             id_info.VolumeSerialNumber = info["st_dev"] & 0xFFFFFFFFFFFFFFFF
             file_id = (
@@ -1765,8 +1767,8 @@ class _FakeWin32Env:
             if not info["is_dir"] and self.fail_tag_info_err is not None:
                 self.last_error = self.fail_tag_info_err
                 return 0
-            tag_info = ctypes.cast(
-                buf_ptr, ctypes.POINTER(win_types.FILE_ATTRIBUTE_TAG_INFO)
+            tag_info = self._ctypes.cast(
+                buf_ptr, self._ctypes.POINTER(win_types.FILE_ATTRIBUTE_TAG_INFO)
             ).contents
             if info["is_dir"] and self.override_dir_tag_info is not None:
                 attrs, tag = self.override_dir_tag_info
@@ -1784,8 +1786,8 @@ class _FakeWin32Env:
             if not info["is_dir"] and self.fail_basic_info:
                 self.last_error = pc._ERROR_ACCESS_DENIED
                 return 0
-            basic_info = ctypes.cast(
-                buf_ptr, ctypes.POINTER(win_types.FILE_BASIC_INFO)
+            basic_info = self._ctypes.cast(
+                buf_ptr, self._ctypes.POINTER(win_types.FILE_BASIC_INFO)
             ).contents
             basic_info.FileAttributes = (
                 self.override_basic_info_attrs
@@ -1855,8 +1857,8 @@ class _FakeWin32Env:
             self.last_error = pc._ERROR_ACCESS_DENIED
             return 0
         win_types = pc._get_win32_types()
-        disp = ctypes.cast(
-            buf_ptr, ctypes.POINTER(win_types.FILE_DISPOSITION_INFO)
+        disp = self._ctypes.cast(
+            buf_ptr, self._ctypes.POINTER(win_types.FILE_DISPOSITION_INFO)
         ).contents
         self.disposition_values.append(disp.DeleteFile)
         info["delete_on_close"] = bool(disp.DeleteFile)
@@ -1871,7 +1873,9 @@ class _FakeWin32Env:
             self.last_error = pc._ERROR_ACCESS_DENIED
             return 0
         win_types = pc._get_win32_types()
-        ft = ctypes.cast(written_ptr, ctypes.POINTER(win_types.FILETIME)).contents
+        ft = self._ctypes.cast(
+            written_ptr, self._ctypes.POINTER(win_types.FILETIME)
+        ).contents
         ticks = (ft.dwHighDateTime << 32) | ft.dwLowDateTime
         mtime = (ticks / 10_000_000.0) - pc._WIN_EPOCH_OFFSET_SECS
         self.mtime_calls.append((handle, ticks, accessed_ptr is not None))
@@ -2854,6 +2858,7 @@ def test_lazy_ctypes_import_succeeds_without_ctypes():
 
 def test_win32_constants_and_kernel32_bindings(monkeypatch):
     """Verify exact Win32 numeric constants, struct sizes, and kernel32 bindings."""
+    ctypes = pytest.importorskip("ctypes")
     assert pc._GENERIC_WRITE == 0x40000000
     assert pc._DELETE == 0x00010000
     assert pc._FILE_TRAVERSE == 0x20
