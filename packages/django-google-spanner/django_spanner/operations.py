@@ -4,32 +4,114 @@
 # license that can be found in the LICENSE file or at
 # https://developers.google.com/open-source/licenses/bsd
 
+import json
 import os
 import re
+import string
 from base64 import b64decode
+from collections.abc import Iterable
 from datetime import datetime, time
+from typing import Any, Optional
 from uuid import UUID
 
 from django.conf import settings
 from django.db.backends.base.operations import BaseDatabaseOperations
-from django.db.utils import DatabaseError
+from django.db.models.fields.json import JSONField
+from django.db.utils import DatabaseError, OperationalError
 from django.utils import timezone
 from django.utils.duration import duration_microseconds
 from google.cloud.spanner_dbapi.parse_utils import (
+    SPANNER_RESERVED_KEYWORDS,
+    TYPES_MAP,
     DateStr,
     TimestampStr,
-    escape_name,
+)
+from google.cloud.spanner_v1 import JsonObject, param_types
+
+_QUOTED_IDENTIFIER_RE = re.compile(
+    r"\A`(?:\\\\|\\[abfnrtv]|\\x[0-9a-fA-F]{2}|[^`\\\x00-\x1f\x7f])+`\Z"
+)
+_REGULAR_IDENTIFIER_RE = re.compile(r"\A[A-Za-z_][A-Za-z0-9_]*\Z")
+_IDENTIFIER_ESCAPE_TABLE = str.maketrans(
+    {
+        **{chr(code): f"\\x{code:02x}" for code in (*range(0x20), 0x7F)},
+        "\\": r"\\",
+        # Escape backticks as \x60 rather than \` so both Spanner DDL and
+        # spanner_dbapi's sqlparse comment-stripping treat the identifier as intact.
+        "`": r"\x60",
+        "\a": r"\a",
+        "\b": r"\b",
+        "\f": r"\f",
+        "\n": r"\n",
+        "\r": r"\r",
+        "\t": r"\t",
+        "\v": r"\v",
+    }
 )
 
-from django_spanner import USING_DJANGO_3
+
+class _JsonString(JsonObject):
+    """Wrap a pre-serialized JSON string for spanner_dbapi without re-parsing."""
+
+    def __init__(self, raw_json):
+        self._is_null = False
+        self._is_array = False
+        self._is_scalar_value = False
+        self._raw_json = raw_json
+
+    def serialize(self):
+        return self._raw_json
+
+    def __repr__(self):
+        return f"_JsonString({self._raw_json!r})"
+
+    def __eq__(self, other):
+        if isinstance(other, _JsonString):
+            return self._raw_json == other._raw_json
+        if isinstance(other, JsonObject):
+            return self._raw_json == other.serialize()
+        return False
+
+
+TYPES_MAP[_JsonString] = param_types.JSON
 
 
 class DatabaseOperations(BaseDatabaseOperations):
     """A Spanner-specific version of Django database operations."""
 
+    # EXTRACT and TRUNC date parts cannot be passed as query parameters in SQL.
+    # Validate lookup types using ASCII letters and '_' to prevent SQL injection
+    # while allowing custom user-registered lookups.
+    _ALLOWED_LOOKUP_CHARS = frozenset(string.ascii_letters + "_")
+
+    # Cloud Spanner only supports INT64, so all integer fields can hold
+    # 64-bit values.
+    integer_field_ranges = {
+        "SmallIntegerField": (-9223372036854775808, 9223372036854775807),
+        "IntegerField": (-9223372036854775808, 9223372036854775807),
+        "BigIntegerField": (-9223372036854775808, 9223372036854775807),
+        "PositiveBigIntegerField": (0, 9223372036854775807),
+        "PositiveSmallIntegerField": (0, 9223372036854775807),
+        "PositiveIntegerField": (0, 9223372036854775807),
+        "SmallAutoField": (-9223372036854775808, 9223372036854775807),
+        "AutoField": (-9223372036854775808, 9223372036854775807),
+        "BigAutoField": (-9223372036854775808, 9223372036854775807),
+    }
+
     cast_data_types = {"CharField": "STRING", "TextField": "STRING"}
     cast_char_field_without_max_length = "STRING"
     compiler_module = "django_spanner.compiler"
+
+    def returning_columns(self, fields):
+        if not fields:
+            return "", ()
+        columns = [
+            self.quote_name(getattr(field, "column", str(field))) for field in fields
+        ]
+        return "THEN RETURN %s" % ", ".join(columns), ()
+
+    # In Django <= 5.2, this method was named return_insert_columns
+    return_insert_columns = returning_columns
 
     # Django's lookup names that require a different name in Spanner's
     # EXTRACT() function.
@@ -51,46 +133,69 @@ class DatabaseOperations(BaseDatabaseOperations):
         """
         return 128
 
-    def quote_name(self, name):
+    def quote_name(self, name: str) -> str:
         """
-        Return a quoted version of the given table or column name. Also,
-        applies backticks to the name that either contain '-' or ' ', or is a
-        Cloud Spanner's reserved keyword.
+        Return a quoted version of the given table, index, or column name.
 
-        Spanner says "column name not valid" if spaces or hyphens are present
-        (although according to the documantation, any character should be
-        allowed in quoted identifiers). Replace problematic characters when
-        running the Django tests to prevent crashes. (Don't modify names in
-        normal operation to prevent the possibility of colliding with another
-        column.)
+        Valid unreserved regular ASCII identifiers are returned unquoted, and
+        single identifiers already validly quoted using safe GoogleSQL escapes
+        are returned unchanged. All other identifiers (including reserved
+        keywords and names containing dots, spaces, hyphens, embedded
+        backticks, backslashes, or ASCII control characters) are escaped and
+        wrapped in backticks as a single identifier.
 
-        See: https://github.com/googleapis/python-spanner-django/issues/204
+        Spanner does not allow spaces, hyphens, or '>' in table, index, or
+        constraint names, even when quoted. Only when running Django's own
+        backend test suite (``RUNNING_SPANNER_BACKEND_TESTS=1``) are those
+        characters replaced with underscores so Django test models that use
+        such names can run.
 
         :type name: str
-        :param name: The Quota name.
+        :param name: The table, index, or column name to quote.
 
         :rtype: :class:`str`
-        :returns: Name escaped if it has to be escaped.
+        :returns: Quoted identifier, or the identifier unchanged if it is
+                  already quoted or a valid unreserved regular identifier.
+        :raises TypeError: If ``name`` is not a string.
         """
+        if not isinstance(name, str):
+            raise TypeError(f"Identifier must be a string, got {type(name).__name__}")
+        if not name:
+            return name
         if os.environ.get("RUNNING_SPANNER_BACKEND_TESTS") == "1":
-            name = name.replace(" ", "_").replace("-", "_")
-        return escape_name(name)
+            name = name.replace(" ", "_").replace("-", "_").replace(">", "_")
+        if _QUOTED_IDENTIFIER_RE.match(name):
+            return name
+        # TODO(https://github.com/googleapis/google-cloud-python/issues/19072):
+        # Unconditionally quote all identifiers in a follow-up PR (after fixing
+        # schema.py check-constraint/trace quoting and updating SQL tests) so
+        # reserved keyword tracking is no longer required.
+        if (
+            _REGULAR_IDENTIFIER_RE.match(name)
+            and name.upper() not in SPANNER_RESERVED_KEYWORDS
+        ):
+            return name
+        escaped = name.translate(_IDENTIFIER_ESCAPE_TABLE)
+        return f"`{escaped}`"
 
     def bulk_batch_size(self, fields, objs):
         """
-        Override the base class method. Returns the maximum number of the
-        query parameters.
+        Override the base class method. Returns the maximum number of objects
+        that can be batched in a single query.
 
         :type fields: list
-        :param fields: Currently not used.
+        :param fields: List of fields to be inserted.
 
         :type objs: list
-        :param objs: Currently not used.
+        :param objs: List of objects to be inserted.
 
         :rtype: int
-        :returns: The maximum number of query parameters (constant).
+        :returns: The maximum number of objects (row counts).
         """
-        return self.connection.features.max_query_params
+        max_params = self.connection.features.max_query_params
+        if not fields:
+            return max_params
+        return max_params // len(fields)
 
     def bulk_insert_sql(self, fields, placeholder_rows):
         """
@@ -136,7 +241,7 @@ class DatabaseOperations(BaseDatabaseOperations):
         # Cloud Spanner doesn't support TRUNCATE so DELETE instead.
         # A dummy WHERE clause is required.
         if tables:
-            delete_sql = "%s %s %%s" % (
+            delete_sql = "%s %s %%s WHERE 1=1" % (
                 style.SQL_KEYWORD("DELETE"),
                 style.SQL_KEYWORD("FROM"),
             )
@@ -145,6 +250,66 @@ class DatabaseOperations(BaseDatabaseOperations):
             ]
         else:
             return []
+
+    def execute_sql_flush(self, sql_list):
+        """Execute a list of SQL statements to flush the database.
+
+        Cloud Spanner doesn't support disabling foreign key checks, so we use a
+        retry mechanism to handle deletion order. We try to delete from all tables;
+        if some fail due to foreign key constraints, we retry them in subsequent
+        passes. As long as we make progress (delete at least one table) in each
+        pass, we continue.
+        """
+        if not sql_list:
+            return
+
+        # Ensure we are in autocommit mode or commit explicitly if needed
+        was_autocommit = self.connection.get_autocommit()
+        if not was_autocommit:
+            self.connection.set_autocommit(True)
+
+        try:
+            with self.connection.cursor() as cursor:
+                # We might need several passes if there is a deep dependency chain
+                remaining_sql = list(sql_list)
+
+                # Safety valve: 10 passes should be enough for any reasonable schema depth
+                max_passes = 10
+                pass_count = 0
+
+                while remaining_sql:
+                    pass_count += 1
+                    failed_sql = []
+                    progress = False
+                    last_exception = None
+
+                    if pass_count > max_passes:
+                        # We are stuck in a cycle or too deep
+                        if last_exception:
+                            raise last_exception
+                        raise DatabaseError(
+                            "Max passes reached in execute_sql_flush without clearing all tables."
+                        )
+
+                    for sql in remaining_sql:
+                        try:
+                            cursor.execute(sql)
+                            progress = True
+                        except Exception as e:
+                            # We catch Exception because Spanner might raise various errors
+                            # (Aborted, FailedPrecondition, IntegrityError, etc.)
+                            failed_sql.append(sql)
+                            last_exception = e
+
+                    # If no progress and still have failed SQL, we are stuck
+                    if not progress and failed_sql:
+                        raise last_exception
+
+                    remaining_sql = failed_sql
+
+        finally:
+            if not was_autocommit:
+                self.connection.set_autocommit(False)
 
     def adapt_datefield_value(self, value):
         """Cast date argument into Spanner DB API DateStr format.
@@ -184,27 +349,6 @@ class DatabaseOperations(BaseDatabaseOperations):
                 )
         return TimestampStr(value.isoformat(timespec="microseconds") + "Z")
 
-    def adapt_decimalfield_value(self, value, max_digits=None, decimal_places=None):
-        """
-        Convert value from decimal.Decimal to spanner compatible value.
-        Since spanner supports Numeric storage of decimal and python spanner
-        takes care of the conversion so this is a no-op method call.
-
-        :type value: :class:`decimal.Decimal`
-        :param value: A decimal field value.
-
-        :type max_digits: int
-        :param max_digits: (Optional) A maximum number of digits.
-
-        :type decimal_places: int
-        :param decimal_places: (Optional) The number of decimal places to store
-                               with the number.
-
-        :rtype: decimal.Decimal
-        :returns: decimal value.
-        """
-        return value
-
     def adapt_timefield_value(self, value):
         """
         Transform a time value to an object compatible with what is expected
@@ -226,6 +370,13 @@ class DatabaseOperations(BaseDatabaseOperations):
             "0001-01-01T" + value.isoformat(timespec="microseconds") + "Z"
         )
 
+    def adapt_json_value(self, value, encoder):
+        """Wrap Django's serialized JSON string for Spanner JSON parameter binding."""
+        raw_json = super().adapt_json_value(value, encoder)
+        if raw_json is None:
+            return None
+        return _JsonString(raw_json)
+
     def get_db_converters(self, expression):
         """Get a list of functions needed to convert field data.
 
@@ -245,6 +396,8 @@ class DatabaseOperations(BaseDatabaseOperations):
             converters.append(self.convert_binaryfield_value)
         elif internal_type == "UUIDField":
             converters.append(self.convert_uuidfield_value)
+        elif internal_type == "JSONField":
+            converters.append(self.convert_jsonfield_value)
         return converters
 
     def convert_binaryfield_value(self, value, expression, connection):
@@ -341,6 +494,59 @@ class DatabaseOperations(BaseDatabaseOperations):
             value = UUID(value)
         return value
 
+    def convert_jsonfield_value(self, value, expression, connection):
+        """Convert Spanner JsonObject received from DB to a Python value for Django."""
+        if value is None:
+            return None
+        output_field = getattr(expression, "output_field", None)
+        has_custom_from_db_value = (
+            isinstance(output_field, JSONField)
+            and type(output_field).from_db_value is not JSONField.from_db_value
+        )
+        decoder = getattr(output_field, "decoder", None)
+        if isinstance(value, JsonObject):
+            if value._is_null:
+                return None
+            if has_custom_from_db_value:
+                return value.serialize()
+            if decoder is not None:
+                return json.loads(value.serialize(), cls=decoder)
+            if value._is_array:
+                return value._array_value
+            if value._is_scalar_value:
+                return value._simple_value
+            return dict(value)
+        if isinstance(value, str) and not has_custom_from_db_value:
+            try:
+                return json.loads(value, cls=decoder)
+            except json.JSONDecodeError:
+                return value
+        return value
+
+    def _validate_lookup_type(
+        self, lookup_type: str, error_class: type[Exception] = ValueError
+    ) -> None:
+        """Validate that lookup_type is a safe identifier string.
+
+        Django's test_trunc_lookup_name_sql_injection catches only
+        (DataError, OperationalError), unlike test_extract_lookup_name_sql_injection
+        which also catches ValueError. Callers for trunc operations pass
+        error_class=OperationalError to satisfy Django's contract.
+        """
+        if not isinstance(lookup_type, str):
+            raise TypeError(
+                f"Expected lookup_type to be a str, got {type(lookup_type).__name__}"
+            )
+        if not lookup_type or not self._ALLOWED_LOOKUP_CHARS.issuperset(lookup_type):
+            raise error_class(f"Invalid lookup type: {lookup_type!r}")
+
+    def _append_timezone_param(
+        self, params: Optional[Iterable[Any]], tzname: Optional[str]
+    ) -> tuple[Any, ...]:
+        """Append the resolved timezone name to query parameters."""
+        tzname = tzname if settings.USE_TZ and tzname else "UTC"
+        return (tzname,) if params is None else (*params, tzname)
+
     def date_extract_sql(self, lookup_type, field_name, params=None):
         """Extract date from the lookup.
 
@@ -356,67 +562,36 @@ class DatabaseOperations(BaseDatabaseOperations):
         :rtype: str
         :returns: A SQL statement for extracting.
         """
+        self._validate_lookup_type(lookup_type)
         lookup_type = self.extract_names.get(lookup_type, lookup_type)
-        sql = "EXTRACT(%s FROM %s)" % (lookup_type, field_name)
-        if USING_DJANGO_3:
-            return sql
+        sql = f"EXTRACT({lookup_type} FROM {field_name})"
         return sql, params
 
-    if USING_DJANGO_3:
+    def datetime_extract_sql(self, lookup_type, field_name, params, tzname):
+        """Extract datetime from the lookup.
 
-        def datetime_extract_sql(self, lookup_type, field_name, tzname):
-            """Extract datetime from the lookup.
+        :type lookup_type: str
+        :param lookup_type: A type of the lookup.
 
-            :type lookup_type: str
-            :param lookup_type: A type of the lookup.
+        :type field_name: str
+        :param field_name: The name of the field.
 
-            :type field_name: str
-            :param field_name: The name of the field.
+        :type params: Iterable or None
+        :param params: Existing query parameters, or ``None``.
 
-            :type tzname: str
-            :param tzname: The time zone name. If using of time zone is not
-                           allowed in settings default will be UTC.
+        :type tzname: str
+        :param tzname: The time zone name. If using of time zone is not
+                       allowed in settings default will be UTC.
 
-            :rtype: str
-            :returns: A SQL statement for extracting.
-            """
-            tzname = tzname if settings.USE_TZ and tzname else "UTC"
-            lookup_type = self.extract_names.get(lookup_type, lookup_type)
-            return 'EXTRACT(%s FROM %s AT TIME ZONE "%s")' % (
-                lookup_type,
-                field_name,
-                tzname,
-            )
-
-    else:
-
-        def datetime_extract_sql(self, lookup_type, field_name, params, tzname):
-            """Extract datetime from the lookup.
-
-            :type lookup_type: str
-            :param lookup_type: A type of the lookup.
-
-            :type field_name: str
-            :param field_name: The name of the field.
-
-            :type tzname: str
-            :param tzname: The time zone name. If using of time zone is not
-                           allowed in settings default will be UTC.
-
-            :rtype: str
-            :returns: A SQL statement for extracting.
-            """
-            tzname = tzname if settings.USE_TZ and tzname else "UTC"
-            lookup_type = self.extract_names.get(lookup_type, lookup_type)
-            return (
-                'EXTRACT(%s FROM %s AT TIME ZONE "%s")'
-                % (
-                    lookup_type,
-                    field_name,
-                    tzname,
-                ),
-                params,
-            )
+        :rtype: tuple
+        :returns: A tuple of SQL statement for extracting and query params.
+        """
+        self._validate_lookup_type(lookup_type)
+        lookup_type = self.extract_names.get(lookup_type, lookup_type)
+        return (
+            f"EXTRACT({lookup_type} FROM {field_name} AT TIME ZONE %s)",
+            self._append_timezone_param(params, tzname),
+        )
 
     def time_extract_sql(self, lookup_type, field_name, params=None):
         """Extract time from the lookup.
@@ -433,305 +608,141 @@ class DatabaseOperations(BaseDatabaseOperations):
         :rtype: str
         :returns: A SQL statement for extracting.
         """
+        self._validate_lookup_type(lookup_type)
+        lookup_type = self.extract_names.get(lookup_type, lookup_type)
         # Time is stored as TIMESTAMP with UTC time zone.
-        sql = 'EXTRACT(%s FROM %s AT TIME ZONE "UTC")' % (
-            lookup_type,
-            field_name,
-        )
-        if USING_DJANGO_3:
-            return sql
+        sql = f"EXTRACT({lookup_type} FROM {field_name} AT TIME ZONE 'UTC')"
         return sql, params
 
-    if USING_DJANGO_3:
+    def date_trunc_sql(self, lookup_type, field_name, params, tzname=None):
+        """Truncate date in the lookup.
 
-        def date_trunc_sql(self, lookup_type, field_name, tzname=None):
-            """Truncate date in the lookup.
+        :type lookup_type: str
+        :param lookup_type: A type of the lookup.
 
-            :type lookup_type: str
-            :param lookup_type: A type of the lookup.
+        :type field_name: str
+        :param field_name: The name of the field.
 
-            :type field_name: str
-            :param field_name: The name of the field.
+        :type params: list(str)
+        :param params: list of query params.
 
-            :type tzname: str
-            :param tzname: The name of the timezone. This is ignored because
-            Spanner does not support Timezone conversion in DATE_TRUNC function.
+        :type tzname: str
+        :param tzname: The name of the timezone. This is ignored because
+        Spanner does not support Timezone conversion in DATE_TRUNC function.
 
-            :rtype: str
-            :returns: A SQL statement for truncating.
-            """
-            # https://cloud.google.com/spanner/docs/functions-and-operators#date_trunc
-            if lookup_type == "week":
-                # Spanner truncates to Sunday but Django expects Monday. First,
-                # subtract a day so that a Sunday will be truncated to the previous
-                # week...
-                field_name = (
-                    "DATE_SUB(CAST(" + field_name + " AS DATE), INTERVAL 1 DAY)"
-                )
-            sql = "DATE_TRUNC(CAST(%s AS DATE), %s)" % (
-                field_name,
-                lookup_type,
-            )
-            if lookup_type == "week":
-                # ...then add a day to get from Sunday to Monday.
-                sql = "DATE_ADD(CAST(" + sql + " AS DATE), INTERVAL 1 DAY)"
-            return sql
+        :rtype: str
+        :returns: A SQL statement for truncating.
+        """
+        self._validate_lookup_type(lookup_type, error_class=OperationalError)
+        # https://cloud.google.com/spanner/docs/functions-and-operators#date_trunc
+        if lookup_type == "week":
+            # Spanner truncates to Sunday but Django expects Monday. First,
+            # subtract a day so that a Sunday will be truncated to the previous
+            # week...
+            field_name = f"DATE_SUB(CAST({field_name} AS DATE), INTERVAL 1 DAY)"
+        sql = f"DATE_TRUNC(CAST({field_name} AS DATE), {lookup_type})"
+        if lookup_type == "week":
+            # ...then add a day to get from Sunday to Monday.
+            sql = f"DATE_ADD(CAST({sql} AS DATE), INTERVAL 1 DAY)"
+        return sql, params
 
-    else:
+    def datetime_trunc_sql(self, lookup_type, field_name, params, tzname="UTC"):
+        """Truncate datetime in the lookup.
 
-        def date_trunc_sql(self, lookup_type, field_name, params, tzname=None):
-            """Truncate date in the lookup.
+        :type lookup_type: str
+        :param lookup_type: A type of the lookup.
 
-            :type lookup_type: str
-            :param lookup_type: A type of the lookup.
+        :type field_name: str
+        :param field_name: The name of the field.
 
-            :type field_name: str
-            :param field_name: The name of the field.
+        :type params: list(str)
+        :param params: list of query params.
 
-            :type params: list(str)
-            :param params: list of query params.
+        :type tzname: str
+        :param tzname: The name of the timezone.
 
-            :type tzname: str
-            :param tzname: The name of the timezone. This is ignored because
-            Spanner does not support Timezone conversion in DATE_TRUNC function.
+        :rtype: str
+        :returns: A SQL statement for truncating.
+        """
+        # https://cloud.google.com/spanner/docs/functions-and-operators#timestamp_trunc
+        self._validate_lookup_type(lookup_type, error_class=OperationalError)
+        if lookup_type == "week":
+            # Spanner truncates to Sunday but Django expects Monday. First,
+            # subtract a day so that a Sunday will be truncated to the previous
+            # week...
+            field_name = f"TIMESTAMP_SUB({field_name}, INTERVAL 1 DAY)"
+        sql = f"TIMESTAMP_TRUNC({field_name}, {lookup_type}, %s)"
+        if lookup_type == "week":
+            # ...then add a day to get from Sunday to Monday.
+            sql = f"TIMESTAMP_ADD({sql}, INTERVAL 1 DAY)"
+        return sql, self._append_timezone_param(params, tzname)
 
-            :rtype: str
-            :returns: A SQL statement for truncating.
-            """
-            # https://cloud.google.com/spanner/docs/functions-and-operators#date_trunc
-            if lookup_type == "week":
-                # Spanner truncates to Sunday but Django expects Monday. First,
-                # subtract a day so that a Sunday will be truncated to the previous
-                # week...
-                field_name = (
-                    "DATE_SUB(CAST(" + field_name + " AS DATE), INTERVAL 1 DAY)"
-                )
-            sql = "DATE_TRUNC(CAST(%s AS DATE), %s)" % (
-                field_name,
-                lookup_type,
-            )
-            if lookup_type == "week":
-                # ...then add a day to get from Sunday to Monday.
-                sql = "DATE_ADD(CAST(" + sql + " AS DATE), INTERVAL 1 DAY)"
-            return sql, params
+    def time_trunc_sql(self, lookup_type, field_name, params, tzname="UTC"):
+        """Truncate time in the lookup.
 
-    if USING_DJANGO_3:
+        :type lookup_type: str
+        :param lookup_type: A type of the lookup.
 
-        def datetime_trunc_sql(self, lookup_type, field_name, tzname="UTC"):
-            """Truncate datetime in the lookup.
+        :type field_name: str
+        :param field_name: The name of the field.
 
-            :type lookup_type: str
-            :param lookup_type: A type of the lookup.
+        :type params: list(str)
+        :param params: list of query params.
 
-            :type field_name: str
-            :param field_name: The name of the field.
+        :type tzname: str
+        :param tzname: The name of the timezone. Defaults to 'UTC' For backward compatability.
 
-            :type tzname: str
-            :param tzname: The name of the timezone.
+        :rtype: str
+        :returns: A SQL statement for truncating.
+        """
+        # https://cloud.google.com/spanner/docs/functions-and-operators#timestamp_trunc
+        self._validate_lookup_type(lookup_type, error_class=OperationalError)
+        return (
+            f"TIMESTAMP_TRUNC({field_name}, {lookup_type}, %s)",
+            self._append_timezone_param(params, tzname),
+        )
 
-            :rtype: str
-            :returns: A SQL statement for truncating.
-            """
-            # https://cloud.google.com/spanner/docs/functions-and-operators#timestamp_trunc
-            tzname = tzname if settings.USE_TZ and tzname else "UTC"
-            if lookup_type == "week":
-                # Spanner truncates to Sunday but Django expects Monday. First,
-                # subtract a day so that a Sunday will be truncated to the previous
-                # week...
-                field_name = "TIMESTAMP_SUB(" + field_name + ", INTERVAL 1 DAY)"
-            sql = 'TIMESTAMP_TRUNC(%s, %s, "%s")' % (
-                field_name,
-                lookup_type,
-                tzname,
-            )
-            if lookup_type == "week":
-                # ...then add a day to get from Sunday to Monday.
-                sql = "TIMESTAMP_ADD(" + sql + ", INTERVAL 1 DAY)"
-            return sql
+    def datetime_cast_date_sql(self, field_name, params, tzname):
+        """Cast date in the lookup.
 
-    else:
+        :type field_name: str
+        :param field_name: The name of the field.
 
-        def datetime_trunc_sql(self, lookup_type, field_name, params, tzname="UTC"):
-            """Truncate datetime in the lookup.
+        :type params: list(str)
+        :param params: list of query params.
 
-            :type lookup_type: str
-            :param lookup_type: A type of the lookup.
+        :type tzname: str
+        :param tzname: The time zone name. If using of time zone is not
+                       allowed in settings default will be UTC.
 
-            :type field_name: str
-            :param field_name: The name of the field.
+        :rtype: str
+        :returns: A SQL statement for casting.
+        """
+        # https://cloud.google.com/spanner/docs/functions-and-operators#date
+        return f"DATE({field_name}, %s)", self._append_timezone_param(params, tzname)
 
-            :type params: list(str)
-            :param params: list of query params.
+    def datetime_cast_time_sql(self, field_name, params, tzname):
+        """Cast time in the lookup.
 
-            :type tzname: str
-            :param tzname: The name of the timezone.
+        :type field_name: str
+        :param field_name: The name of the field.
 
-            :rtype: str
-            :returns: A SQL statement for truncating.
-            """
-            # https://cloud.google.com/spanner/docs/functions-and-operators#timestamp_trunc
-            tzname = tzname if settings.USE_TZ and tzname else "UTC"
-            if lookup_type == "week":
-                # Spanner truncates to Sunday but Django expects Monday. First,
-                # subtract a day so that a Sunday will be truncated to the previous
-                # week...
-                field_name = "TIMESTAMP_SUB(" + field_name + ", INTERVAL 1 DAY)"
-            sql = 'TIMESTAMP_TRUNC(%s, %s, "%s")' % (
-                field_name,
-                lookup_type,
-                tzname,
-            )
-            if lookup_type == "week":
-                # ...then add a day to get from Sunday to Monday.
-                sql = "TIMESTAMP_ADD(" + sql + ", INTERVAL 1 DAY)"
-            return sql, params
+        :type params: list(str)
+        :param params: list of query params.
 
-    if USING_DJANGO_3:
+        :type tzname: str
+        :param tzname: The time zone name. If using of time zone is not
+                       allowed in settings default will be UTC.
 
-        def time_trunc_sql(self, lookup_type, field_name, tzname="UTC"):
-            """Truncate time in the lookup.
-
-            :type lookup_type: str
-            :param lookup_type: A type of the lookup.
-
-            :type field_name: str
-            :param field_name: The name of the field.
-
-            :type tzname: str
-            :param tzname: The name of the timezone. Defaults to 'UTC' For backward compatability.
-
-            :rtype: str
-            :returns: A SQL statement for truncating.
-            """
-            # https://cloud.google.com/spanner/docs/functions-and-operators#timestamp_trunc
-            tzname = tzname if settings.USE_TZ and tzname else "UTC"
-            return 'TIMESTAMP_TRUNC(%s, %s, "%s")' % (
-                field_name,
-                lookup_type,
-                tzname,
-            )
-
-    else:
-
-        def time_trunc_sql(self, lookup_type, field_name, params, tzname="UTC"):
-            """Truncate time in the lookup.
-
-            :type lookup_type: str
-            :param lookup_type: A type of the lookup.
-
-            :type field_name: str
-            :param field_name: The name of the field.
-
-            :type params: list(str)
-            :param params: list of query params.
-
-            :type tzname: str
-            :param tzname: The name of the timezone. Defaults to 'UTC' For backward compatability.
-
-            :rtype: str
-            :returns: A SQL statement for truncating.
-            """
-            # https://cloud.google.com/spanner/docs/functions-and-operators#timestamp_trunc
-            tzname = tzname if settings.USE_TZ and tzname else "UTC"
-            return (
-                'TIMESTAMP_TRUNC(%s, %s, "%s")'
-                % (
-                    field_name,
-                    lookup_type,
-                    tzname,
-                ),
-                params,
-            )
-
-    if USING_DJANGO_3:
-
-        def datetime_cast_date_sql(self, field_name, tzname):
-            """Cast date in the lookup.
-
-            :type field_name: str
-            :param field_name: The name of the field.
-
-            :type tzname: str
-            :param tzname: The time zone name. If using of time zone is not
-                           allowed in settings default will be UTC.
-
-            :rtype: str
-            :returns: A SQL statement for casting.
-            """
-            # https://cloud.google.com/spanner/docs/functions-and-operators#date
-            tzname = tzname if settings.USE_TZ and tzname else "UTC"
-            return 'DATE(%s, "%s")' % (field_name, tzname)
-
-    else:
-
-        def datetime_cast_date_sql(self, field_name, params, tzname):
-            """Cast date in the lookup.
-
-            :type field_name: str
-            :param field_name: The name of the field.
-
-            :type params: list(str)
-            :param params: list of query params.
-
-            :type tzname: str
-            :param tzname: The time zone name. If using of time zone is not
-                           allowed in settings default will be UTC.
-
-            :rtype: str
-            :returns: A SQL statement for casting.
-            """
-            # https://cloud.google.com/spanner/docs/functions-and-operators#date
-            tzname = tzname if settings.USE_TZ and tzname else "UTC"
-            return 'DATE(%s, "%s")' % (field_name, tzname), params
-
-    if USING_DJANGO_3:
-
-        def datetime_cast_time_sql(self, field_name, tzname):
-            """Cast time in the lookup.
-
-            :type field_name: str
-            :param field_name: The name of the field.
-
-            :type tzname: str
-            :param tzname: The time zone name. If using of time zone is not
-                           allowed in settings default will be UTC.
-
-            :rtype: str
-            :returns: A SQL statement for casting.
-            """
-            tzname = tzname if settings.USE_TZ and tzname else "UTC"
-            # Cloud Spanner doesn't have a function for converting
-            # TIMESTAMP to another time zone.
-            return (
-                "TIMESTAMP(FORMAT_TIMESTAMP("
-                "'%%Y-%%m-%%d %%R:%%E9S %%Z', %s, '%s'))" % (field_name, tzname)
-            )
-
-    else:
-
-        def datetime_cast_time_sql(self, field_name, params, tzname):
-            """Cast time in the lookup.
-
-            :type field_name: str
-            :param field_name: The name of the field.
-
-            :type params: list(str)
-            :param params: list of query params.
-
-            :type tzname: str
-            :param tzname: The time zone name. If using of time zone is not
-                           allowed in settings default will be UTC.
-
-            :rtype: str
-            :returns: A SQL statement for casting.
-            """
-            tzname = tzname if settings.USE_TZ and tzname else "UTC"
-            # Cloud Spanner doesn't have a function for converting
-            # TIMESTAMP to another time zone.
-            return (
-                "TIMESTAMP(FORMAT_TIMESTAMP("
-                "'%%Y-%%m-%%d %%R:%%E9S %%Z', %s, '%s'))" % (field_name, tzname)
-            ), params
+        :rtype: str
+        :returns: A SQL statement for casting.
+        """
+        # Cloud Spanner doesn't have a function for converting
+        # TIMESTAMP to another time zone.
+        return (
+            f"TIMESTAMP(FORMAT_TIMESTAMP('%%Y-%%m-%%d %%R:%%E9S %%Z', {field_name}, %s))",
+            self._append_timezone_param(params, tzname),
+        )
 
     def date_interval_sql(self, timedelta):
         """Get a date interval in microseconds.
@@ -812,7 +823,8 @@ class DatabaseOperations(BaseDatabaseOperations):
 
     def lookup_cast(self, lookup_type, internal_type=None):
         """
-        Cast text lookups to string to allow things like  filter(x__contains=4).
+        Cast text lookups to string (and wrap case-insensitive non-regex
+        lookups in UPPER) to allow things like filter(x__contains=4).
 
         :type lookup_type: str
         :param lookup_type: A type of the lookup.
@@ -827,28 +839,42 @@ class DatabaseOperations(BaseDatabaseOperations):
         # filter(x__contains=4)
         if lookup_type in (
             "contains",
-            "icontains",
             "startswith",
-            "istartswith",
             "endswith",
-            "iendswith",
             "regex",
             "iregex",
-            "iexact",
         ):
             return "CAST(%s AS STRING)"
+        # Wrap case-insensitive non-regex lookups in UPPER() here so BuiltinLookup
+        # and django_spanner.lookups emit:
+        #   - iexact:      UPPER(CAST(lhs AS STRING)) = UPPER(CAST(rhs AS STRING))
+        #   - icontains:   STRPOS(UPPER(CAST(lhs AS STRING)), UPPER(CAST(rhs AS STRING))) > 0
+        #   - istartswith: STARTS_WITH(UPPER(CAST(lhs AS STRING)), UPPER(CAST(rhs AS STRING)))
+        #   - iendswith:   ENDS_WITH(UPPER(CAST(lhs AS STRING)), UPPER(CAST(rhs AS STRING)))
+        if lookup_type in (
+            "iexact",
+            "icontains",
+            "istartswith",
+            "iendswith",
+        ):
+            return "UPPER(CAST(%s AS STRING))"
         return "%s"
 
     def prep_for_like_query(self, x):
-        """Lookups that use this method use REGEXP_CONTAINS instead of LIKE.
+        """Return the lookup value unchanged.
 
-        :type x: str
-        :param x: A query to prepare.
+        Django's PatternLookup and IExact pass direct parameter values through
+        this hook to escape LIKE wildcards. Because Spanner implements these
+        lookups using equality, STRPOS, STARTS_WITH, and ENDS_WITH (all of
+        which match strings literally), the value must be returned unmodified.
 
-        :rtype: str
-        :returns: A prepared query.
+        :type x: Any
+        :param x: A lookup value to prepare.
+
+        :rtype: Any
+        :returns: The unmodified lookup value.
         """
-        return re.escape(str(x))
+        return x
 
     prep_for_iexact_query = prep_for_like_query
 
@@ -867,3 +893,21 @@ class DatabaseOperations(BaseDatabaseOperations):
             # from Cloud Spanner.
             limit -= offset
         return limit, offset
+
+    def savepoint_create_sql(self, sid):
+        """
+        Return the SQL for creating a savepoint.
+        """
+        return "SELECT 1"
+
+    def savepoint_commit_sql(self, sid):
+        """
+        Return the SQL for committing a savepoint.
+        """
+        return "SELECT 1"
+
+    def savepoint_rollback_sql(self, sid):
+        """
+        Return the SQL for rolling back to a savepoint.
+        """
+        return "SELECT 1"

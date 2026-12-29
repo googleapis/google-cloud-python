@@ -14,15 +14,27 @@
 
 import os
 import pathlib
+import re
 import shutil
 
 import nox
 
 CURRENT_DIRECTORY = pathlib.Path(__file__).parent.absolute()
+# Path to the centralized mypy configuration file at the repository root.
+# Search upwards to support running nox from both monorepo packages and integration test goldens.
+MYPY_CONFIG_FILE = next(
+    (
+        str(p / "mypy.ini")
+        for p in CURRENT_DIRECTORY.parents
+        if (p / "mypy.ini").exists()
+    ),
+    str(CURRENT_DIRECTORY.parent.parent / "mypy.ini"),
+)
+
 
 CLICK_VERSION = "click"
-BLACK_VERSION = "black==23.7.0"
-BLACK_PATHS = [
+RUFF_VERSION = "ruff==0.14.14"
+LINT_PATHS = [
     "google",
     "tests",
     "tests_async",
@@ -31,18 +43,27 @@ BLACK_PATHS = [
     "docs/conf.py",
 ]
 
-DEFAULT_PYTHON_VERSION = "3.14"
+DEFAULT_PYTHON_VERSION = "3.15"
+
+PREVIEW_PYTHON_VERSION = "3.15"
+
 UNIT_TEST_PYTHON_VERSIONS = [
-    "3.8",
-    "3.9",
-    "3.10",
     "3.11",
     "3.12",
     "3.13",
     "3.14",
+    "3.15",
 ]
 ALL_PYTHON = UNIT_TEST_PYTHON_VERSIONS.copy()
-ALL_PYTHON.extend(["3.7"])
+
+UNIT_TEST_STANDARD_DEPENDENCIES = [
+    "mock",
+    "asyncmock",
+    "pytest",
+    "pytest-cov",
+    "pytest-asyncio",
+]
+UNIT_TEST_EXTERNAL_DEPENDENCIES: list[str] = []
 
 # Error if a python version is missing
 nox.options.error_on_missing_interpreters = True
@@ -51,6 +72,7 @@ nox.options.error_on_missing_interpreters = True
 nox.options.sessions = [
     "lint",
     "blacken",
+    "format",
     "mypy",
     # cover must be last to avoid error `No data to report`
     "docs",
@@ -59,15 +81,29 @@ nox.options.sessions = [
 
 @nox.session(python=DEFAULT_PYTHON_VERSION)
 def lint(session):
-    session.install(
-        "flake8", "flake8-import-order", "docutils", CLICK_VERSION, BLACK_VERSION
-    )
+    session.install("setuptools", "flake8", "docutils", CLICK_VERSION, RUFF_VERSION)
     session.install("-e", ".")
-    session.run("black", "--check", *BLACK_PATHS)
+    # 1. Check imports
+    session.run(
+        "ruff",
+        "check",
+        "--select",
+        "I",
+        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+        "--line-length=88",
+        *LINT_PATHS,
+    )
+    # 2. Check formatting
+    session.run(
+        "ruff",
+        "format",
+        "--check",
+        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+        "--line-length=88",
+        *LINT_PATHS,
+    )
     session.run(
         "flake8",
-        "--import-order-style=google",
-        "--application-import-names=google,tests,system_tests",
         "google",
         "tests",
         "tests_async",
@@ -86,15 +122,50 @@ def lint_setup_py(session):
 
 @nox.session(python=DEFAULT_PYTHON_VERSION)
 def blacken(session):
-    """Run black.
-    Format code to uniform standard.
-    The Python version should be consistent with what is
-    supplied in the Python Owlbot postprocessor.
+    """(Deprecated) Legacy session. Please use 'nox -s format'."""
+    session.log(
+        "WARNING: The 'blacken' session is deprecated and will be removed in a future release. Please use 'nox -s format' in the future."
+    )
 
-    https://github.com/googleapis/synthtool/blob/master/docker/owlbot/python/Dockerfile
+    # Just run the ruff formatter (keeping legacy behavior of only formatting, not sorting imports)
+    session.install(RUFF_VERSION)
+    session.run(
+        "ruff",
+        "format",
+        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+        "--line-length=88",
+        *LINT_PATHS,
+    )
+
+
+@nox.session(python=DEFAULT_PYTHON_VERSION)
+def format(session):
     """
-    session.install(CLICK_VERSION, BLACK_VERSION)
-    session.run("black", *BLACK_PATHS)
+    Run ruff to sort imports and format code.
+    """
+    # 1. Install ruff (skipped automatically if you run with --no-venv)
+    session.install(RUFF_VERSION)
+
+    # 2. Run Ruff to fix imports
+    session.run(
+        "ruff",
+        "check",
+        "--select",
+        "I",
+        "--fix",
+        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+        "--line-length=88",
+        *LINT_PATHS,
+    )
+
+    # 3. Run Ruff to format code
+    session.run(
+        "ruff",
+        "format",
+        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+        "--line-length=88",
+        *LINT_PATHS,
+    )
 
 
 @nox.session(python=DEFAULT_PYTHON_VERSION)
@@ -105,13 +176,21 @@ def mypy(session):
         "mypy",
         "types-certifi",
         "types-freezegun",
-        "types-pyOpenSSL",
         "types-requests",
         "types-setuptools",
         "types-mock",
         "pytest<8.0.0",
     )
-    session.run("mypy", "-p", "google", "-p", "tests", "-p", "tests_async")
+    session.run(
+        "mypy",
+        f"--config-file={MYPY_CONFIG_FILE}",
+        "-p",
+        "google",
+        "-p",
+        "tests",
+        "-p",
+        "tests_async",
+    )
 
 
 @nox.session(python=ALL_PYTHON)
@@ -119,8 +198,6 @@ def mypy(session):
 def unit(session, install_deprecated_extras):
     # Install all test dependencies, then install this package in-place.
 
-    if session.python in ("3.7",):
-        session.skip("Python 3.7 is no longer supported")
     min_py, max_py = UNIT_TEST_PYTHON_VERSIONS[0], UNIT_TEST_PYTHON_VERSIONS[-1]
     if not install_deprecated_extras and session.python not in (min_py, max_py):
         # only run double tests on first and last supported versions
@@ -164,18 +241,18 @@ def cover(session):
     session.run("coverage", "erase")
 
 
-@nox.session(python="3.10")
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def docs(session):
     """Build the docs for this library."""
 
     session.install("-e", ".[aiohttp]")
+    session.install("requests==2.31.0")
     session.install("sphinx", "alabaster", "recommonmark", "sphinx-docstring-typing")
 
     shutil.rmtree(os.path.join("docs", "_build"), ignore_errors=True)
     session.run(
         "sphinx-build",
         "-T",  # show full traceback on exception
-        "-W",  # warnings as errors
         "-N",  # no colors
         "-b",
         "html",
@@ -186,22 +263,80 @@ def docs(session):
     )
 
 
-@nox.session(python="3.10")
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def docfx(session):
     """Build the docfx yaml files for this library."""
     session.skip("This package does not have documentation in cloud.google.com")
 
 
-@nox.session(python=DEFAULT_PYTHON_VERSION)
-def prerelease_deps(session):
-    """Run all tests with pre-release versions of dependencies installed
+@nox.session(python=PREVIEW_PYTHON_VERSION)
+@nox.parametrize(
+    "protobuf_implementation",
+    ["python", "upb"],
+)
+def prerelease_deps(session, protobuf_implementation):
+    """
+    Run all tests with pre-release versions of dependencies installed
     rather than the standard non pre-release versions.
     Pre-release versions can be installed using
     `pip install --pre <package>`.
     """
-    # TODO(https://github.com/googleapis/google-cloud-python/issues/16013):
-    # Add prerelease tests
-    session.skip("Prerelease tests are not yet supported")
+
+    # Install all dependencies
+    session.install("-e", ".[testing,rsa]")
+    session.install("oauth2client")
+
+    # Install dependencies for the unit test environment
+    unit_deps_all = UNIT_TEST_STANDARD_DEPENDENCIES + UNIT_TEST_EXTERNAL_DEPENDENCIES
+    session.install(*unit_deps_all)
+
+    # Because we test minimum dependency versions on the minimum Python
+    # version, the first version we test with in the unit tests sessions has a
+    # constraints file containing all dependencies and extras.
+    with open(
+        CURRENT_DIRECTORY / "testing" / f"constraints-{ALL_PYTHON[0]}.txt",
+        encoding="utf-8",
+    ) as constraints_file:
+        constraints_text = constraints_file.read()
+
+    # Ignore leading whitespace and comment lines.
+    constraints_deps = [
+        match.group(1)
+        for match in re.finditer(
+            r"^\s*(\S+)(?===\S+)", constraints_text, flags=re.MULTILINE
+        )
+    ]
+
+    # Install dependencies specified in `testing/constraints-X.txt`.
+    session.install(*constraints_deps)
+
+    # Note: If a dependency is added to the `prerel_deps` list,
+    # the `core_dependencies_from_source` list in the `core_deps_from_source`
+    # nox session should also be updated.
+    prerel_deps = [
+        "aiohappyeyeballs",
+        "aiohttp",
+        "cryptography",
+        "grpcio",
+        "pyasn1-modules",
+        "pyjwt",
+        "requests",
+        "rsa",
+        "urllib3",
+    ]
+
+    for dep in prerel_deps:
+        session.install("--pre", "--no-deps", "--ignore-installed", dep)
+        print(f"Installed {dep}")
+
+    session.run(
+        "py.test",
+        "tests",
+        "tests_async",
+        env={
+            "PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION": protobuf_implementation,
+        },
+    )
 
 
 @nox.session(python=DEFAULT_PYTHON_VERSION)
@@ -209,6 +344,4 @@ def core_deps_from_source(session):
     """Run all tests with core dependencies installed from source
     rather than pulling the dependencies from PyPI.
     """
-    # TODO(https://github.com/googleapis/google-cloud-python/issues/16013):
-    # Add prerelease tests
-    session.skip("Prerelease tests are not yet supported")
+    session.skip("Skipping: Not applicable for google-auth.")

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -18,6 +18,10 @@ from .navconnect_service import (
     CreateTripRequest,
     GetTripRequest,
     Location,
+    Route,
+    RouteDeviation,
+    SimplePolyline,
+    SpeedReadingInterval,
     Stop,
     Trip,
     TripConfig,
@@ -29,6 +33,10 @@ __all__ = (
     "CreateTripRequest",
     "GetTripRequest",
     "Location",
+    "Route",
+    "RouteDeviation",
+    "SimplePolyline",
+    "SpeedReadingInterval",
     "Stop",
     "Trip",
     "TripConfig",

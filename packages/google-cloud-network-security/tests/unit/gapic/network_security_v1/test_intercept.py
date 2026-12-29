@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -13,18 +13,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-import os
-
-# try/except added for compatibility with python < 3.8
-try:
-    from unittest import mock
-    from unittest.mock import AsyncMock  # pragma: NO COVER
-except ImportError:  # pragma: NO COVER
-    import mock
-
+import asyncio
 import json
 import math
+import os
 from collections.abc import AsyncIterable, Iterable, Mapping, Sequence
+from unittest import mock
+from unittest.mock import AsyncMock
 
 import grpc
 import pytest
@@ -77,6 +72,7 @@ from google.cloud.network_security_v1.services.intercept import (
     pagers,
     transports,
 )
+from google.cloud.network_security_v1.services.intercept.client import _observability
 from google.cloud.network_security_v1.types import common, intercept
 
 CRED_INFO_JSON = {
@@ -85,6 +81,18 @@ CRED_INFO_JSON = {
     "principal": "service-account@example.com",
 }
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
+
+
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
 
 
 async def mock_async_gen(data, chunk_size=1):
@@ -127,182 +135,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-    custom_endpoint = ".custom"
-
-    assert InterceptClient._get_default_mtls_endpoint(None) is None
-    assert InterceptClient._get_default_mtls_endpoint(api_endpoint) == api_mtls_endpoint
-    assert (
-        InterceptClient._get_default_mtls_endpoint(api_mtls_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        InterceptClient._get_default_mtls_endpoint(sandbox_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        InterceptClient._get_default_mtls_endpoint(sandbox_mtls_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert InterceptClient._get_default_mtls_endpoint(non_googleapi) == non_googleapi
-    assert (
-        InterceptClient._get_default_mtls_endpoint(custom_endpoint) == custom_endpoint
-    )
-
-
-def test__read_environment_variables():
-    assert InterceptClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert InterceptClient._read_environment_variables() == (True, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert InterceptClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                InterceptClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert InterceptClient._read_environment_variables() == (
-                False,
-                "auto",
-                None,
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert InterceptClient._read_environment_variables() == (False, "never", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert InterceptClient._read_environment_variables() == (False, "always", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert InterceptClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            InterceptClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert InterceptClient._read_environment_variables() == (
-            False,
-            "auto",
-            "foo.com",
-        )
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert InterceptClient._use_client_cert_effective() is True
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert InterceptClient._use_client_cert_effective() is False
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert InterceptClient._use_client_cert_effective() is True
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert InterceptClient._use_client_cert_effective() is False
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert InterceptClient._use_client_cert_effective() is True
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert InterceptClient._use_client_cert_effective() is False
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert InterceptClient._use_client_cert_effective() is True
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert InterceptClient._use_client_cert_effective() is False
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert InterceptClient._use_client_cert_effective() is False
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                InterceptClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert InterceptClient._use_client_cert_effective() is False
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert InterceptClient._use_client_cert_effective() is False
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -336,97 +181,6 @@ def test__get_client_cert_source():
                 )
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    InterceptClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(InterceptClient),
-)
-@mock.patch.object(
-    InterceptAsyncClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(InterceptAsyncClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = InterceptClient._DEFAULT_UNIVERSE
-    default_endpoint = InterceptClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=default_universe
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = InterceptClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=mock_universe
-    )
-
-    assert (
-        InterceptClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        InterceptClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == InterceptClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        InterceptClient._get_api_endpoint(None, None, default_universe, "auto")
-        == default_endpoint
-    )
-    assert (
-        InterceptClient._get_api_endpoint(None, None, default_universe, "always")
-        == InterceptClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        InterceptClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == InterceptClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        InterceptClient._get_api_endpoint(None, None, mock_universe, "never")
-        == mock_endpoint
-    )
-    assert (
-        InterceptClient._get_api_endpoint(None, None, default_universe, "never")
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        InterceptClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        InterceptClient._get_universe_domain(
-            client_universe_domain, universe_domain_env
-        )
-        == client_universe_domain
-    )
-    assert (
-        InterceptClient._get_universe_domain(None, universe_domain_env)
-        == universe_domain_env
-    )
-    assert (
-        InterceptClient._get_universe_domain(None, None)
-        == InterceptClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        InterceptClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -924,11 +678,19 @@ def test_intercept_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -971,11 +733,19 @@ def test_intercept_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1217,6 +987,210 @@ def test_intercept_client_client_options_from_dict():
         )
 
 
+@pytest.mark.skipif(
+    _observability is None,
+    reason="Requires google-api-core with OpenTelemetry support (>= 2.36.0)",
+)
+@pytest.mark.parametrize(
+    "capabilities_enabled, expected_options_injected",
+    [
+        pytest.param(True, True, id="otel_injection_enabled"),
+        pytest.param(False, False, id="otel_injection_disabled"),
+    ],
+)
+def test_intercept_client_otel_channel_injection(
+    capabilities_enabled, expected_options_injected
+):
+    with (
+        mock.patch.object(
+            _observability,
+            "is_otel_capabilities_enabled",
+            return_value=capabilities_enabled,
+            autospec=True,
+        ) as mock_is_otel_enabled,
+        mock.patch.object(
+            transports.InterceptGrpcTransport, "__init__", return_value=None
+        ) as patched_transport_init,
+    ):
+        client = InterceptClient(transport="grpc")
+
+        mock_is_otel_enabled.assert_called_once_with(client._client_options)
+        called_kwargs = patched_transport_init.call_args.kwargs
+        if expected_options_injected:
+            assert called_kwargs.get("client_options") == client._client_options
+        else:
+            assert not called_kwargs.get("client_options")
+
+
+def test_intercept_grpc_transport_channel_interceptors():
+    mock_interceptor = mock.Mock()
+    mock_channel = mock.Mock()
+
+    with (
+        mock.patch.object(
+            transports.InterceptGrpcTransport,
+            "create_channel",
+            return_value=mock_channel,
+        ),
+        mock.patch.object(
+            grpc_helpers,
+            "apply_channel_interceptors",
+            return_value=mock_channel,
+            create=True,
+        ) as mock_apply_interceptors,
+    ):
+        transport = transports.InterceptGrpcTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            interceptors=[mock_interceptor],
+        )
+
+        mock_apply_interceptors.assert_called_once_with(
+            mock_channel, [mock_interceptor]
+        )
+        assert transport.grpc_channel == mock_channel
+
+
+@pytest.mark.skipif(
+    _observability is None,
+    reason="Requires google-api-core with OpenTelemetry support (>= 2.36.0)",
+)
+def test_intercept_grpc_transport_otel_channel_interceptor():
+    mock_otel_interceptor = mock.Mock()
+    mock_channel = mock.Mock()
+
+    with (
+        mock.patch.object(
+            _observability,
+            "get_otel_interceptor",
+            return_value=mock_otel_interceptor,
+        ) as mock_get_interceptor,
+        mock.patch.object(
+            transports.InterceptGrpcTransport,
+            "create_channel",
+            return_value=mock_channel,
+        ),
+        mock.patch.object(
+            grpc_helpers,
+            "apply_channel_interceptors",
+            return_value=mock_channel,
+            create=True,
+        ) as mock_apply_interceptors,
+    ):
+        options = client_options.ClientOptions()
+        transport = transports.InterceptGrpcTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            client_options=options,
+        )
+
+        expected_kwargs = (
+            {"default_host": transport._default_host}
+            if transports.grpc._SUPPORTS_DEFAULT_HOST
+            else {}
+        )
+        mock_get_interceptor.assert_called_once_with(
+            transport._client_options, **expected_kwargs
+        )
+        mock_apply_interceptors.assert_called_once_with(
+            mock_channel, [mock_otel_interceptor]
+        )
+        assert transport.grpc_channel == mock_channel
+
+
+def test_intercept_grpc_transport_custom_channel_interceptors():
+    mock_interceptor = mock.Mock()
+    mock_custom_channel = mock.Mock(spec=grpc.Channel)
+
+    with mock.patch.object(
+        grpc_helpers,
+        "apply_channel_interceptors",
+        return_value=mock_custom_channel,
+        create=True,
+    ) as mock_apply_interceptors:
+        transport = transports.InterceptGrpcTransport(
+            channel=mock_custom_channel,
+            interceptors=[mock_interceptor],
+        )
+
+        mock_apply_interceptors.assert_called_once_with(
+            mock_custom_channel, [mock_interceptor]
+        )
+        assert transport.grpc_channel == mock_custom_channel
+
+
+def test_intercept_grpc_asyncio_transport_channel_interceptors():
+    mock_interceptor = mock.Mock()
+    mock_channel = mock.Mock()
+    mock_channel._unary_unary_interceptors = []
+
+    with mock.patch.object(
+        transports.InterceptGrpcAsyncIOTransport,
+        "create_channel",
+        return_value=mock_channel,
+    ) as mock_create_channel:
+        transport = transports.InterceptGrpcAsyncIOTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            interceptors=[mock_interceptor],
+        )
+
+        assert mock_create_channel.call_count == 1
+        assert mock_interceptor in transport.grpc_channel._unary_unary_interceptors
+        assert transport.grpc_channel == mock_channel
+
+
+@pytest.mark.skipif(
+    _observability is None
+    or not hasattr(_observability, "apply_otel_async_channel_interceptors"),
+    reason="Requires google-api-core with OpenTelemetry async channel interceptors support (>= v2.43.0)",
+)
+def test_intercept_grpc_asyncio_transport_otel_channel_interceptor():
+    mock_channel = mock.Mock()
+    mock_channel._unary_unary_interceptors = []
+
+    with (
+        mock.patch.object(
+            _observability,
+            "apply_otel_async_channel_interceptors",
+            return_value=mock_channel,
+        ) as mock_apply_async_interceptors,
+        mock.patch.object(
+            transports.InterceptGrpcAsyncIOTransport,
+            "create_channel",
+            return_value=mock_channel,
+        ) as mock_create_channel,
+    ):
+        options = client_options.ClientOptions()
+        transport = transports.InterceptGrpcAsyncIOTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            client_options=options,
+        )
+
+        expected_kwargs = (
+            {"default_host": transport._default_host}
+            if transports.grpc_asyncio._SUPPORTS_DEFAULT_HOST
+            else {}
+        )
+        mock_apply_async_interceptors.assert_called_once_with(
+            mock_channel, transport._client_options, **expected_kwargs
+        )
+        assert mock_create_channel.call_count == 1
+        assert transport.grpc_channel == mock_channel
+
+
+def test_intercept_grpc_asyncio_transport_custom_channel():
+    mock_custom_channel = mock.Mock(spec=aio.Channel)
+
+    with mock.patch.object(
+        transports.InterceptGrpcAsyncIOTransport,
+        "create_channel",
+    ) as mock_create_channel:
+        transport = transports.InterceptGrpcAsyncIOTransport(
+            channel=mock_custom_channel,
+        )
+
+        assert mock_create_channel.call_count == 0
+        assert transport.grpc_channel == mock_custom_channel
+
+
 @pytest.mark.parametrize(
     "client_class,transport_class,transport_name,grpc_helpers",
     [
@@ -1284,8 +1258,8 @@ def test_intercept_client_create_channel_credentials_file(
 @pytest.mark.parametrize(
     "request_type",
     [
-        intercept.ListInterceptEndpointGroupsRequest,
-        dict,
+        intercept.ListInterceptEndpointGroupsRequest(),
+        {},
     ],
 )
 def test_list_intercept_endpoint_groups(request_type, transport: str = "grpc"):
@@ -1296,7 +1270,7 @@ def test_list_intercept_endpoint_groups(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1347,12 +1321,13 @@ def test_list_intercept_endpoint_groups_non_empty_request_with_auto_populated_fi
         client.list_intercept_endpoint_groups(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == intercept.ListInterceptEndpointGroupsRequest(
+        request_msg = intercept.ListInterceptEndpointGroupsRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_intercept_endpoint_groups_use_cached_wrapped_rpc():
@@ -1438,9 +1413,15 @@ async def test_list_intercept_endpoint_groups_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        intercept.ListInterceptEndpointGroupsRequest(),
+        {},
+    ],
+)
 async def test_list_intercept_endpoint_groups_async(
-    transport: str = "grpc_asyncio",
-    request_type=intercept.ListInterceptEndpointGroupsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = InterceptAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -1449,7 +1430,7 @@ async def test_list_intercept_endpoint_groups_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1472,11 +1453,6 @@ async def test_list_intercept_endpoint_groups_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListInterceptEndpointGroupsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_intercept_endpoint_groups_async_from_dict():
-    await test_list_intercept_endpoint_groups_async(request_type=dict)
 
 
 def test_list_intercept_endpoint_groups_field_headers():
@@ -1683,6 +1659,9 @@ def test_list_intercept_endpoint_groups_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, intercept.InterceptEndpointGroup) for i in results)
@@ -1775,6 +1754,8 @@ async def test_list_intercept_endpoint_groups_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -1824,9 +1805,7 @@ async def test_list_intercept_endpoint_groups_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
+        async for page_ in (
             await client.list_intercept_endpoint_groups(request={})
         ).pages:
             pages.append(page_)
@@ -1837,8 +1816,8 @@ async def test_list_intercept_endpoint_groups_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        intercept.GetInterceptEndpointGroupRequest,
-        dict,
+        intercept.GetInterceptEndpointGroupRequest(),
+        {},
     ],
 )
 def test_get_intercept_endpoint_group(request_type, transport: str = "grpc"):
@@ -1849,7 +1828,7 @@ def test_get_intercept_endpoint_group(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1905,9 +1884,10 @@ def test_get_intercept_endpoint_group_non_empty_request_with_auto_populated_fiel
         client.get_intercept_endpoint_group(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == intercept.GetInterceptEndpointGroupRequest(
+        request_msg = intercept.GetInterceptEndpointGroupRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_intercept_endpoint_group_use_cached_wrapped_rpc():
@@ -1993,9 +1973,15 @@ async def test_get_intercept_endpoint_group_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        intercept.GetInterceptEndpointGroupRequest(),
+        {},
+    ],
+)
 async def test_get_intercept_endpoint_group_async(
-    transport: str = "grpc_asyncio",
-    request_type=intercept.GetInterceptEndpointGroupRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = InterceptAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -2004,7 +1990,7 @@ async def test_get_intercept_endpoint_group_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2035,11 +2021,6 @@ async def test_get_intercept_endpoint_group_async(
     assert response.state == intercept.InterceptEndpointGroup.State.ACTIVE
     assert response.reconciling is True
     assert response.description == "description_value"
-
-
-@pytest.mark.asyncio
-async def test_get_intercept_endpoint_group_async_from_dict():
-    await test_get_intercept_endpoint_group_async(request_type=dict)
 
 
 def test_get_intercept_endpoint_group_field_headers():
@@ -2196,8 +2177,8 @@ async def test_get_intercept_endpoint_group_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        intercept.CreateInterceptEndpointGroupRequest,
-        dict,
+        intercept.CreateInterceptEndpointGroupRequest(),
+        {},
     ],
 )
 def test_create_intercept_endpoint_group(request_type, transport: str = "grpc"):
@@ -2208,7 +2189,7 @@ def test_create_intercept_endpoint_group(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2254,10 +2235,11 @@ def test_create_intercept_endpoint_group_non_empty_request_with_auto_populated_f
         client.create_intercept_endpoint_group(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == intercept.CreateInterceptEndpointGroupRequest(
+        request_msg = intercept.CreateInterceptEndpointGroupRequest(
             parent="parent_value",
             intercept_endpoint_group_id="intercept_endpoint_group_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_intercept_endpoint_group_use_cached_wrapped_rpc():
@@ -2353,9 +2335,15 @@ async def test_create_intercept_endpoint_group_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        intercept.CreateInterceptEndpointGroupRequest(),
+        {},
+    ],
+)
 async def test_create_intercept_endpoint_group_async(
-    transport: str = "grpc_asyncio",
-    request_type=intercept.CreateInterceptEndpointGroupRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = InterceptAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -2364,7 +2352,7 @@ async def test_create_intercept_endpoint_group_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2384,11 +2372,6 @@ async def test_create_intercept_endpoint_group_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_intercept_endpoint_group_async_from_dict():
-    await test_create_intercept_endpoint_group_async(request_type=dict)
 
 
 def test_create_intercept_endpoint_group_field_headers():
@@ -2573,8 +2556,8 @@ async def test_create_intercept_endpoint_group_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        intercept.UpdateInterceptEndpointGroupRequest,
-        dict,
+        intercept.UpdateInterceptEndpointGroupRequest(),
+        {},
     ],
 )
 def test_update_intercept_endpoint_group(request_type, transport: str = "grpc"):
@@ -2585,7 +2568,7 @@ def test_update_intercept_endpoint_group(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2628,7 +2611,8 @@ def test_update_intercept_endpoint_group_non_empty_request_with_auto_populated_f
         client.update_intercept_endpoint_group(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == intercept.UpdateInterceptEndpointGroupRequest()
+        request_msg = intercept.UpdateInterceptEndpointGroupRequest()
+        assert args[0] == request_msg
 
 
 def test_update_intercept_endpoint_group_use_cached_wrapped_rpc():
@@ -2724,9 +2708,15 @@ async def test_update_intercept_endpoint_group_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        intercept.UpdateInterceptEndpointGroupRequest(),
+        {},
+    ],
+)
 async def test_update_intercept_endpoint_group_async(
-    transport: str = "grpc_asyncio",
-    request_type=intercept.UpdateInterceptEndpointGroupRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = InterceptAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -2735,7 +2725,7 @@ async def test_update_intercept_endpoint_group_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2755,11 +2745,6 @@ async def test_update_intercept_endpoint_group_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_intercept_endpoint_group_async_from_dict():
-    await test_update_intercept_endpoint_group_async(request_type=dict)
 
 
 def test_update_intercept_endpoint_group_field_headers():
@@ -2934,8 +2919,8 @@ async def test_update_intercept_endpoint_group_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        intercept.DeleteInterceptEndpointGroupRequest,
-        dict,
+        intercept.DeleteInterceptEndpointGroupRequest(),
+        {},
     ],
 )
 def test_delete_intercept_endpoint_group(request_type, transport: str = "grpc"):
@@ -2946,7 +2931,7 @@ def test_delete_intercept_endpoint_group(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2991,9 +2976,10 @@ def test_delete_intercept_endpoint_group_non_empty_request_with_auto_populated_f
         client.delete_intercept_endpoint_group(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == intercept.DeleteInterceptEndpointGroupRequest(
+        request_msg = intercept.DeleteInterceptEndpointGroupRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_intercept_endpoint_group_use_cached_wrapped_rpc():
@@ -3089,9 +3075,15 @@ async def test_delete_intercept_endpoint_group_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        intercept.DeleteInterceptEndpointGroupRequest(),
+        {},
+    ],
+)
 async def test_delete_intercept_endpoint_group_async(
-    transport: str = "grpc_asyncio",
-    request_type=intercept.DeleteInterceptEndpointGroupRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = InterceptAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -3100,7 +3092,7 @@ async def test_delete_intercept_endpoint_group_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3120,11 +3112,6 @@ async def test_delete_intercept_endpoint_group_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_intercept_endpoint_group_async_from_dict():
-    await test_delete_intercept_endpoint_group_async(request_type=dict)
 
 
 def test_delete_intercept_endpoint_group_field_headers():
@@ -3281,8 +3268,8 @@ async def test_delete_intercept_endpoint_group_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        intercept.ListInterceptEndpointGroupAssociationsRequest,
-        dict,
+        intercept.ListInterceptEndpointGroupAssociationsRequest(),
+        {},
     ],
 )
 def test_list_intercept_endpoint_group_associations(
@@ -3295,7 +3282,7 @@ def test_list_intercept_endpoint_group_associations(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3346,12 +3333,13 @@ def test_list_intercept_endpoint_group_associations_non_empty_request_with_auto_
         client.list_intercept_endpoint_group_associations(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == intercept.ListInterceptEndpointGroupAssociationsRequest(
+        request_msg = intercept.ListInterceptEndpointGroupAssociationsRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_intercept_endpoint_group_associations_use_cached_wrapped_rpc():
@@ -3437,9 +3425,15 @@ async def test_list_intercept_endpoint_group_associations_async_use_cached_wrapp
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        intercept.ListInterceptEndpointGroupAssociationsRequest(),
+        {},
+    ],
+)
 async def test_list_intercept_endpoint_group_associations_async(
-    transport: str = "grpc_asyncio",
-    request_type=intercept.ListInterceptEndpointGroupAssociationsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = InterceptAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -3448,7 +3442,7 @@ async def test_list_intercept_endpoint_group_associations_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3471,11 +3465,6 @@ async def test_list_intercept_endpoint_group_associations_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListInterceptEndpointGroupAssociationsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_intercept_endpoint_group_associations_async_from_dict():
-    await test_list_intercept_endpoint_group_associations_async(request_type=dict)
 
 
 def test_list_intercept_endpoint_group_associations_field_headers():
@@ -3682,6 +3671,9 @@ def test_list_intercept_endpoint_group_associations_pager(transport_name: str = 
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(
@@ -3778,6 +3770,8 @@ async def test_list_intercept_endpoint_group_associations_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -3830,9 +3824,7 @@ async def test_list_intercept_endpoint_group_associations_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
+        async for page_ in (
             await client.list_intercept_endpoint_group_associations(request={})
         ).pages:
             pages.append(page_)
@@ -3843,8 +3835,8 @@ async def test_list_intercept_endpoint_group_associations_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        intercept.GetInterceptEndpointGroupAssociationRequest,
-        dict,
+        intercept.GetInterceptEndpointGroupAssociationRequest(),
+        {},
     ],
 )
 def test_get_intercept_endpoint_group_association(
@@ -3857,7 +3849,7 @@ def test_get_intercept_endpoint_group_association(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3915,9 +3907,10 @@ def test_get_intercept_endpoint_group_association_non_empty_request_with_auto_po
         client.get_intercept_endpoint_group_association(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == intercept.GetInterceptEndpointGroupAssociationRequest(
+        request_msg = intercept.GetInterceptEndpointGroupAssociationRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_intercept_endpoint_group_association_use_cached_wrapped_rpc():
@@ -4003,9 +3996,15 @@ async def test_get_intercept_endpoint_group_association_async_use_cached_wrapped
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        intercept.GetInterceptEndpointGroupAssociationRequest(),
+        {},
+    ],
+)
 async def test_get_intercept_endpoint_group_association_async(
-    transport: str = "grpc_asyncio",
-    request_type=intercept.GetInterceptEndpointGroupAssociationRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = InterceptAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -4014,7 +4013,7 @@ async def test_get_intercept_endpoint_group_association_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4047,11 +4046,6 @@ async def test_get_intercept_endpoint_group_association_async(
     assert response.state == intercept.InterceptEndpointGroupAssociation.State.ACTIVE
     assert response.reconciling is True
     assert response.network_cookie == 1507
-
-
-@pytest.mark.asyncio
-async def test_get_intercept_endpoint_group_association_async_from_dict():
-    await test_get_intercept_endpoint_group_association_async(request_type=dict)
 
 
 def test_get_intercept_endpoint_group_association_field_headers():
@@ -4208,8 +4202,8 @@ async def test_get_intercept_endpoint_group_association_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        intercept.CreateInterceptEndpointGroupAssociationRequest,
-        dict,
+        intercept.CreateInterceptEndpointGroupAssociationRequest(),
+        {},
     ],
 )
 def test_create_intercept_endpoint_group_association(
@@ -4222,7 +4216,7 @@ def test_create_intercept_endpoint_group_association(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4268,10 +4262,11 @@ def test_create_intercept_endpoint_group_association_non_empty_request_with_auto
         client.create_intercept_endpoint_group_association(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == intercept.CreateInterceptEndpointGroupAssociationRequest(
+        request_msg = intercept.CreateInterceptEndpointGroupAssociationRequest(
             parent="parent_value",
             intercept_endpoint_group_association_id="intercept_endpoint_group_association_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_intercept_endpoint_group_association_use_cached_wrapped_rpc():
@@ -4367,9 +4362,15 @@ async def test_create_intercept_endpoint_group_association_async_use_cached_wrap
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        intercept.CreateInterceptEndpointGroupAssociationRequest(),
+        {},
+    ],
+)
 async def test_create_intercept_endpoint_group_association_async(
-    transport: str = "grpc_asyncio",
-    request_type=intercept.CreateInterceptEndpointGroupAssociationRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = InterceptAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -4378,7 +4379,7 @@ async def test_create_intercept_endpoint_group_association_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4398,11 +4399,6 @@ async def test_create_intercept_endpoint_group_association_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_intercept_endpoint_group_association_async_from_dict():
-    await test_create_intercept_endpoint_group_association_async(request_type=dict)
 
 
 def test_create_intercept_endpoint_group_association_field_headers():
@@ -4587,8 +4583,8 @@ async def test_create_intercept_endpoint_group_association_flattened_error_async
 @pytest.mark.parametrize(
     "request_type",
     [
-        intercept.UpdateInterceptEndpointGroupAssociationRequest,
-        dict,
+        intercept.UpdateInterceptEndpointGroupAssociationRequest(),
+        {},
     ],
 )
 def test_update_intercept_endpoint_group_association(
@@ -4601,7 +4597,7 @@ def test_update_intercept_endpoint_group_association(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4644,7 +4640,8 @@ def test_update_intercept_endpoint_group_association_non_empty_request_with_auto
         client.update_intercept_endpoint_group_association(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == intercept.UpdateInterceptEndpointGroupAssociationRequest()
+        request_msg = intercept.UpdateInterceptEndpointGroupAssociationRequest()
+        assert args[0] == request_msg
 
 
 def test_update_intercept_endpoint_group_association_use_cached_wrapped_rpc():
@@ -4740,9 +4737,15 @@ async def test_update_intercept_endpoint_group_association_async_use_cached_wrap
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        intercept.UpdateInterceptEndpointGroupAssociationRequest(),
+        {},
+    ],
+)
 async def test_update_intercept_endpoint_group_association_async(
-    transport: str = "grpc_asyncio",
-    request_type=intercept.UpdateInterceptEndpointGroupAssociationRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = InterceptAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -4751,7 +4754,7 @@ async def test_update_intercept_endpoint_group_association_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4771,11 +4774,6 @@ async def test_update_intercept_endpoint_group_association_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_intercept_endpoint_group_association_async_from_dict():
-    await test_update_intercept_endpoint_group_association_async(request_type=dict)
 
 
 def test_update_intercept_endpoint_group_association_field_headers():
@@ -4950,8 +4948,8 @@ async def test_update_intercept_endpoint_group_association_flattened_error_async
 @pytest.mark.parametrize(
     "request_type",
     [
-        intercept.DeleteInterceptEndpointGroupAssociationRequest,
-        dict,
+        intercept.DeleteInterceptEndpointGroupAssociationRequest(),
+        {},
     ],
 )
 def test_delete_intercept_endpoint_group_association(
@@ -4964,7 +4962,7 @@ def test_delete_intercept_endpoint_group_association(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5009,9 +5007,10 @@ def test_delete_intercept_endpoint_group_association_non_empty_request_with_auto
         client.delete_intercept_endpoint_group_association(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == intercept.DeleteInterceptEndpointGroupAssociationRequest(
+        request_msg = intercept.DeleteInterceptEndpointGroupAssociationRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_intercept_endpoint_group_association_use_cached_wrapped_rpc():
@@ -5107,9 +5106,15 @@ async def test_delete_intercept_endpoint_group_association_async_use_cached_wrap
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        intercept.DeleteInterceptEndpointGroupAssociationRequest(),
+        {},
+    ],
+)
 async def test_delete_intercept_endpoint_group_association_async(
-    transport: str = "grpc_asyncio",
-    request_type=intercept.DeleteInterceptEndpointGroupAssociationRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = InterceptAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -5118,7 +5123,7 @@ async def test_delete_intercept_endpoint_group_association_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5138,11 +5143,6 @@ async def test_delete_intercept_endpoint_group_association_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_intercept_endpoint_group_association_async_from_dict():
-    await test_delete_intercept_endpoint_group_association_async(request_type=dict)
 
 
 def test_delete_intercept_endpoint_group_association_field_headers():
@@ -5299,8 +5299,8 @@ async def test_delete_intercept_endpoint_group_association_flattened_error_async
 @pytest.mark.parametrize(
     "request_type",
     [
-        intercept.ListInterceptDeploymentGroupsRequest,
-        dict,
+        intercept.ListInterceptDeploymentGroupsRequest(),
+        {},
     ],
 )
 def test_list_intercept_deployment_groups(request_type, transport: str = "grpc"):
@@ -5311,7 +5311,7 @@ def test_list_intercept_deployment_groups(request_type, transport: str = "grpc")
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5362,12 +5362,13 @@ def test_list_intercept_deployment_groups_non_empty_request_with_auto_populated_
         client.list_intercept_deployment_groups(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == intercept.ListInterceptDeploymentGroupsRequest(
+        request_msg = intercept.ListInterceptDeploymentGroupsRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_intercept_deployment_groups_use_cached_wrapped_rpc():
@@ -5453,9 +5454,15 @@ async def test_list_intercept_deployment_groups_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        intercept.ListInterceptDeploymentGroupsRequest(),
+        {},
+    ],
+)
 async def test_list_intercept_deployment_groups_async(
-    transport: str = "grpc_asyncio",
-    request_type=intercept.ListInterceptDeploymentGroupsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = InterceptAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -5464,7 +5471,7 @@ async def test_list_intercept_deployment_groups_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5487,11 +5494,6 @@ async def test_list_intercept_deployment_groups_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListInterceptDeploymentGroupsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_intercept_deployment_groups_async_from_dict():
-    await test_list_intercept_deployment_groups_async(request_type=dict)
 
 
 def test_list_intercept_deployment_groups_field_headers():
@@ -5698,6 +5700,9 @@ def test_list_intercept_deployment_groups_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, intercept.InterceptDeploymentGroup) for i in results)
@@ -5790,6 +5795,8 @@ async def test_list_intercept_deployment_groups_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -5839,9 +5846,7 @@ async def test_list_intercept_deployment_groups_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
+        async for page_ in (
             await client.list_intercept_deployment_groups(request={})
         ).pages:
             pages.append(page_)
@@ -5852,8 +5857,8 @@ async def test_list_intercept_deployment_groups_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        intercept.GetInterceptDeploymentGroupRequest,
-        dict,
+        intercept.GetInterceptDeploymentGroupRequest(),
+        {},
     ],
 )
 def test_get_intercept_deployment_group(request_type, transport: str = "grpc"):
@@ -5864,7 +5869,7 @@ def test_get_intercept_deployment_group(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5920,9 +5925,10 @@ def test_get_intercept_deployment_group_non_empty_request_with_auto_populated_fi
         client.get_intercept_deployment_group(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == intercept.GetInterceptDeploymentGroupRequest(
+        request_msg = intercept.GetInterceptDeploymentGroupRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_intercept_deployment_group_use_cached_wrapped_rpc():
@@ -6008,9 +6014,15 @@ async def test_get_intercept_deployment_group_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        intercept.GetInterceptDeploymentGroupRequest(),
+        {},
+    ],
+)
 async def test_get_intercept_deployment_group_async(
-    transport: str = "grpc_asyncio",
-    request_type=intercept.GetInterceptDeploymentGroupRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = InterceptAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -6019,7 +6031,7 @@ async def test_get_intercept_deployment_group_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6050,11 +6062,6 @@ async def test_get_intercept_deployment_group_async(
     assert response.state == intercept.InterceptDeploymentGroup.State.ACTIVE
     assert response.reconciling is True
     assert response.description == "description_value"
-
-
-@pytest.mark.asyncio
-async def test_get_intercept_deployment_group_async_from_dict():
-    await test_get_intercept_deployment_group_async(request_type=dict)
 
 
 def test_get_intercept_deployment_group_field_headers():
@@ -6211,8 +6218,8 @@ async def test_get_intercept_deployment_group_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        intercept.CreateInterceptDeploymentGroupRequest,
-        dict,
+        intercept.CreateInterceptDeploymentGroupRequest(),
+        {},
     ],
 )
 def test_create_intercept_deployment_group(request_type, transport: str = "grpc"):
@@ -6223,7 +6230,7 @@ def test_create_intercept_deployment_group(request_type, transport: str = "grpc"
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6269,10 +6276,11 @@ def test_create_intercept_deployment_group_non_empty_request_with_auto_populated
         client.create_intercept_deployment_group(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == intercept.CreateInterceptDeploymentGroupRequest(
+        request_msg = intercept.CreateInterceptDeploymentGroupRequest(
             parent="parent_value",
             intercept_deployment_group_id="intercept_deployment_group_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_intercept_deployment_group_use_cached_wrapped_rpc():
@@ -6368,9 +6376,15 @@ async def test_create_intercept_deployment_group_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        intercept.CreateInterceptDeploymentGroupRequest(),
+        {},
+    ],
+)
 async def test_create_intercept_deployment_group_async(
-    transport: str = "grpc_asyncio",
-    request_type=intercept.CreateInterceptDeploymentGroupRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = InterceptAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -6379,7 +6393,7 @@ async def test_create_intercept_deployment_group_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6399,11 +6413,6 @@ async def test_create_intercept_deployment_group_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_intercept_deployment_group_async_from_dict():
-    await test_create_intercept_deployment_group_async(request_type=dict)
 
 
 def test_create_intercept_deployment_group_field_headers():
@@ -6588,8 +6597,8 @@ async def test_create_intercept_deployment_group_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        intercept.UpdateInterceptDeploymentGroupRequest,
-        dict,
+        intercept.UpdateInterceptDeploymentGroupRequest(),
+        {},
     ],
 )
 def test_update_intercept_deployment_group(request_type, transport: str = "grpc"):
@@ -6600,7 +6609,7 @@ def test_update_intercept_deployment_group(request_type, transport: str = "grpc"
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6643,7 +6652,8 @@ def test_update_intercept_deployment_group_non_empty_request_with_auto_populated
         client.update_intercept_deployment_group(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == intercept.UpdateInterceptDeploymentGroupRequest()
+        request_msg = intercept.UpdateInterceptDeploymentGroupRequest()
+        assert args[0] == request_msg
 
 
 def test_update_intercept_deployment_group_use_cached_wrapped_rpc():
@@ -6739,9 +6749,15 @@ async def test_update_intercept_deployment_group_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        intercept.UpdateInterceptDeploymentGroupRequest(),
+        {},
+    ],
+)
 async def test_update_intercept_deployment_group_async(
-    transport: str = "grpc_asyncio",
-    request_type=intercept.UpdateInterceptDeploymentGroupRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = InterceptAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -6750,7 +6766,7 @@ async def test_update_intercept_deployment_group_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6770,11 +6786,6 @@ async def test_update_intercept_deployment_group_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_intercept_deployment_group_async_from_dict():
-    await test_update_intercept_deployment_group_async(request_type=dict)
 
 
 def test_update_intercept_deployment_group_field_headers():
@@ -6949,8 +6960,8 @@ async def test_update_intercept_deployment_group_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        intercept.DeleteInterceptDeploymentGroupRequest,
-        dict,
+        intercept.DeleteInterceptDeploymentGroupRequest(),
+        {},
     ],
 )
 def test_delete_intercept_deployment_group(request_type, transport: str = "grpc"):
@@ -6961,7 +6972,7 @@ def test_delete_intercept_deployment_group(request_type, transport: str = "grpc"
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7006,9 +7017,10 @@ def test_delete_intercept_deployment_group_non_empty_request_with_auto_populated
         client.delete_intercept_deployment_group(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == intercept.DeleteInterceptDeploymentGroupRequest(
+        request_msg = intercept.DeleteInterceptDeploymentGroupRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_intercept_deployment_group_use_cached_wrapped_rpc():
@@ -7104,9 +7116,15 @@ async def test_delete_intercept_deployment_group_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        intercept.DeleteInterceptDeploymentGroupRequest(),
+        {},
+    ],
+)
 async def test_delete_intercept_deployment_group_async(
-    transport: str = "grpc_asyncio",
-    request_type=intercept.DeleteInterceptDeploymentGroupRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = InterceptAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -7115,7 +7133,7 @@ async def test_delete_intercept_deployment_group_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7135,11 +7153,6 @@ async def test_delete_intercept_deployment_group_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_intercept_deployment_group_async_from_dict():
-    await test_delete_intercept_deployment_group_async(request_type=dict)
 
 
 def test_delete_intercept_deployment_group_field_headers():
@@ -7296,8 +7309,8 @@ async def test_delete_intercept_deployment_group_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        intercept.ListInterceptDeploymentsRequest,
-        dict,
+        intercept.ListInterceptDeploymentsRequest(),
+        {},
     ],
 )
 def test_list_intercept_deployments(request_type, transport: str = "grpc"):
@@ -7308,7 +7321,7 @@ def test_list_intercept_deployments(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7361,12 +7374,13 @@ def test_list_intercept_deployments_non_empty_request_with_auto_populated_field(
         client.list_intercept_deployments(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == intercept.ListInterceptDeploymentsRequest(
+        request_msg = intercept.ListInterceptDeploymentsRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_intercept_deployments_use_cached_wrapped_rpc():
@@ -7452,9 +7466,15 @@ async def test_list_intercept_deployments_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        intercept.ListInterceptDeploymentsRequest(),
+        {},
+    ],
+)
 async def test_list_intercept_deployments_async(
-    transport: str = "grpc_asyncio",
-    request_type=intercept.ListInterceptDeploymentsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = InterceptAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -7463,7 +7483,7 @@ async def test_list_intercept_deployments_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7488,11 +7508,6 @@ async def test_list_intercept_deployments_async(
     assert isinstance(response, pagers.ListInterceptDeploymentsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_intercept_deployments_async_from_dict():
-    await test_list_intercept_deployments_async(request_type=dict)
 
 
 def test_list_intercept_deployments_field_headers():
@@ -7699,6 +7714,9 @@ def test_list_intercept_deployments_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, intercept.InterceptDeployment) for i in results)
@@ -7791,6 +7809,8 @@ async def test_list_intercept_deployments_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -7840,11 +7860,7 @@ async def test_list_intercept_deployments_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_intercept_deployments(request={})
-        ).pages:
+        async for page_ in (await client.list_intercept_deployments(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -7853,8 +7869,8 @@ async def test_list_intercept_deployments_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        intercept.GetInterceptDeploymentRequest,
-        dict,
+        intercept.GetInterceptDeploymentRequest(),
+        {},
     ],
 )
 def test_get_intercept_deployment(request_type, transport: str = "grpc"):
@@ -7865,7 +7881,7 @@ def test_get_intercept_deployment(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7923,9 +7939,10 @@ def test_get_intercept_deployment_non_empty_request_with_auto_populated_field():
         client.get_intercept_deployment(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == intercept.GetInterceptDeploymentRequest(
+        request_msg = intercept.GetInterceptDeploymentRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_intercept_deployment_use_cached_wrapped_rpc():
@@ -8011,9 +8028,15 @@ async def test_get_intercept_deployment_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        intercept.GetInterceptDeploymentRequest(),
+        {},
+    ],
+)
 async def test_get_intercept_deployment_async(
-    transport: str = "grpc_asyncio",
-    request_type=intercept.GetInterceptDeploymentRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = InterceptAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -8022,7 +8045,7 @@ async def test_get_intercept_deployment_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -8055,11 +8078,6 @@ async def test_get_intercept_deployment_async(
     assert response.state == intercept.InterceptDeployment.State.ACTIVE
     assert response.reconciling is True
     assert response.description == "description_value"
-
-
-@pytest.mark.asyncio
-async def test_get_intercept_deployment_async_from_dict():
-    await test_get_intercept_deployment_async(request_type=dict)
 
 
 def test_get_intercept_deployment_field_headers():
@@ -8216,8 +8234,8 @@ async def test_get_intercept_deployment_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        intercept.CreateInterceptDeploymentRequest,
-        dict,
+        intercept.CreateInterceptDeploymentRequest(),
+        {},
     ],
 )
 def test_create_intercept_deployment(request_type, transport: str = "grpc"):
@@ -8228,7 +8246,7 @@ def test_create_intercept_deployment(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -8274,10 +8292,11 @@ def test_create_intercept_deployment_non_empty_request_with_auto_populated_field
         client.create_intercept_deployment(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == intercept.CreateInterceptDeploymentRequest(
+        request_msg = intercept.CreateInterceptDeploymentRequest(
             parent="parent_value",
             intercept_deployment_id="intercept_deployment_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_intercept_deployment_use_cached_wrapped_rpc():
@@ -8373,9 +8392,15 @@ async def test_create_intercept_deployment_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        intercept.CreateInterceptDeploymentRequest(),
+        {},
+    ],
+)
 async def test_create_intercept_deployment_async(
-    transport: str = "grpc_asyncio",
-    request_type=intercept.CreateInterceptDeploymentRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = InterceptAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -8384,7 +8409,7 @@ async def test_create_intercept_deployment_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -8404,11 +8429,6 @@ async def test_create_intercept_deployment_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_intercept_deployment_async_from_dict():
-    await test_create_intercept_deployment_async(request_type=dict)
 
 
 def test_create_intercept_deployment_field_headers():
@@ -8585,8 +8605,8 @@ async def test_create_intercept_deployment_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        intercept.UpdateInterceptDeploymentRequest,
-        dict,
+        intercept.UpdateInterceptDeploymentRequest(),
+        {},
     ],
 )
 def test_update_intercept_deployment(request_type, transport: str = "grpc"):
@@ -8597,7 +8617,7 @@ def test_update_intercept_deployment(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -8640,7 +8660,8 @@ def test_update_intercept_deployment_non_empty_request_with_auto_populated_field
         client.update_intercept_deployment(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == intercept.UpdateInterceptDeploymentRequest()
+        request_msg = intercept.UpdateInterceptDeploymentRequest()
+        assert args[0] == request_msg
 
 
 def test_update_intercept_deployment_use_cached_wrapped_rpc():
@@ -8736,9 +8757,15 @@ async def test_update_intercept_deployment_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        intercept.UpdateInterceptDeploymentRequest(),
+        {},
+    ],
+)
 async def test_update_intercept_deployment_async(
-    transport: str = "grpc_asyncio",
-    request_type=intercept.UpdateInterceptDeploymentRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = InterceptAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -8747,7 +8774,7 @@ async def test_update_intercept_deployment_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -8767,11 +8794,6 @@ async def test_update_intercept_deployment_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_intercept_deployment_async_from_dict():
-    await test_update_intercept_deployment_async(request_type=dict)
 
 
 def test_update_intercept_deployment_field_headers():
@@ -8938,8 +8960,8 @@ async def test_update_intercept_deployment_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        intercept.DeleteInterceptDeploymentRequest,
-        dict,
+        intercept.DeleteInterceptDeploymentRequest(),
+        {},
     ],
 )
 def test_delete_intercept_deployment(request_type, transport: str = "grpc"):
@@ -8950,7 +8972,7 @@ def test_delete_intercept_deployment(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -8995,9 +9017,10 @@ def test_delete_intercept_deployment_non_empty_request_with_auto_populated_field
         client.delete_intercept_deployment(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == intercept.DeleteInterceptDeploymentRequest(
+        request_msg = intercept.DeleteInterceptDeploymentRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_intercept_deployment_use_cached_wrapped_rpc():
@@ -9093,9 +9116,15 @@ async def test_delete_intercept_deployment_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        intercept.DeleteInterceptDeploymentRequest(),
+        {},
+    ],
+)
 async def test_delete_intercept_deployment_async(
-    transport: str = "grpc_asyncio",
-    request_type=intercept.DeleteInterceptDeploymentRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = InterceptAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -9104,7 +9133,7 @@ async def test_delete_intercept_deployment_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9124,11 +9153,6 @@ async def test_delete_intercept_deployment_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_intercept_deployment_async_from_dict():
-    await test_delete_intercept_deployment_async(request_type=dict)
 
 
 def test_delete_intercept_deployment_field_headers():
@@ -9338,28 +9362,29 @@ def test_list_intercept_endpoint_groups_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_intercept_endpoint_groups._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListInterceptEndpointGroups,
+        "_BaseListInterceptEndpointGroups__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_intercept_endpoint_groups._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -9406,28 +9431,7 @@ def test_list_intercept_endpoint_groups_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_intercept_endpoint_groups_rest_unset_required_fields():
-    transport = transports.InterceptRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_intercept_endpoint_groups._get_unset_required_fields(
-        {}
-    )
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_intercept_endpoint_groups_rest_flattened():
@@ -9542,6 +9546,9 @@ def test_list_intercept_endpoint_groups_rest_pager(transport: str = "rest"):
 
         pager = client.list_intercept_endpoint_groups(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, intercept.InterceptEndpointGroup) for i in results)
@@ -9609,19 +9616,19 @@ def test_get_intercept_endpoint_group_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_intercept_endpoint_group._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetInterceptEndpointGroup,
+        "_BaseGetInterceptEndpointGroup__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_intercept_endpoint_group._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -9666,16 +9673,7 @@ def test_get_intercept_endpoint_group_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_intercept_endpoint_group_rest_unset_required_fields():
-    transport = transports.InterceptRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_intercept_endpoint_group._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_intercept_endpoint_group_rest_flattened():
@@ -9800,9 +9798,14 @@ def test_create_intercept_endpoint_group_rest_required_fields(
     # verify fields with default values are dropped
     assert "interceptEndpointGroupId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_intercept_endpoint_group._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateInterceptEndpointGroup,
+        "_BaseCreateInterceptEndpointGroup__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -9815,17 +9818,13 @@ def test_create_intercept_endpoint_group_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["interceptEndpointGroupId"] = "intercept_endpoint_group_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_intercept_endpoint_group._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "intercept_endpoint_group_id",
-            "request_id",
+            "interceptEndpointGroupId",
+            "requestId",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -9879,32 +9878,7 @@ def test_create_intercept_endpoint_group_rest_required_fields(
                 ("$alt", "json;enum-encoding=int"),
             ]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_create_intercept_endpoint_group_rest_unset_required_fields():
-    transport = transports.InterceptRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_intercept_endpoint_group._get_unset_required_fields(
-        {}
-    )
-    assert set(unset_fields) == (
-        set(
-            (
-                "interceptEndpointGroupId",
-                "requestId",
-            )
-        )
-        & set(
-            (
-                "parent",
-                "interceptEndpointGroupId",
-                "interceptEndpointGroup",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_create_intercept_endpoint_group_rest_flattened():
@@ -10030,24 +10004,25 @@ def test_update_intercept_endpoint_group_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_intercept_endpoint_group._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateInterceptEndpointGroup,
+        "_BaseUpdateInterceptEndpointGroup__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_intercept_endpoint_group._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "request_id",
-            "update_mask",
+            "requestId",
+            "updateMask",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
 
@@ -10088,26 +10063,7 @@ def test_update_intercept_endpoint_group_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_update_intercept_endpoint_group_rest_unset_required_fields():
-    transport = transports.InterceptRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_intercept_endpoint_group._get_unset_required_fields(
-        {}
-    )
-    assert set(unset_fields) == (
-        set(
-            (
-                "requestId",
-                "updateMask",
-            )
-        )
-        & set(("interceptEndpointGroup",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_update_intercept_endpoint_group_rest_flattened():
@@ -10236,21 +10192,22 @@ def test_delete_intercept_endpoint_group_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_intercept_endpoint_group._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteInterceptEndpointGroup,
+        "_BaseDeleteInterceptEndpointGroup__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_intercept_endpoint_group._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("request_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("requestId",))
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -10292,18 +10249,7 @@ def test_delete_intercept_endpoint_group_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_delete_intercept_endpoint_group_rest_unset_required_fields():
-    transport = transports.InterceptRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_intercept_endpoint_group._get_unset_required_fields(
-        {}
-    )
-    assert set(unset_fields) == (set(("requestId",)) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_delete_intercept_endpoint_group_rest_flattened():
@@ -10420,32 +10366,29 @@ def test_list_intercept_endpoint_group_associations_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_intercept_endpoint_group_associations._get_unset_required_fields(
-        jsonified_request
+    default_values = getattr(
+        transport_class._BaseListInterceptEndpointGroupAssociations,
+        "_BaseListInterceptEndpointGroupAssociations__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
     )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_intercept_endpoint_group_associations._get_unset_required_fields(
-        jsonified_request
-    )
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -10492,30 +10435,7 @@ def test_list_intercept_endpoint_group_associations_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_intercept_endpoint_group_associations_rest_unset_required_fields():
-    transport = transports.InterceptRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = (
-        transport.list_intercept_endpoint_group_associations._get_unset_required_fields(
-            {}
-        )
-    )
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_intercept_endpoint_group_associations_rest_flattened():
@@ -10637,6 +10557,9 @@ def test_list_intercept_endpoint_group_associations_rest_pager(transport: str = 
             request=sample_request
         )
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(
@@ -10708,23 +10631,19 @@ def test_get_intercept_endpoint_group_association_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_intercept_endpoint_group_association._get_unset_required_fields(
-        jsonified_request
+    default_values = getattr(
+        transport_class._BaseGetInterceptEndpointGroupAssociation,
+        "_BaseGetInterceptEndpointGroupAssociation__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
     )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_intercept_endpoint_group_association._get_unset_required_fields(
-        jsonified_request
-    )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -10769,20 +10688,7 @@ def test_get_intercept_endpoint_group_association_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_intercept_endpoint_group_association_rest_unset_required_fields():
-    transport = transports.InterceptRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = (
-        transport.get_intercept_endpoint_group_association._get_unset_required_fields(
-            {}
-        )
-    )
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_intercept_endpoint_group_association_rest_flattened():
@@ -10907,30 +10813,27 @@ def test_create_intercept_endpoint_group_association_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_intercept_endpoint_group_association._get_unset_required_fields(
-        jsonified_request
+    default_values = getattr(
+        transport_class._BaseCreateInterceptEndpointGroupAssociation,
+        "_BaseCreateInterceptEndpointGroupAssociation__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
     )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_intercept_endpoint_group_association._get_unset_required_fields(
-        jsonified_request
-    )
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "intercept_endpoint_group_association_id",
-            "request_id",
+            "interceptEndpointGroupAssociationId",
+            "requestId",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -10973,31 +10876,7 @@ def test_create_intercept_endpoint_group_association_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_create_intercept_endpoint_group_association_rest_unset_required_fields():
-    transport = transports.InterceptRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_intercept_endpoint_group_association._get_unset_required_fields(
-        {}
-    )
-    assert set(unset_fields) == (
-        set(
-            (
-                "interceptEndpointGroupAssociationId",
-                "requestId",
-            )
-        )
-        & set(
-            (
-                "parent",
-                "interceptEndpointGroupAssociation",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_create_intercept_endpoint_group_association_rest_flattened():
@@ -11125,28 +11004,25 @@ def test_update_intercept_endpoint_group_association_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_intercept_endpoint_group_association._get_unset_required_fields(
-        jsonified_request
+    default_values = getattr(
+        transport_class._BaseUpdateInterceptEndpointGroupAssociation,
+        "_BaseUpdateInterceptEndpointGroupAssociation__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
     )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_intercept_endpoint_group_association._get_unset_required_fields(
-        jsonified_request
-    )
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "request_id",
-            "update_mask",
+            "requestId",
+            "updateMask",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
 
@@ -11187,26 +11063,7 @@ def test_update_intercept_endpoint_group_association_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_update_intercept_endpoint_group_association_rest_unset_required_fields():
-    transport = transports.InterceptRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_intercept_endpoint_group_association._get_unset_required_fields(
-        {}
-    )
-    assert set(unset_fields) == (
-        set(
-            (
-                "requestId",
-                "updateMask",
-            )
-        )
-        & set(("interceptEndpointGroupAssociation",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_update_intercept_endpoint_group_association_rest_flattened():
@@ -11337,25 +11194,22 @@ def test_delete_intercept_endpoint_group_association_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_intercept_endpoint_group_association._get_unset_required_fields(
-        jsonified_request
+    default_values = getattr(
+        transport_class._BaseDeleteInterceptEndpointGroupAssociation,
+        "_BaseDeleteInterceptEndpointGroupAssociation__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
     )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_intercept_endpoint_group_association._get_unset_required_fields(
-        jsonified_request
-    )
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("request_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("requestId",))
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -11397,18 +11251,7 @@ def test_delete_intercept_endpoint_group_association_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_delete_intercept_endpoint_group_association_rest_unset_required_fields():
-    transport = transports.InterceptRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_intercept_endpoint_group_association._get_unset_required_fields(
-        {}
-    )
-    assert set(unset_fields) == (set(("requestId",)) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_delete_intercept_endpoint_group_association_rest_flattened():
@@ -11527,28 +11370,29 @@ def test_list_intercept_deployment_groups_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_intercept_deployment_groups._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListInterceptDeploymentGroups,
+        "_BaseListInterceptDeploymentGroups__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_intercept_deployment_groups._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -11595,28 +11439,7 @@ def test_list_intercept_deployment_groups_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_intercept_deployment_groups_rest_unset_required_fields():
-    transport = transports.InterceptRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = (
-        transport.list_intercept_deployment_groups._get_unset_required_fields({})
-    )
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_intercept_deployment_groups_rest_flattened():
@@ -11731,6 +11554,9 @@ def test_list_intercept_deployment_groups_rest_pager(transport: str = "rest"):
 
         pager = client.list_intercept_deployment_groups(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, intercept.InterceptDeploymentGroup) for i in results)
@@ -11798,19 +11624,19 @@ def test_get_intercept_deployment_group_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_intercept_deployment_group._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetInterceptDeploymentGroup,
+        "_BaseGetInterceptDeploymentGroup__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_intercept_deployment_group._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -11855,18 +11681,7 @@ def test_get_intercept_deployment_group_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_intercept_deployment_group_rest_unset_required_fields():
-    transport = transports.InterceptRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_intercept_deployment_group._get_unset_required_fields(
-        {}
-    )
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_intercept_deployment_group_rest_flattened():
@@ -11991,9 +11806,14 @@ def test_create_intercept_deployment_group_rest_required_fields(
     # verify fields with default values are dropped
     assert "interceptDeploymentGroupId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_intercept_deployment_group._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateInterceptDeploymentGroup,
+        "_BaseCreateInterceptDeploymentGroup__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -12008,17 +11828,13 @@ def test_create_intercept_deployment_group_rest_required_fields(
         "intercept_deployment_group_id_value"
     )
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_intercept_deployment_group._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "intercept_deployment_group_id",
-            "request_id",
+            "interceptDeploymentGroupId",
+            "requestId",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -12072,32 +11888,7 @@ def test_create_intercept_deployment_group_rest_required_fields(
                 ("$alt", "json;enum-encoding=int"),
             ]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_create_intercept_deployment_group_rest_unset_required_fields():
-    transport = transports.InterceptRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = (
-        transport.create_intercept_deployment_group._get_unset_required_fields({})
-    )
-    assert set(unset_fields) == (
-        set(
-            (
-                "interceptDeploymentGroupId",
-                "requestId",
-            )
-        )
-        & set(
-            (
-                "parent",
-                "interceptDeploymentGroupId",
-                "interceptDeploymentGroup",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_create_intercept_deployment_group_rest_flattened():
@@ -12225,24 +12016,25 @@ def test_update_intercept_deployment_group_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_intercept_deployment_group._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateInterceptDeploymentGroup,
+        "_BaseUpdateInterceptDeploymentGroup__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_intercept_deployment_group._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "request_id",
-            "update_mask",
+            "requestId",
+            "updateMask",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
 
@@ -12283,26 +12075,7 @@ def test_update_intercept_deployment_group_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_update_intercept_deployment_group_rest_unset_required_fields():
-    transport = transports.InterceptRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = (
-        transport.update_intercept_deployment_group._get_unset_required_fields({})
-    )
-    assert set(unset_fields) == (
-        set(
-            (
-                "requestId",
-                "updateMask",
-            )
-        )
-        & set(("interceptDeploymentGroup",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_update_intercept_deployment_group_rest_flattened():
@@ -12433,21 +12206,22 @@ def test_delete_intercept_deployment_group_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_intercept_deployment_group._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteInterceptDeploymentGroup,
+        "_BaseDeleteInterceptDeploymentGroup__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_intercept_deployment_group._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("request_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("requestId",))
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -12489,18 +12263,7 @@ def test_delete_intercept_deployment_group_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_delete_intercept_deployment_group_rest_unset_required_fields():
-    transport = transports.InterceptRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = (
-        transport.delete_intercept_deployment_group._get_unset_required_fields({})
-    )
-    assert set(unset_fields) == (set(("requestId",)) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_delete_intercept_deployment_group_rest_flattened():
@@ -12619,28 +12382,29 @@ def test_list_intercept_deployments_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_intercept_deployments._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListInterceptDeployments,
+        "_BaseListInterceptDeployments__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_intercept_deployments._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -12685,26 +12449,7 @@ def test_list_intercept_deployments_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_intercept_deployments_rest_unset_required_fields():
-    transport = transports.InterceptRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_intercept_deployments._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_intercept_deployments_rest_flattened():
@@ -12819,6 +12564,9 @@ def test_list_intercept_deployments_rest_pager(transport: str = "rest"):
 
         pager = client.list_intercept_deployments(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, intercept.InterceptDeployment) for i in results)
@@ -12884,19 +12632,19 @@ def test_get_intercept_deployment_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_intercept_deployment._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetInterceptDeployment,
+        "_BaseGetInterceptDeployment__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_intercept_deployment._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -12941,16 +12689,7 @@ def test_get_intercept_deployment_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_intercept_deployment_rest_unset_required_fields():
-    transport = transports.InterceptRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_intercept_deployment._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_intercept_deployment_rest_flattened():
@@ -13075,9 +12814,14 @@ def test_create_intercept_deployment_rest_required_fields(
     # verify fields with default values are dropped
     assert "interceptDeploymentId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_intercept_deployment._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateInterceptDeployment,
+        "_BaseCreateInterceptDeployment__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -13090,17 +12834,13 @@ def test_create_intercept_deployment_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["interceptDeploymentId"] = "intercept_deployment_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_intercept_deployment._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "intercept_deployment_id",
-            "request_id",
+            "interceptDeploymentId",
+            "requestId",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -13151,30 +12891,7 @@ def test_create_intercept_deployment_rest_required_fields(
                 ("$alt", "json;enum-encoding=int"),
             ]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_create_intercept_deployment_rest_unset_required_fields():
-    transport = transports.InterceptRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_intercept_deployment._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "interceptDeploymentId",
-                "requestId",
-            )
-        )
-        & set(
-            (
-                "parent",
-                "interceptDeploymentId",
-                "interceptDeployment",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_create_intercept_deployment_rest_flattened():
@@ -13296,24 +13013,25 @@ def test_update_intercept_deployment_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_intercept_deployment._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateInterceptDeployment,
+        "_BaseUpdateInterceptDeployment__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_intercept_deployment._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "request_id",
-            "update_mask",
+            "requestId",
+            "updateMask",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
 
@@ -13354,24 +13072,7 @@ def test_update_intercept_deployment_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_update_intercept_deployment_rest_unset_required_fields():
-    transport = transports.InterceptRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_intercept_deployment._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "requestId",
-                "updateMask",
-            )
-        )
-        & set(("interceptDeployment",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_update_intercept_deployment_rest_flattened():
@@ -13496,21 +13197,22 @@ def test_delete_intercept_deployment_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_intercept_deployment._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteInterceptDeployment,
+        "_BaseDeleteInterceptDeployment__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_intercept_deployment._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("request_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("requestId",))
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -13552,16 +13254,7 @@ def test_delete_intercept_deployment_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_delete_intercept_deployment_rest_unset_required_fields():
-    transport = transports.InterceptRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_intercept_deployment._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("requestId",)) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_delete_intercept_deployment_rest_flattened():
@@ -13747,7 +13440,6 @@ def test_list_intercept_endpoint_groups_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = intercept.ListInterceptEndpointGroupsRequest()
-
         assert args[0] == request_msg
 
 
@@ -13770,7 +13462,6 @@ def test_get_intercept_endpoint_group_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = intercept.GetInterceptEndpointGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -13793,7 +13484,6 @@ def test_create_intercept_endpoint_group_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = intercept.CreateInterceptEndpointGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -13816,7 +13506,6 @@ def test_update_intercept_endpoint_group_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = intercept.UpdateInterceptEndpointGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -13839,7 +13528,6 @@ def test_delete_intercept_endpoint_group_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = intercept.DeleteInterceptEndpointGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -13862,7 +13550,6 @@ def test_list_intercept_endpoint_group_associations_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = intercept.ListInterceptEndpointGroupAssociationsRequest()
-
         assert args[0] == request_msg
 
 
@@ -13885,7 +13572,6 @@ def test_get_intercept_endpoint_group_association_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = intercept.GetInterceptEndpointGroupAssociationRequest()
-
         assert args[0] == request_msg
 
 
@@ -13908,7 +13594,6 @@ def test_create_intercept_endpoint_group_association_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = intercept.CreateInterceptEndpointGroupAssociationRequest()
-
         assert args[0] == request_msg
 
 
@@ -13931,7 +13616,6 @@ def test_update_intercept_endpoint_group_association_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = intercept.UpdateInterceptEndpointGroupAssociationRequest()
-
         assert args[0] == request_msg
 
 
@@ -13954,7 +13638,6 @@ def test_delete_intercept_endpoint_group_association_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = intercept.DeleteInterceptEndpointGroupAssociationRequest()
-
         assert args[0] == request_msg
 
 
@@ -13977,7 +13660,6 @@ def test_list_intercept_deployment_groups_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = intercept.ListInterceptDeploymentGroupsRequest()
-
         assert args[0] == request_msg
 
 
@@ -14000,7 +13682,6 @@ def test_get_intercept_deployment_group_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = intercept.GetInterceptDeploymentGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -14023,7 +13704,6 @@ def test_create_intercept_deployment_group_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = intercept.CreateInterceptDeploymentGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -14046,7 +13726,6 @@ def test_update_intercept_deployment_group_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = intercept.UpdateInterceptDeploymentGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -14069,7 +13748,6 @@ def test_delete_intercept_deployment_group_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = intercept.DeleteInterceptDeploymentGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -14092,7 +13770,6 @@ def test_list_intercept_deployments_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = intercept.ListInterceptDeploymentsRequest()
-
         assert args[0] == request_msg
 
 
@@ -14115,7 +13792,6 @@ def test_get_intercept_deployment_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = intercept.GetInterceptDeploymentRequest()
-
         assert args[0] == request_msg
 
 
@@ -14138,7 +13814,6 @@ def test_create_intercept_deployment_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = intercept.CreateInterceptDeploymentRequest()
-
         assert args[0] == request_msg
 
 
@@ -14161,7 +13836,6 @@ def test_update_intercept_deployment_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = intercept.UpdateInterceptDeploymentRequest()
-
         assert args[0] == request_msg
 
 
@@ -14184,7 +13858,6 @@ def test_delete_intercept_deployment_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = intercept.DeleteInterceptDeploymentRequest()
-
         assert args[0] == request_msg
 
 
@@ -14227,7 +13900,6 @@ async def test_list_intercept_endpoint_groups_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = intercept.ListInterceptEndpointGroupsRequest()
-
         assert args[0] == request_msg
 
 
@@ -14260,7 +13932,6 @@ async def test_get_intercept_endpoint_group_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = intercept.GetInterceptEndpointGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -14287,7 +13958,6 @@ async def test_create_intercept_endpoint_group_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = intercept.CreateInterceptEndpointGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -14314,7 +13984,6 @@ async def test_update_intercept_endpoint_group_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = intercept.UpdateInterceptEndpointGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -14341,7 +14010,6 @@ async def test_delete_intercept_endpoint_group_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = intercept.DeleteInterceptEndpointGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -14370,7 +14038,6 @@ async def test_list_intercept_endpoint_group_associations_empty_call_grpc_asynci
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = intercept.ListInterceptEndpointGroupAssociationsRequest()
-
         assert args[0] == request_msg
 
 
@@ -14404,7 +14071,6 @@ async def test_get_intercept_endpoint_group_association_empty_call_grpc_asyncio(
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = intercept.GetInterceptEndpointGroupAssociationRequest()
-
         assert args[0] == request_msg
 
 
@@ -14431,7 +14097,6 @@ async def test_create_intercept_endpoint_group_association_empty_call_grpc_async
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = intercept.CreateInterceptEndpointGroupAssociationRequest()
-
         assert args[0] == request_msg
 
 
@@ -14458,7 +14123,6 @@ async def test_update_intercept_endpoint_group_association_empty_call_grpc_async
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = intercept.UpdateInterceptEndpointGroupAssociationRequest()
-
         assert args[0] == request_msg
 
 
@@ -14485,7 +14149,6 @@ async def test_delete_intercept_endpoint_group_association_empty_call_grpc_async
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = intercept.DeleteInterceptEndpointGroupAssociationRequest()
-
         assert args[0] == request_msg
 
 
@@ -14514,7 +14177,6 @@ async def test_list_intercept_deployment_groups_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = intercept.ListInterceptDeploymentGroupsRequest()
-
         assert args[0] == request_msg
 
 
@@ -14547,7 +14209,6 @@ async def test_get_intercept_deployment_group_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = intercept.GetInterceptDeploymentGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -14574,7 +14235,6 @@ async def test_create_intercept_deployment_group_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = intercept.CreateInterceptDeploymentGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -14601,7 +14261,6 @@ async def test_update_intercept_deployment_group_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = intercept.UpdateInterceptDeploymentGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -14628,7 +14287,6 @@ async def test_delete_intercept_deployment_group_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = intercept.DeleteInterceptDeploymentGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -14658,7 +14316,6 @@ async def test_list_intercept_deployments_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = intercept.ListInterceptDeploymentsRequest()
-
         assert args[0] == request_msg
 
 
@@ -14692,7 +14349,6 @@ async def test_get_intercept_deployment_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = intercept.GetInterceptDeploymentRequest()
-
         assert args[0] == request_msg
 
 
@@ -14719,7 +14375,6 @@ async def test_create_intercept_deployment_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = intercept.CreateInterceptDeploymentRequest()
-
         assert args[0] == request_msg
 
 
@@ -14746,7 +14401,6 @@ async def test_update_intercept_deployment_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = intercept.UpdateInterceptDeploymentRequest()
-
         assert args[0] == request_msg
 
 
@@ -14773,7 +14427,6 @@ async def test_delete_intercept_deployment_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = intercept.DeleteInterceptDeploymentRequest()
-
         assert args[0] == request_msg
 
 
@@ -18211,6 +17864,34 @@ def test_get_location_rest(request_type):
     assert isinstance(response, locations_pb2.Location)
 
 
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_get_location_empty_call_rest(request_val):
+    client = InterceptClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_location),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.get_location(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == locations_pb2.GetLocationRequest()
+
+
 def test_list_locations_rest_bad_request(
     request_type=locations_pb2.ListLocationsRequest,
 ):
@@ -18270,6 +17951,34 @@ def test_list_locations_rest(request_type):
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, locations_pb2.ListLocationsResponse)
+
+
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_list_locations_empty_call_rest(request_val):
+    client = InterceptClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_locations),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.list_locations(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == locations_pb2.ListLocationsRequest()
 
 
 def test_get_iam_policy_rest_bad_request(
@@ -18338,6 +18047,34 @@ def test_get_iam_policy_rest(request_type):
     assert isinstance(response, policy_pb2.Policy)
 
 
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_get_iam_policy_empty_call_rest(request_val):
+    client = InterceptClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_iam_policy),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.get_iam_policy(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == iam_policy_pb2.GetIamPolicyRequest()
+
+
 def test_set_iam_policy_rest_bad_request(
     request_type=iam_policy_pb2.SetIamPolicyRequest,
 ):
@@ -18402,6 +18139,34 @@ def test_set_iam_policy_rest(request_type):
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, policy_pb2.Policy)
+
+
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_set_iam_policy_empty_call_rest(request_val):
+    client = InterceptClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.set_iam_policy),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.set_iam_policy(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == iam_policy_pb2.SetIamPolicyRequest()
 
 
 def test_test_iam_permissions_rest_bad_request(
@@ -18470,6 +18235,34 @@ def test_test_iam_permissions_rest(request_type):
     assert isinstance(response, iam_policy_pb2.TestIamPermissionsResponse)
 
 
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_test_iam_permissions_empty_call_rest(request_val):
+    client = InterceptClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.test_iam_permissions),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.test_iam_permissions(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == iam_policy_pb2.TestIamPermissionsRequest()
+
+
 def test_cancel_operation_rest_bad_request(
     request_type=operations_pb2.CancelOperationRequest,
 ):
@@ -18531,6 +18324,34 @@ def test_cancel_operation_rest(request_type):
 
     # Establish that the response is the type that we expect.
     assert response is None
+
+
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_cancel_operation_empty_call_rest(request_val):
+    client = InterceptClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.cancel_operation),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.cancel_operation(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == operations_pb2.CancelOperationRequest()
 
 
 def test_delete_operation_rest_bad_request(
@@ -18596,6 +18417,34 @@ def test_delete_operation_rest(request_type):
     assert response is None
 
 
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_delete_operation_empty_call_rest(request_val):
+    client = InterceptClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_operation),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.delete_operation(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == operations_pb2.DeleteOperationRequest()
+
+
 def test_get_operation_rest_bad_request(
     request_type=operations_pb2.GetOperationRequest,
 ):
@@ -18657,6 +18506,34 @@ def test_get_operation_rest(request_type):
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, operations_pb2.Operation)
+
+
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_get_operation_empty_call_rest(request_val):
+    client = InterceptClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_operation),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.get_operation(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == operations_pb2.GetOperationRequest()
 
 
 def test_list_operations_rest_bad_request(
@@ -18722,6 +18599,34 @@ def test_list_operations_rest(request_type):
     assert isinstance(response, operations_pb2.ListOperationsResponse)
 
 
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_list_operations_empty_call_rest(request_val):
+    client = InterceptClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_operations),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.list_operations(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == operations_pb2.ListOperationsRequest()
+
+
 def test_initialize_client_w_rest():
     client = InterceptClient(
         credentials=ga_credentials.AnonymousCredentials(), transport="rest"
@@ -18747,7 +18652,6 @@ def test_list_intercept_endpoint_groups_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = intercept.ListInterceptEndpointGroupsRequest()
-
         assert args[0] == request_msg
 
 
@@ -18769,7 +18673,6 @@ def test_get_intercept_endpoint_group_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = intercept.GetInterceptEndpointGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -18791,7 +18694,6 @@ def test_create_intercept_endpoint_group_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = intercept.CreateInterceptEndpointGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -18813,7 +18715,6 @@ def test_update_intercept_endpoint_group_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = intercept.UpdateInterceptEndpointGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -18835,7 +18736,6 @@ def test_delete_intercept_endpoint_group_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = intercept.DeleteInterceptEndpointGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -18857,7 +18757,6 @@ def test_list_intercept_endpoint_group_associations_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = intercept.ListInterceptEndpointGroupAssociationsRequest()
-
         assert args[0] == request_msg
 
 
@@ -18879,7 +18778,6 @@ def test_get_intercept_endpoint_group_association_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = intercept.GetInterceptEndpointGroupAssociationRequest()
-
         assert args[0] == request_msg
 
 
@@ -18901,7 +18799,6 @@ def test_create_intercept_endpoint_group_association_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = intercept.CreateInterceptEndpointGroupAssociationRequest()
-
         assert args[0] == request_msg
 
 
@@ -18923,7 +18820,6 @@ def test_update_intercept_endpoint_group_association_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = intercept.UpdateInterceptEndpointGroupAssociationRequest()
-
         assert args[0] == request_msg
 
 
@@ -18945,7 +18841,6 @@ def test_delete_intercept_endpoint_group_association_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = intercept.DeleteInterceptEndpointGroupAssociationRequest()
-
         assert args[0] == request_msg
 
 
@@ -18967,7 +18862,6 @@ def test_list_intercept_deployment_groups_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = intercept.ListInterceptDeploymentGroupsRequest()
-
         assert args[0] == request_msg
 
 
@@ -18989,7 +18883,6 @@ def test_get_intercept_deployment_group_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = intercept.GetInterceptDeploymentGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -19011,7 +18904,6 @@ def test_create_intercept_deployment_group_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = intercept.CreateInterceptDeploymentGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -19033,7 +18925,6 @@ def test_update_intercept_deployment_group_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = intercept.UpdateInterceptDeploymentGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -19055,7 +18946,6 @@ def test_delete_intercept_deployment_group_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = intercept.DeleteInterceptDeploymentGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -19077,7 +18967,6 @@ def test_list_intercept_deployments_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = intercept.ListInterceptDeploymentsRequest()
-
         assert args[0] == request_msg
 
 
@@ -19099,7 +18988,6 @@ def test_get_intercept_deployment_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = intercept.GetInterceptDeploymentRequest()
-
         assert args[0] == request_msg
 
 
@@ -19121,7 +19009,6 @@ def test_create_intercept_deployment_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = intercept.CreateInterceptDeploymentRequest()
-
         assert args[0] == request_msg
 
 
@@ -19143,7 +19030,6 @@ def test_update_intercept_deployment_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = intercept.UpdateInterceptDeploymentRequest()
-
         assert args[0] == request_msg
 
 
@@ -19165,7 +19051,6 @@ def test_delete_intercept_deployment_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = intercept.DeleteInterceptDeploymentRequest()
-
         assert args[0] == request_msg
 
 
@@ -19306,6 +19191,36 @@ def test_intercept_base_transport_with_adc():
         adc.return_value = (ga_credentials.AnonymousCredentials(), None)
         transport = transports.InterceptTransport()
         adc.assert_called_once()
+
+
+# Test _ignore_credentials=True skips Application Default Credentials (ADC)
+# and a host without a port defaults to :443.
+
+
+@pytest.mark.parametrize(
+    "host,expected_host",
+    [
+        pytest.param(
+            "squid.clam.whelk",
+            "squid.clam.whelk:443",
+            id="host_without_port_defaults_to_443",
+        ),
+        pytest.param(
+            "squid.clam.whelk:8080",
+            "squid.clam.whelk:8080",
+            id="host_with_port_preserved",
+        ),
+    ],
+)
+def test_intercept_base_transport_ignore_credentials(host, expected_host):
+    class IgnoreCredsTransport(transports.InterceptTransport):
+        _ignore_credentials = True
+
+    with mock.patch.object(google.auth, "default", autospec=True, spec_set=True) as adc:
+        transport = IgnoreCredsTransport(host=host)
+        adc.assert_not_called()
+        assert transport._credentials is None
+        assert transport.host == expected_host
 
 
 def test_intercept_auth_adc():
@@ -19588,6 +19503,8 @@ def test_intercept_grpc_transport_channel():
     assert transport.grpc_channel == channel
     assert transport._host == "squid.clam.whelk:443"
     assert transport._ssl_channel_credentials == None
+    assert transport._user_provided_channel is True
+    assert transport._default_host is None
 
 
 def test_intercept_grpc_asyncio_transport_channel():
@@ -19601,6 +19518,8 @@ def test_intercept_grpc_asyncio_transport_channel():
     assert transport.grpc_channel == channel
     assert transport._host == "squid.clam.whelk:443"
     assert transport._ssl_channel_credentials == None
+    assert transport._user_provided_channel is True
+    assert transport._default_host is None
 
 
 # Remove this test when deprecated arguments (api_mtls_endpoint, client_cert_source) are
@@ -21772,3 +21691,344 @@ def test_api_key_credentials(client_class, transport_class):
                 always_use_jwt_access=True,
                 api_audience=None,
             )
+
+
+@pytest.mark.parametrize(
+    "supports_default_host,is_concrete,expected_kind,expected_has_default_host",
+    [
+        pytest.param(
+            True,
+            True,
+            "grpc",
+            True,
+            id="concrete_transport_supports_default_host",
+        ),
+        pytest.param(
+            False,
+            False,
+            None,
+            False,
+            id="base_transport_no_default_host",
+        ),
+    ],
+)
+def test_intercept_base_transport_wrap_method_modern_api_core(
+    monkeypatch,
+    supports_default_host,
+    is_concrete,
+    expected_kind,
+    expected_has_default_host,
+):
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_TRACING", True)
+    monkeypatch.setattr(
+        transports.base, "_SUPPORTS_DEFAULT_HOST", supports_default_host
+    )
+    transport_cls = (
+        transports.InterceptGrpcTransport
+        if is_concrete
+        else transports.InterceptTransport
+    )
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        transport = transport_cls(credentials=ga_credentials.AnonymousCredentials())
+        func = mock.MagicMock()
+        transport._wrap_method(func)
+        if expected_kind:
+            assert mock_wrap.call_args.kwargs["kind"] == expected_kind
+        else:
+            assert "kind" not in mock_wrap.call_args.kwargs
+        assert "client_options" in mock_wrap.call_args.kwargs
+        if expected_has_default_host:
+            assert mock_wrap.call_args.kwargs["default_host"] == transport._default_host
+        else:
+            assert "default_host" not in mock_wrap.call_args.kwargs
+
+
+def test_intercept_base_transport_client_options_none():
+    transport = transports.InterceptTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=None,
+    )
+    assert transport._client_options is None
+    assert transport._default_host == "default.example.com:443"
+
+
+@pytest.mark.parametrize(
+    "initial_endpoint",
+    [
+        pytest.param(None, id="unset_api_endpoint"),
+        pytest.param("custom.example.com:443", id="explicit_api_endpoint"),
+    ],
+)
+def test_intercept_base_transport_client_options_object(
+    initial_endpoint,
+):
+    options = client_options.ClientOptions(api_endpoint=initial_endpoint)
+    transport = transports.InterceptTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.api_endpoint == initial_endpoint
+    assert transport._user_provided_channel is False
+    assert transport._default_host == "default.example.com:443"
+
+
+@pytest.mark.parametrize(
+    "initial_options,expected_endpoint",
+    [
+        pytest.param(
+            {},
+            None,
+            id="unset_api_endpoint",
+        ),
+        pytest.param(
+            {"api_endpoint": "custom.example.com:443"},
+            "custom.example.com:443",
+            id="explicit_api_endpoint",
+        ),
+    ],
+)
+def test_intercept_base_transport_client_options_dict(
+    initial_options, expected_endpoint
+):
+    options = dict(initial_options)
+    transport = transports.InterceptTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.get("api_endpoint") == expected_endpoint
+    assert transport._user_provided_channel is False
+    assert transport._default_host == "default.example.com:443"
+    assert options == initial_options
+
+
+def test_intercept_base_transport_default_host_ignored_when_custom_grpc_channel():
+    class _CustomChannelTransport(transports.InterceptTransport):
+        def __init__(self, **kwargs):
+            self._ignore_credentials = True
+            self._user_provided_channel = True
+            super().__init__(**kwargs)
+
+    options = client_options.ClientOptions()
+    transport = _CustomChannelTransport(
+        host="default.example.com:443",
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.api_endpoint is None
+    assert transport._user_provided_channel is True
+    assert transport._default_host is None
+
+
+def test_intercept_base_transport_wrap_method_older_api_core_fallbacks(monkeypatch):
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_TRACING", False)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method"):
+        transport = transports.InterceptGrpcTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+
+    # Era 1: Ancient google-api-core (< 2.29.0: can be removed once google-api-core < 2.29.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_KIND", False)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        base_transport = transports.InterceptTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    # Era 2: Intermediate google-api-core (>= 2.29.0, < 2.36.0: can be removed once google-api-core < 2.36.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_KIND", True)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert kwargs.get("kind") == "grpc"
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        base_transport = transports.InterceptTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+
+@pytest.mark.parametrize(
+    "supports_default_host,is_concrete,expected_kind,expected_has_default_host",
+    [
+        pytest.param(
+            True,
+            True,
+            "grpc_asyncio",
+            True,
+            id="concrete_transport_supports_default_host",
+        ),
+        pytest.param(
+            False,
+            False,
+            None,
+            False,
+            id="base_transport_no_default_host",
+        ),
+    ],
+)
+def test_intercept_base_transport_wrap_async_method_modern_api_core(
+    monkeypatch,
+    supports_default_host,
+    is_concrete,
+    expected_kind,
+    expected_has_default_host,
+):
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_TRACING", True)
+    monkeypatch.setattr(
+        transports.base, "_SUPPORTS_DEFAULT_HOST", supports_default_host
+    )
+    transport_cls = (
+        transports.InterceptGrpcAsyncIOTransport
+        if is_concrete
+        else transports.InterceptTransport
+    )
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        transport = transport_cls(credentials=ga_credentials.AnonymousCredentials())
+        func = mock.MagicMock()
+        transport._wrap_async_method(func)
+        if expected_kind:
+            assert mock_wrap.call_args.kwargs["kind"] == expected_kind
+        else:
+            assert "kind" not in mock_wrap.call_args.kwargs
+        assert "client_options" in mock_wrap.call_args.kwargs
+        if expected_has_default_host:
+            assert mock_wrap.call_args.kwargs["default_host"] == transport._default_host
+        else:
+            assert "default_host" not in mock_wrap.call_args.kwargs
+
+
+def test_intercept_base_transport_wrap_async_method_older_api_core_fallbacks(
+    monkeypatch,
+):
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_TRACING", False)
+    with mock.patch.object(transports.base.gapic_v1.method_async, "wrap_method"):
+        transport = transports.InterceptGrpcAsyncIOTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+
+    # Era 1: Ancient google-api-core (< 2.29.0: can be removed once google-api-core < 2.29.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_KIND", False)
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        base_transport = transports.InterceptTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    # Era 2: Intermediate google-api-core (>= 2.29.0, < 2.36.0: can be removed once google-api-core < 2.36.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_KIND", True)
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert kwargs.get("kind") == "grpc_asyncio"
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        base_transport = transports.InterceptTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -13,18 +13,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-import os
-
-# try/except added for compatibility with python < 3.8
-try:
-    from unittest import mock
-    from unittest.mock import AsyncMock  # pragma: NO COVER
-except ImportError:  # pragma: NO COVER
-    import mock
-
+import asyncio
 import json
 import math
+import os
 from collections.abc import AsyncIterable, Iterable, Mapping, Sequence
+from unittest import mock
+from unittest.mock import AsyncMock
 
 import grpc
 import pytest
@@ -55,6 +50,7 @@ from google.api_core import (
 )
 from google.api_core import exceptions as core_exceptions
 from google.api_core import retry as retries
+from google.api_core.universe import EmptyUniverseError
 from google.auth import credentials as ga_credentials
 from google.auth.exceptions import MutualTLSChannelError
 from google.oauth2 import service_account
@@ -64,6 +60,10 @@ from google.cloud.compute_v1beta.services.firewall_policies import (
     pagers,
     transports,
 )
+from google.cloud.compute_v1beta.services.firewall_policies.client import _observability
+from google.cloud.compute_v1beta.services.firewall_policies.transports.base import (
+    _inherit_universe_in_client_options,
+)
 from google.cloud.compute_v1beta.types import compute
 
 CRED_INFO_JSON = {
@@ -72,6 +72,18 @@ CRED_INFO_JSON = {
     "principal": "service-account@example.com",
 }
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
+
+
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
 
 
 async def mock_async_gen(data, chunk_size=1):
@@ -114,209 +126,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-    custom_endpoint = ".custom"
-
-    assert FirewallPoliciesClient._get_default_mtls_endpoint(None) is None
-    assert (
-        FirewallPoliciesClient._get_default_mtls_endpoint(api_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        FirewallPoliciesClient._get_default_mtls_endpoint(api_mtls_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        FirewallPoliciesClient._get_default_mtls_endpoint(sandbox_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        FirewallPoliciesClient._get_default_mtls_endpoint(sandbox_mtls_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        FirewallPoliciesClient._get_default_mtls_endpoint(non_googleapi)
-        == non_googleapi
-    )
-    assert (
-        FirewallPoliciesClient._get_default_mtls_endpoint(custom_endpoint)
-        == custom_endpoint
-    )
-
-
-def test__read_environment_variables():
-    assert FirewallPoliciesClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert FirewallPoliciesClient._read_environment_variables() == (
-            True,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert FirewallPoliciesClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                FirewallPoliciesClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert FirewallPoliciesClient._read_environment_variables() == (
-                False,
-                "auto",
-                None,
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert FirewallPoliciesClient._read_environment_variables() == (
-            False,
-            "never",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert FirewallPoliciesClient._read_environment_variables() == (
-            False,
-            "always",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert FirewallPoliciesClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            FirewallPoliciesClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert FirewallPoliciesClient._read_environment_variables() == (
-            False,
-            "auto",
-            "foo.com",
-        )
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert FirewallPoliciesClient._use_client_cert_effective() is True
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert FirewallPoliciesClient._use_client_cert_effective() is False
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert FirewallPoliciesClient._use_client_cert_effective() is True
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert FirewallPoliciesClient._use_client_cert_effective() is False
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert FirewallPoliciesClient._use_client_cert_effective() is True
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert FirewallPoliciesClient._use_client_cert_effective() is False
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert FirewallPoliciesClient._use_client_cert_effective() is True
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert FirewallPoliciesClient._use_client_cert_effective() is False
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert FirewallPoliciesClient._use_client_cert_effective() is False
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                FirewallPoliciesClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert FirewallPoliciesClient._use_client_cert_effective() is False
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert FirewallPoliciesClient._use_client_cert_effective() is False
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -350,92 +172,6 @@ def test__get_client_cert_source():
                 )
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    FirewallPoliciesClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(FirewallPoliciesClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = FirewallPoliciesClient._DEFAULT_UNIVERSE
-    default_endpoint = FirewallPoliciesClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=default_universe
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = FirewallPoliciesClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=mock_universe
-    )
-
-    assert (
-        FirewallPoliciesClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        FirewallPoliciesClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == FirewallPoliciesClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        FirewallPoliciesClient._get_api_endpoint(None, None, default_universe, "auto")
-        == default_endpoint
-    )
-    assert (
-        FirewallPoliciesClient._get_api_endpoint(None, None, default_universe, "always")
-        == FirewallPoliciesClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        FirewallPoliciesClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == FirewallPoliciesClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        FirewallPoliciesClient._get_api_endpoint(None, None, mock_universe, "never")
-        == mock_endpoint
-    )
-    assert (
-        FirewallPoliciesClient._get_api_endpoint(None, None, default_universe, "never")
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        FirewallPoliciesClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        FirewallPoliciesClient._get_universe_domain(
-            client_universe_domain, universe_domain_env
-        )
-        == client_universe_domain
-    )
-    assert (
-        FirewallPoliciesClient._get_universe_domain(None, universe_domain_env)
-        == universe_domain_env
-    )
-    assert (
-        FirewallPoliciesClient._get_universe_domain(None, None)
-        == FirewallPoliciesClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        FirewallPoliciesClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -909,11 +645,19 @@ def test_firewall_policies_client_get_mtls_endpoint_and_cert_source(client_class
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -956,11 +700,19 @@ def test_firewall_policies_client_get_mtls_endpoint_and_cert_source(client_class
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1225,26 +977,27 @@ def test_add_association_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).add_association._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseAddAssociation,
+        "_BaseAddAssociation__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["firewallPolicy"] = "firewall_policy_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).add_association._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "replace_existing_association",
-            "request_id",
+            "replaceExistingAssociation",
+            "requestId",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "firewallPolicy" in jsonified_request
@@ -1290,29 +1043,7 @@ def test_add_association_rest_required_fields(
 
             expected_params = []
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_add_association_rest_unset_required_fields():
-    transport = transports.FirewallPoliciesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.add_association._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "replaceExistingAssociation",
-                "requestId",
-            )
-        )
-        & set(
-            (
-                "firewallPolicy",
-                "firewallPolicyAssociationResource",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_add_association_rest_flattened():
@@ -1434,26 +1165,27 @@ def test_add_association_unary_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).add_association._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseAddAssociation,
+        "_BaseAddAssociation__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["firewallPolicy"] = "firewall_policy_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).add_association._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "replace_existing_association",
-            "request_id",
+            "replaceExistingAssociation",
+            "requestId",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "firewallPolicy" in jsonified_request
@@ -1499,29 +1231,7 @@ def test_add_association_unary_rest_required_fields(
 
             expected_params = []
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_add_association_unary_rest_unset_required_fields():
-    transport = transports.FirewallPoliciesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.add_association._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "replaceExistingAssociation",
-                "requestId",
-            )
-        )
-        & set(
-            (
-                "firewallPolicy",
-                "firewallPolicyAssociationResource",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_add_association_unary_rest_flattened():
@@ -1648,21 +1358,22 @@ def test_add_packet_mirroring_rule_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).add_packet_mirroring_rule._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseAddPacketMirroringRule,
+        "_BaseAddPacketMirroringRule__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["firewallPolicy"] = "firewall_policy_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).add_packet_mirroring_rule._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("request_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("requestId",))
 
     # verify required fields with non-default values are left alone
     assert "firewallPolicy" in jsonified_request
@@ -1708,24 +1419,7 @@ def test_add_packet_mirroring_rule_rest_required_fields(
 
             expected_params = []
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_add_packet_mirroring_rule_rest_unset_required_fields():
-    transport = transports.FirewallPoliciesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.add_packet_mirroring_rule._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("requestId",))
-        & set(
-            (
-                "firewallPolicy",
-                "firewallPolicyRuleResource",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_add_packet_mirroring_rule_rest_flattened():
@@ -1852,21 +1546,22 @@ def test_add_packet_mirroring_rule_unary_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).add_packet_mirroring_rule._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseAddPacketMirroringRule,
+        "_BaseAddPacketMirroringRule__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["firewallPolicy"] = "firewall_policy_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).add_packet_mirroring_rule._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("request_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("requestId",))
 
     # verify required fields with non-default values are left alone
     assert "firewallPolicy" in jsonified_request
@@ -1912,24 +1607,7 @@ def test_add_packet_mirroring_rule_unary_rest_required_fields(
 
             expected_params = []
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_add_packet_mirroring_rule_unary_rest_unset_required_fields():
-    transport = transports.FirewallPoliciesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.add_packet_mirroring_rule._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("requestId",))
-        & set(
-            (
-                "firewallPolicy",
-                "firewallPolicyRuleResource",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_add_packet_mirroring_rule_unary_rest_flattened():
@@ -2051,21 +1729,22 @@ def test_add_rule_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).add_rule._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseAddRule,
+        "_BaseAddRule__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["firewallPolicy"] = "firewall_policy_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).add_rule._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("request_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("requestId",))
 
     # verify required fields with non-default values are left alone
     assert "firewallPolicy" in jsonified_request
@@ -2111,24 +1790,7 @@ def test_add_rule_rest_required_fields(
 
             expected_params = []
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_add_rule_rest_unset_required_fields():
-    transport = transports.FirewallPoliciesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.add_rule._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("requestId",))
-        & set(
-            (
-                "firewallPolicy",
-                "firewallPolicyRuleResource",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_add_rule_rest_flattened():
@@ -2250,21 +1912,22 @@ def test_add_rule_unary_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).add_rule._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseAddRule,
+        "_BaseAddRule__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["firewallPolicy"] = "firewall_policy_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).add_rule._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("request_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("requestId",))
 
     # verify required fields with non-default values are left alone
     assert "firewallPolicy" in jsonified_request
@@ -2310,24 +1973,7 @@ def test_add_rule_unary_rest_required_fields(
 
             expected_params = []
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_add_rule_unary_rest_unset_required_fields():
-    transport = transports.FirewallPoliciesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.add_rule._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("requestId",))
-        & set(
-            (
-                "firewallPolicy",
-                "firewallPolicyRuleResource",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_add_rule_unary_rest_flattened():
@@ -2449,26 +2095,27 @@ def test_clone_rules_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).clone_rules._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCloneRules,
+        "_BaseCloneRules__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["firewallPolicy"] = "firewall_policy_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).clone_rules._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "request_id",
-            "source_firewall_policy",
+            "requestId",
+            "sourceFirewallPolicy",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "firewallPolicy" in jsonified_request
@@ -2513,24 +2160,7 @@ def test_clone_rules_rest_required_fields(
 
             expected_params = []
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_clone_rules_rest_unset_required_fields():
-    transport = transports.FirewallPoliciesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.clone_rules._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "requestId",
-                "sourceFirewallPolicy",
-            )
-        )
-        & set(("firewallPolicy",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_clone_rules_rest_flattened():
@@ -2646,26 +2276,27 @@ def test_clone_rules_unary_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).clone_rules._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCloneRules,
+        "_BaseCloneRules__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["firewallPolicy"] = "firewall_policy_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).clone_rules._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "request_id",
-            "source_firewall_policy",
+            "requestId",
+            "sourceFirewallPolicy",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "firewallPolicy" in jsonified_request
@@ -2710,24 +2341,7 @@ def test_clone_rules_unary_rest_required_fields(
 
             expected_params = []
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_clone_rules_unary_rest_unset_required_fields():
-    transport = transports.FirewallPoliciesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.clone_rules._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "requestId",
-                "sourceFirewallPolicy",
-            )
-        )
-        & set(("firewallPolicy",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_clone_rules_unary_rest_flattened():
@@ -2841,21 +2455,22 @@ def test_delete_rest_required_fields(request_type=compute.DeleteFirewallPolicyRe
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDelete,
+        "_BaseDelete__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["firewallPolicy"] = "firewall_policy_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("request_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("requestId",))
 
     # verify required fields with non-default values are left alone
     assert "firewallPolicy" in jsonified_request
@@ -2900,16 +2515,7 @@ def test_delete_rest_required_fields(request_type=compute.DeleteFirewallPolicyRe
 
             expected_params = []
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_delete_rest_unset_required_fields():
-    transport = transports.FirewallPoliciesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("requestId",)) & set(("firewallPolicy",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_delete_rest_flattened():
@@ -3025,21 +2631,22 @@ def test_delete_unary_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDelete,
+        "_BaseDelete__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["firewallPolicy"] = "firewall_policy_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("request_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("requestId",))
 
     # verify required fields with non-default values are left alone
     assert "firewallPolicy" in jsonified_request
@@ -3084,16 +2691,7 @@ def test_delete_unary_rest_required_fields(
 
             expected_params = []
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_delete_unary_rest_unset_required_fields():
-    transport = transports.FirewallPoliciesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("requestId",)) & set(("firewallPolicy",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_delete_unary_rest_flattened():
@@ -3203,19 +2801,19 @@ def test_get_rest_required_fields(request_type=compute.GetFirewallPolicyRequest)
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGet,
+        "_BaseGet__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["firewallPolicy"] = "firewall_policy_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "firewallPolicy" in jsonified_request
@@ -3260,16 +2858,7 @@ def test_get_rest_required_fields(request_type=compute.GetFirewallPolicyRequest)
 
             expected_params = []
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_rest_unset_required_fields():
-    transport = transports.FirewallPoliciesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("firewallPolicy",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_rest_flattened():
@@ -3381,21 +2970,22 @@ def test_get_association_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_association._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetAssociation,
+        "_BaseGetAssociation__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["firewallPolicy"] = "firewall_policy_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_association._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(("name",))
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "firewallPolicy" in jsonified_request
@@ -3440,16 +3030,7 @@ def test_get_association_rest_required_fields(
 
             expected_params = []
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_association_rest_unset_required_fields():
-    transport = transports.FirewallPoliciesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_association._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("name",)) & set(("firewallPolicy",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_association_rest_flattened():
@@ -3561,21 +3142,22 @@ def test_get_iam_policy_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_iam_policy._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetIamPolicy,
+        "_BaseGetIamPolicy__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["resource"] = "resource_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_iam_policy._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("options_requested_policy_version",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("optionsRequestedPolicyVersion",))
 
     # verify required fields with non-default values are left alone
     assert "resource" in jsonified_request
@@ -3620,18 +3202,7 @@ def test_get_iam_policy_rest_required_fields(
 
             expected_params = []
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_iam_policy_rest_unset_required_fields():
-    transport = transports.FirewallPoliciesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_iam_policy._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("optionsRequestedPolicyVersion",)) & set(("resource",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_iam_policy_rest_flattened():
@@ -3748,21 +3319,22 @@ def test_get_packet_mirroring_rule_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_packet_mirroring_rule._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetPacketMirroringRule,
+        "_BaseGetPacketMirroringRule__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["firewallPolicy"] = "firewall_policy_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_packet_mirroring_rule._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(("priority",))
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "firewallPolicy" in jsonified_request
@@ -3807,16 +3379,7 @@ def test_get_packet_mirroring_rule_rest_required_fields(
 
             expected_params = []
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_packet_mirroring_rule_rest_unset_required_fields():
-    transport = transports.FirewallPoliciesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_packet_mirroring_rule._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("priority",)) & set(("firewallPolicy",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_packet_mirroring_rule_rest_flattened():
@@ -3928,21 +3491,22 @@ def test_get_rule_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_rule._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetRule,
+        "_BaseGetRule__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["firewallPolicy"] = "firewall_policy_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_rule._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(("priority",))
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "firewallPolicy" in jsonified_request
@@ -3987,16 +3551,7 @@ def test_get_rule_rest_required_fields(
 
             expected_params = []
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_rule_rest_unset_required_fields():
-    transport = transports.FirewallPoliciesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_rule._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("priority",)) & set(("firewallPolicy",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_rule_rest_flattened():
@@ -4111,9 +3666,14 @@ def test_insert_rest_required_fields(request_type=compute.InsertFirewallPolicyRe
     # verify fields with default values are dropped
     assert "parentId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).insert._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseInsert,
+        "_BaseInsert__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -4122,17 +3682,13 @@ def test_insert_rest_required_fields(request_type=compute.InsertFirewallPolicyRe
 
     jsonified_request["parentId"] = "parent_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).insert._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "parent_id",
-            "request_id",
+            "parentId",
+            "requestId",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parentId" in jsonified_request
@@ -4183,29 +3739,7 @@ def test_insert_rest_required_fields(request_type=compute.InsertFirewallPolicyRe
                 ),
             ]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_insert_rest_unset_required_fields():
-    transport = transports.FirewallPoliciesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.insert._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "parentId",
-                "requestId",
-            )
-        )
-        & set(
-            (
-                "firewallPolicyResource",
-                "parentId",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_insert_rest_flattened():
@@ -4336,9 +3870,14 @@ def test_insert_unary_rest_required_fields(
     # verify fields with default values are dropped
     assert "parentId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).insert._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseInsert,
+        "_BaseInsert__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -4347,17 +3886,13 @@ def test_insert_unary_rest_required_fields(
 
     jsonified_request["parentId"] = "parent_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).insert._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "parent_id",
-            "request_id",
+            "parentId",
+            "requestId",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parentId" in jsonified_request
@@ -4408,29 +3943,7 @@ def test_insert_unary_rest_required_fields(
                 ),
             ]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_insert_unary_rest_unset_required_fields():
-    transport = transports.FirewallPoliciesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.insert._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "parentId",
-                "requestId",
-            )
-        )
-        & set(
-            (
-                "firewallPolicyResource",
-                "parentId",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_insert_unary_rest_flattened():
@@ -4593,6 +4106,9 @@ def test_list_rest_pager(transport: str = "rest"):
 
         pager = client.list(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, compute.FirewallPolicy) for i in results)
@@ -4695,9 +4211,14 @@ def test_move_rest_required_fields(request_type=compute.MoveFirewallPolicyReques
     # verify fields with default values are dropped
     assert "parentId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).move._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseMove,
+        "_BaseMove__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -4707,17 +4228,13 @@ def test_move_rest_required_fields(request_type=compute.MoveFirewallPolicyReques
     jsonified_request["firewallPolicy"] = "firewall_policy_value"
     jsonified_request["parentId"] = "parent_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).move._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "parent_id",
-            "request_id",
+            "parentId",
+            "requestId",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "firewallPolicy" in jsonified_request
@@ -4769,29 +4286,7 @@ def test_move_rest_required_fields(request_type=compute.MoveFirewallPolicyReques
                 ),
             ]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_move_rest_unset_required_fields():
-    transport = transports.FirewallPoliciesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.move._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "parentId",
-                "requestId",
-            )
-        )
-        & set(
-            (
-                "firewallPolicy",
-                "parentId",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_move_rest_flattened():
@@ -4911,9 +4406,14 @@ def test_move_unary_rest_required_fields(
     # verify fields with default values are dropped
     assert "parentId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).move._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseMove,
+        "_BaseMove__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -4923,17 +4423,13 @@ def test_move_unary_rest_required_fields(
     jsonified_request["firewallPolicy"] = "firewall_policy_value"
     jsonified_request["parentId"] = "parent_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).move._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "parent_id",
-            "request_id",
+            "parentId",
+            "requestId",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "firewallPolicy" in jsonified_request
@@ -4985,29 +4481,7 @@ def test_move_unary_rest_required_fields(
                 ),
             ]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_move_unary_rest_unset_required_fields():
-    transport = transports.FirewallPoliciesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.move._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "parentId",
-                "requestId",
-            )
-        )
-        & set(
-            (
-                "firewallPolicy",
-                "parentId",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_move_unary_rest_flattened():
@@ -5123,21 +4597,22 @@ def test_patch_rest_required_fields(request_type=compute.PatchFirewallPolicyRequ
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).patch._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BasePatch,
+        "_BasePatch__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["firewallPolicy"] = "firewall_policy_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).patch._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("request_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("requestId",))
 
     # verify required fields with non-default values are left alone
     assert "firewallPolicy" in jsonified_request
@@ -5183,24 +4658,7 @@ def test_patch_rest_required_fields(request_type=compute.PatchFirewallPolicyRequ
 
             expected_params = []
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_patch_rest_unset_required_fields():
-    transport = transports.FirewallPoliciesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.patch._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("requestId",))
-        & set(
-            (
-                "firewallPolicy",
-                "firewallPolicyResource",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_patch_rest_flattened():
@@ -5330,21 +4788,22 @@ def test_patch_unary_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).patch._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BasePatch,
+        "_BasePatch__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["firewallPolicy"] = "firewall_policy_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).patch._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("request_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("requestId",))
 
     # verify required fields with non-default values are left alone
     assert "firewallPolicy" in jsonified_request
@@ -5390,24 +4849,7 @@ def test_patch_unary_rest_required_fields(
 
             expected_params = []
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_patch_unary_rest_unset_required_fields():
-    transport = transports.FirewallPoliciesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.patch._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("requestId",))
-        & set(
-            (
-                "firewallPolicy",
-                "firewallPolicyResource",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_patch_unary_rest_flattened():
@@ -5542,26 +4984,27 @@ def test_patch_packet_mirroring_rule_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).patch_packet_mirroring_rule._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BasePatchPacketMirroringRule,
+        "_BasePatchPacketMirroringRule__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["firewallPolicy"] = "firewall_policy_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).patch_packet_mirroring_rule._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "priority",
-            "request_id",
+            "requestId",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "firewallPolicy" in jsonified_request
@@ -5607,29 +5050,7 @@ def test_patch_packet_mirroring_rule_rest_required_fields(
 
             expected_params = []
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_patch_packet_mirroring_rule_rest_unset_required_fields():
-    transport = transports.FirewallPoliciesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.patch_packet_mirroring_rule._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "priority",
-                "requestId",
-            )
-        )
-        & set(
-            (
-                "firewallPolicy",
-                "firewallPolicyRuleResource",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_patch_packet_mirroring_rule_rest_flattened():
@@ -5756,26 +5177,27 @@ def test_patch_packet_mirroring_rule_unary_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).patch_packet_mirroring_rule._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BasePatchPacketMirroringRule,
+        "_BasePatchPacketMirroringRule__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["firewallPolicy"] = "firewall_policy_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).patch_packet_mirroring_rule._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "priority",
-            "request_id",
+            "requestId",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "firewallPolicy" in jsonified_request
@@ -5821,29 +5243,7 @@ def test_patch_packet_mirroring_rule_unary_rest_required_fields(
 
             expected_params = []
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_patch_packet_mirroring_rule_unary_rest_unset_required_fields():
-    transport = transports.FirewallPoliciesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.patch_packet_mirroring_rule._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "priority",
-                "requestId",
-            )
-        )
-        & set(
-            (
-                "firewallPolicy",
-                "firewallPolicyRuleResource",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_patch_packet_mirroring_rule_unary_rest_flattened():
@@ -5967,26 +5367,27 @@ def test_patch_rule_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).patch_rule._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BasePatchRule,
+        "_BasePatchRule__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["firewallPolicy"] = "firewall_policy_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).patch_rule._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "priority",
-            "request_id",
+            "requestId",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "firewallPolicy" in jsonified_request
@@ -6032,29 +5433,7 @@ def test_patch_rule_rest_required_fields(
 
             expected_params = []
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_patch_rule_rest_unset_required_fields():
-    transport = transports.FirewallPoliciesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.patch_rule._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "priority",
-                "requestId",
-            )
-        )
-        & set(
-            (
-                "firewallPolicy",
-                "firewallPolicyRuleResource",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_patch_rule_rest_flattened():
@@ -6176,26 +5555,27 @@ def test_patch_rule_unary_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).patch_rule._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BasePatchRule,
+        "_BasePatchRule__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["firewallPolicy"] = "firewall_policy_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).patch_rule._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "priority",
-            "request_id",
+            "requestId",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "firewallPolicy" in jsonified_request
@@ -6241,29 +5621,7 @@ def test_patch_rule_unary_rest_required_fields(
 
             expected_params = []
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_patch_rule_unary_rest_unset_required_fields():
-    transport = transports.FirewallPoliciesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.patch_rule._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "priority",
-                "requestId",
-            )
-        )
-        & set(
-            (
-                "firewallPolicy",
-                "firewallPolicyRuleResource",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_patch_rule_unary_rest_flattened():
@@ -6389,26 +5747,27 @@ def test_remove_association_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).remove_association._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseRemoveAssociation,
+        "_BaseRemoveAssociation__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["firewallPolicy"] = "firewall_policy_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).remove_association._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "name",
-            "request_id",
+            "requestId",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "firewallPolicy" in jsonified_request
@@ -6453,24 +5812,7 @@ def test_remove_association_rest_required_fields(
 
             expected_params = []
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_remove_association_rest_unset_required_fields():
-    transport = transports.FirewallPoliciesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.remove_association._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "name",
-                "requestId",
-            )
-        )
-        & set(("firewallPolicy",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_remove_association_rest_flattened():
@@ -6590,26 +5932,27 @@ def test_remove_association_unary_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).remove_association._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseRemoveAssociation,
+        "_BaseRemoveAssociation__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["firewallPolicy"] = "firewall_policy_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).remove_association._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "name",
-            "request_id",
+            "requestId",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "firewallPolicy" in jsonified_request
@@ -6654,24 +5997,7 @@ def test_remove_association_unary_rest_required_fields(
 
             expected_params = []
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_remove_association_unary_rest_unset_required_fields():
-    transport = transports.FirewallPoliciesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.remove_association._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "name",
-                "requestId",
-            )
-        )
-        & set(("firewallPolicy",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_remove_association_unary_rest_flattened():
@@ -6792,26 +6118,27 @@ def test_remove_packet_mirroring_rule_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).remove_packet_mirroring_rule._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseRemovePacketMirroringRule,
+        "_BaseRemovePacketMirroringRule__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["firewallPolicy"] = "firewall_policy_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).remove_packet_mirroring_rule._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "priority",
-            "request_id",
+            "requestId",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "firewallPolicy" in jsonified_request
@@ -6856,24 +6183,7 @@ def test_remove_packet_mirroring_rule_rest_required_fields(
 
             expected_params = []
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_remove_packet_mirroring_rule_rest_unset_required_fields():
-    transport = transports.FirewallPoliciesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.remove_packet_mirroring_rule._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "priority",
-                "requestId",
-            )
-        )
-        & set(("firewallPolicy",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_remove_packet_mirroring_rule_rest_flattened():
@@ -6994,26 +6304,27 @@ def test_remove_packet_mirroring_rule_unary_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).remove_packet_mirroring_rule._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseRemovePacketMirroringRule,
+        "_BaseRemovePacketMirroringRule__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["firewallPolicy"] = "firewall_policy_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).remove_packet_mirroring_rule._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "priority",
-            "request_id",
+            "requestId",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "firewallPolicy" in jsonified_request
@@ -7058,24 +6369,7 @@ def test_remove_packet_mirroring_rule_unary_rest_required_fields(
 
             expected_params = []
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_remove_packet_mirroring_rule_unary_rest_unset_required_fields():
-    transport = transports.FirewallPoliciesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.remove_packet_mirroring_rule._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "priority",
-                "requestId",
-            )
-        )
-        & set(("firewallPolicy",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_remove_packet_mirroring_rule_unary_rest_flattened():
@@ -7193,26 +6487,27 @@ def test_remove_rule_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).remove_rule._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseRemoveRule,
+        "_BaseRemoveRule__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["firewallPolicy"] = "firewall_policy_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).remove_rule._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "priority",
-            "request_id",
+            "requestId",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "firewallPolicy" in jsonified_request
@@ -7257,24 +6552,7 @@ def test_remove_rule_rest_required_fields(
 
             expected_params = []
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_remove_rule_rest_unset_required_fields():
-    transport = transports.FirewallPoliciesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.remove_rule._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "priority",
-                "requestId",
-            )
-        )
-        & set(("firewallPolicy",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_remove_rule_rest_flattened():
@@ -7390,26 +6668,27 @@ def test_remove_rule_unary_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).remove_rule._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseRemoveRule,
+        "_BaseRemoveRule__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["firewallPolicy"] = "firewall_policy_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).remove_rule._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "priority",
-            "request_id",
+            "requestId",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "firewallPolicy" in jsonified_request
@@ -7454,24 +6733,7 @@ def test_remove_rule_unary_rest_required_fields(
 
             expected_params = []
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_remove_rule_unary_rest_unset_required_fields():
-    transport = transports.FirewallPoliciesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.remove_rule._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "priority",
-                "requestId",
-            )
-        )
-        & set(("firewallPolicy",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_remove_rule_unary_rest_flattened():
@@ -7583,19 +6845,19 @@ def test_set_iam_policy_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).set_iam_policy._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseSetIamPolicy,
+        "_BaseSetIamPolicy__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["resource"] = "resource_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).set_iam_policy._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "resource" in jsonified_request
@@ -7641,24 +6903,7 @@ def test_set_iam_policy_rest_required_fields(
 
             expected_params = []
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_set_iam_policy_rest_unset_required_fields():
-    transport = transports.FirewallPoliciesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.set_iam_policy._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "globalOrganizationSetPolicyRequestResource",
-                "resource",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_set_iam_policy_rest_flattened():
@@ -7780,19 +7025,19 @@ def test_test_iam_permissions_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).test_iam_permissions._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseTestIamPermissions,
+        "_BaseTestIamPermissions__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["resource"] = "resource_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).test_iam_permissions._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "resource" in jsonified_request
@@ -7838,24 +7083,7 @@ def test_test_iam_permissions_rest_required_fields(
 
             expected_params = []
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_test_iam_permissions_rest_unset_required_fields():
-    transport = transports.FirewallPoliciesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.test_iam_permissions._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "resource",
-                "testPermissionsRequestResource",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_test_iam_permissions_rest_flattened():
@@ -12741,7 +11969,6 @@ def test_add_association_unary_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = compute.AddAssociationFirewallPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -12763,7 +11990,6 @@ def test_add_packet_mirroring_rule_unary_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = compute.AddPacketMirroringRuleFirewallPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -12783,7 +12009,6 @@ def test_add_rule_unary_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = compute.AddRuleFirewallPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -12803,7 +12028,6 @@ def test_clone_rules_unary_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = compute.CloneRulesFirewallPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -12823,7 +12047,6 @@ def test_delete_unary_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = compute.DeleteFirewallPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -12843,7 +12066,6 @@ def test_get_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = compute.GetFirewallPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -12863,7 +12085,6 @@ def test_get_association_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = compute.GetAssociationFirewallPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -12883,7 +12104,6 @@ def test_get_iam_policy_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = compute.GetIamPolicyFirewallPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -12905,7 +12125,6 @@ def test_get_packet_mirroring_rule_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = compute.GetPacketMirroringRuleFirewallPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -12925,7 +12144,6 @@ def test_get_rule_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = compute.GetRuleFirewallPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -12945,7 +12163,6 @@ def test_insert_unary_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = compute.InsertFirewallPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -12965,7 +12182,6 @@ def test_list_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = compute.ListFirewallPoliciesRequest()
-
         assert args[0] == request_msg
 
 
@@ -12987,7 +12203,6 @@ def test_list_associations_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = compute.ListAssociationsFirewallPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -13007,7 +12222,6 @@ def test_move_unary_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = compute.MoveFirewallPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -13027,7 +12241,6 @@ def test_patch_unary_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = compute.PatchFirewallPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -13049,7 +12262,6 @@ def test_patch_packet_mirroring_rule_unary_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = compute.PatchPacketMirroringRuleFirewallPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -13069,7 +12281,6 @@ def test_patch_rule_unary_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = compute.PatchRuleFirewallPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -13091,7 +12302,6 @@ def test_remove_association_unary_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = compute.RemoveAssociationFirewallPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -13113,7 +12323,6 @@ def test_remove_packet_mirroring_rule_unary_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = compute.RemovePacketMirroringRuleFirewallPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -13133,7 +12342,6 @@ def test_remove_rule_unary_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = compute.RemoveRuleFirewallPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -13153,7 +12361,6 @@ def test_set_iam_policy_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = compute.SetIamPolicyFirewallPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -13175,7 +12382,6 @@ def test_test_iam_permissions_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = compute.TestIamPermissionsFirewallPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -13281,6 +12487,36 @@ def test_firewall_policies_base_transport_with_adc():
         adc.assert_called_once()
 
 
+# Test _ignore_credentials=True skips Application Default Credentials (ADC)
+# and a host without a port defaults to :443.
+
+
+@pytest.mark.parametrize(
+    "host,expected_host",
+    [
+        pytest.param(
+            "squid.clam.whelk",
+            "squid.clam.whelk:443",
+            id="host_without_port_defaults_to_443",
+        ),
+        pytest.param(
+            "squid.clam.whelk:8080",
+            "squid.clam.whelk:8080",
+            id="host_with_port_preserved",
+        ),
+    ],
+)
+def test_firewall_policies_base_transport_ignore_credentials(host, expected_host):
+    class IgnoreCredsTransport(transports.FirewallPoliciesTransport):
+        _ignore_credentials = True
+
+    with mock.patch.object(google.auth, "default", autospec=True, spec_set=True) as adc:
+        transport = IgnoreCredsTransport(host=host)
+        adc.assert_not_called()
+        assert transport._credentials is None
+        assert transport.host == expected_host
+
+
 def test_firewall_policies_auth_adc():
     # If no credentials are provided, we should use ADC credentials.
     with mock.patch.object(google.auth, "default", autospec=True) as adc:
@@ -13294,6 +12530,27 @@ def test_firewall_policies_auth_adc():
             ),
             quota_project_id=None,
         )
+
+
+@pytest.mark.parametrize(
+    "transport_class",
+    [
+        transports.FirewallPoliciesRestTransport,
+    ],
+)
+def test_firewall_policies_transport_auth_gdch_credentials(transport_class):
+    host = "https://language.com"
+    api_audience_tests = [None, "https://language2.com"]
+    api_audience_expect = [host, "https://language2.com"]
+    for t, e in zip(api_audience_tests, api_audience_expect):
+        with mock.patch.object(google.auth, "default", autospec=True) as adc:
+            gdch_mock = mock.MagicMock()
+            type(gdch_mock).with_gdch_audience = mock.PropertyMock(
+                return_value=gdch_mock
+            )
+            adc.return_value = (gdch_mock, None)
+            transport_class(host=host, api_audience=t)
+            gdch_mock.with_gdch_audience.assert_called_once_with(e)
 
 
 def test_firewall_policies_http_transport_client_cert_source_for_mtls():
@@ -13618,3 +12875,659 @@ def test_api_key_credentials(client_class, transport_class):
                 always_use_jwt_access=True,
                 api_audience=None,
             )
+
+
+@pytest.mark.parametrize(
+    "supports_default_host,is_concrete,expected_kind,expected_has_default_host",
+    [
+        pytest.param(
+            True,
+            True,
+            "rest",
+            True,
+            id="concrete_transport_supports_default_host",
+        ),
+        pytest.param(
+            False,
+            False,
+            None,
+            False,
+            id="base_transport_no_default_host",
+        ),
+    ],
+)
+def test_firewall_policies_base_transport_wrap_method_modern_api_core(
+    monkeypatch,
+    supports_default_host,
+    is_concrete,
+    expected_kind,
+    expected_has_default_host,
+):
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_TRACING", True)
+    monkeypatch.setattr(
+        transports.base, "_SUPPORTS_DEFAULT_HOST", supports_default_host
+    )
+    transport_cls = (
+        transports.FirewallPoliciesRestTransport
+        if is_concrete
+        else transports.FirewallPoliciesTransport
+    )
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        transport = transport_cls(credentials=ga_credentials.AnonymousCredentials())
+        func = mock.MagicMock()
+        transport._wrap_method(func)
+        if expected_kind:
+            assert mock_wrap.call_args.kwargs["kind"] == expected_kind
+        else:
+            assert "kind" not in mock_wrap.call_args.kwargs
+        assert "client_options" in mock_wrap.call_args.kwargs
+        if expected_has_default_host:
+            assert mock_wrap.call_args.kwargs["default_host"] == transport._default_host
+        else:
+            assert "default_host" not in mock_wrap.call_args.kwargs
+
+
+def test_firewall_policies_base_transport_client_options_none():
+    transport = transports.FirewallPoliciesTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=None,
+    )
+    assert transport._client_options is None
+    assert transport._default_host == "default.example.com:443"
+
+
+@pytest.mark.parametrize(
+    "initial_endpoint",
+    [
+        pytest.param(None, id="unset_api_endpoint"),
+        pytest.param("custom.example.com:443", id="explicit_api_endpoint"),
+    ],
+)
+def test_firewall_policies_base_transport_client_options_object(
+    initial_endpoint,
+):
+    options = client_options.ClientOptions(api_endpoint=initial_endpoint)
+    transport = transports.FirewallPoliciesTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.api_endpoint == initial_endpoint
+    assert transport._user_provided_channel is False
+    assert transport._default_host == "default.example.com:443"
+
+
+@pytest.mark.parametrize(
+    "initial_options,expected_endpoint",
+    [
+        pytest.param(
+            {},
+            None,
+            id="unset_api_endpoint",
+        ),
+        pytest.param(
+            {"api_endpoint": "custom.example.com:443"},
+            "custom.example.com:443",
+            id="explicit_api_endpoint",
+        ),
+    ],
+)
+def test_firewall_policies_base_transport_client_options_dict(
+    initial_options, expected_endpoint
+):
+    options = dict(initial_options)
+    transport = transports.FirewallPoliciesTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.get("api_endpoint") == expected_endpoint
+    assert transport._user_provided_channel is False
+    assert transport._default_host == "default.example.com:443"
+    assert options == initial_options
+
+
+def test_firewall_policies_base_transport_default_host_ignored_when_custom_grpc_channel():
+    class _CustomChannelTransport(transports.FirewallPoliciesTransport):
+        def __init__(self, **kwargs):
+            self._ignore_credentials = True
+            self._user_provided_channel = True
+            super().__init__(**kwargs)
+
+    options = client_options.ClientOptions()
+    transport = _CustomChannelTransport(
+        host="default.example.com:443",
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.api_endpoint is None
+    assert transport._user_provided_channel is True
+    assert transport._default_host is None
+
+
+def test_firewall_policies_base_transport_wrap_method_older_api_core_fallbacks(
+    monkeypatch,
+):
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_TRACING", False)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method"):
+        transport = transports.FirewallPoliciesRestTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+
+    # Era 1: Ancient google-api-core (< 2.29.0: can be removed once google-api-core < 2.29.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_KIND", False)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        base_transport = transports.FirewallPoliciesTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    # Era 2: Intermediate google-api-core (>= 2.29.0, < 2.36.0: can be removed once google-api-core < 2.36.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_KIND", True)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert kwargs.get("kind") == "rest"
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        base_transport = transports.FirewallPoliciesTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+
+@pytest.mark.parametrize(
+    "supports_default_host,is_concrete,expected_kind,expected_has_default_host",
+    [
+        pytest.param(
+            True,
+            True,
+            "rest",
+            True,
+            id="concrete_transport_supports_default_host",
+        ),
+        pytest.param(
+            False,
+            False,
+            None,
+            False,
+            id="base_transport_no_default_host",
+        ),
+    ],
+)
+def test_firewall_policies_base_transport_wrap_async_method_modern_api_core(
+    monkeypatch,
+    supports_default_host,
+    is_concrete,
+    expected_kind,
+    expected_has_default_host,
+):
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_TRACING", True)
+    monkeypatch.setattr(
+        transports.base, "_SUPPORTS_DEFAULT_HOST", supports_default_host
+    )
+    transport_cls = (
+        transports.FirewallPoliciesRestTransport
+        if is_concrete
+        else transports.FirewallPoliciesTransport
+    )
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        transport = transport_cls(credentials=ga_credentials.AnonymousCredentials())
+        func = mock.MagicMock()
+        transport._wrap_async_method(func)
+        if expected_kind:
+            assert mock_wrap.call_args.kwargs["kind"] == expected_kind
+        else:
+            assert "kind" not in mock_wrap.call_args.kwargs
+        assert "client_options" in mock_wrap.call_args.kwargs
+        if expected_has_default_host:
+            assert mock_wrap.call_args.kwargs["default_host"] == transport._default_host
+        else:
+            assert "default_host" not in mock_wrap.call_args.kwargs
+
+
+def test_firewall_policies_base_transport_wrap_async_method_older_api_core_fallbacks(
+    monkeypatch,
+):
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_TRACING", False)
+    with mock.patch.object(transports.base.gapic_v1.method_async, "wrap_method"):
+        transport = transports.FirewallPoliciesRestTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+
+    # Era 1: Ancient google-api-core (< 2.29.0: can be removed once google-api-core < 2.29.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_KIND", False)
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        base_transport = transports.FirewallPoliciesTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    # Era 2: Intermediate google-api-core (>= 2.29.0, < 2.36.0: can be removed once google-api-core < 2.36.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_KIND", True)
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert kwargs.get("kind") == "rest"
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        base_transport = transports.FirewallPoliciesTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+
+EXTENDED_OPS_CUSTOM_UNIVERSE = "apis-tpclp.goog"
+EXTENDED_OPS_DEFAULT_UNIVERSE = "googleapis.com"
+EXTENDED_OPS_TRANSPORT_HOST = "custom.transport.test:443"
+EXTENDED_OPS_EXPLICIT_ENDPOINT = "explicit.options.test:443"
+EXTENDED_OPS_CREDENTIALS_FILE = "creds.json"
+EXTENDED_OPS_API_KEY = "test-api-key"
+
+
+@pytest.fixture
+def clean_universe_env(monkeypatch):
+    monkeypatch.delenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", raising=False)
+    monkeypatch.delenv("GOOGLE_API_USE_MTLS_ENDPOINT", raising=False)
+    return monkeypatch
+
+
+@pytest.fixture
+def mock_default_credentials():
+    with mock.patch.object(
+        google.auth,
+        "default",
+        autospec=True,
+        spec_set=True,
+        return_value=(ga_credentials.AnonymousCredentials(), None),
+    ) as patched:
+        yield patched
+
+
+@pytest.fixture(
+    params=[
+        pytest.param("rest", id="rest"),
+    ]
+)
+def extended_ops_transport_name(request):
+    return request.param
+
+
+@pytest.fixture(
+    params=[
+        pytest.param(transports.FirewallPoliciesRestTransport, id="rest"),
+    ]
+)
+def extended_ops_transport_class(request):
+    return request.param
+
+
+@pytest.mark.parametrize(
+    "env_value,raw_options,expected_universe,expected_endpoint",
+    [
+        pytest.param(
+            None,
+            client_options.ClientOptions(
+                universe_domain=EXTENDED_OPS_CUSTOM_UNIVERSE,
+                quota_project_id="qp-ext",
+            ),
+            EXTENDED_OPS_CUSTOM_UNIVERSE,
+            "compute.apis-tpclp.goog",
+            id="client_options_tpc",
+        ),
+        pytest.param(
+            None,
+            {"api_endpoint": EXTENDED_OPS_EXPLICIT_ENDPOINT},
+            EXTENDED_OPS_DEFAULT_UNIVERSE,
+            EXTENDED_OPS_EXPLICIT_ENDPOINT,
+            id="dict_endpoint_only",
+        ),
+        pytest.param(
+            EXTENDED_OPS_CUSTOM_UNIVERSE,
+            None,
+            EXTENDED_OPS_CUSTOM_UNIVERSE,
+            "compute.apis-tpclp.goog",
+            id="env_universe_bound_at_init",
+        ),
+        pytest.param(
+            "",
+            {"universe_domain": EXTENDED_OPS_CUSTOM_UNIVERSE},
+            EXTENDED_OPS_CUSTOM_UNIVERSE,
+            "compute.apis-tpclp.goog",
+            id="explicit_tpc_overrides_empty_env",
+        ),
+    ],
+)
+def test_firewall_policies_extended_operations_global_organization_operations_client_options_propagation(
+    clean_universe_env,
+    extended_ops_transport_name,
+    env_value,
+    raw_options,
+    expected_universe,
+    expected_endpoint,
+):
+    creds = ga_credentials.AnonymousCredentials()
+
+    with clean_universe_env.context() as mp:
+        if env_value is not None:
+            mp.setenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", env_value)
+        client = FirewallPoliciesClient(
+            credentials=creds,
+            transport=extended_ops_transport_name,
+            client_options=raw_options,
+        )
+    op_client = client.transport._global_organization_operations_client
+
+    assert client.transport._global_organization_operations_client is op_client
+    assert op_client._transport._credentials is creds
+    assert op_client.universe_domain == expected_universe
+    assert op_client.api_endpoint == expected_endpoint
+
+
+def test_firewall_policies_extended_operations_global_organization_operations_clears_credentials_and_api_key(
+    clean_universe_env, mock_default_credentials, extended_ops_transport_name
+):
+    file_opts = client_options.ClientOptions(
+        credentials_file=EXTENDED_OPS_CREDENTIALS_FILE,
+        universe_domain=EXTENDED_OPS_CUSTOM_UNIVERSE,
+    )
+    key_opts = {
+        "api_key": EXTENDED_OPS_API_KEY,
+        "universe_domain": EXTENDED_OPS_CUSTOM_UNIVERSE,
+    }
+
+    with mock.patch.object(
+        google.auth,
+        "load_credentials_from_file",
+        autospec=True,
+        spec_set=True,
+        return_value=(ga_credentials.AnonymousCredentials(), None),
+    ):
+        client_file = FirewallPoliciesClient(
+            transport=extended_ops_transport_name, client_options=file_opts
+        )
+    client_key = FirewallPoliciesClient(
+        transport=extended_ops_transport_name, client_options=key_opts
+    )
+
+    assert (
+        client_file.transport._global_organization_operations_client._client_options.credentials_file
+        is None
+    )
+    assert file_opts.credentials_file == EXTENDED_OPS_CREDENTIALS_FILE
+    assert (
+        client_key.transport._global_organization_operations_client._client_options.api_key
+        is None
+    )
+    assert key_opts["api_key"] == EXTENDED_OPS_API_KEY
+
+
+@pytest.mark.parametrize(
+    "host,client_options_arg,expected_endpoint",
+    [
+        pytest.param(
+            EXTENDED_OPS_TRANSPORT_HOST,
+            {"universe_domain": EXTENDED_OPS_CUSTOM_UNIVERSE},
+            None,
+            id="custom_host_tpc_dict",
+        ),
+        pytest.param(
+            EXTENDED_OPS_TRANSPORT_HOST,
+            client_options.ClientOptions(),
+            None,
+            id="custom_host_empty_client_options",
+        ),
+        pytest.param(
+            EXTENDED_OPS_TRANSPORT_HOST,
+            client_options.ClientOptions(api_endpoint=EXTENDED_OPS_EXPLICIT_ENDPOINT),
+            EXTENDED_OPS_EXPLICIT_ENDPOINT,
+            id="explicit_api_endpoint_overrides_host",
+        ),
+        pytest.param(
+            "https://compute.googleapis.com:443",
+            {"universe_domain": EXTENDED_OPS_CUSTOM_UNIVERSE},
+            "compute.apis-tpclp.goog",
+            id="default_https_host_uses_tpc_endpoint",
+        ),
+    ],
+)
+def test_firewall_policies_extended_operations_global_organization_operations_direct_transport_options(
+    clean_universe_env,
+    extended_ops_transport_class,
+    host,
+    client_options_arg,
+    expected_endpoint,
+):
+    transport = extended_ops_transport_class(
+        host=host,
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=client_options_arg,
+    )
+
+    assert transport._global_organization_operations_client.api_endpoint == (
+        expected_endpoint or transport.host
+    )
+
+
+def test_firewall_policies_extended_operations_global_organization_operations_direct_transport_blank_env_raises(
+    clean_universe_env, extended_ops_transport_class
+):
+    clean_universe_env.setenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", "")
+    t_blank_env = extended_ops_transport_class(
+        credentials=ga_credentials.AnonymousCredentials()
+    )
+    with pytest.raises(EmptyUniverseError):
+        _ = t_blank_env._global_organization_operations_client
+
+
+def test_firewall_policies_extended_operations_global_organization_operations_prebuilt_and_callable_transport(
+    clean_universe_env, mock_default_credentials, extended_ops_transport_class
+):
+    creds = ga_credentials.AnonymousCredentials()
+    prebuilt = extended_ops_transport_class(
+        host=EXTENDED_OPS_TRANSPORT_HOST, credentials=creds
+    )
+    stale_op = prebuilt._global_organization_operations_client
+
+    client_tpc = FirewallPoliciesClient(
+        transport=prebuilt,
+        client_options={"universe_domain": EXTENDED_OPS_CUSTOM_UNIVERSE},
+    )
+    assert client_tpc.transport._global_organization_operations_client is not stale_op
+    assert (
+        client_tpc.transport._global_organization_operations_client.api_endpoint
+        == prebuilt.host
+    )
+
+    client_gdu = FirewallPoliciesClient(
+        transport=prebuilt,
+        client_options={"api_endpoint": EXTENDED_OPS_EXPLICIT_ENDPOINT},
+    )
+    assert (
+        client_gdu.transport._global_organization_operations_client.api_endpoint
+        == EXTENDED_OPS_EXPLICIT_ENDPOINT
+    )
+
+    configured = extended_ops_transport_class(
+        credentials=creds,
+        client_options={"universe_domain": EXTENDED_OPS_DEFAULT_UNIVERSE},
+    )
+    with clean_universe_env.context() as mp:
+        mp.setenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", EXTENDED_OPS_CUSTOM_UNIVERSE)
+        assert (
+            FirewallPoliciesClient(
+                transport=configured
+            ).transport._global_organization_operations_client.universe_domain
+            == EXTENDED_OPS_DEFAULT_UNIVERSE
+        )
+
+    autospec_t = mock.create_autospec(
+        extended_ops_transport_class, instance=True, spec_set=True
+    )
+    autospec_t.host = EXTENDED_OPS_TRANSPORT_HOST
+    FirewallPoliciesClient(
+        transport=autospec_t,
+        client_options={"universe_domain": EXTENDED_OPS_CUSTOM_UNIVERSE},
+    )
+    autospec_t._configure_extended_operations_client_options.assert_called_once()
+
+    real_t = extended_ops_transport_class(credentials=creds)
+    callable_client = FirewallPoliciesClient(
+        transport=lambda **kwargs: real_t,
+        client_options={
+            "universe_domain": EXTENDED_OPS_CUSTOM_UNIVERSE,
+            "api_key": EXTENDED_OPS_API_KEY,
+        },
+    )
+    assert (
+        callable_client.transport._global_organization_operations_client._client_options.api_key
+        is None
+    )
+
+
+def test_firewall_policies_extended_operations_global_organization_operations_custom_transport_and_helper_boundaries(
+    clean_universe_env,
+):
+    class CustomTransport(transports.FirewallPoliciesTransport):
+        _configure_extended_operations_client_options = None
+
+        def __init__(self):
+            self._host = EXTENDED_OPS_TRANSPORT_HOST
+
+        @property
+        def kind(self) -> str:
+            return "custom"
+
+    custom_t = CustomTransport()
+    assert (
+        FirewallPoliciesClient(
+            transport=custom_t,
+            client_options={"universe_domain": EXTENDED_OPS_CUSTOM_UNIVERSE},
+        ).transport
+        is custom_t
+    )
+    assert (
+        _inherit_universe_in_client_options(EXTENDED_OPS_DEFAULT_UNIVERSE, None) is None
+    )
+    unchanged = client_options.ClientOptions(quota_project_id="qp-1")
+    copied = _inherit_universe_in_client_options(
+        EXTENDED_OPS_DEFAULT_UNIVERSE, unchanged
+    )
+    assert copied is not unchanged
+    assert vars(copied) == vars(unchanged)
+    assert (
+        _inherit_universe_in_client_options(
+            EXTENDED_OPS_CUSTOM_UNIVERSE,
+            None,
+            parent_api_endpoint=EXTENDED_OPS_TRANSPORT_HOST,
+        ).api_endpoint
+        == EXTENDED_OPS_TRANSPORT_HOST
+    )
+    with pytest.raises(TypeError, match="ClientOptions instance, Mapping, or None"):
+        _inherit_universe_in_client_options(
+            EXTENDED_OPS_DEFAULT_UNIVERSE,
+            "invalid",  # type: ignore[arg-type]
+        )

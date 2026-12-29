@@ -32,12 +32,12 @@ class JSONDtype(pd.api.extensions.ExtensionDtype):
     name = "dbjson"
 
     @property
-    def na_value(self) -> pd.NA:
+    def na_value(self) -> pd.NAType:  # type: ignore[name-defined]
         """Default NA value to use for this type."""
         return pd.NA
 
     @property
-    def type(self) -> type[str]:
+    def type(self) -> type[str]:  # type: ignore[override]
         """
         Return the scalar type for the array elements.
         The standard JSON data types can be one of `dict`, `list`, `str`, `int`, `float`,
@@ -99,6 +99,39 @@ class JSONArray(arrays.ArrowExtensionArray):
     def __arrow_array__(self, type=None):
         """Convert to an arrow array. This is required for pyarrow extension."""
         return pa.array(self.pa_data, type=JSONArrowType())
+
+    def _from_pyarrow_array(self, pa_array):
+        """Construct from a pyarrow Array/ChunkedArray.
+
+        If the resulting pyarrow type does not match our string storage type
+        (e.g., boolean arrays from comparisons == / !=, or integer arrays
+        from apply(id)), return a standard ArrowExtensionArray instead of
+        forcing non-string data into JSONArray.
+
+        Required override for pandas 3.1.0:
+        https://pandas.pydata.org/pandas-docs/stable/dev/whatsnew/v3.1.0.html
+        """
+        if pa_array.type != self._dtype.pyarrow_dtype:
+            return arrays.ArrowExtensionArray(pa_array)
+        _super_method = getattr(super(), "_from_pyarrow_array", None)
+        if _super_method is not None:
+            return _super_method(pa_array)
+        return type(self)(pa_array)
+
+    def _cast_pointwise_result(self, values):
+        """Cast results of pointwise operations (e.g. loc expansion with dicts)
+        back to JSONArray if values can be parsed as JSON, otherwise fall back.
+
+        Required override for pandas 3.1.0:
+        https://pandas.pydata.org/pandas-docs/stable/dev/whatsnew/v3.1.0.html
+        """
+        try:
+            return type(self)._from_sequence(values, dtype=self.dtype)
+        except Exception:
+            _super_method = getattr(super(), "_cast_pointwise_result", None)
+            if _super_method is not None:
+                return _super_method(values)
+            return np.asarray(values, dtype=object)
 
     @classmethod
     def _box_pa(
@@ -181,9 +214,9 @@ class JSONArray(arrays.ArrowExtensionArray):
 
     def _cmp_method(self, other, op):
         if op.__name__ == "eq":
-            result = pyarrow.compute.equal(self.pa_data, self._box_pa(other))
+            result = pyarrow.compute.equal(self.pa_data, self._box_pa(other))  # type: ignore[attr-defined]
         elif op.__name__ == "ne":
-            result = pyarrow.compute.not_equal(self.pa_data, self._box_pa(other))
+            result = pyarrow.compute.not_equal(self.pa_data, self._box_pa(other))  # type: ignore[attr-defined]
         else:
             # Comparison is not a meaningful one. We don't want to support sorting by JSON columns.
             raise TypeError(f"{op.__name__} not supported for JSONArray")
@@ -203,7 +236,7 @@ class JSONArray(arrays.ArrowExtensionArray):
                 assert item.dtype.kind == "b"
                 return type(self)(self.pa_data.filter(item))
         elif isinstance(item, tuple):
-            item = indexers.unpack_tuple_and_ellipses(item)
+            item = indexers.unpack_tuple_and_ellipses(item)  # type: ignore[attr-defined]
 
         if common.is_scalar(item) and not common.is_integer(item):
             # e.g. "foo" or 2.5

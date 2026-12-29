@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -68,9 +68,8 @@ class SubmitBuildRequest(proto.Message):
             build. If not set, the default Cloud Build
             service account for the project will be used.
         worker_pool (str):
-            Optional. Name of the Cloud Build Custom Worker Pool that
-            should be used to build the function. The format of this
-            field is
+            Optional. Name of the Cloud Build private pool that should
+            be used to build the function. The format of this field is
             ``projects/{project}/locations/{region}/workerPools/{workerPool}``
             where ``{project}`` and ``{region}`` are the project id and
             region respectively where the worker pool is defined and

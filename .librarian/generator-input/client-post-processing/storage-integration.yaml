@@ -43,8 +43,9 @@ replacements:
                   "Credentials must be set via environment variable GOOGLE_APPLICATION_CREDENTIALS"
               )
 
-          # Install all test dependencies
-          session.install("mock", "pytest", "pytest-cov", "brotli")
+          # Install dependencies for the unit test environment
+          unit_deps_all = UNIT_TEST_STANDARD_DEPENDENCIES + UNIT_TEST_EXTERNAL_DEPENDENCIES
+          session.install(*unit_deps_all)
 
           # Install dependencies needed for system tests
           session.install(
@@ -59,7 +60,8 @@ replacements:
 
           prerel_deps = [
               "google-api-core",
-              "google-auth",
+              # Exclude google-auth 3.0.0.dev0 which was yanked
+              "google-auth!=3.0.0.dev0",
               "google-cloud-core",
               "google-crc32c",
               "google-resumable-media",
@@ -88,9 +90,7 @@ replacements:
                       f"import {version_namespace}; print({version_namespace}.__version__)",
                   )
           # Remaining dependencies
-          other_deps = [
-              "requests",
-          ]
+          other_deps = ["requests", "pyopenssl"]
           session.install(*other_deps)
 
           session.run(
@@ -228,7 +228,8 @@ replacements:
           )
           session.install("-e", ".", "-c", constraints_path)
 
-          # Run #CPU processes in parallel if no test session arguments are passed in.
+          # Cap parallel workers at 4 (each worker runs its own storage-testbench
+          # container) to avoid excessive memory pressure on CI workers.
           if session.posargs:
               test_cmd = [
                   "pytest",
@@ -238,7 +239,8 @@ replacements:
                   *session.posargs,
               ]
           else:
-              test_cmd = ["pytest", "-vv", "-s", "-n", "auto", json_conformance_tests]
+              workers = str(min(4, os.cpu_count() or 1))
+              test_cmd = ["pytest", "-vv", "-s", "-n", workers, json_conformance_tests]
 
           # Run pytest against the conformance tests.
           session.run(*test_cmd, env={"DOCKER_API_VERSION": "1.39"})
@@ -287,16 +289,16 @@ replacements:
       packages/google-cloud-storage/README.rst,
     ]
     before: |
-      Python Client for Google Cloud Storage
+      Python Client for Cloud Storage
       [\s\S]*?\(This is the reason for 2.i. above.\)
     after: |
-      Python Client for Google Cloud Storage
-      ======================================
+      Python Client for Cloud Storage
+      ===============================
 
       |stable| |pypi| |versions|
 
       `Google Cloud Storage`_ is a managed service for storing unstructured data. Cloud Storage
-      allows world-wide storage and retrieval of any amount of data at any time. You can use
+      allows worldwide storage and retrieval of any amount of data at any time. You can use
       Cloud Storage for a range of scenarios including serving website content, storing data
       for archival and disaster recovery, or distributing large data objects to users via direct download.
 
@@ -335,19 +337,19 @@ replacements:
       Quick Start
       -----------
 
-      In order to use this library, you first need to go through the following steps.
+      To use this library, you first need to follow these steps.
       A step-by-step guide may also be found in `Get Started with Client Libraries`_.
 
       1. `Select or create a Cloud Platform project.`_
       2. `Enable billing for your project.`_
       3. `Enable the Google Cloud Storage API.`_
-      4. `Setup Authentication.`_
+      4. `Set up Authentication.`_
 
       .. _Get Started with Client Libraries: https://cloud.google.com/storage/docs/reference/libraries#client-libraries-install-python
       .. _Select or create a Cloud Platform project.: https://console.cloud.google.com/project
       .. _Enable billing for your project.: https://cloud.google.com/billing/docs/how-to/modify-project#enable_billing_for_a_project
       .. _Enable the Google Cloud Storage API.:  https://console.cloud.google.com/flows/enableapi?apiid=storage-api.googleapis.com
-      .. _Setup Authentication.: https://cloud.google.com/docs/authentication/client-libraries
+      .. _Set up Authentication.: https://cloud.google.com/docs/authentication/client-libraries
 
       Installation
       ~~~~~~~~~~~~
@@ -445,7 +447,7 @@ replacements:
 
           pip install google-cloud-storage[tracing]
 
-      Set the ``ENABLE_GCS_PYTHON_CLIENT_OTEL_TRACES`` environment variable to selectively opt-in tracing for the Cloud Storage client:
+      Set the ``ENABLE_GCS_PYTHON_CLIENT_OTEL_TRACES`` environment variable to opt in selectively to tracing for the Cloud Storage client:
 
       .. code-block:: console
 
@@ -491,8 +493,8 @@ replacements:
       Feedback Welcome
       ~~~~~~~~~~~~~~~~
 
-      If you experience that backwards compatibility for your application is broken
-      with this major version release, please let us know through the Github issues
+      If you experience any break in backwards compatibility for your application
+      with this major version release, please let us know through the GitHub issues
       system. While some breaks of backwards compatibility may be unavoidable due to
       new features in the major version release, we will do our best to minimize
       them. Thank you.
@@ -518,7 +520,7 @@ replacements:
       ``google-resumable-media`` library without explicitly installing that library. So
       as not to break user applications following this pattern,
       ``google-resumable-media`` is still in the list of dependencies in this package's
-      setup.py file. Applications which do not import directly from
+      setup.py file. Applications that do not import directly from
       ``google-resumable-media`` can safely disregard this dependency.
       This backwards compatibility feature **will be removed** in a future major
       version update. Please migrate to using the ``google.cloud.storage.exceptions``
@@ -536,7 +538,7 @@ replacements:
       ``transfer_manager.py`` still support crc32c only.
 
       Note: The method ``Blob.upload_from_file()`` requires a file in bytes mode, but
-      when checksum is set to None, as was the previous default, would not throw an
+      when checksum is set to None, as was the previous default, it would not throw an
       error if passed a file in string mode under some circumstances. With the new
       defaults, it will now raise a TypeError. Please use a file opened in bytes
       reading mode as required.
@@ -579,7 +581,8 @@ replacements:
     after: |
       dependencies = [
           "google-auth >= 2.26.1, < 3.0.0",
-          "google-api-core >= 2.27.0, < 3.0.0",
+          # DirectPath over Interconnect needs google-api-core 2.45.0 or later.
+          "google-api-core >= 2.45.0, < 3.0.0",
           "google-cloud-core >= 2.4.2, < 3.0.0",
           # The dependency "google-resumable-media" is no longer used. However, the
           # dependency is still included here to accommodate users who may be
@@ -589,25 +592,25 @@ replacements:
           # google-resumable-media classes in their application can safely disregard
           # this dependency.
           "google-resumable-media >= 2.7.2, < 3.0.0",
-          "requests >= 2.22.0, < 3.0.0",
-          "google-crc32c >= 1.6.0, < 2.0.0",
+          "requests >= 2.33.0, < 3.0.0",
+          "google-crc32c >= 1.9.0, < 2.0.0",
       ]
       extras = {
           # TODO: Make these extra dependencies as mandatory once gRPC out of
           # experimental in this SDK. More info in b/465352227
           "grpc": [
-              "google-api-core[grpc] >= 2.27.0, < 3.0.0",
-              "grpcio >= 1.33.2, < 2.0.0; python_version < '3.14'",
+              "google-api-core[grpc] >= 2.45.0, < 3.0.0",
+              "grpcio >= 1.59.0, < 2.0.0",
               "grpcio >= 1.75.1, < 2.0.0; python_version >= '3.14'",
-              "grpcio-status >= 1.76.0, < 2.0.0",
-              "proto-plus >= 1.22.3, <2.0.0; python_version < '3.13'",
-              "proto-plus >= 1.25.0, <2.0.0; python_version >= '3.13'",
-              "protobuf >= 4.25.8, < 8.0.0",
-              "grpc-google-iam-v1 >= 0.14.0, <1.0.0",
+              "grpcio-status >= 1.59.0, < 2.0.0",
+              "grpcio-status >= 1.75.1, < 2.0.0; python_version >= '3.14'",
+              "proto-plus >= 1.26.1, <2.0.0",
+              "protobuf >= 6.33.5, < 8.0.0",
+              "grpc-google-iam-v1 >= 0.14.2, <1.0.0",
           ],
-          "protobuf": ["protobuf >= 3.20.2, < 7.0.0"],
+          "protobuf": ["protobuf >= 6.33.5, < 8.0.0"],
           "tracing": [
-              "opentelemetry-api >= 1.1.0, < 2.0.0",
+              "opentelemetry-api >= 1.44.0, < 2.0.0",
           ],
           "testing": [
               "google-cloud-testutils",
@@ -636,27 +639,33 @@ replacements:
       }
     count: 1
   - paths: [
-      packages/google-cloud-storage/testing/constraints-3.9.txt
+      packages/google-cloud-storage/testing/constraints-3.11.txt
     ]
     before: |
-      google-api-core==2.21.0
-      [\s\S]*?grpc-google-iam-v1==0.14.0
+      google-api-core==2.28.0
+      google-auth==2.14.1
+      grpcio==1.59.0
+      proto-plus==1.26.1
+      protobuf==6.33.5
+      grpc-google-iam-v1==0.14.2
     after: |
       google-auth==2.26.1
       # cryptography is a direct dependency of google-auth
-      cryptography
-      google-api-core==2.27.0
+      cryptography==38.0.0
+      google-api-core==2.45.0
       google-cloud-core==2.4.2
       google-resumable-media==2.7.2
-      grpcio==1.33.2
-      requests==2.22.0
-      google-crc32c==1.6.0
-      protobuf==4.25.8
-      opentelemetry-api==1.1.0
+      grpcio==1.59.0
+      grpcio-status==1.59.0
+      proto-plus==1.26.1
+      protobuf==6.33.5
+      grpc-google-iam-v1==0.14.2
+      # google-api-core 2.45.0 requires opentelemetry-api >= 1.44.0 and requests >= 2.33.0
+      opentelemetry-api==1.44.0
+      requests==2.33.0
+      google-crc32c==1.9.0
     count: 1
   - paths: [
-      packages/google-cloud-storage/testing/constraints-3.10.txt,
-      packages/google-cloud-storage/testing/constraints-3.11.txt,
       packages/google-cloud-storage/testing/constraints-3.12.txt,
     ]
     before: |
@@ -674,7 +683,7 @@ replacements:
       google-crc32c
       protobuf
       opentelemetry-api
-    count: 3
+    count: 1
   - paths: [
       packages/google-cloud-storage/testing/constraints-3.13.txt,
       packages/google-cloud-storage/testing/constraints-3.14.txt,
@@ -797,4 +806,34 @@ replacements:
           # TODO(https://github.com/googleapis/google-cloud-python/issues/13362):
           # Enable mypy once this repo has been updated for mypy evaluation.
           session.skip("Skip mypy since this library is not yet updated for mypy evaluation")
+
+          session.install("-e", ".")
+          session.install(
+              "mypy",
+              "types-setuptools",
+              "types-protobuf",
+              "types-requests",
+          )
+          session.run(
+              "mypy",
+              f"--config-file={MYPY_CONFIG_FILE}",
+              "-p",
+              "google",
+              *session.posargs,
+          )
+    count: 1
+  - paths: [
+      packages/google-cloud-storage/noxfile.py,
+    ]
+    before: |
+      "googleapis-common-protos",
+              "google-api-core",
+              "google-auth",
+              "grpc-google-iam-v1",
+    after: |
+      "googleapis-common-protos",
+              "google-api-core",
+              "google-auth",
+              "google-cloud-core",
+              "grpc-google-iam-v1",
     count: 1

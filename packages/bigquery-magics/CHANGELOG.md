@@ -4,6 +4,61 @@
 
 [1]: https://pypi.org/project/bigquery-magics/#history
 
+## [0.15.4](https://github.com/googleapis/google-cloud-python/compare/bigquery-magics-v0.15.3...bigquery-magics-v0.15.4) (2026-12-18)
+
+
+### Bug Fixes
+
+* **bigquery-magics:** store graph widget context server-side ([#19614](https://github.com/googleapis/google-cloud-python/issues/19614)) ([1a0dfa0](https://github.com/googleapis/google-cloud-python/commit/1a0dfa0e7e3c6a052a3a688bb6d931c55239dbb5))
+
+
+### Documentation
+
+* point handwritten READMEs to setup.py/pyproject.toml for supported Python versions ([#19499](https://github.com/googleapis/google-cloud-python/issues/19499)) ([140d836](https://github.com/googleapis/google-cloud-python/commit/140d836e2bf0224a0ed5f73f5bf0b06220d364ab))
+
+## [0.15.3](https://github.com/googleapis/google-cloud-python/compare/bigquery-magics-v0.15.2...bigquery-magics-v0.15.3) (2026-12-10)
+
+
+### Bug Fixes
+
+* **bigquery-magics:** fix escaped character regex in lexer ([#19309](https://github.com/googleapis/google-cloud-python/issues/19309)) ([f67ea90](https://github.com/googleapis/google-cloud-python/commit/f67ea90207ca45f282d22d1c5a707e1ecddedf88))
+
+## [0.15.2](https://github.com/googleapis/google-cloud-python/compare/bigquery-magics-v0.15.1...bigquery-magics-v0.15.2) (2026-10-23)
+
+
+### Features
+
+* support Python 3.15 ([8fceef4](https://github.com/googleapis/google-cloud-python/commit/8fceef49c523bcc8989abf3b6b82bcf143332d50))
+
+
+### Bug Fixes
+
+* **bigquery-magics:** wait for graph server startup before returning from init ([#18763](https://github.com/googleapis/google-cloud-python/issues/18763)) ([77e4d66](https://github.com/googleapis/google-cloud-python/commit/77e4d661b6d060a55f1b0eb6af58f848cc5e714d))
+* validate Host header in graph_server request handlers ([#17932](https://github.com/googleapis/google-cloud-python/issues/17932)) ([ea7299f](https://github.com/googleapis/google-cloud-python/commit/ea7299fe071149fe42b2ebd63f58fc97e43ad5ec))
+
+## [0.15.1](https://github.com/googleapis/google-cloud-python/compare/bigquery-magics-v0.15.0...bigquery-magics-v0.15.1) (2026-08-06)
+
+
+### Bug Fixes
+
+* bump grpcio to 1.59.0; require Python 3.10+ ([#17351](https://github.com/googleapis/google-cloud-python/issues/17351)) ([a53487a](https://github.com/googleapis/google-cloud-python/commit/a53487a009c21912ea6c99fe3a5e0e52a26b31ef))
+* require Protobuf 6.33.5+ ([#17743](https://github.com/googleapis/google-cloud-python/issues/17743)) ([d267342](https://github.com/googleapis/google-cloud-python/commit/d26734293c23f06ccce048f7d9b0fa365e813410))
+
+## [0.15.0](https://github.com/googleapis/google-cloud-python/compare/bigquery-magics-v0.14.0...bigquery-magics-v0.15.0) (2026-05-06)
+
+
+### Bug Fixes
+
+* Drop support for Python 3.9 (#16949) ([fab4e7123cd7f7b5d5fef3e8eb923a37d8999388](https://github.com/googleapis/google-cloud-python/commit/fab4e7123cd7f7b5d5fef3e8eb923a37d8999388))
+
+## [0.13.0](https://github.com/googleapis/google-cloud-python/compare/bigquery-magics-v0.12.2...bigquery-magics-v0.13.0) (2026-04-09)
+
+
+### Features
+
+* drop support for Python 3.9 (#16587) ([961eacd039a2583bc019e0502bc4c1c1d88ab410](https://github.com/googleapis/google-cloud-python/commit/961eacd039a2583bc019e0502bc4c1c1d88ab410))
+* deprecate `--engine=bigframes`, run `%load_ext bigframes` and use `%%bqsql` magics instead (#16573) ([dbaf8f54db13d66bc0a2311bff6085615ee38958](https://github.com/googleapis/google-cloud-python/commit/dbaf8f54db13d66bc0a2311bff6085615ee38958))
+
 ## [0.12.2](https://github.com/googleapis/google-cloud-python/compare/bigquery-magics-v0.12.1...bigquery-magics-v0.12.2) (2026-03-26)
 
 

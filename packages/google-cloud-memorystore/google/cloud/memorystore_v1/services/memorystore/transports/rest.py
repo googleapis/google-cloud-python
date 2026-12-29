@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -20,6 +20,7 @@ import warnings
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 import google.protobuf
+from google.api_core import client_options as client_options_lib
 from google.api_core import exceptions as core_exceptions
 from google.api_core import gapic_v1, operations_v1, rest_helpers, rest_streaming
 from google.api_core import retry as retries
@@ -30,6 +31,7 @@ from google.longrunning import operations_pb2  # type: ignore
 from google.protobuf import json_format
 from requests import __version__ as requests_version
 
+from google.cloud.memorystore_v1._compat import trace_http_request, transcode_request
 from google.cloud.memorystore_v1.types import memorystore
 
 from .base import DEFAULT_CLIENT_INFO as BASE_DEFAULT_CLIENT_INFO
@@ -55,8 +57,7 @@ DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(
     rest_version=f"requests@{requests_version}",
 )
 
-if hasattr(DEFAULT_CLIENT_INFO, "protobuf_runtime_version"):  # pragma: NO COVER
-    DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
+DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
 
 
 class MemorystoreRestInterceptor:
@@ -74,6 +75,22 @@ class MemorystoreRestInterceptor:
 
     .. code-block:: python
         class MyCustomMemorystoreInterceptor(MemorystoreRestInterceptor):
+            def pre_add_auth_token(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_add_auth_token(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_add_token_auth_user(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_add_token_auth_user(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
             def pre_backup_instance(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
@@ -82,11 +99,35 @@ class MemorystoreRestInterceptor:
                 logging.log(f"Received response: {response}")
                 return response
 
+            def pre_create_acl_policy(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_create_acl_policy(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
             def pre_create_instance(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
 
             def post_create_instance(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_delete_acl_policy(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_delete_acl_policy(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_delete_auth_token(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_delete_auth_token(self, response):
                 logging.log(f"Received response: {response}")
                 return response
 
@@ -106,11 +147,51 @@ class MemorystoreRestInterceptor:
                 logging.log(f"Received response: {response}")
                 return response
 
+            def pre_delete_token_auth_user(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_delete_token_auth_user(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
             def pre_export_backup(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
 
             def post_export_backup(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_finish_migration(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_finish_migration(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_get_acl_policy(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_get_acl_policy(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_get_acl_policy_revision(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_get_acl_policy_revision(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_get_auth_token(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_get_auth_token(self, response):
                 logging.log(f"Received response: {response}")
                 return response
 
@@ -154,6 +235,38 @@ class MemorystoreRestInterceptor:
                 logging.log(f"Received response: {response}")
                 return response
 
+            def pre_get_token_auth_user(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_get_token_auth_user(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_list_acl_policies(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_list_acl_policies(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_list_acl_policy_revisions(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_list_acl_policy_revisions(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_list_auth_tokens(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_list_auth_tokens(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
             def pre_list_backup_collections(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
@@ -178,11 +291,35 @@ class MemorystoreRestInterceptor:
                 logging.log(f"Received response: {response}")
                 return response
 
+            def pre_list_token_auth_users(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_list_token_auth_users(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
             def pre_reschedule_maintenance(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
 
             def post_reschedule_maintenance(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_start_migration(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_start_migration(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_update_acl_policy(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_update_acl_policy(self, response):
                 logging.log(f"Received response: {response}")
                 return response
 
@@ -199,6 +336,102 @@ class MemorystoreRestInterceptor:
 
 
     """
+
+    def pre_add_auth_token(
+        self,
+        request: memorystore.AddAuthTokenRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        memorystore.AddAuthTokenRequest, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Pre-rpc interceptor for add_auth_token
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the Memorystore server.
+        """
+        return request, metadata
+
+    def post_add_auth_token(
+        self, response: operations_pb2.Operation
+    ) -> operations_pb2.Operation:
+        """Post-rpc interceptor for add_auth_token
+
+        DEPRECATED. Please use the `post_add_auth_token_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the Memorystore server but before
+        it is returned to user code. This `post_add_auth_token` interceptor runs
+        before the `post_add_auth_token_with_metadata` interceptor.
+        """
+        return response
+
+    def post_add_auth_token_with_metadata(
+        self,
+        response: operations_pb2.Operation,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[operations_pb2.Operation, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for add_auth_token
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the Memorystore server but before it is returned to user code.
+
+        We recommend only using this `post_add_auth_token_with_metadata`
+        interceptor in new development instead of the `post_add_auth_token` interceptor.
+        When both interceptors are used, this `post_add_auth_token_with_metadata` interceptor runs after the
+        `post_add_auth_token` interceptor. The (possibly modified) response returned by
+        `post_add_auth_token` will be passed to
+        `post_add_auth_token_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_add_token_auth_user(
+        self,
+        request: memorystore.AddTokenAuthUserRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        memorystore.AddTokenAuthUserRequest, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Pre-rpc interceptor for add_token_auth_user
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the Memorystore server.
+        """
+        return request, metadata
+
+    def post_add_token_auth_user(
+        self, response: operations_pb2.Operation
+    ) -> operations_pb2.Operation:
+        """Post-rpc interceptor for add_token_auth_user
+
+        DEPRECATED. Please use the `post_add_token_auth_user_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the Memorystore server but before
+        it is returned to user code. This `post_add_token_auth_user` interceptor runs
+        before the `post_add_token_auth_user_with_metadata` interceptor.
+        """
+        return response
+
+    def post_add_token_auth_user_with_metadata(
+        self,
+        response: operations_pb2.Operation,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[operations_pb2.Operation, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for add_token_auth_user
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the Memorystore server but before it is returned to user code.
+
+        We recommend only using this `post_add_token_auth_user_with_metadata`
+        interceptor in new development instead of the `post_add_token_auth_user` interceptor.
+        When both interceptors are used, this `post_add_token_auth_user_with_metadata` interceptor runs after the
+        `post_add_token_auth_user` interceptor. The (possibly modified) response returned by
+        `post_add_token_auth_user` will be passed to
+        `post_add_token_auth_user_with_metadata`.
+        """
+        return response, metadata
 
     def pre_backup_instance(
         self,
@@ -248,6 +481,54 @@ class MemorystoreRestInterceptor:
         """
         return response, metadata
 
+    def pre_create_acl_policy(
+        self,
+        request: memorystore.CreateAclPolicyRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        memorystore.CreateAclPolicyRequest, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Pre-rpc interceptor for create_acl_policy
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the Memorystore server.
+        """
+        return request, metadata
+
+    def post_create_acl_policy(
+        self, response: memorystore.AclPolicy
+    ) -> memorystore.AclPolicy:
+        """Post-rpc interceptor for create_acl_policy
+
+        DEPRECATED. Please use the `post_create_acl_policy_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the Memorystore server but before
+        it is returned to user code. This `post_create_acl_policy` interceptor runs
+        before the `post_create_acl_policy_with_metadata` interceptor.
+        """
+        return response
+
+    def post_create_acl_policy_with_metadata(
+        self,
+        response: memorystore.AclPolicy,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[memorystore.AclPolicy, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for create_acl_policy
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the Memorystore server but before it is returned to user code.
+
+        We recommend only using this `post_create_acl_policy_with_metadata`
+        interceptor in new development instead of the `post_create_acl_policy` interceptor.
+        When both interceptors are used, this `post_create_acl_policy_with_metadata` interceptor runs after the
+        `post_create_acl_policy` interceptor. The (possibly modified) response returned by
+        `post_create_acl_policy` will be passed to
+        `post_create_acl_policy_with_metadata`.
+        """
+        return response, metadata
+
     def pre_create_instance(
         self,
         request: memorystore.CreateInstanceRequest,
@@ -293,6 +574,102 @@ class MemorystoreRestInterceptor:
         `post_create_instance` interceptor. The (possibly modified) response returned by
         `post_create_instance` will be passed to
         `post_create_instance_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_delete_acl_policy(
+        self,
+        request: memorystore.DeleteAclPolicyRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        memorystore.DeleteAclPolicyRequest, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Pre-rpc interceptor for delete_acl_policy
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the Memorystore server.
+        """
+        return request, metadata
+
+    def post_delete_acl_policy(
+        self, response: operations_pb2.Operation
+    ) -> operations_pb2.Operation:
+        """Post-rpc interceptor for delete_acl_policy
+
+        DEPRECATED. Please use the `post_delete_acl_policy_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the Memorystore server but before
+        it is returned to user code. This `post_delete_acl_policy` interceptor runs
+        before the `post_delete_acl_policy_with_metadata` interceptor.
+        """
+        return response
+
+    def post_delete_acl_policy_with_metadata(
+        self,
+        response: operations_pb2.Operation,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[operations_pb2.Operation, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for delete_acl_policy
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the Memorystore server but before it is returned to user code.
+
+        We recommend only using this `post_delete_acl_policy_with_metadata`
+        interceptor in new development instead of the `post_delete_acl_policy` interceptor.
+        When both interceptors are used, this `post_delete_acl_policy_with_metadata` interceptor runs after the
+        `post_delete_acl_policy` interceptor. The (possibly modified) response returned by
+        `post_delete_acl_policy` will be passed to
+        `post_delete_acl_policy_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_delete_auth_token(
+        self,
+        request: memorystore.DeleteAuthTokenRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        memorystore.DeleteAuthTokenRequest, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Pre-rpc interceptor for delete_auth_token
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the Memorystore server.
+        """
+        return request, metadata
+
+    def post_delete_auth_token(
+        self, response: operations_pb2.Operation
+    ) -> operations_pb2.Operation:
+        """Post-rpc interceptor for delete_auth_token
+
+        DEPRECATED. Please use the `post_delete_auth_token_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the Memorystore server but before
+        it is returned to user code. This `post_delete_auth_token` interceptor runs
+        before the `post_delete_auth_token_with_metadata` interceptor.
+        """
+        return response
+
+    def post_delete_auth_token_with_metadata(
+        self,
+        response: operations_pb2.Operation,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[operations_pb2.Operation, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for delete_auth_token
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the Memorystore server but before it is returned to user code.
+
+        We recommend only using this `post_delete_auth_token_with_metadata`
+        interceptor in new development instead of the `post_delete_auth_token` interceptor.
+        When both interceptors are used, this `post_delete_auth_token_with_metadata` interceptor runs after the
+        `post_delete_auth_token` interceptor. The (possibly modified) response returned by
+        `post_delete_auth_token` will be passed to
+        `post_delete_auth_token_with_metadata`.
         """
         return response, metadata
 
@@ -392,6 +769,54 @@ class MemorystoreRestInterceptor:
         """
         return response, metadata
 
+    def pre_delete_token_auth_user(
+        self,
+        request: memorystore.DeleteTokenAuthUserRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        memorystore.DeleteTokenAuthUserRequest, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Pre-rpc interceptor for delete_token_auth_user
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the Memorystore server.
+        """
+        return request, metadata
+
+    def post_delete_token_auth_user(
+        self, response: operations_pb2.Operation
+    ) -> operations_pb2.Operation:
+        """Post-rpc interceptor for delete_token_auth_user
+
+        DEPRECATED. Please use the `post_delete_token_auth_user_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the Memorystore server but before
+        it is returned to user code. This `post_delete_token_auth_user` interceptor runs
+        before the `post_delete_token_auth_user_with_metadata` interceptor.
+        """
+        return response
+
+    def post_delete_token_auth_user_with_metadata(
+        self,
+        response: operations_pb2.Operation,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[operations_pb2.Operation, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for delete_token_auth_user
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the Memorystore server but before it is returned to user code.
+
+        We recommend only using this `post_delete_token_auth_user_with_metadata`
+        interceptor in new development instead of the `post_delete_token_auth_user` interceptor.
+        When both interceptors are used, this `post_delete_token_auth_user_with_metadata` interceptor runs after the
+        `post_delete_token_auth_user` interceptor. The (possibly modified) response returned by
+        `post_delete_token_auth_user` will be passed to
+        `post_delete_token_auth_user_with_metadata`.
+        """
+        return response, metadata
+
     def pre_export_backup(
         self,
         request: memorystore.ExportBackupRequest,
@@ -437,6 +862,198 @@ class MemorystoreRestInterceptor:
         `post_export_backup` interceptor. The (possibly modified) response returned by
         `post_export_backup` will be passed to
         `post_export_backup_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_finish_migration(
+        self,
+        request: memorystore.FinishMigrationRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        memorystore.FinishMigrationRequest, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Pre-rpc interceptor for finish_migration
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the Memorystore server.
+        """
+        return request, metadata
+
+    def post_finish_migration(
+        self, response: operations_pb2.Operation
+    ) -> operations_pb2.Operation:
+        """Post-rpc interceptor for finish_migration
+
+        DEPRECATED. Please use the `post_finish_migration_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the Memorystore server but before
+        it is returned to user code. This `post_finish_migration` interceptor runs
+        before the `post_finish_migration_with_metadata` interceptor.
+        """
+        return response
+
+    def post_finish_migration_with_metadata(
+        self,
+        response: operations_pb2.Operation,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[operations_pb2.Operation, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for finish_migration
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the Memorystore server but before it is returned to user code.
+
+        We recommend only using this `post_finish_migration_with_metadata`
+        interceptor in new development instead of the `post_finish_migration` interceptor.
+        When both interceptors are used, this `post_finish_migration_with_metadata` interceptor runs after the
+        `post_finish_migration` interceptor. The (possibly modified) response returned by
+        `post_finish_migration` will be passed to
+        `post_finish_migration_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_get_acl_policy(
+        self,
+        request: memorystore.GetAclPolicyRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        memorystore.GetAclPolicyRequest, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Pre-rpc interceptor for get_acl_policy
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the Memorystore server.
+        """
+        return request, metadata
+
+    def post_get_acl_policy(
+        self, response: memorystore.AclPolicy
+    ) -> memorystore.AclPolicy:
+        """Post-rpc interceptor for get_acl_policy
+
+        DEPRECATED. Please use the `post_get_acl_policy_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the Memorystore server but before
+        it is returned to user code. This `post_get_acl_policy` interceptor runs
+        before the `post_get_acl_policy_with_metadata` interceptor.
+        """
+        return response
+
+    def post_get_acl_policy_with_metadata(
+        self,
+        response: memorystore.AclPolicy,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[memorystore.AclPolicy, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for get_acl_policy
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the Memorystore server but before it is returned to user code.
+
+        We recommend only using this `post_get_acl_policy_with_metadata`
+        interceptor in new development instead of the `post_get_acl_policy` interceptor.
+        When both interceptors are used, this `post_get_acl_policy_with_metadata` interceptor runs after the
+        `post_get_acl_policy` interceptor. The (possibly modified) response returned by
+        `post_get_acl_policy` will be passed to
+        `post_get_acl_policy_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_get_acl_policy_revision(
+        self,
+        request: memorystore.GetAclPolicyRevisionRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        memorystore.GetAclPolicyRevisionRequest, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Pre-rpc interceptor for get_acl_policy_revision
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the Memorystore server.
+        """
+        return request, metadata
+
+    def post_get_acl_policy_revision(
+        self, response: memorystore.AclPolicyRevision
+    ) -> memorystore.AclPolicyRevision:
+        """Post-rpc interceptor for get_acl_policy_revision
+
+        DEPRECATED. Please use the `post_get_acl_policy_revision_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the Memorystore server but before
+        it is returned to user code. This `post_get_acl_policy_revision` interceptor runs
+        before the `post_get_acl_policy_revision_with_metadata` interceptor.
+        """
+        return response
+
+    def post_get_acl_policy_revision_with_metadata(
+        self,
+        response: memorystore.AclPolicyRevision,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[memorystore.AclPolicyRevision, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for get_acl_policy_revision
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the Memorystore server but before it is returned to user code.
+
+        We recommend only using this `post_get_acl_policy_revision_with_metadata`
+        interceptor in new development instead of the `post_get_acl_policy_revision` interceptor.
+        When both interceptors are used, this `post_get_acl_policy_revision_with_metadata` interceptor runs after the
+        `post_get_acl_policy_revision` interceptor. The (possibly modified) response returned by
+        `post_get_acl_policy_revision` will be passed to
+        `post_get_acl_policy_revision_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_get_auth_token(
+        self,
+        request: memorystore.GetAuthTokenRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        memorystore.GetAuthTokenRequest, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Pre-rpc interceptor for get_auth_token
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the Memorystore server.
+        """
+        return request, metadata
+
+    def post_get_auth_token(
+        self, response: memorystore.AuthToken
+    ) -> memorystore.AuthToken:
+        """Post-rpc interceptor for get_auth_token
+
+        DEPRECATED. Please use the `post_get_auth_token_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the Memorystore server but before
+        it is returned to user code. This `post_get_auth_token` interceptor runs
+        before the `post_get_auth_token_with_metadata` interceptor.
+        """
+        return response
+
+    def post_get_auth_token_with_metadata(
+        self,
+        response: memorystore.AuthToken,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[memorystore.AuthToken, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for get_auth_token
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the Memorystore server but before it is returned to user code.
+
+        We recommend only using this `post_get_auth_token_with_metadata`
+        interceptor in new development instead of the `post_get_auth_token` interceptor.
+        When both interceptors are used, this `post_get_auth_token_with_metadata` interceptor runs after the
+        `post_get_auth_token` interceptor. The (possibly modified) response returned by
+        `post_get_auth_token` will be passed to
+        `post_get_auth_token_with_metadata`.
         """
         return response, metadata
 
@@ -679,6 +1296,206 @@ class MemorystoreRestInterceptor:
         """
         return response, metadata
 
+    def pre_get_token_auth_user(
+        self,
+        request: memorystore.GetTokenAuthUserRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        memorystore.GetTokenAuthUserRequest, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Pre-rpc interceptor for get_token_auth_user
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the Memorystore server.
+        """
+        return request, metadata
+
+    def post_get_token_auth_user(
+        self, response: memorystore.TokenAuthUser
+    ) -> memorystore.TokenAuthUser:
+        """Post-rpc interceptor for get_token_auth_user
+
+        DEPRECATED. Please use the `post_get_token_auth_user_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the Memorystore server but before
+        it is returned to user code. This `post_get_token_auth_user` interceptor runs
+        before the `post_get_token_auth_user_with_metadata` interceptor.
+        """
+        return response
+
+    def post_get_token_auth_user_with_metadata(
+        self,
+        response: memorystore.TokenAuthUser,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[memorystore.TokenAuthUser, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for get_token_auth_user
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the Memorystore server but before it is returned to user code.
+
+        We recommend only using this `post_get_token_auth_user_with_metadata`
+        interceptor in new development instead of the `post_get_token_auth_user` interceptor.
+        When both interceptors are used, this `post_get_token_auth_user_with_metadata` interceptor runs after the
+        `post_get_token_auth_user` interceptor. The (possibly modified) response returned by
+        `post_get_token_auth_user` will be passed to
+        `post_get_token_auth_user_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_list_acl_policies(
+        self,
+        request: memorystore.ListAclPoliciesRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        memorystore.ListAclPoliciesRequest, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Pre-rpc interceptor for list_acl_policies
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the Memorystore server.
+        """
+        return request, metadata
+
+    def post_list_acl_policies(
+        self, response: memorystore.ListAclPoliciesResponse
+    ) -> memorystore.ListAclPoliciesResponse:
+        """Post-rpc interceptor for list_acl_policies
+
+        DEPRECATED. Please use the `post_list_acl_policies_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the Memorystore server but before
+        it is returned to user code. This `post_list_acl_policies` interceptor runs
+        before the `post_list_acl_policies_with_metadata` interceptor.
+        """
+        return response
+
+    def post_list_acl_policies_with_metadata(
+        self,
+        response: memorystore.ListAclPoliciesResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        memorystore.ListAclPoliciesResponse, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Post-rpc interceptor for list_acl_policies
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the Memorystore server but before it is returned to user code.
+
+        We recommend only using this `post_list_acl_policies_with_metadata`
+        interceptor in new development instead of the `post_list_acl_policies` interceptor.
+        When both interceptors are used, this `post_list_acl_policies_with_metadata` interceptor runs after the
+        `post_list_acl_policies` interceptor. The (possibly modified) response returned by
+        `post_list_acl_policies` will be passed to
+        `post_list_acl_policies_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_list_acl_policy_revisions(
+        self,
+        request: memorystore.ListAclPolicyRevisionsRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        memorystore.ListAclPolicyRevisionsRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for list_acl_policy_revisions
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the Memorystore server.
+        """
+        return request, metadata
+
+    def post_list_acl_policy_revisions(
+        self, response: memorystore.ListAclPolicyRevisionsResponse
+    ) -> memorystore.ListAclPolicyRevisionsResponse:
+        """Post-rpc interceptor for list_acl_policy_revisions
+
+        DEPRECATED. Please use the `post_list_acl_policy_revisions_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the Memorystore server but before
+        it is returned to user code. This `post_list_acl_policy_revisions` interceptor runs
+        before the `post_list_acl_policy_revisions_with_metadata` interceptor.
+        """
+        return response
+
+    def post_list_acl_policy_revisions_with_metadata(
+        self,
+        response: memorystore.ListAclPolicyRevisionsResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        memorystore.ListAclPolicyRevisionsResponse,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for list_acl_policy_revisions
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the Memorystore server but before it is returned to user code.
+
+        We recommend only using this `post_list_acl_policy_revisions_with_metadata`
+        interceptor in new development instead of the `post_list_acl_policy_revisions` interceptor.
+        When both interceptors are used, this `post_list_acl_policy_revisions_with_metadata` interceptor runs after the
+        `post_list_acl_policy_revisions` interceptor. The (possibly modified) response returned by
+        `post_list_acl_policy_revisions` will be passed to
+        `post_list_acl_policy_revisions_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_list_auth_tokens(
+        self,
+        request: memorystore.ListAuthTokensRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        memorystore.ListAuthTokensRequest, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Pre-rpc interceptor for list_auth_tokens
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the Memorystore server.
+        """
+        return request, metadata
+
+    def post_list_auth_tokens(
+        self, response: memorystore.ListAuthTokensResponse
+    ) -> memorystore.ListAuthTokensResponse:
+        """Post-rpc interceptor for list_auth_tokens
+
+        DEPRECATED. Please use the `post_list_auth_tokens_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the Memorystore server but before
+        it is returned to user code. This `post_list_auth_tokens` interceptor runs
+        before the `post_list_auth_tokens_with_metadata` interceptor.
+        """
+        return response
+
+    def post_list_auth_tokens_with_metadata(
+        self,
+        response: memorystore.ListAuthTokensResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        memorystore.ListAuthTokensResponse, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Post-rpc interceptor for list_auth_tokens
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the Memorystore server but before it is returned to user code.
+
+        We recommend only using this `post_list_auth_tokens_with_metadata`
+        interceptor in new development instead of the `post_list_auth_tokens` interceptor.
+        When both interceptors are used, this `post_list_auth_tokens_with_metadata` interceptor runs after the
+        `post_list_auth_tokens` interceptor. The (possibly modified) response returned by
+        `post_list_auth_tokens` will be passed to
+        `post_list_auth_tokens_with_metadata`.
+        """
+        return response, metadata
+
     def pre_list_backup_collections(
         self,
         request: memorystore.ListBackupCollectionsRequest,
@@ -829,6 +1646,56 @@ class MemorystoreRestInterceptor:
         """
         return response, metadata
 
+    def pre_list_token_auth_users(
+        self,
+        request: memorystore.ListTokenAuthUsersRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        memorystore.ListTokenAuthUsersRequest, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Pre-rpc interceptor for list_token_auth_users
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the Memorystore server.
+        """
+        return request, metadata
+
+    def post_list_token_auth_users(
+        self, response: memorystore.ListTokenAuthUsersResponse
+    ) -> memorystore.ListTokenAuthUsersResponse:
+        """Post-rpc interceptor for list_token_auth_users
+
+        DEPRECATED. Please use the `post_list_token_auth_users_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the Memorystore server but before
+        it is returned to user code. This `post_list_token_auth_users` interceptor runs
+        before the `post_list_token_auth_users_with_metadata` interceptor.
+        """
+        return response
+
+    def post_list_token_auth_users_with_metadata(
+        self,
+        response: memorystore.ListTokenAuthUsersResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        memorystore.ListTokenAuthUsersResponse, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Post-rpc interceptor for list_token_auth_users
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the Memorystore server but before it is returned to user code.
+
+        We recommend only using this `post_list_token_auth_users_with_metadata`
+        interceptor in new development instead of the `post_list_token_auth_users` interceptor.
+        When both interceptors are used, this `post_list_token_auth_users_with_metadata` interceptor runs after the
+        `post_list_token_auth_users` interceptor. The (possibly modified) response returned by
+        `post_list_token_auth_users` will be passed to
+        `post_list_token_auth_users_with_metadata`.
+        """
+        return response, metadata
+
     def pre_reschedule_maintenance(
         self,
         request: memorystore.RescheduleMaintenanceRequest,
@@ -875,6 +1742,102 @@ class MemorystoreRestInterceptor:
         `post_reschedule_maintenance` interceptor. The (possibly modified) response returned by
         `post_reschedule_maintenance` will be passed to
         `post_reschedule_maintenance_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_start_migration(
+        self,
+        request: memorystore.StartMigrationRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        memorystore.StartMigrationRequest, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Pre-rpc interceptor for start_migration
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the Memorystore server.
+        """
+        return request, metadata
+
+    def post_start_migration(
+        self, response: operations_pb2.Operation
+    ) -> operations_pb2.Operation:
+        """Post-rpc interceptor for start_migration
+
+        DEPRECATED. Please use the `post_start_migration_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the Memorystore server but before
+        it is returned to user code. This `post_start_migration` interceptor runs
+        before the `post_start_migration_with_metadata` interceptor.
+        """
+        return response
+
+    def post_start_migration_with_metadata(
+        self,
+        response: operations_pb2.Operation,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[operations_pb2.Operation, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for start_migration
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the Memorystore server but before it is returned to user code.
+
+        We recommend only using this `post_start_migration_with_metadata`
+        interceptor in new development instead of the `post_start_migration` interceptor.
+        When both interceptors are used, this `post_start_migration_with_metadata` interceptor runs after the
+        `post_start_migration` interceptor. The (possibly modified) response returned by
+        `post_start_migration` will be passed to
+        `post_start_migration_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_update_acl_policy(
+        self,
+        request: memorystore.UpdateAclPolicyRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        memorystore.UpdateAclPolicyRequest, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Pre-rpc interceptor for update_acl_policy
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the Memorystore server.
+        """
+        return request, metadata
+
+    def post_update_acl_policy(
+        self, response: operations_pb2.Operation
+    ) -> operations_pb2.Operation:
+        """Post-rpc interceptor for update_acl_policy
+
+        DEPRECATED. Please use the `post_update_acl_policy_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the Memorystore server but before
+        it is returned to user code. This `post_update_acl_policy` interceptor runs
+        before the `post_update_acl_policy_with_metadata` interceptor.
+        """
+        return response
+
+    def post_update_acl_policy_with_metadata(
+        self,
+        response: operations_pb2.Operation,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[operations_pb2.Operation, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for update_acl_policy
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the Memorystore server but before it is returned to user code.
+
+        We recommend only using this `post_update_acl_policy_with_metadata`
+        interceptor in new development instead of the `post_update_acl_policy` interceptor.
+        When both interceptors are used, this `post_update_acl_policy_with_metadata` interceptor runs after the
+        `post_update_acl_policy` interceptor. The (possibly modified) response returned by
+        `post_update_acl_policy` will be passed to
+        `post_update_acl_policy_with_metadata`.
         """
         return response, metadata
 
@@ -1078,6 +2041,7 @@ class MemorystoreRestStub:
     _session: AuthorizedSession
     _host: str
     _interceptor: MemorystoreRestInterceptor
+    _client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None
 
 
 class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
@@ -1106,6 +2070,8 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
         url_scheme: str = "https",
         interceptor: Optional[MemorystoreRestInterceptor] = None,
         api_audience: Optional[str] = None,
+        client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None,
+        **kwargs,
     ) -> None:
         """Instantiate the transport.
 
@@ -1145,6 +2111,9 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
                 to the service that will be set when using certain 3rd party
                 authentication flows. Audience is typically a resource identifier.
                 If not set, the host value will be used as a default.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
         """
         # Run the base constructor
         # TODO(yon-mg): resolve other ctor params i.e. scopes, quota, etc.
@@ -1157,6 +2126,8 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
             always_use_jwt_access=always_use_jwt_access,
             url_scheme=url_scheme,
             api_audience=api_audience,
+            client_options=client_options,
+            **kwargs,
         )
         self._session = AuthorizedSession(
             self._credentials, default_host=self.DEFAULT_HOST
@@ -1219,6 +2190,338 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
         # Return the client from cache.
         return self._operations_client
 
+    class _AddAuthToken(
+        _BaseMemorystoreRestTransport._BaseAddAuthToken, MemorystoreRestStub
+    ):
+        def __hash__(self):
+            return hash("MemorystoreRestTransport.AddAuthToken")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: memorystore.AddAuthTokenRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> operations_pb2.Operation:
+            r"""Call the add auth token method over HTTP.
+
+            Args:
+                request (~.memorystore.AddAuthTokenRequest):
+                    The request object. Request message for ``AddAuthToken``.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.operations_pb2.Operation:
+                    This resource represents a
+                long-running operation that is the
+                result of a network API call.
+
+            """
+
+            http_options = (
+                _BaseMemorystoreRestTransport._BaseAddAuthToken._get_http_options()
+            )
+            request, metadata = self._interceptor.pre_add_auth_token(request, metadata)
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseMemorystoreRestTransport._BaseAddAuthToken,
+                    "_BaseAddAuthToken__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.memorystore_v1.MemorystoreClient.AddAuthToken",
+                    extra={
+                        "serviceName": "google.cloud.memorystore.v1.Memorystore",
+                        "rpcName": "AddAuthToken",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = MemorystoreRestTransport._AddAuthToken._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = operations_pb2.Operation()
+            json_format.Parse(response.content, resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_add_auth_token(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_add_auth_token_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = json_format.MessageToJson(resp)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.memorystore_v1.MemorystoreClient.add_auth_token",
+                    extra={
+                        "serviceName": "google.cloud.memorystore.v1.Memorystore",
+                        "rpcName": "AddAuthToken",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _AddTokenAuthUser(
+        _BaseMemorystoreRestTransport._BaseAddTokenAuthUser, MemorystoreRestStub
+    ):
+        def __hash__(self):
+            return hash("MemorystoreRestTransport.AddTokenAuthUser")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: memorystore.AddTokenAuthUserRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> operations_pb2.Operation:
+            r"""Call the add token auth user method over HTTP.
+
+            Args:
+                request (~.memorystore.AddTokenAuthUserRequest):
+                    The request object. Request message for ``AddTokenAuthUser``.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.operations_pb2.Operation:
+                    This resource represents a
+                long-running operation that is the
+                result of a network API call.
+
+            """
+
+            http_options = (
+                _BaseMemorystoreRestTransport._BaseAddTokenAuthUser._get_http_options()
+            )
+            request, metadata = self._interceptor.pre_add_token_auth_user(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseMemorystoreRestTransport._BaseAddTokenAuthUser,
+                    "_BaseAddTokenAuthUser__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.memorystore_v1.MemorystoreClient.AddTokenAuthUser",
+                    extra={
+                        "serviceName": "google.cloud.memorystore.v1.Memorystore",
+                        "rpcName": "AddTokenAuthUser",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = MemorystoreRestTransport._AddTokenAuthUser._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = operations_pb2.Operation()
+            json_format.Parse(response.content, resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_add_token_auth_user(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_add_token_auth_user_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = json_format.MessageToJson(resp)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.memorystore_v1.MemorystoreClient.add_token_auth_user",
+                    extra={
+                        "serviceName": "google.cloud.memorystore.v1.Memorystore",
+                        "rpcName": "AddTokenAuthUser",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _BackupInstance(
         _BaseMemorystoreRestTransport._BaseBackupInstance, MemorystoreRestStub
     ):
@@ -1234,19 +2537,35 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1260,7 +2579,7 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
 
             Args:
                 request (~.memorystore.BackupInstanceRequest):
-                    The request object. Request for [BackupInstance].
+                    The request object. Request for ``BackupInstance``.
                 retry (google.api_core.retry.Retry): Designation of what errors, if any,
                     should be retried.
                 timeout (float): The timeout for this request.
@@ -1280,19 +2599,16 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
             http_options = (
                 _BaseMemorystoreRestTransport._BaseBackupInstance._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_backup_instance(request, metadata)
-            transcoded_request = _BaseMemorystoreRestTransport._BaseBackupInstance._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseMemorystoreRestTransport._BaseBackupInstance._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseMemorystoreRestTransport._BaseBackupInstance._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseMemorystoreRestTransport._BaseBackupInstance,
+                    "_BaseBackupInstance__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -1331,6 +2647,8 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -1341,7 +2659,6 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
             # Return the response
             resp = operations_pb2.Operation()
             json_format.Parse(response.content, resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_backup_instance(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_backup_instance_with_metadata(
@@ -1370,6 +2687,172 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
                 )
             return resp
 
+    class _CreateAclPolicy(
+        _BaseMemorystoreRestTransport._BaseCreateAclPolicy, MemorystoreRestStub
+    ):
+        def __hash__(self):
+            return hash("MemorystoreRestTransport.CreateAclPolicy")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: memorystore.CreateAclPolicyRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> memorystore.AclPolicy:
+            r"""Call the create acl policy method over HTTP.
+
+            Args:
+                request (~.memorystore.CreateAclPolicyRequest):
+                    The request object. Request for ``CreateAclPolicy``.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.memorystore.AclPolicy:
+                    The ACL policy resource.
+            """
+
+            http_options = (
+                _BaseMemorystoreRestTransport._BaseCreateAclPolicy._get_http_options()
+            )
+            request, metadata = self._interceptor.pre_create_acl_policy(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseMemorystoreRestTransport._BaseCreateAclPolicy,
+                    "_BaseCreateAclPolicy__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.memorystore_v1.MemorystoreClient.CreateAclPolicy",
+                    extra={
+                        "serviceName": "google.cloud.memorystore.v1.Memorystore",
+                        "rpcName": "CreateAclPolicy",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = MemorystoreRestTransport._CreateAclPolicy._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = memorystore.AclPolicy()
+            pb_resp = memorystore.AclPolicy.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_create_acl_policy(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_create_acl_policy_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = memorystore.AclPolicy.to_json(response)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.memorystore_v1.MemorystoreClient.create_acl_policy",
+                    extra={
+                        "serviceName": "google.cloud.memorystore.v1.Memorystore",
+                        "rpcName": "CreateAclPolicy",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _CreateInstance(
         _BaseMemorystoreRestTransport._BaseCreateInstance, MemorystoreRestStub
     ):
@@ -1385,19 +2868,35 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1431,19 +2930,16 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
             http_options = (
                 _BaseMemorystoreRestTransport._BaseCreateInstance._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_create_instance(request, metadata)
-            transcoded_request = _BaseMemorystoreRestTransport._BaseCreateInstance._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseMemorystoreRestTransport._BaseCreateInstance._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseMemorystoreRestTransport._BaseCreateInstance._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseMemorystoreRestTransport._BaseCreateInstance,
+                    "_BaseCreateInstance__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -1482,6 +2978,8 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -1492,7 +2990,6 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
             # Return the response
             resp = operations_pb2.Operation()
             json_format.Parse(response.content, resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_create_instance(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_create_instance_with_metadata(
@@ -1521,6 +3018,336 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
                 )
             return resp
 
+    class _DeleteAclPolicy(
+        _BaseMemorystoreRestTransport._BaseDeleteAclPolicy, MemorystoreRestStub
+    ):
+        def __hash__(self):
+            return hash("MemorystoreRestTransport.DeleteAclPolicy")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: memorystore.DeleteAclPolicyRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> operations_pb2.Operation:
+            r"""Call the delete acl policy method over HTTP.
+
+            Args:
+                request (~.memorystore.DeleteAclPolicyRequest):
+                    The request object. Request for ``DeleteAclPolicy``.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.operations_pb2.Operation:
+                    This resource represents a
+                long-running operation that is the
+                result of a network API call.
+
+            """
+
+            http_options = (
+                _BaseMemorystoreRestTransport._BaseDeleteAclPolicy._get_http_options()
+            )
+            request, metadata = self._interceptor.pre_delete_acl_policy(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseMemorystoreRestTransport._BaseDeleteAclPolicy,
+                    "_BaseDeleteAclPolicy__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.memorystore_v1.MemorystoreClient.DeleteAclPolicy",
+                    extra={
+                        "serviceName": "google.cloud.memorystore.v1.Memorystore",
+                        "rpcName": "DeleteAclPolicy",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = MemorystoreRestTransport._DeleteAclPolicy._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = operations_pb2.Operation()
+            json_format.Parse(response.content, resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_delete_acl_policy(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_delete_acl_policy_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = json_format.MessageToJson(resp)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.memorystore_v1.MemorystoreClient.delete_acl_policy",
+                    extra={
+                        "serviceName": "google.cloud.memorystore.v1.Memorystore",
+                        "rpcName": "DeleteAclPolicy",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _DeleteAuthToken(
+        _BaseMemorystoreRestTransport._BaseDeleteAuthToken, MemorystoreRestStub
+    ):
+        def __hash__(self):
+            return hash("MemorystoreRestTransport.DeleteAuthToken")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: memorystore.DeleteAuthTokenRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> operations_pb2.Operation:
+            r"""Call the delete auth token method over HTTP.
+
+            Args:
+                request (~.memorystore.DeleteAuthTokenRequest):
+                    The request object. Request message for ``DeleteAuthToken``.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.operations_pb2.Operation:
+                    This resource represents a
+                long-running operation that is the
+                result of a network API call.
+
+            """
+
+            http_options = (
+                _BaseMemorystoreRestTransport._BaseDeleteAuthToken._get_http_options()
+            )
+            request, metadata = self._interceptor.pre_delete_auth_token(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseMemorystoreRestTransport._BaseDeleteAuthToken,
+                    "_BaseDeleteAuthToken__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.memorystore_v1.MemorystoreClient.DeleteAuthToken",
+                    extra={
+                        "serviceName": "google.cloud.memorystore.v1.Memorystore",
+                        "rpcName": "DeleteAuthToken",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = MemorystoreRestTransport._DeleteAuthToken._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = operations_pb2.Operation()
+            json_format.Parse(response.content, resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_delete_auth_token(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_delete_auth_token_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = json_format.MessageToJson(resp)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.memorystore_v1.MemorystoreClient.delete_auth_token",
+                    extra={
+                        "serviceName": "google.cloud.memorystore.v1.Memorystore",
+                        "rpcName": "DeleteAuthToken",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _DeleteBackup(
         _BaseMemorystoreRestTransport._BaseDeleteBackup, MemorystoreRestStub
     ):
@@ -1536,18 +3363,34 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1561,7 +3404,7 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
 
             Args:
                 request (~.memorystore.DeleteBackupRequest):
-                    The request object. Request for [DeleteBackup].
+                    The request object. Request for ``DeleteBackup``.
                 retry (google.api_core.retry.Retry): Designation of what errors, if any,
                     should be retried.
                 timeout (float): The timeout for this request.
@@ -1581,19 +3424,16 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
             http_options = (
                 _BaseMemorystoreRestTransport._BaseDeleteBackup._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_delete_backup(request, metadata)
-            transcoded_request = (
-                _BaseMemorystoreRestTransport._BaseDeleteBackup._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseMemorystoreRestTransport._BaseDeleteBackup._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseMemorystoreRestTransport._BaseDeleteBackup,
+                    "_BaseDeleteBackup__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -1631,6 +3471,8 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -1641,7 +3483,6 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
             # Return the response
             resp = operations_pb2.Operation()
             json_format.Parse(response.content, resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_delete_backup(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_delete_backup_with_metadata(
@@ -1685,18 +3526,34 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1730,15 +3587,16 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
             http_options = (
                 _BaseMemorystoreRestTransport._BaseDeleteInstance._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_delete_instance(request, metadata)
-            transcoded_request = _BaseMemorystoreRestTransport._BaseDeleteInstance._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseMemorystoreRestTransport._BaseDeleteInstance._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseMemorystoreRestTransport._BaseDeleteInstance,
+                    "_BaseDeleteInstance__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -1776,6 +3634,8 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -1786,7 +3646,6 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
             # Return the response
             resp = operations_pb2.Operation()
             json_format.Parse(response.content, resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_delete_instance(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_delete_instance_with_metadata(
@@ -1815,6 +3674,169 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
                 )
             return resp
 
+    class _DeleteTokenAuthUser(
+        _BaseMemorystoreRestTransport._BaseDeleteTokenAuthUser, MemorystoreRestStub
+    ):
+        def __hash__(self):
+            return hash("MemorystoreRestTransport.DeleteTokenAuthUser")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: memorystore.DeleteTokenAuthUserRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> operations_pb2.Operation:
+            r"""Call the delete token auth user method over HTTP.
+
+            Args:
+                request (~.memorystore.DeleteTokenAuthUserRequest):
+                    The request object. Request message for ``DeleteTokenAuthUser``.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.operations_pb2.Operation:
+                    This resource represents a
+                long-running operation that is the
+                result of a network API call.
+
+            """
+
+            http_options = _BaseMemorystoreRestTransport._BaseDeleteTokenAuthUser._get_http_options()
+            request, metadata = self._interceptor.pre_delete_token_auth_user(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseMemorystoreRestTransport._BaseDeleteTokenAuthUser,
+                    "_BaseDeleteTokenAuthUser__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.memorystore_v1.MemorystoreClient.DeleteTokenAuthUser",
+                    extra={
+                        "serviceName": "google.cloud.memorystore.v1.Memorystore",
+                        "rpcName": "DeleteTokenAuthUser",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = MemorystoreRestTransport._DeleteTokenAuthUser._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = operations_pb2.Operation()
+            json_format.Parse(response.content, resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_delete_token_auth_user(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_delete_token_auth_user_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = json_format.MessageToJson(resp)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.memorystore_v1.MemorystoreClient.delete_token_auth_user",
+                    extra={
+                        "serviceName": "google.cloud.memorystore.v1.Memorystore",
+                        "rpcName": "DeleteTokenAuthUser",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _ExportBackup(
         _BaseMemorystoreRestTransport._BaseExportBackup, MemorystoreRestStub
     ):
@@ -1830,19 +3852,35 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1856,7 +3894,7 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
 
             Args:
                 request (~.memorystore.ExportBackupRequest):
-                    The request object. Request for [ExportBackup].
+                    The request object. Request for ``ExportBackup``.
                 retry (google.api_core.retry.Retry): Designation of what errors, if any,
                     should be retried.
                 timeout (float): The timeout for this request.
@@ -1876,25 +3914,16 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
             http_options = (
                 _BaseMemorystoreRestTransport._BaseExportBackup._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_export_backup(request, metadata)
-            transcoded_request = (
-                _BaseMemorystoreRestTransport._BaseExportBackup._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            body = (
-                _BaseMemorystoreRestTransport._BaseExportBackup._get_request_body_json(
-                    transcoded_request
-                )
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseMemorystoreRestTransport._BaseExportBackup._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseMemorystoreRestTransport._BaseExportBackup,
+                    "_BaseExportBackup__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -1933,6 +3962,8 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -1943,7 +3974,6 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
             # Return the response
             resp = operations_pb2.Operation()
             json_format.Parse(response.content, resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_export_backup(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_export_backup_with_metadata(
@@ -1972,6 +4002,659 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
                 )
             return resp
 
+    class _FinishMigration(
+        _BaseMemorystoreRestTransport._BaseFinishMigration, MemorystoreRestStub
+    ):
+        def __hash__(self):
+            return hash("MemorystoreRestTransport.FinishMigration")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: memorystore.FinishMigrationRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> operations_pb2.Operation:
+            r"""Call the finish migration method over HTTP.
+
+            Args:
+                request (~.memorystore.FinishMigrationRequest):
+                    The request object. Request for ``FinishMigration``.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.operations_pb2.Operation:
+                    This resource represents a
+                long-running operation that is the
+                result of a network API call.
+
+            """
+
+            http_options = (
+                _BaseMemorystoreRestTransport._BaseFinishMigration._get_http_options()
+            )
+            request, metadata = self._interceptor.pre_finish_migration(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseMemorystoreRestTransport._BaseFinishMigration,
+                    "_BaseFinishMigration__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.memorystore_v1.MemorystoreClient.FinishMigration",
+                    extra={
+                        "serviceName": "google.cloud.memorystore.v1.Memorystore",
+                        "rpcName": "FinishMigration",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = MemorystoreRestTransport._FinishMigration._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = operations_pb2.Operation()
+            json_format.Parse(response.content, resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_finish_migration(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_finish_migration_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = json_format.MessageToJson(resp)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.memorystore_v1.MemorystoreClient.finish_migration",
+                    extra={
+                        "serviceName": "google.cloud.memorystore.v1.Memorystore",
+                        "rpcName": "FinishMigration",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _GetAclPolicy(
+        _BaseMemorystoreRestTransport._BaseGetAclPolicy, MemorystoreRestStub
+    ):
+        def __hash__(self):
+            return hash("MemorystoreRestTransport.GetAclPolicy")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: memorystore.GetAclPolicyRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> memorystore.AclPolicy:
+            r"""Call the get acl policy method over HTTP.
+
+            Args:
+                request (~.memorystore.GetAclPolicyRequest):
+                    The request object. Request for ``GetAclPolicy``.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.memorystore.AclPolicy:
+                    The ACL policy resource.
+            """
+
+            http_options = (
+                _BaseMemorystoreRestTransport._BaseGetAclPolicy._get_http_options()
+            )
+            request, metadata = self._interceptor.pre_get_acl_policy(request, metadata)
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseMemorystoreRestTransport._BaseGetAclPolicy,
+                    "_BaseGetAclPolicy__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.memorystore_v1.MemorystoreClient.GetAclPolicy",
+                    extra={
+                        "serviceName": "google.cloud.memorystore.v1.Memorystore",
+                        "rpcName": "GetAclPolicy",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = MemorystoreRestTransport._GetAclPolicy._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = memorystore.AclPolicy()
+            pb_resp = memorystore.AclPolicy.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_get_acl_policy(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_get_acl_policy_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = memorystore.AclPolicy.to_json(response)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.memorystore_v1.MemorystoreClient.get_acl_policy",
+                    extra={
+                        "serviceName": "google.cloud.memorystore.v1.Memorystore",
+                        "rpcName": "GetAclPolicy",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _GetAclPolicyRevision(
+        _BaseMemorystoreRestTransport._BaseGetAclPolicyRevision, MemorystoreRestStub
+    ):
+        def __hash__(self):
+            return hash("MemorystoreRestTransport.GetAclPolicyRevision")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: memorystore.GetAclPolicyRevisionRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> memorystore.AclPolicyRevision:
+            r"""Call the get acl policy revision method over HTTP.
+
+            Args:
+                request (~.memorystore.GetAclPolicyRevisionRequest):
+                    The request object. Request for ``GetAclPolicyRevision``.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.memorystore.AclPolicyRevision:
+                    The ACL policy revision resource.
+            """
+
+            http_options = _BaseMemorystoreRestTransport._BaseGetAclPolicyRevision._get_http_options()
+            request, metadata = self._interceptor.pre_get_acl_policy_revision(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseMemorystoreRestTransport._BaseGetAclPolicyRevision,
+                    "_BaseGetAclPolicyRevision__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.memorystore_v1.MemorystoreClient.GetAclPolicyRevision",
+                    extra={
+                        "serviceName": "google.cloud.memorystore.v1.Memorystore",
+                        "rpcName": "GetAclPolicyRevision",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = MemorystoreRestTransport._GetAclPolicyRevision._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = memorystore.AclPolicyRevision()
+            pb_resp = memorystore.AclPolicyRevision.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_get_acl_policy_revision(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_get_acl_policy_revision_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = memorystore.AclPolicyRevision.to_json(response)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.memorystore_v1.MemorystoreClient.get_acl_policy_revision",
+                    extra={
+                        "serviceName": "google.cloud.memorystore.v1.Memorystore",
+                        "rpcName": "GetAclPolicyRevision",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _GetAuthToken(
+        _BaseMemorystoreRestTransport._BaseGetAuthToken, MemorystoreRestStub
+    ):
+        def __hash__(self):
+            return hash("MemorystoreRestTransport.GetAuthToken")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: memorystore.GetAuthTokenRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> memorystore.AuthToken:
+            r"""Call the get auth token method over HTTP.
+
+            Args:
+                request (~.memorystore.GetAuthTokenRequest):
+                    The request object. Request message for ``GetAuthToken``.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.memorystore.AuthToken:
+                    Auth token for the instance.
+            """
+
+            http_options = (
+                _BaseMemorystoreRestTransport._BaseGetAuthToken._get_http_options()
+            )
+            request, metadata = self._interceptor.pre_get_auth_token(request, metadata)
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseMemorystoreRestTransport._BaseGetAuthToken,
+                    "_BaseGetAuthToken__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.memorystore_v1.MemorystoreClient.GetAuthToken",
+                    extra={
+                        "serviceName": "google.cloud.memorystore.v1.Memorystore",
+                        "rpcName": "GetAuthToken",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = MemorystoreRestTransport._GetAuthToken._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = memorystore.AuthToken()
+            pb_resp = memorystore.AuthToken.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_get_auth_token(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_get_auth_token_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = memorystore.AuthToken.to_json(response)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.memorystore_v1.MemorystoreClient.get_auth_token",
+                    extra={
+                        "serviceName": "google.cloud.memorystore.v1.Memorystore",
+                        "rpcName": "GetAuthToken",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _GetBackup(_BaseMemorystoreRestTransport._BaseGetBackup, MemorystoreRestStub):
         def __hash__(self):
             return hash("MemorystoreRestTransport.GetBackup")
@@ -1985,18 +4668,34 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -2010,7 +4709,7 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
 
             Args:
                 request (~.memorystore.GetBackupRequest):
-                    The request object. Request for [GetBackup].
+                    The request object. Request for ``GetBackup``.
                 retry (google.api_core.retry.Retry): Designation of what errors, if any,
                     should be retried.
                 timeout (float): The timeout for this request.
@@ -2027,19 +4726,16 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
             http_options = (
                 _BaseMemorystoreRestTransport._BaseGetBackup._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_get_backup(request, metadata)
-            transcoded_request = (
-                _BaseMemorystoreRestTransport._BaseGetBackup._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseMemorystoreRestTransport._BaseGetBackup._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseMemorystoreRestTransport._BaseGetBackup,
+                    "_BaseGetBackup__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2077,6 +4773,8 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -2089,7 +4787,6 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
             pb_resp = memorystore.Backup.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_get_backup(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_get_backup_with_metadata(
@@ -2133,18 +4830,34 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -2158,7 +4871,7 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
 
             Args:
                 request (~.memorystore.GetBackupCollectionRequest):
-                    The request object. Request for [GetBackupCollection].
+                    The request object. Request for ``GetBackupCollection``.
                 retry (google.api_core.retry.Retry): Designation of what errors, if any,
                     should be retried.
                 timeout (float): The timeout for this request.
@@ -2173,17 +4886,18 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
             """
 
             http_options = _BaseMemorystoreRestTransport._BaseGetBackupCollection._get_http_options()
-
             request, metadata = self._interceptor.pre_get_backup_collection(
                 request, metadata
             )
-            transcoded_request = _BaseMemorystoreRestTransport._BaseGetBackupCollection._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseMemorystoreRestTransport._BaseGetBackupCollection._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseMemorystoreRestTransport._BaseGetBackupCollection,
+                    "_BaseGetBackupCollection__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2221,6 +4935,8 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -2233,7 +4949,6 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
             pb_resp = memorystore.BackupCollection.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_get_backup_collection(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_get_backup_collection_with_metadata(
@@ -2277,18 +4992,34 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -2302,7 +5033,7 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
 
             Args:
                 request (~.memorystore.GetCertificateAuthorityRequest):
-                    The request object. Request message for [GetCertificateAuthority][].
+                    The request object. Request message for ``GetCertificateAuthority``.
                 retry (google.api_core.retry.Retry): Designation of what errors, if any,
                     should be retried.
                 timeout (float): The timeout for this request.
@@ -2319,17 +5050,18 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
             """
 
             http_options = _BaseMemorystoreRestTransport._BaseGetCertificateAuthority._get_http_options()
-
             request, metadata = self._interceptor.pre_get_certificate_authority(
                 request, metadata
             )
-            transcoded_request = _BaseMemorystoreRestTransport._BaseGetCertificateAuthority._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseMemorystoreRestTransport._BaseGetCertificateAuthority._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseMemorystoreRestTransport._BaseGetCertificateAuthority,
+                    "_BaseGetCertificateAuthority__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2367,6 +5099,8 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -2379,7 +5113,6 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
             pb_resp = memorystore.CertificateAuthority.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_get_certificate_authority(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_get_certificate_authority_with_metadata(
@@ -2425,18 +5158,34 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -2467,19 +5216,16 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
             http_options = (
                 _BaseMemorystoreRestTransport._BaseGetInstance._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_get_instance(request, metadata)
-            transcoded_request = (
-                _BaseMemorystoreRestTransport._BaseGetInstance._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseMemorystoreRestTransport._BaseGetInstance._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseMemorystoreRestTransport._BaseGetInstance,
+                    "_BaseGetInstance__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2517,6 +5263,8 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -2529,7 +5277,6 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
             pb_resp = memorystore.Instance.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_get_instance(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_get_instance_with_metadata(
@@ -2576,18 +5323,34 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -2602,8 +5365,7 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
 
                 Args:
                     request (~.memorystore.GetSharedRegionalCertificateAuthorityRequest):
-                        The request object. Request for
-                    [GetSharedRegionalCertificateAuthority][google.cloud.memorystore.v1.Memorystore.GetSharedRegionalCertificateAuthority].
+                        The request object. Request for ``GetSharedRegionalCertificateAuthority``.
                     retry (google.api_core.retry.Retry): Designation of what errors, if any,
                         should be retried.
                     timeout (float): The timeout for this request.
@@ -2620,19 +5382,20 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
             """
 
             http_options = _BaseMemorystoreRestTransport._BaseGetSharedRegionalCertificateAuthority._get_http_options()
-
             request, metadata = (
                 self._interceptor.pre_get_shared_regional_certificate_authority(
                     request, metadata
                 )
             )
-            transcoded_request = _BaseMemorystoreRestTransport._BaseGetSharedRegionalCertificateAuthority._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseMemorystoreRestTransport._BaseGetSharedRegionalCertificateAuthority._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseMemorystoreRestTransport._BaseGetSharedRegionalCertificateAuthority,
+                    "_BaseGetSharedRegionalCertificateAuthority__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2670,6 +5433,8 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -2682,7 +5447,6 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
             pb_resp = memorystore.SharedRegionalCertificateAuthority.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_get_shared_regional_certificate_authority(
                 resp
             )
@@ -2717,6 +5481,668 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
                 )
             return resp
 
+    class _GetTokenAuthUser(
+        _BaseMemorystoreRestTransport._BaseGetTokenAuthUser, MemorystoreRestStub
+    ):
+        def __hash__(self):
+            return hash("MemorystoreRestTransport.GetTokenAuthUser")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: memorystore.GetTokenAuthUserRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> memorystore.TokenAuthUser:
+            r"""Call the get token auth user method over HTTP.
+
+            Args:
+                request (~.memorystore.GetTokenAuthUserRequest):
+                    The request object. Request message for ``GetTokenAuthUser``.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.memorystore.TokenAuthUser:
+                    Token based auth user for the
+                instance.
+
+            """
+
+            http_options = (
+                _BaseMemorystoreRestTransport._BaseGetTokenAuthUser._get_http_options()
+            )
+            request, metadata = self._interceptor.pre_get_token_auth_user(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseMemorystoreRestTransport._BaseGetTokenAuthUser,
+                    "_BaseGetTokenAuthUser__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.memorystore_v1.MemorystoreClient.GetTokenAuthUser",
+                    extra={
+                        "serviceName": "google.cloud.memorystore.v1.Memorystore",
+                        "rpcName": "GetTokenAuthUser",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = MemorystoreRestTransport._GetTokenAuthUser._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = memorystore.TokenAuthUser()
+            pb_resp = memorystore.TokenAuthUser.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_get_token_auth_user(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_get_token_auth_user_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = memorystore.TokenAuthUser.to_json(response)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.memorystore_v1.MemorystoreClient.get_token_auth_user",
+                    extra={
+                        "serviceName": "google.cloud.memorystore.v1.Memorystore",
+                        "rpcName": "GetTokenAuthUser",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _ListAclPolicies(
+        _BaseMemorystoreRestTransport._BaseListAclPolicies, MemorystoreRestStub
+    ):
+        def __hash__(self):
+            return hash("MemorystoreRestTransport.ListAclPolicies")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: memorystore.ListAclPoliciesRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> memorystore.ListAclPoliciesResponse:
+            r"""Call the list acl policies method over HTTP.
+
+            Args:
+                request (~.memorystore.ListAclPoliciesRequest):
+                    The request object. Request for ``ListAclPolicies``.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.memorystore.ListAclPoliciesResponse:
+                    Response for ``ListAclPolicies``.
+            """
+
+            http_options = (
+                _BaseMemorystoreRestTransport._BaseListAclPolicies._get_http_options()
+            )
+            request, metadata = self._interceptor.pre_list_acl_policies(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseMemorystoreRestTransport._BaseListAclPolicies,
+                    "_BaseListAclPolicies__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.memorystore_v1.MemorystoreClient.ListAclPolicies",
+                    extra={
+                        "serviceName": "google.cloud.memorystore.v1.Memorystore",
+                        "rpcName": "ListAclPolicies",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = MemorystoreRestTransport._ListAclPolicies._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = memorystore.ListAclPoliciesResponse()
+            pb_resp = memorystore.ListAclPoliciesResponse.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_list_acl_policies(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_list_acl_policies_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = memorystore.ListAclPoliciesResponse.to_json(
+                        response
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.memorystore_v1.MemorystoreClient.list_acl_policies",
+                    extra={
+                        "serviceName": "google.cloud.memorystore.v1.Memorystore",
+                        "rpcName": "ListAclPolicies",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _ListAclPolicyRevisions(
+        _BaseMemorystoreRestTransport._BaseListAclPolicyRevisions, MemorystoreRestStub
+    ):
+        def __hash__(self):
+            return hash("MemorystoreRestTransport.ListAclPolicyRevisions")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: memorystore.ListAclPolicyRevisionsRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> memorystore.ListAclPolicyRevisionsResponse:
+            r"""Call the list acl policy revisions method over HTTP.
+
+            Args:
+                request (~.memorystore.ListAclPolicyRevisionsRequest):
+                    The request object. Request for ``ListAclPolicyRevisions``.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.memorystore.ListAclPolicyRevisionsResponse:
+                    Response for ``ListAclPolicyRevisions``.
+            """
+
+            http_options = _BaseMemorystoreRestTransport._BaseListAclPolicyRevisions._get_http_options()
+            request, metadata = self._interceptor.pre_list_acl_policy_revisions(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseMemorystoreRestTransport._BaseListAclPolicyRevisions,
+                    "_BaseListAclPolicyRevisions__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.memorystore_v1.MemorystoreClient.ListAclPolicyRevisions",
+                    extra={
+                        "serviceName": "google.cloud.memorystore.v1.Memorystore",
+                        "rpcName": "ListAclPolicyRevisions",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = MemorystoreRestTransport._ListAclPolicyRevisions._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = memorystore.ListAclPolicyRevisionsResponse()
+            pb_resp = memorystore.ListAclPolicyRevisionsResponse.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_list_acl_policy_revisions(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_list_acl_policy_revisions_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = (
+                        memorystore.ListAclPolicyRevisionsResponse.to_json(response)
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.memorystore_v1.MemorystoreClient.list_acl_policy_revisions",
+                    extra={
+                        "serviceName": "google.cloud.memorystore.v1.Memorystore",
+                        "rpcName": "ListAclPolicyRevisions",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _ListAuthTokens(
+        _BaseMemorystoreRestTransport._BaseListAuthTokens, MemorystoreRestStub
+    ):
+        def __hash__(self):
+            return hash("MemorystoreRestTransport.ListAuthTokens")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: memorystore.ListAuthTokensRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> memorystore.ListAuthTokensResponse:
+            r"""Call the list auth tokens method over HTTP.
+
+            Args:
+                request (~.memorystore.ListAuthTokensRequest):
+                    The request object. Request message for ``ListAuthTokens``.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.memorystore.ListAuthTokensResponse:
+                    Response message for ``ListAuthTokens``.
+            """
+
+            http_options = (
+                _BaseMemorystoreRestTransport._BaseListAuthTokens._get_http_options()
+            )
+            request, metadata = self._interceptor.pre_list_auth_tokens(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseMemorystoreRestTransport._BaseListAuthTokens,
+                    "_BaseListAuthTokens__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.memorystore_v1.MemorystoreClient.ListAuthTokens",
+                    extra={
+                        "serviceName": "google.cloud.memorystore.v1.Memorystore",
+                        "rpcName": "ListAuthTokens",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = MemorystoreRestTransport._ListAuthTokens._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = memorystore.ListAuthTokensResponse()
+            pb_resp = memorystore.ListAuthTokensResponse.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_list_auth_tokens(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_list_auth_tokens_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = memorystore.ListAuthTokensResponse.to_json(
+                        response
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.memorystore_v1.MemorystoreClient.list_auth_tokens",
+                    extra={
+                        "serviceName": "google.cloud.memorystore.v1.Memorystore",
+                        "rpcName": "ListAuthTokens",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _ListBackupCollections(
         _BaseMemorystoreRestTransport._BaseListBackupCollections, MemorystoreRestStub
     ):
@@ -2732,18 +6158,34 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -2757,7 +6199,7 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
 
             Args:
                 request (~.memorystore.ListBackupCollectionsRequest):
-                    The request object. Request for [ListBackupCollections]
+                    The request object. Request for ``ListBackupCollections``.
                 retry (google.api_core.retry.Retry): Designation of what errors, if any,
                     should be retried.
                 timeout (float): The timeout for this request.
@@ -2768,21 +6210,22 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
 
             Returns:
                 ~.memorystore.ListBackupCollectionsResponse:
-                    Response for [ListBackupCollections].
+                    Response for ``ListBackupCollections``.
             """
 
             http_options = _BaseMemorystoreRestTransport._BaseListBackupCollections._get_http_options()
-
             request, metadata = self._interceptor.pre_list_backup_collections(
                 request, metadata
             )
-            transcoded_request = _BaseMemorystoreRestTransport._BaseListBackupCollections._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseMemorystoreRestTransport._BaseListBackupCollections._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseMemorystoreRestTransport._BaseListBackupCollections,
+                    "_BaseListBackupCollections__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2820,6 +6263,8 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -2832,7 +6277,6 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
             pb_resp = memorystore.ListBackupCollectionsResponse.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_list_backup_collections(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_list_backup_collections_with_metadata(
@@ -2878,18 +6322,34 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -2903,7 +6363,7 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
 
             Args:
                 request (~.memorystore.ListBackupsRequest):
-                    The request object. Request for [ListBackups].
+                    The request object. Request for ``ListBackups``.
                 retry (google.api_core.retry.Retry): Designation of what errors, if any,
                     should be retried.
                 timeout (float): The timeout for this request.
@@ -2914,25 +6374,22 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
 
             Returns:
                 ~.memorystore.ListBackupsResponse:
-                    Response for [ListBackups].
+                    Response for ``ListBackups``.
             """
 
             http_options = (
                 _BaseMemorystoreRestTransport._BaseListBackups._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_list_backups(request, metadata)
-            transcoded_request = (
-                _BaseMemorystoreRestTransport._BaseListBackups._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseMemorystoreRestTransport._BaseListBackups._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseMemorystoreRestTransport._BaseListBackups,
+                    "_BaseListBackups__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2970,6 +6427,8 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -2982,7 +6441,6 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
             pb_resp = memorystore.ListBackupsResponse.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_list_backups(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_list_backups_with_metadata(
@@ -3026,18 +6484,34 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -3062,23 +6536,22 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
 
             Returns:
                 ~.memorystore.ListInstancesResponse:
-                    Response message for [ListInstances][].
+                    Response message for ``ListInstances``.
             """
 
             http_options = (
                 _BaseMemorystoreRestTransport._BaseListInstances._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_list_instances(request, metadata)
-            transcoded_request = _BaseMemorystoreRestTransport._BaseListInstances._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseMemorystoreRestTransport._BaseListInstances._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseMemorystoreRestTransport._BaseListInstances,
+                    "_BaseListInstances__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -3116,6 +6589,8 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -3128,7 +6603,6 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
             pb_resp = memorystore.ListInstancesResponse.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_list_instances(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_list_instances_with_metadata(
@@ -3159,6 +6633,170 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
                 )
             return resp
 
+    class _ListTokenAuthUsers(
+        _BaseMemorystoreRestTransport._BaseListTokenAuthUsers, MemorystoreRestStub
+    ):
+        def __hash__(self):
+            return hash("MemorystoreRestTransport.ListTokenAuthUsers")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: memorystore.ListTokenAuthUsersRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> memorystore.ListTokenAuthUsersResponse:
+            r"""Call the list token auth users method over HTTP.
+
+            Args:
+                request (~.memorystore.ListTokenAuthUsersRequest):
+                    The request object. Request message for ``ListTokenAuthUsers``.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.memorystore.ListTokenAuthUsersResponse:
+                    Response message for ``ListTokenAuthUsers``.
+            """
+
+            http_options = _BaseMemorystoreRestTransport._BaseListTokenAuthUsers._get_http_options()
+            request, metadata = self._interceptor.pre_list_token_auth_users(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseMemorystoreRestTransport._BaseListTokenAuthUsers,
+                    "_BaseListTokenAuthUsers__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.memorystore_v1.MemorystoreClient.ListTokenAuthUsers",
+                    extra={
+                        "serviceName": "google.cloud.memorystore.v1.Memorystore",
+                        "rpcName": "ListTokenAuthUsers",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = MemorystoreRestTransport._ListTokenAuthUsers._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = memorystore.ListTokenAuthUsersResponse()
+            pb_resp = memorystore.ListTokenAuthUsersResponse.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_list_token_auth_users(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_list_token_auth_users_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = memorystore.ListTokenAuthUsersResponse.to_json(
+                        response
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.memorystore_v1.MemorystoreClient.list_token_auth_users",
+                    extra={
+                        "serviceName": "google.cloud.memorystore.v1.Memorystore",
+                        "rpcName": "ListTokenAuthUsers",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _RescheduleMaintenance(
         _BaseMemorystoreRestTransport._BaseRescheduleMaintenance, MemorystoreRestStub
     ):
@@ -3174,19 +6812,35 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -3219,21 +6873,18 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
             """
 
             http_options = _BaseMemorystoreRestTransport._BaseRescheduleMaintenance._get_http_options()
-
             request, metadata = self._interceptor.pre_reschedule_maintenance(
                 request, metadata
             )
-            transcoded_request = _BaseMemorystoreRestTransport._BaseRescheduleMaintenance._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseMemorystoreRestTransport._BaseRescheduleMaintenance._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseMemorystoreRestTransport._BaseRescheduleMaintenance._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseMemorystoreRestTransport._BaseRescheduleMaintenance,
+                    "_BaseRescheduleMaintenance__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -3272,6 +6923,8 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -3282,7 +6935,6 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
             # Return the response
             resp = operations_pb2.Operation()
             json_format.Parse(response.content, resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_reschedule_maintenance(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_reschedule_maintenance_with_metadata(
@@ -3311,6 +6963,338 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
                 )
             return resp
 
+    class _StartMigration(
+        _BaseMemorystoreRestTransport._BaseStartMigration, MemorystoreRestStub
+    ):
+        def __hash__(self):
+            return hash("MemorystoreRestTransport.StartMigration")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: memorystore.StartMigrationRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> operations_pb2.Operation:
+            r"""Call the start migration method over HTTP.
+
+            Args:
+                request (~.memorystore.StartMigrationRequest):
+                    The request object. Request for ``StartMigration``.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.operations_pb2.Operation:
+                    This resource represents a
+                long-running operation that is the
+                result of a network API call.
+
+            """
+
+            http_options = (
+                _BaseMemorystoreRestTransport._BaseStartMigration._get_http_options()
+            )
+            request, metadata = self._interceptor.pre_start_migration(request, metadata)
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseMemorystoreRestTransport._BaseStartMigration,
+                    "_BaseStartMigration__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.memorystore_v1.MemorystoreClient.StartMigration",
+                    extra={
+                        "serviceName": "google.cloud.memorystore.v1.Memorystore",
+                        "rpcName": "StartMigration",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = MemorystoreRestTransport._StartMigration._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = operations_pb2.Operation()
+            json_format.Parse(response.content, resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_start_migration(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_start_migration_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = json_format.MessageToJson(resp)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.memorystore_v1.MemorystoreClient.start_migration",
+                    extra={
+                        "serviceName": "google.cloud.memorystore.v1.Memorystore",
+                        "rpcName": "StartMigration",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _UpdateAclPolicy(
+        _BaseMemorystoreRestTransport._BaseUpdateAclPolicy, MemorystoreRestStub
+    ):
+        def __hash__(self):
+            return hash("MemorystoreRestTransport.UpdateAclPolicy")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: memorystore.UpdateAclPolicyRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> operations_pb2.Operation:
+            r"""Call the update acl policy method over HTTP.
+
+            Args:
+                request (~.memorystore.UpdateAclPolicyRequest):
+                    The request object. Request for ``UpdateAclPolicy``.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.operations_pb2.Operation:
+                    This resource represents a
+                long-running operation that is the
+                result of a network API call.
+
+            """
+
+            http_options = (
+                _BaseMemorystoreRestTransport._BaseUpdateAclPolicy._get_http_options()
+            )
+            request, metadata = self._interceptor.pre_update_acl_policy(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseMemorystoreRestTransport._BaseUpdateAclPolicy,
+                    "_BaseUpdateAclPolicy__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.memorystore_v1.MemorystoreClient.UpdateAclPolicy",
+                    extra={
+                        "serviceName": "google.cloud.memorystore.v1.Memorystore",
+                        "rpcName": "UpdateAclPolicy",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = MemorystoreRestTransport._UpdateAclPolicy._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = operations_pb2.Operation()
+            json_format.Parse(response.content, resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_update_acl_policy(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_update_acl_policy_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = json_format.MessageToJson(resp)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.memorystore_v1.MemorystoreClient.update_acl_policy",
+                    extra={
+                        "serviceName": "google.cloud.memorystore.v1.Memorystore",
+                        "rpcName": "UpdateAclPolicy",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _UpdateInstance(
         _BaseMemorystoreRestTransport._BaseUpdateInstance, MemorystoreRestStub
     ):
@@ -3326,19 +7310,35 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -3372,19 +7372,16 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
             http_options = (
                 _BaseMemorystoreRestTransport._BaseUpdateInstance._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_update_instance(request, metadata)
-            transcoded_request = _BaseMemorystoreRestTransport._BaseUpdateInstance._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseMemorystoreRestTransport._BaseUpdateInstance._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseMemorystoreRestTransport._BaseUpdateInstance._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseMemorystoreRestTransport._BaseUpdateInstance,
+                    "_BaseUpdateInstance__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -3423,6 +7420,8 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -3433,7 +7432,6 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
             # Return the response
             resp = operations_pb2.Operation()
             json_format.Parse(response.content, resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_update_instance(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_update_instance_with_metadata(
@@ -3463,12 +7461,56 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
             return resp
 
     @property
+    def add_auth_token(
+        self,
+    ) -> Callable[[memorystore.AddAuthTokenRequest], operations_pb2.Operation]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._AddAuthToken(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def add_token_auth_user(
+        self,
+    ) -> Callable[[memorystore.AddTokenAuthUserRequest], operations_pb2.Operation]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._AddTokenAuthUser(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
     def backup_instance(
         self,
     ) -> Callable[[memorystore.BackupInstanceRequest], operations_pb2.Operation]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._BackupInstance(self._session, self._host, self._interceptor)  # type: ignore
+        return self._BackupInstance(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def create_acl_policy(
+        self,
+    ) -> Callable[[memorystore.CreateAclPolicyRequest], memorystore.AclPolicy]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._CreateAclPolicy(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def create_instance(
@@ -3476,7 +7518,38 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
     ) -> Callable[[memorystore.CreateInstanceRequest], operations_pb2.Operation]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._CreateInstance(self._session, self._host, self._interceptor)  # type: ignore
+        return self._CreateInstance(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def delete_acl_policy(
+        self,
+    ) -> Callable[[memorystore.DeleteAclPolicyRequest], operations_pb2.Operation]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._DeleteAclPolicy(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def delete_auth_token(
+        self,
+    ) -> Callable[[memorystore.DeleteAuthTokenRequest], operations_pb2.Operation]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._DeleteAuthToken(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def delete_backup(
@@ -3484,7 +7557,12 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
     ) -> Callable[[memorystore.DeleteBackupRequest], operations_pb2.Operation]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._DeleteBackup(self._session, self._host, self._interceptor)  # type: ignore
+        return self._DeleteBackup(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def delete_instance(
@@ -3492,7 +7570,25 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
     ) -> Callable[[memorystore.DeleteInstanceRequest], operations_pb2.Operation]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._DeleteInstance(self._session, self._host, self._interceptor)  # type: ignore
+        return self._DeleteInstance(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def delete_token_auth_user(
+        self,
+    ) -> Callable[[memorystore.DeleteTokenAuthUserRequest], operations_pb2.Operation]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._DeleteTokenAuthUser(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def export_backup(
@@ -3500,7 +7596,66 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
     ) -> Callable[[memorystore.ExportBackupRequest], operations_pb2.Operation]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._ExportBackup(self._session, self._host, self._interceptor)  # type: ignore
+        return self._ExportBackup(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def finish_migration(
+        self,
+    ) -> Callable[[memorystore.FinishMigrationRequest], operations_pb2.Operation]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._FinishMigration(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def get_acl_policy(
+        self,
+    ) -> Callable[[memorystore.GetAclPolicyRequest], memorystore.AclPolicy]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._GetAclPolicy(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def get_acl_policy_revision(
+        self,
+    ) -> Callable[
+        [memorystore.GetAclPolicyRevisionRequest], memorystore.AclPolicyRevision
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._GetAclPolicyRevision(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def get_auth_token(
+        self,
+    ) -> Callable[[memorystore.GetAuthTokenRequest], memorystore.AuthToken]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._GetAuthToken(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def get_backup(
@@ -3508,7 +7663,12 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
     ) -> Callable[[memorystore.GetBackupRequest], memorystore.Backup]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._GetBackup(self._session, self._host, self._interceptor)  # type: ignore
+        return self._GetBackup(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def get_backup_collection(
@@ -3518,7 +7678,12 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
     ]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._GetBackupCollection(self._session, self._host, self._interceptor)  # type: ignore
+        return self._GetBackupCollection(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def get_certificate_authority(
@@ -3529,7 +7694,10 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._GetCertificateAuthority(
-            self._session, self._host, self._interceptor
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
         )  # type: ignore
 
     @property
@@ -3538,7 +7706,12 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
     ) -> Callable[[memorystore.GetInstanceRequest], memorystore.Instance]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._GetInstance(self._session, self._host, self._interceptor)  # type: ignore
+        return self._GetInstance(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def get_shared_regional_certificate_authority(
@@ -3550,7 +7723,69 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._GetSharedRegionalCertificateAuthority(
-            self._session, self._host, self._interceptor
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def get_token_auth_user(
+        self,
+    ) -> Callable[[memorystore.GetTokenAuthUserRequest], memorystore.TokenAuthUser]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._GetTokenAuthUser(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def list_acl_policies(
+        self,
+    ) -> Callable[
+        [memorystore.ListAclPoliciesRequest], memorystore.ListAclPoliciesResponse
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._ListAclPolicies(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def list_acl_policy_revisions(
+        self,
+    ) -> Callable[
+        [memorystore.ListAclPolicyRevisionsRequest],
+        memorystore.ListAclPolicyRevisionsResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._ListAclPolicyRevisions(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def list_auth_tokens(
+        self,
+    ) -> Callable[
+        [memorystore.ListAuthTokensRequest], memorystore.ListAuthTokensResponse
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._ListAuthTokens(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
         )  # type: ignore
 
     @property
@@ -3562,7 +7797,12 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
     ]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._ListBackupCollections(self._session, self._host, self._interceptor)  # type: ignore
+        return self._ListBackupCollections(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def list_backups(
@@ -3570,7 +7810,12 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
     ) -> Callable[[memorystore.ListBackupsRequest], memorystore.ListBackupsResponse]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._ListBackups(self._session, self._host, self._interceptor)  # type: ignore
+        return self._ListBackups(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def list_instances(
@@ -3580,7 +7825,27 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
     ]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._ListInstances(self._session, self._host, self._interceptor)  # type: ignore
+        return self._ListInstances(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def list_token_auth_users(
+        self,
+    ) -> Callable[
+        [memorystore.ListTokenAuthUsersRequest], memorystore.ListTokenAuthUsersResponse
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._ListTokenAuthUsers(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def reschedule_maintenance(
@@ -3588,7 +7853,38 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
     ) -> Callable[[memorystore.RescheduleMaintenanceRequest], operations_pb2.Operation]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._RescheduleMaintenance(self._session, self._host, self._interceptor)  # type: ignore
+        return self._RescheduleMaintenance(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def start_migration(
+        self,
+    ) -> Callable[[memorystore.StartMigrationRequest], operations_pb2.Operation]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._StartMigration(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def update_acl_policy(
+        self,
+    ) -> Callable[[memorystore.UpdateAclPolicyRequest], operations_pb2.Operation]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._UpdateAclPolicy(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def update_instance(
@@ -3596,11 +7892,21 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
     ) -> Callable[[memorystore.UpdateInstanceRequest], operations_pb2.Operation]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._UpdateInstance(self._session, self._host, self._interceptor)  # type: ignore
+        return self._UpdateInstance(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def get_location(self):
-        return self._GetLocation(self._session, self._host, self._interceptor)  # type: ignore
+        return self._GetLocation(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     class _GetLocation(
         _BaseMemorystoreRestTransport._BaseGetLocation, MemorystoreRestStub
@@ -3617,18 +7923,34 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -3658,19 +7980,16 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
             http_options = (
                 _BaseMemorystoreRestTransport._BaseGetLocation._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_get_location(request, metadata)
-            transcoded_request = (
-                _BaseMemorystoreRestTransport._BaseGetLocation._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseMemorystoreRestTransport._BaseGetLocation._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseMemorystoreRestTransport._BaseGetLocation,
+                    "_BaseGetLocation__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -3708,6 +8027,8 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -3744,7 +8065,12 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
 
     @property
     def list_locations(self):
-        return self._ListLocations(self._session, self._host, self._interceptor)  # type: ignore
+        return self._ListLocations(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     class _ListLocations(
         _BaseMemorystoreRestTransport._BaseListLocations, MemorystoreRestStub
@@ -3761,18 +8087,34 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -3802,17 +8144,16 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
             http_options = (
                 _BaseMemorystoreRestTransport._BaseListLocations._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_list_locations(request, metadata)
-            transcoded_request = _BaseMemorystoreRestTransport._BaseListLocations._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseMemorystoreRestTransport._BaseListLocations._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseMemorystoreRestTransport._BaseListLocations,
+                    "_BaseListLocations__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -3850,6 +8191,8 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -3886,7 +8229,12 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
 
     @property
     def cancel_operation(self):
-        return self._CancelOperation(self._session, self._host, self._interceptor)  # type: ignore
+        return self._CancelOperation(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     class _CancelOperation(
         _BaseMemorystoreRestTransport._BaseCancelOperation, MemorystoreRestStub
@@ -3903,18 +8251,34 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -3941,17 +8305,18 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
             http_options = (
                 _BaseMemorystoreRestTransport._BaseCancelOperation._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_cancel_operation(
                 request, metadata
             )
-            transcoded_request = _BaseMemorystoreRestTransport._BaseCancelOperation._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseMemorystoreRestTransport._BaseCancelOperation._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseMemorystoreRestTransport._BaseCancelOperation,
+                    "_BaseCancelOperation__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -3989,6 +8354,8 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -4000,7 +8367,12 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
 
     @property
     def delete_operation(self):
-        return self._DeleteOperation(self._session, self._host, self._interceptor)  # type: ignore
+        return self._DeleteOperation(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     class _DeleteOperation(
         _BaseMemorystoreRestTransport._BaseDeleteOperation, MemorystoreRestStub
@@ -4017,18 +8389,34 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -4055,17 +8443,18 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
             http_options = (
                 _BaseMemorystoreRestTransport._BaseDeleteOperation._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_delete_operation(
                 request, metadata
             )
-            transcoded_request = _BaseMemorystoreRestTransport._BaseDeleteOperation._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseMemorystoreRestTransport._BaseDeleteOperation._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseMemorystoreRestTransport._BaseDeleteOperation,
+                    "_BaseDeleteOperation__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -4103,6 +8492,8 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -4114,7 +8505,12 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
 
     @property
     def get_operation(self):
-        return self._GetOperation(self._session, self._host, self._interceptor)  # type: ignore
+        return self._GetOperation(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     class _GetOperation(
         _BaseMemorystoreRestTransport._BaseGetOperation, MemorystoreRestStub
@@ -4131,18 +8527,34 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -4172,19 +8584,16 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
             http_options = (
                 _BaseMemorystoreRestTransport._BaseGetOperation._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_get_operation(request, metadata)
-            transcoded_request = (
-                _BaseMemorystoreRestTransport._BaseGetOperation._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseMemorystoreRestTransport._BaseGetOperation._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseMemorystoreRestTransport._BaseGetOperation,
+                    "_BaseGetOperation__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -4222,6 +8631,8 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -4258,7 +8669,12 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
 
     @property
     def list_operations(self):
-        return self._ListOperations(self._session, self._host, self._interceptor)  # type: ignore
+        return self._ListOperations(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     class _ListOperations(
         _BaseMemorystoreRestTransport._BaseListOperations, MemorystoreRestStub
@@ -4275,18 +8691,34 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -4316,15 +8748,16 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
             http_options = (
                 _BaseMemorystoreRestTransport._BaseListOperations._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_list_operations(request, metadata)
-            transcoded_request = _BaseMemorystoreRestTransport._BaseListOperations._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseMemorystoreRestTransport._BaseListOperations._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseMemorystoreRestTransport._BaseListOperations,
+                    "_BaseListOperations__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -4362,6 +8795,8 @@ class MemorystoreRestTransport(_BaseMemorystoreRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception

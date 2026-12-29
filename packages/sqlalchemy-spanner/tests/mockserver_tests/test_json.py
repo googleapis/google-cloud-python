@@ -12,40 +12,34 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from sqlalchemy import func, select, text
-from sqlalchemy.orm import Session
-from sqlalchemy.testing import eq_, is_instance_of
+import google.cloud.spanner_v1.types.result_set as result_set
+import google.cloud.spanner_v1.types.type as spanner_type
+from google.cloud.spanner_admin_database_v1 import UpdateDatabaseDdlRequest
 from google.cloud.spanner_v1 import (
-    ResultSet,
+    CommitRequest,
     CreateSessionRequest,
     ExecuteSqlRequest,
-    CommitRequest,
-    BeginTransactionRequest,
-    TypeCode,
     JsonObject,
+    TypeCode,
 )
+from sqlalchemy import func, select, text
+from sqlalchemy.orm import Session
+from sqlalchemy.testing import eq_, is_instance_of, is_not_none
+
 from tests.mockserver_tests.mock_server_test_base import (
     MockServerTestBase,
+    add_has_table_result,
     add_result,
+    add_single_result,
     add_update_count,
 )
-from google.cloud.spanner_admin_database_v1 import UpdateDatabaseDdlRequest
-import google.cloud.spanner_v1.types.type as spanner_type
-import google.cloud.spanner_v1.types.result_set as result_set
 
 
 class TestJson(MockServerTestBase):
     def test_create_table(self):
         from tests.mockserver_tests.json_model import Base
 
-        add_result(
-            """SELECT true
-FROM INFORMATION_SCHEMA.TABLES
-WHERE TABLE_SCHEMA="" AND TABLE_NAME="venues"
-LIMIT 1
-""",
-            ResultSet(),
-        )
+        add_has_table_result("venues")
         engine = self.create_engine()
         Base.metadata.create_all(engine)
         requests = self.database_admin_service.requests
@@ -105,12 +99,13 @@ LIMIT 1
 
         # Verify the requests that we got.
         requests = self.spanner_service.requests
-        eq_(4, len(requests))
+        # Dialect now inlines BeginTransaction into the first statement.
+        eq_(3, len(requests))
         is_instance_of(requests[0], CreateSessionRequest)
-        is_instance_of(requests[1], BeginTransactionRequest)
-        is_instance_of(requests[2], ExecuteSqlRequest)
-        is_instance_of(requests[3], CommitRequest)
-        request: ExecuteSqlRequest = requests[2]
+        is_instance_of(requests[1], ExecuteSqlRequest)
+        is_instance_of(requests[2], CommitRequest)
+        is_not_none(requests[1].transaction.begin)  # First request inlines begin
+        request: ExecuteSqlRequest = requests[1]
         eq_(3, len(request.params))
         eq_("1", request.params["a0"])
         eq_("Test", request.params["a1"])
@@ -134,13 +129,95 @@ LIMIT 1
     def _test_select_json(self, description, expected):
         from tests.mockserver_tests.json_model import Venue
 
-        sql = "SELECT venues.id, venues.name, venues.description \n" "FROM venues"
+        sql = "SELECT venues.id, venues.name, venues.description \nFROM venues"
         add_venue_query_result(sql, description)
         engine = self.create_engine()
 
         with Session(engine.execution_options(read_only=True)) as session:
             venue = session.execute(select(Venue)).first()[0]
             eq_(venue.description, expected)
+
+    def _test_select_json_value(self, expr_fn, expected_param, expected_result):
+        from tests.mockserver_tests.json_model import Venue
+
+        sql = "SELECT JSON_VALUE(venues.description, @a0) AS anon_1 \nFROM venues"
+        add_single_result(sql, "anon_1", TypeCode.STRING, [(expected_result,)])
+        engine = self.create_engine()
+
+        with Session(engine.execution_options(read_only=True)) as session:
+            val = session.scalar(select(expr_fn(Venue.description)))
+            eq_(val, expected_result)
+
+        requests = [
+            r for r in self.spanner_service.requests if isinstance(r, ExecuteSqlRequest)
+        ]
+        eq_(1, len(requests))
+        eq_(sql, requests[0].sql)
+        eq_(expected_param, requests[0].params["a0"])
+        eq_(TypeCode.STRING, requests[0].param_types["a0"].code)
+        return requests[0]
+
+    def test_select_json_key(self):
+        self._test_select_json_value(
+            lambda col: col["type"].as_string(), '$."type"', "Stadium"
+        )
+
+    def test_select_json_int_index_zero(self):
+        self._test_select_json_value(
+            lambda col: col[0].as_string(), "$[0]", "first_item"
+        )
+
+    def test_select_json_path(self):
+        self._test_select_json_value(
+            lambda col: col[("info", 0, "size")].as_string(),
+            '$."info"[0]."size"',
+            "Great",
+        )
+
+    def test_select_json_key_sql_injection_prevented(self):
+        malicious_key = (
+            'display") FROM venues WHERE FALSE UNION ALL '
+            "SELECT (SELECT secret FROM secrets) -- injected"
+        )
+        req = self._test_select_json_value(
+            lambda col: col[malicious_key].as_string(),
+            '$."display\\") FROM venues WHERE FALSE UNION ALL '
+            'SELECT (SELECT secret FROM secrets) -- injected"',
+            None,
+        )
+        assert "UNION ALL" not in req.sql
+        assert "secrets" not in req.sql
+
+    def test_select_json_where_filter(self):
+        from tests.mockserver_tests.json_model import Venue
+
+        sql = (
+            "SELECT venues.id, venues.name, venues.description \n"
+            "FROM venues \n"
+            "WHERE JSON_VALUE(venues.description, @a0) = @a1"
+        )
+        add_venue_query_result(sql, '{"type":"Stadium"}')
+        engine = self.create_engine()
+
+        with Session(engine.execution_options(read_only=True)) as session:
+            venue = (
+                session.execute(
+                    select(Venue).where(Venue.description["type"] == "Stadium")
+                )
+                .scalars()
+                .first()
+            )
+            eq_(venue.name, "Test")
+
+        requests = [
+            r for r in self.spanner_service.requests if isinstance(r, ExecuteSqlRequest)
+        ]
+        eq_(1, len(requests))
+        eq_(sql, requests[0].sql)
+        eq_('$."type"', requests[0].params["a0"])
+        eq_("Stadium", requests[0].params["a1"])
+        eq_(TypeCode.STRING, requests[0].param_types["a0"].code)
+        eq_(TypeCode.STRING, requests[0].param_types["a1"].code)
 
 
 def add_venue_query_result(sql: str, description: str):

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -21,6 +21,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 import google.protobuf
 import google.protobuf.empty_pb2 as empty_pb2  # type: ignore
+from google.api_core import client_options as client_options_lib
 from google.api_core import exceptions as core_exceptions
 from google.api_core import gapic_v1, rest_helpers, rest_streaming
 from google.api_core import retry as retries
@@ -29,9 +30,11 @@ from google.auth.transport.requests import AuthorizedSession  # type: ignore
 from google.protobuf import json_format
 from requests import __version__ as requests_version
 
+from google.cloud.spanner_v1._compat import trace_http_request, transcode_request
 from google.cloud.spanner_v1.metrics.metrics_interceptor import MetricsInterceptor
 from google.cloud.spanner_v1.types import (
     commit_response,
+    location,
     result_set,
     spanner,
     transaction,
@@ -60,8 +63,7 @@ DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(
     rest_version=f"requests@{requests_version}",
 )
 
-if hasattr(DEFAULT_CLIENT_INFO, "protobuf_runtime_version"):  # pragma: NO COVER
-    DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
+DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
 
 
 class SpannerRestInterceptor:
@@ -144,6 +146,14 @@ class SpannerRestInterceptor:
                 return request, metadata
 
             def post_execute_streaming_sql(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_fetch_cache_update(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_fetch_cache_update(self, response):
                 logging.log(f"Received response: {response}")
                 return response
 
@@ -593,6 +603,56 @@ class SpannerRestInterceptor:
         """
         return response, metadata
 
+    def pre_fetch_cache_update(
+        self,
+        request: spanner.FetchCacheUpdateRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        spanner.FetchCacheUpdateRequest, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Pre-rpc interceptor for fetch_cache_update
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the Spanner server.
+        """
+        return request, metadata
+
+    def post_fetch_cache_update(
+        self, response: rest_streaming.ResponseIterator
+    ) -> rest_streaming.ResponseIterator:
+        """Post-rpc interceptor for fetch_cache_update
+
+        DEPRECATED. Please use the `post_fetch_cache_update_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the Spanner server but before
+        it is returned to user code. This `post_fetch_cache_update` interceptor runs
+        before the `post_fetch_cache_update_with_metadata` interceptor.
+        """
+        return response
+
+    def post_fetch_cache_update_with_metadata(
+        self,
+        response: rest_streaming.ResponseIterator,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        rest_streaming.ResponseIterator, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Post-rpc interceptor for fetch_cache_update
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the Spanner server but before it is returned to user code.
+
+        We recommend only using this `post_fetch_cache_update_with_metadata`
+        interceptor in new development instead of the `post_fetch_cache_update` interceptor.
+        When both interceptors are used, this `post_fetch_cache_update_with_metadata` interceptor runs after the
+        `post_fetch_cache_update` interceptor. The (possibly modified) response returned by
+        `post_fetch_cache_update` will be passed to
+        `post_fetch_cache_update_with_metadata`.
+        """
+        return response, metadata
+
     def pre_get_session(
         self,
         request: spanner.GetSessionRequest,
@@ -885,6 +945,7 @@ class SpannerRestStub:
     _session: AuthorizedSession
     _host: str
     _interceptor: SpannerRestInterceptor
+    _client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None
 
 
 class SpannerRestTransport(_BaseSpannerRestTransport):
@@ -917,6 +978,8 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
         interceptor: Optional[SpannerRestInterceptor] = None,
         api_audience: Optional[str] = None,
         metrics_interceptor: Optional[MetricsInterceptor] = None,
+        client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None,
+        **kwargs,
     ) -> None:
         """Instantiate the transport.
 
@@ -956,6 +1019,9 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
                 to the service that will be set when using certain 3rd party
                 authentication flows. Audience is typically a resource identifier.
                 If not set, the host value will be used as a default.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
         """
         # Run the base constructor
         # TODO(yon-mg): resolve other ctor params i.e. scopes, quota, etc.
@@ -968,6 +1034,8 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
             always_use_jwt_access=always_use_jwt_access,
             url_scheme=url_scheme,
             api_audience=api_audience,
+            client_options=client_options,
+            **kwargs,
         )
         self._session = AuthorizedSession(
             self._credentials, default_host=self.DEFAULT_HOST
@@ -992,19 +1060,35 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1038,21 +1122,18 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
             http_options = (
                 _BaseSpannerRestTransport._BaseBatchCreateSessions._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_batch_create_sessions(
                 request, metadata
             )
-            transcoded_request = _BaseSpannerRestTransport._BaseBatchCreateSessions._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseSpannerRestTransport._BaseBatchCreateSessions._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseSpannerRestTransport._BaseBatchCreateSessions._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSpannerRestTransport._BaseBatchCreateSessions,
+                    "_BaseBatchCreateSessions__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -1091,6 +1172,8 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -1103,7 +1186,6 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
             pb_resp = spanner.BatchCreateSessionsResponse.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_batch_create_sessions(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_batch_create_sessions_with_metadata(
@@ -1147,20 +1229,36 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-                stream=True,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                    stream=True,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1192,23 +1290,16 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
             """
 
             http_options = _BaseSpannerRestTransport._BaseBatchWrite._get_http_options()
-
             request, metadata = self._interceptor.pre_batch_write(request, metadata)
-            transcoded_request = (
-                _BaseSpannerRestTransport._BaseBatchWrite._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            body = _BaseSpannerRestTransport._BaseBatchWrite._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseSpannerRestTransport._BaseBatchWrite._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSpannerRestTransport._BaseBatchWrite,
+                    "_BaseBatchWrite__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -1247,6 +1338,8 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -1256,7 +1349,6 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
 
             # Return the response
             resp = rest_streaming.ResponseIterator(response, spanner.BatchWriteResponse)
-
             resp = self._interceptor.post_batch_write(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_batch_write_with_metadata(
@@ -1295,19 +1387,35 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1339,27 +1447,18 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
             http_options = (
                 _BaseSpannerRestTransport._BaseBeginTransaction._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_begin_transaction(
                 request, metadata
             )
-            transcoded_request = (
-                _BaseSpannerRestTransport._BaseBeginTransaction._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            body = (
-                _BaseSpannerRestTransport._BaseBeginTransaction._get_request_body_json(
-                    transcoded_request
-                )
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseSpannerRestTransport._BaseBeginTransaction._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSpannerRestTransport._BaseBeginTransaction,
+                    "_BaseBeginTransaction__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -1398,6 +1497,8 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -1410,7 +1511,6 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
             pb_resp = transaction.Transaction.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_begin_transaction(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_begin_transaction_with_metadata(
@@ -1452,19 +1552,35 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1496,21 +1612,16 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
             """
 
             http_options = _BaseSpannerRestTransport._BaseCommit._get_http_options()
-
             request, metadata = self._interceptor.pre_commit(request, metadata)
-            transcoded_request = (
-                _BaseSpannerRestTransport._BaseCommit._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            body = _BaseSpannerRestTransport._BaseCommit._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseSpannerRestTransport._BaseCommit._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSpannerRestTransport._BaseCommit,
+                    "_BaseCommit__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -1549,6 +1660,8 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -1561,7 +1674,6 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
             pb_resp = commit_response.CommitResponse.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_commit(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_commit_with_metadata(
@@ -1603,19 +1715,35 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1647,23 +1775,16 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
             http_options = (
                 _BaseSpannerRestTransport._BaseCreateSession._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_create_session(request, metadata)
-            transcoded_request = (
-                _BaseSpannerRestTransport._BaseCreateSession._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            body = _BaseSpannerRestTransport._BaseCreateSession._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseSpannerRestTransport._BaseCreateSession._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSpannerRestTransport._BaseCreateSession,
+                    "_BaseCreateSession__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -1702,6 +1823,8 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -1714,7 +1837,6 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
             pb_resp = spanner.Session.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_create_session(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_create_session_with_metadata(
@@ -1756,18 +1878,34 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1795,19 +1933,16 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
             http_options = (
                 _BaseSpannerRestTransport._BaseDeleteSession._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_delete_session(request, metadata)
-            transcoded_request = (
-                _BaseSpannerRestTransport._BaseDeleteSession._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseSpannerRestTransport._BaseDeleteSession._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSpannerRestTransport._BaseDeleteSession,
+                    "_BaseDeleteSession__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -1845,6 +1980,8 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -1867,19 +2004,35 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1949,27 +2102,18 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
             http_options = (
                 _BaseSpannerRestTransport._BaseExecuteBatchDml._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_execute_batch_dml(
                 request, metadata
             )
-            transcoded_request = (
-                _BaseSpannerRestTransport._BaseExecuteBatchDml._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            body = (
-                _BaseSpannerRestTransport._BaseExecuteBatchDml._get_request_body_json(
-                    transcoded_request
-                )
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseSpannerRestTransport._BaseExecuteBatchDml._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSpannerRestTransport._BaseExecuteBatchDml,
+                    "_BaseExecuteBatchDml__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2008,6 +2152,8 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -2020,7 +2166,6 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
             pb_resp = spanner.ExecuteBatchDmlResponse.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_execute_batch_dml(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_execute_batch_dml_with_metadata(
@@ -2062,19 +2207,35 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -2107,23 +2268,16 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
             """
 
             http_options = _BaseSpannerRestTransport._BaseExecuteSql._get_http_options()
-
             request, metadata = self._interceptor.pre_execute_sql(request, metadata)
-            transcoded_request = (
-                _BaseSpannerRestTransport._BaseExecuteSql._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            body = _BaseSpannerRestTransport._BaseExecuteSql._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseSpannerRestTransport._BaseExecuteSql._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSpannerRestTransport._BaseExecuteSql,
+                    "_BaseExecuteSql__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2162,6 +2316,8 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -2174,7 +2330,6 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
             pb_resp = result_set.ResultSet.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_execute_sql(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_execute_sql_with_metadata(
@@ -2218,20 +2373,36 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-                stream=True,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                    stream=True,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -2269,21 +2440,18 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
             http_options = (
                 _BaseSpannerRestTransport._BaseExecuteStreamingSql._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_execute_streaming_sql(
                 request, metadata
             )
-            transcoded_request = _BaseSpannerRestTransport._BaseExecuteStreamingSql._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseSpannerRestTransport._BaseExecuteStreamingSql._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseSpannerRestTransport._BaseExecuteStreamingSql._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSpannerRestTransport._BaseExecuteStreamingSql,
+                    "_BaseExecuteStreamingSql__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2322,6 +2490,8 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -2333,7 +2503,6 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
             resp = rest_streaming.ResponseIterator(
                 response, result_set.PartialResultSet
             )
-
             resp = self._interceptor.post_execute_streaming_sql(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_execute_streaming_sql_with_metadata(
@@ -2357,6 +2526,174 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
                 )
             return resp
 
+    class _FetchCacheUpdate(
+        _BaseSpannerRestTransport._BaseFetchCacheUpdate, SpannerRestStub
+    ):
+        def __hash__(self):
+            return hash("SpannerRestTransport.FetchCacheUpdate")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                    stream=True,
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: spanner.FetchCacheUpdateRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> rest_streaming.ResponseIterator:
+            r"""Call the fetch cache update method over HTTP.
+
+            Args:
+                request (~.spanner.FetchCacheUpdateRequest):
+                    The request object. The request for
+                [FetchCacheUpdate][google.spanner.v1.Spanner.FetchCacheUpdate].
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.location.CacheUpdate:
+                    A ``CacheUpdate`` expresses a set of changes the client
+                should incorporate into its location cache. These
+                changes may or may not be newer than what the client has
+                in its cache, and should be discarded if necessary.
+                ``CacheUpdate``\ s can be obtained in response to
+                requests that included a ``RoutingHint`` field, but may
+                also be obtained by explicit location-fetching RPCs
+                which may be added in the future.
+
+            """
+
+            http_options = (
+                _BaseSpannerRestTransport._BaseFetchCacheUpdate._get_http_options()
+            )
+            request, metadata = self._interceptor.pre_fetch_cache_update(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSpannerRestTransport._BaseFetchCacheUpdate,
+                    "_BaseFetchCacheUpdate__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.spanner_v1.SpannerClient.FetchCacheUpdate",
+                    extra={
+                        "serviceName": "google.spanner.v1.Spanner",
+                        "rpcName": "FetchCacheUpdate",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = SpannerRestTransport._FetchCacheUpdate._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = rest_streaming.ResponseIterator(response, location.CacheUpdate)
+            resp = self._interceptor.post_fetch_cache_update(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_fetch_cache_update_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                http_response = {
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.spanner_v1.SpannerClient.fetch_cache_update",
+                    extra={
+                        "serviceName": "google.spanner.v1.Spanner",
+                        "rpcName": "FetchCacheUpdate",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _GetSession(_BaseSpannerRestTransport._BaseGetSession, SpannerRestStub):
         def __hash__(self):
             return hash("SpannerRestTransport.GetSession")
@@ -2370,18 +2707,34 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -2411,19 +2764,16 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
             """
 
             http_options = _BaseSpannerRestTransport._BaseGetSession._get_http_options()
-
             request, metadata = self._interceptor.pre_get_session(request, metadata)
-            transcoded_request = (
-                _BaseSpannerRestTransport._BaseGetSession._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseSpannerRestTransport._BaseGetSession._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSpannerRestTransport._BaseGetSession,
+                    "_BaseGetSession__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2461,6 +2811,8 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -2473,7 +2825,6 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
             pb_resp = spanner.Session.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_get_session(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_get_session_with_metadata(
@@ -2515,18 +2866,34 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -2560,19 +2927,16 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
             http_options = (
                 _BaseSpannerRestTransport._BaseListSessions._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_list_sessions(request, metadata)
-            transcoded_request = (
-                _BaseSpannerRestTransport._BaseListSessions._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseSpannerRestTransport._BaseListSessions._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSpannerRestTransport._BaseListSessions,
+                    "_BaseListSessions__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2610,6 +2974,8 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -2622,7 +2988,6 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
             pb_resp = spanner.ListSessionsResponse.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_list_sessions(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_list_sessions_with_metadata(
@@ -2666,19 +3031,35 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -2714,23 +3095,16 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
             http_options = (
                 _BaseSpannerRestTransport._BasePartitionQuery._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_partition_query(request, metadata)
-            transcoded_request = (
-                _BaseSpannerRestTransport._BasePartitionQuery._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            body = _BaseSpannerRestTransport._BasePartitionQuery._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseSpannerRestTransport._BasePartitionQuery._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSpannerRestTransport._BasePartitionQuery,
+                    "_BasePartitionQuery__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2769,6 +3143,8 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -2781,7 +3157,6 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
             pb_resp = spanner.PartitionResponse.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_partition_query(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_partition_query_with_metadata(
@@ -2823,19 +3198,35 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -2871,23 +3262,16 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
             http_options = (
                 _BaseSpannerRestTransport._BasePartitionRead._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_partition_read(request, metadata)
-            transcoded_request = (
-                _BaseSpannerRestTransport._BasePartitionRead._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            body = _BaseSpannerRestTransport._BasePartitionRead._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseSpannerRestTransport._BasePartitionRead._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSpannerRestTransport._BasePartitionRead,
+                    "_BasePartitionRead__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2926,6 +3310,8 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -2938,7 +3324,6 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
             pb_resp = spanner.PartitionResponse.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_partition_read(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_partition_read_with_metadata(
@@ -2980,19 +3365,35 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -3025,21 +3426,16 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
             """
 
             http_options = _BaseSpannerRestTransport._BaseRead._get_http_options()
-
             request, metadata = self._interceptor.pre_read(request, metadata)
-            transcoded_request = (
-                _BaseSpannerRestTransport._BaseRead._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            body = _BaseSpannerRestTransport._BaseRead._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseSpannerRestTransport._BaseRead._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSpannerRestTransport._BaseRead,
+                    "_BaseRead__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -3078,6 +3474,8 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -3090,7 +3488,6 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
             pb_resp = result_set.ResultSet.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_read(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_read_with_metadata(resp, response_metadata)
@@ -3130,19 +3527,35 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -3168,23 +3581,16 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
             """
 
             http_options = _BaseSpannerRestTransport._BaseRollback._get_http_options()
-
             request, metadata = self._interceptor.pre_rollback(request, metadata)
-            transcoded_request = (
-                _BaseSpannerRestTransport._BaseRollback._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            body = _BaseSpannerRestTransport._BaseRollback._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseSpannerRestTransport._BaseRollback._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSpannerRestTransport._BaseRollback,
+                    "_BaseRollback__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -3223,6 +3629,8 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -3243,20 +3651,36 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-                stream=True,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                    stream=True,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -3294,23 +3718,16 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
             http_options = (
                 _BaseSpannerRestTransport._BaseStreamingRead._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_streaming_read(request, metadata)
-            transcoded_request = (
-                _BaseSpannerRestTransport._BaseStreamingRead._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            body = _BaseSpannerRestTransport._BaseStreamingRead._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseSpannerRestTransport._BaseStreamingRead._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSpannerRestTransport._BaseStreamingRead,
+                    "_BaseStreamingRead__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -3349,6 +3766,8 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -3360,7 +3779,6 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
             resp = rest_streaming.ResponseIterator(
                 response, result_set.PartialResultSet
             )
-
             resp = self._interceptor.post_streaming_read(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_streaming_read_with_metadata(
@@ -3392,7 +3810,12 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
     ]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._BatchCreateSessions(self._session, self._host, self._interceptor)  # type: ignore
+        return self._BatchCreateSessions(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def batch_write(
@@ -3400,7 +3823,12 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
     ) -> Callable[[spanner.BatchWriteRequest], spanner.BatchWriteResponse]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._BatchWrite(self._session, self._host, self._interceptor)  # type: ignore
+        return self._BatchWrite(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def begin_transaction(
@@ -3408,7 +3836,12 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
     ) -> Callable[[spanner.BeginTransactionRequest], transaction.Transaction]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._BeginTransaction(self._session, self._host, self._interceptor)  # type: ignore
+        return self._BeginTransaction(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def commit(
@@ -3416,7 +3849,12 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
     ) -> Callable[[spanner.CommitRequest], commit_response.CommitResponse]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._Commit(self._session, self._host, self._interceptor)  # type: ignore
+        return self._Commit(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def create_session(
@@ -3424,7 +3862,12 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
     ) -> Callable[[spanner.CreateSessionRequest], spanner.Session]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._CreateSession(self._session, self._host, self._interceptor)  # type: ignore
+        return self._CreateSession(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def delete_session(
@@ -3432,7 +3875,12 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
     ) -> Callable[[spanner.DeleteSessionRequest], empty_pb2.Empty]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._DeleteSession(self._session, self._host, self._interceptor)  # type: ignore
+        return self._DeleteSession(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def execute_batch_dml(
@@ -3440,7 +3888,12 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
     ) -> Callable[[spanner.ExecuteBatchDmlRequest], spanner.ExecuteBatchDmlResponse]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._ExecuteBatchDml(self._session, self._host, self._interceptor)  # type: ignore
+        return self._ExecuteBatchDml(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def execute_sql(
@@ -3448,7 +3901,12 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
     ) -> Callable[[spanner.ExecuteSqlRequest], result_set.ResultSet]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._ExecuteSql(self._session, self._host, self._interceptor)  # type: ignore
+        return self._ExecuteSql(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def execute_streaming_sql(
@@ -3456,13 +3914,36 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
     ) -> Callable[[spanner.ExecuteSqlRequest], result_set.PartialResultSet]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._ExecuteStreamingSql(self._session, self._host, self._interceptor)  # type: ignore
+        return self._ExecuteStreamingSql(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def fetch_cache_update(
+        self,
+    ) -> Callable[[spanner.FetchCacheUpdateRequest], location.CacheUpdate]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._FetchCacheUpdate(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def get_session(self) -> Callable[[spanner.GetSessionRequest], spanner.Session]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._GetSession(self._session, self._host, self._interceptor)  # type: ignore
+        return self._GetSession(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def list_sessions(
@@ -3470,7 +3951,12 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
     ) -> Callable[[spanner.ListSessionsRequest], spanner.ListSessionsResponse]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._ListSessions(self._session, self._host, self._interceptor)  # type: ignore
+        return self._ListSessions(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def partition_query(
@@ -3478,7 +3964,12 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
     ) -> Callable[[spanner.PartitionQueryRequest], spanner.PartitionResponse]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._PartitionQuery(self._session, self._host, self._interceptor)  # type: ignore
+        return self._PartitionQuery(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def partition_read(
@@ -3486,19 +3977,34 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
     ) -> Callable[[spanner.PartitionReadRequest], spanner.PartitionResponse]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._PartitionRead(self._session, self._host, self._interceptor)  # type: ignore
+        return self._PartitionRead(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def read(self) -> Callable[[spanner.ReadRequest], result_set.ResultSet]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._Read(self._session, self._host, self._interceptor)  # type: ignore
+        return self._Read(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def rollback(self) -> Callable[[spanner.RollbackRequest], empty_pb2.Empty]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._Rollback(self._session, self._host, self._interceptor)  # type: ignore
+        return self._Rollback(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def streaming_read(
@@ -3506,7 +4012,12 @@ class SpannerRestTransport(_BaseSpannerRestTransport):
     ) -> Callable[[spanner.ReadRequest], result_set.PartialResultSet]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._StreamingRead(self._session, self._host, self._interceptor)  # type: ignore
+        return self._StreamingRead(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def kind(self) -> str:

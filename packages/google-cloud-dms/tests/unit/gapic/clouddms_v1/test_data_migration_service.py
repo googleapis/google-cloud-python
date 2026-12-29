@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -13,18 +13,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-import os
-
-# try/except added for compatibility with python < 3.8
-try:
-    from unittest import mock
-    from unittest.mock import AsyncMock  # pragma: NO COVER
-except ImportError:  # pragma: NO COVER
-    import mock
-
+import asyncio
 import json
 import math
+import os
 from collections.abc import Mapping, Sequence
+from unittest import mock
+from unittest.mock import AsyncMock
 
 import grpc
 import pytest
@@ -79,6 +74,9 @@ from google.cloud.clouddms_v1.services.data_migration_service import (
     pagers,
     transports,
 )
+from google.cloud.clouddms_v1.services.data_migration_service.client import (
+    _observability,
+)
 from google.cloud.clouddms_v1.types import (
     clouddms,
     clouddms_resources,
@@ -91,6 +89,18 @@ CRED_INFO_JSON = {
     "principal": "service-account@example.com",
 }
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
+
+
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
 
 
 async def mock_async_gen(data, chunk_size=1):
@@ -133,213 +143,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-    custom_endpoint = ".custom"
-
-    assert DataMigrationServiceClient._get_default_mtls_endpoint(None) is None
-    assert (
-        DataMigrationServiceClient._get_default_mtls_endpoint(api_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        DataMigrationServiceClient._get_default_mtls_endpoint(api_mtls_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        DataMigrationServiceClient._get_default_mtls_endpoint(sandbox_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        DataMigrationServiceClient._get_default_mtls_endpoint(sandbox_mtls_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        DataMigrationServiceClient._get_default_mtls_endpoint(non_googleapi)
-        == non_googleapi
-    )
-    assert (
-        DataMigrationServiceClient._get_default_mtls_endpoint(custom_endpoint)
-        == custom_endpoint
-    )
-
-
-def test__read_environment_variables():
-    assert DataMigrationServiceClient._read_environment_variables() == (
-        False,
-        "auto",
-        None,
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert DataMigrationServiceClient._read_environment_variables() == (
-            True,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert DataMigrationServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                DataMigrationServiceClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert DataMigrationServiceClient._read_environment_variables() == (
-                False,
-                "auto",
-                None,
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert DataMigrationServiceClient._read_environment_variables() == (
-            False,
-            "never",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert DataMigrationServiceClient._read_environment_variables() == (
-            False,
-            "always",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert DataMigrationServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            DataMigrationServiceClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert DataMigrationServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            "foo.com",
-        )
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert DataMigrationServiceClient._use_client_cert_effective() is True
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert DataMigrationServiceClient._use_client_cert_effective() is False
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert DataMigrationServiceClient._use_client_cert_effective() is True
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert DataMigrationServiceClient._use_client_cert_effective() is False
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert DataMigrationServiceClient._use_client_cert_effective() is True
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert DataMigrationServiceClient._use_client_cert_effective() is False
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert DataMigrationServiceClient._use_client_cert_effective() is True
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert DataMigrationServiceClient._use_client_cert_effective() is False
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert DataMigrationServiceClient._use_client_cert_effective() is False
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                DataMigrationServiceClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert DataMigrationServiceClient._use_client_cert_effective() is False
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert DataMigrationServiceClient._use_client_cert_effective() is False
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -377,103 +193,6 @@ def test__get_client_cert_source():
                 )
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    DataMigrationServiceClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(DataMigrationServiceClient),
-)
-@mock.patch.object(
-    DataMigrationServiceAsyncClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(DataMigrationServiceAsyncClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = DataMigrationServiceClient._DEFAULT_UNIVERSE
-    default_endpoint = DataMigrationServiceClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=default_universe
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = DataMigrationServiceClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=mock_universe
-    )
-
-    assert (
-        DataMigrationServiceClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        DataMigrationServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == DataMigrationServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        DataMigrationServiceClient._get_api_endpoint(
-            None, None, default_universe, "auto"
-        )
-        == default_endpoint
-    )
-    assert (
-        DataMigrationServiceClient._get_api_endpoint(
-            None, None, default_universe, "always"
-        )
-        == DataMigrationServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        DataMigrationServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == DataMigrationServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        DataMigrationServiceClient._get_api_endpoint(None, None, mock_universe, "never")
-        == mock_endpoint
-    )
-    assert (
-        DataMigrationServiceClient._get_api_endpoint(
-            None, None, default_universe, "never"
-        )
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        DataMigrationServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        DataMigrationServiceClient._get_universe_domain(
-            client_universe_domain, universe_domain_env
-        )
-        == client_universe_domain
-    )
-    assert (
-        DataMigrationServiceClient._get_universe_domain(None, universe_domain_env)
-        == universe_domain_env
-    )
-    assert (
-        DataMigrationServiceClient._get_universe_domain(None, None)
-        == DataMigrationServiceClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        DataMigrationServiceClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -980,11 +699,19 @@ def test_data_migration_service_client_get_mtls_endpoint_and_cert_source(client_
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1027,11 +754,19 @@ def test_data_migration_service_client_get_mtls_endpoint_and_cert_source(client_
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1284,6 +1019,210 @@ def test_data_migration_service_client_client_options_from_dict():
         )
 
 
+@pytest.mark.skipif(
+    _observability is None,
+    reason="Requires google-api-core with OpenTelemetry support (>= 2.36.0)",
+)
+@pytest.mark.parametrize(
+    "capabilities_enabled, expected_options_injected",
+    [
+        pytest.param(True, True, id="otel_injection_enabled"),
+        pytest.param(False, False, id="otel_injection_disabled"),
+    ],
+)
+def test_data_migration_service_client_otel_channel_injection(
+    capabilities_enabled, expected_options_injected
+):
+    with (
+        mock.patch.object(
+            _observability,
+            "is_otel_capabilities_enabled",
+            return_value=capabilities_enabled,
+            autospec=True,
+        ) as mock_is_otel_enabled,
+        mock.patch.object(
+            transports.DataMigrationServiceGrpcTransport, "__init__", return_value=None
+        ) as patched_transport_init,
+    ):
+        client = DataMigrationServiceClient(transport="grpc")
+
+        mock_is_otel_enabled.assert_called_once_with(client._client_options)
+        called_kwargs = patched_transport_init.call_args.kwargs
+        if expected_options_injected:
+            assert called_kwargs.get("client_options") == client._client_options
+        else:
+            assert not called_kwargs.get("client_options")
+
+
+def test_data_migration_service_grpc_transport_channel_interceptors():
+    mock_interceptor = mock.Mock()
+    mock_channel = mock.Mock()
+
+    with (
+        mock.patch.object(
+            transports.DataMigrationServiceGrpcTransport,
+            "create_channel",
+            return_value=mock_channel,
+        ),
+        mock.patch.object(
+            grpc_helpers,
+            "apply_channel_interceptors",
+            return_value=mock_channel,
+            create=True,
+        ) as mock_apply_interceptors,
+    ):
+        transport = transports.DataMigrationServiceGrpcTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            interceptors=[mock_interceptor],
+        )
+
+        mock_apply_interceptors.assert_called_once_with(
+            mock_channel, [mock_interceptor]
+        )
+        assert transport.grpc_channel == mock_channel
+
+
+@pytest.mark.skipif(
+    _observability is None,
+    reason="Requires google-api-core with OpenTelemetry support (>= 2.36.0)",
+)
+def test_data_migration_service_grpc_transport_otel_channel_interceptor():
+    mock_otel_interceptor = mock.Mock()
+    mock_channel = mock.Mock()
+
+    with (
+        mock.patch.object(
+            _observability,
+            "get_otel_interceptor",
+            return_value=mock_otel_interceptor,
+        ) as mock_get_interceptor,
+        mock.patch.object(
+            transports.DataMigrationServiceGrpcTransport,
+            "create_channel",
+            return_value=mock_channel,
+        ),
+        mock.patch.object(
+            grpc_helpers,
+            "apply_channel_interceptors",
+            return_value=mock_channel,
+            create=True,
+        ) as mock_apply_interceptors,
+    ):
+        options = client_options.ClientOptions()
+        transport = transports.DataMigrationServiceGrpcTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            client_options=options,
+        )
+
+        expected_kwargs = (
+            {"default_host": transport._default_host}
+            if transports.grpc._SUPPORTS_DEFAULT_HOST
+            else {}
+        )
+        mock_get_interceptor.assert_called_once_with(
+            transport._client_options, **expected_kwargs
+        )
+        mock_apply_interceptors.assert_called_once_with(
+            mock_channel, [mock_otel_interceptor]
+        )
+        assert transport.grpc_channel == mock_channel
+
+
+def test_data_migration_service_grpc_transport_custom_channel_interceptors():
+    mock_interceptor = mock.Mock()
+    mock_custom_channel = mock.Mock(spec=grpc.Channel)
+
+    with mock.patch.object(
+        grpc_helpers,
+        "apply_channel_interceptors",
+        return_value=mock_custom_channel,
+        create=True,
+    ) as mock_apply_interceptors:
+        transport = transports.DataMigrationServiceGrpcTransport(
+            channel=mock_custom_channel,
+            interceptors=[mock_interceptor],
+        )
+
+        mock_apply_interceptors.assert_called_once_with(
+            mock_custom_channel, [mock_interceptor]
+        )
+        assert transport.grpc_channel == mock_custom_channel
+
+
+def test_data_migration_service_grpc_asyncio_transport_channel_interceptors():
+    mock_interceptor = mock.Mock()
+    mock_channel = mock.Mock()
+    mock_channel._unary_unary_interceptors = []
+
+    with mock.patch.object(
+        transports.DataMigrationServiceGrpcAsyncIOTransport,
+        "create_channel",
+        return_value=mock_channel,
+    ) as mock_create_channel:
+        transport = transports.DataMigrationServiceGrpcAsyncIOTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            interceptors=[mock_interceptor],
+        )
+
+        assert mock_create_channel.call_count == 1
+        assert mock_interceptor in transport.grpc_channel._unary_unary_interceptors
+        assert transport.grpc_channel == mock_channel
+
+
+@pytest.mark.skipif(
+    _observability is None
+    or not hasattr(_observability, "apply_otel_async_channel_interceptors"),
+    reason="Requires google-api-core with OpenTelemetry async channel interceptors support (>= v2.43.0)",
+)
+def test_data_migration_service_grpc_asyncio_transport_otel_channel_interceptor():
+    mock_channel = mock.Mock()
+    mock_channel._unary_unary_interceptors = []
+
+    with (
+        mock.patch.object(
+            _observability,
+            "apply_otel_async_channel_interceptors",
+            return_value=mock_channel,
+        ) as mock_apply_async_interceptors,
+        mock.patch.object(
+            transports.DataMigrationServiceGrpcAsyncIOTransport,
+            "create_channel",
+            return_value=mock_channel,
+        ) as mock_create_channel,
+    ):
+        options = client_options.ClientOptions()
+        transport = transports.DataMigrationServiceGrpcAsyncIOTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            client_options=options,
+        )
+
+        expected_kwargs = (
+            {"default_host": transport._default_host}
+            if transports.grpc_asyncio._SUPPORTS_DEFAULT_HOST
+            else {}
+        )
+        mock_apply_async_interceptors.assert_called_once_with(
+            mock_channel, transport._client_options, **expected_kwargs
+        )
+        assert mock_create_channel.call_count == 1
+        assert transport.grpc_channel == mock_channel
+
+
+def test_data_migration_service_grpc_asyncio_transport_custom_channel():
+    mock_custom_channel = mock.Mock(spec=aio.Channel)
+
+    with mock.patch.object(
+        transports.DataMigrationServiceGrpcAsyncIOTransport,
+        "create_channel",
+    ) as mock_create_channel:
+        transport = transports.DataMigrationServiceGrpcAsyncIOTransport(
+            channel=mock_custom_channel,
+        )
+
+        assert mock_create_channel.call_count == 0
+        assert transport.grpc_channel == mock_custom_channel
+
+
 @pytest.mark.parametrize(
     "client_class,transport_class,transport_name,grpc_helpers",
     [
@@ -1356,8 +1295,8 @@ def test_data_migration_service_client_create_channel_credentials_file(
 @pytest.mark.parametrize(
     "request_type",
     [
-        clouddms.ListMigrationJobsRequest,
-        dict,
+        clouddms.ListMigrationJobsRequest(),
+        {},
     ],
 )
 def test_list_migration_jobs(request_type, transport: str = "grpc"):
@@ -1368,7 +1307,7 @@ def test_list_migration_jobs(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1421,12 +1360,13 @@ def test_list_migration_jobs_non_empty_request_with_auto_populated_field():
         client.list_migration_jobs(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == clouddms.ListMigrationJobsRequest(
+        request_msg = clouddms.ListMigrationJobsRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_migration_jobs_use_cached_wrapped_rpc():
@@ -1511,9 +1451,14 @@ async def test_list_migration_jobs_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_migration_jobs_async(
-    transport: str = "grpc_asyncio", request_type=clouddms.ListMigrationJobsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        clouddms.ListMigrationJobsRequest(),
+        {},
+    ],
+)
+async def test_list_migration_jobs_async(request_type, transport: str = "grpc_asyncio"):
     client = DataMigrationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1521,7 +1466,7 @@ async def test_list_migration_jobs_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1546,11 +1491,6 @@ async def test_list_migration_jobs_async(
     assert isinstance(response, pagers.ListMigrationJobsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_migration_jobs_async_from_dict():
-    await test_list_migration_jobs_async(request_type=dict)
 
 
 def test_list_migration_jobs_field_headers():
@@ -1755,6 +1695,9 @@ def test_list_migration_jobs_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, clouddms_resources.MigrationJob) for i in results)
@@ -1847,6 +1790,8 @@ async def test_list_migration_jobs_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -1896,11 +1841,7 @@ async def test_list_migration_jobs_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_migration_jobs(request={})
-        ).pages:
+        async for page_ in (await client.list_migration_jobs(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -1909,8 +1850,8 @@ async def test_list_migration_jobs_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        clouddms.GetMigrationJobRequest,
-        dict,
+        clouddms.GetMigrationJobRequest(),
+        {},
     ],
 )
 def test_get_migration_job(request_type, transport: str = "grpc"):
@@ -1921,7 +1862,7 @@ def test_get_migration_job(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1987,9 +1928,10 @@ def test_get_migration_job_non_empty_request_with_auto_populated_field():
         client.get_migration_job(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == clouddms.GetMigrationJobRequest(
+        request_msg = clouddms.GetMigrationJobRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_migration_job_use_cached_wrapped_rpc():
@@ -2072,9 +2014,14 @@ async def test_get_migration_job_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_migration_job_async(
-    transport: str = "grpc_asyncio", request_type=clouddms.GetMigrationJobRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        clouddms.GetMigrationJobRequest(),
+        {},
+    ],
+)
+async def test_get_migration_job_async(request_type, transport: str = "grpc_asyncio"):
     client = DataMigrationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2082,7 +2029,7 @@ async def test_get_migration_job_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2123,11 +2070,6 @@ async def test_get_migration_job_async(
     assert response.destination == "destination_value"
     assert response.filter == "filter_value"
     assert response.cmek_key_name == "cmek_key_name_value"
-
-
-@pytest.mark.asyncio
-async def test_get_migration_job_async_from_dict():
-    await test_get_migration_job_async(request_type=dict)
 
 
 def test_get_migration_job_field_headers():
@@ -2284,8 +2226,8 @@ async def test_get_migration_job_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        clouddms.CreateMigrationJobRequest,
-        dict,
+        clouddms.CreateMigrationJobRequest(),
+        {},
     ],
 )
 def test_create_migration_job(request_type, transport: str = "grpc"):
@@ -2296,7 +2238,7 @@ def test_create_migration_job(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2343,11 +2285,12 @@ def test_create_migration_job_non_empty_request_with_auto_populated_field():
         client.create_migration_job(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == clouddms.CreateMigrationJobRequest(
+        request_msg = clouddms.CreateMigrationJobRequest(
             parent="parent_value",
             migration_job_id="migration_job_id_value",
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_migration_job_use_cached_wrapped_rpc():
@@ -2442,8 +2385,15 @@ async def test_create_migration_job_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        clouddms.CreateMigrationJobRequest(),
+        {},
+    ],
+)
 async def test_create_migration_job_async(
-    transport: str = "grpc_asyncio", request_type=clouddms.CreateMigrationJobRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataMigrationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -2452,7 +2402,7 @@ async def test_create_migration_job_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2472,11 +2422,6 @@ async def test_create_migration_job_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_migration_job_async_from_dict():
-    await test_create_migration_job_async(request_type=dict)
 
 
 def test_create_migration_job_field_headers():
@@ -2653,8 +2598,8 @@ async def test_create_migration_job_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        clouddms.UpdateMigrationJobRequest,
-        dict,
+        clouddms.UpdateMigrationJobRequest(),
+        {},
     ],
 )
 def test_update_migration_job(request_type, transport: str = "grpc"):
@@ -2665,7 +2610,7 @@ def test_update_migration_job(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2710,9 +2655,10 @@ def test_update_migration_job_non_empty_request_with_auto_populated_field():
         client.update_migration_job(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == clouddms.UpdateMigrationJobRequest(
+        request_msg = clouddms.UpdateMigrationJobRequest(
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_update_migration_job_use_cached_wrapped_rpc():
@@ -2807,8 +2753,15 @@ async def test_update_migration_job_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        clouddms.UpdateMigrationJobRequest(),
+        {},
+    ],
+)
 async def test_update_migration_job_async(
-    transport: str = "grpc_asyncio", request_type=clouddms.UpdateMigrationJobRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataMigrationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -2817,7 +2770,7 @@ async def test_update_migration_job_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2837,11 +2790,6 @@ async def test_update_migration_job_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_migration_job_async_from_dict():
-    await test_update_migration_job_async(request_type=dict)
 
 
 def test_update_migration_job_field_headers():
@@ -3008,8 +2956,8 @@ async def test_update_migration_job_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        clouddms.DeleteMigrationJobRequest,
-        dict,
+        clouddms.DeleteMigrationJobRequest(),
+        {},
     ],
 )
 def test_delete_migration_job(request_type, transport: str = "grpc"):
@@ -3020,7 +2968,7 @@ def test_delete_migration_job(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3066,10 +3014,11 @@ def test_delete_migration_job_non_empty_request_with_auto_populated_field():
         client.delete_migration_job(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == clouddms.DeleteMigrationJobRequest(
+        request_msg = clouddms.DeleteMigrationJobRequest(
             name="name_value",
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_migration_job_use_cached_wrapped_rpc():
@@ -3164,8 +3113,15 @@ async def test_delete_migration_job_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        clouddms.DeleteMigrationJobRequest(),
+        {},
+    ],
+)
 async def test_delete_migration_job_async(
-    transport: str = "grpc_asyncio", request_type=clouddms.DeleteMigrationJobRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataMigrationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -3174,7 +3130,7 @@ async def test_delete_migration_job_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3194,11 +3150,6 @@ async def test_delete_migration_job_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_migration_job_async_from_dict():
-    await test_delete_migration_job_async(request_type=dict)
 
 
 def test_delete_migration_job_field_headers():
@@ -3355,8 +3306,8 @@ async def test_delete_migration_job_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        clouddms.StartMigrationJobRequest,
-        dict,
+        clouddms.StartMigrationJobRequest(),
+        {},
     ],
 )
 def test_start_migration_job(request_type, transport: str = "grpc"):
@@ -3367,7 +3318,7 @@ def test_start_migration_job(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3412,9 +3363,10 @@ def test_start_migration_job_non_empty_request_with_auto_populated_field():
         client.start_migration_job(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == clouddms.StartMigrationJobRequest(
+        request_msg = clouddms.StartMigrationJobRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_start_migration_job_use_cached_wrapped_rpc():
@@ -3509,9 +3461,14 @@ async def test_start_migration_job_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_start_migration_job_async(
-    transport: str = "grpc_asyncio", request_type=clouddms.StartMigrationJobRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        clouddms.StartMigrationJobRequest(),
+        {},
+    ],
+)
+async def test_start_migration_job_async(request_type, transport: str = "grpc_asyncio"):
     client = DataMigrationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3519,7 +3476,7 @@ async def test_start_migration_job_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3539,11 +3496,6 @@ async def test_start_migration_job_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_start_migration_job_async_from_dict():
-    await test_start_migration_job_async(request_type=dict)
 
 
 def test_start_migration_job_field_headers():
@@ -3614,8 +3566,8 @@ async def test_start_migration_job_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        clouddms.StopMigrationJobRequest,
-        dict,
+        clouddms.StopMigrationJobRequest(),
+        {},
     ],
 )
 def test_stop_migration_job(request_type, transport: str = "grpc"):
@@ -3626,7 +3578,7 @@ def test_stop_migration_job(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3671,9 +3623,10 @@ def test_stop_migration_job_non_empty_request_with_auto_populated_field():
         client.stop_migration_job(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == clouddms.StopMigrationJobRequest(
+        request_msg = clouddms.StopMigrationJobRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_stop_migration_job_use_cached_wrapped_rpc():
@@ -3768,9 +3721,14 @@ async def test_stop_migration_job_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_stop_migration_job_async(
-    transport: str = "grpc_asyncio", request_type=clouddms.StopMigrationJobRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        clouddms.StopMigrationJobRequest(),
+        {},
+    ],
+)
+async def test_stop_migration_job_async(request_type, transport: str = "grpc_asyncio"):
     client = DataMigrationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3778,7 +3736,7 @@ async def test_stop_migration_job_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3798,11 +3756,6 @@ async def test_stop_migration_job_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_stop_migration_job_async_from_dict():
-    await test_stop_migration_job_async(request_type=dict)
 
 
 def test_stop_migration_job_field_headers():
@@ -3873,8 +3826,8 @@ async def test_stop_migration_job_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        clouddms.ResumeMigrationJobRequest,
-        dict,
+        clouddms.ResumeMigrationJobRequest(),
+        {},
     ],
 )
 def test_resume_migration_job(request_type, transport: str = "grpc"):
@@ -3885,7 +3838,7 @@ def test_resume_migration_job(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3930,9 +3883,10 @@ def test_resume_migration_job_non_empty_request_with_auto_populated_field():
         client.resume_migration_job(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == clouddms.ResumeMigrationJobRequest(
+        request_msg = clouddms.ResumeMigrationJobRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_resume_migration_job_use_cached_wrapped_rpc():
@@ -4027,8 +3981,15 @@ async def test_resume_migration_job_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        clouddms.ResumeMigrationJobRequest(),
+        {},
+    ],
+)
 async def test_resume_migration_job_async(
-    transport: str = "grpc_asyncio", request_type=clouddms.ResumeMigrationJobRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataMigrationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -4037,7 +3998,7 @@ async def test_resume_migration_job_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4057,11 +4018,6 @@ async def test_resume_migration_job_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_resume_migration_job_async_from_dict():
-    await test_resume_migration_job_async(request_type=dict)
 
 
 def test_resume_migration_job_field_headers():
@@ -4132,8 +4088,8 @@ async def test_resume_migration_job_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        clouddms.PromoteMigrationJobRequest,
-        dict,
+        clouddms.PromoteMigrationJobRequest(),
+        {},
     ],
 )
 def test_promote_migration_job(request_type, transport: str = "grpc"):
@@ -4144,7 +4100,7 @@ def test_promote_migration_job(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4189,9 +4145,10 @@ def test_promote_migration_job_non_empty_request_with_auto_populated_field():
         client.promote_migration_job(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == clouddms.PromoteMigrationJobRequest(
+        request_msg = clouddms.PromoteMigrationJobRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_promote_migration_job_use_cached_wrapped_rpc():
@@ -4287,8 +4244,15 @@ async def test_promote_migration_job_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        clouddms.PromoteMigrationJobRequest(),
+        {},
+    ],
+)
 async def test_promote_migration_job_async(
-    transport: str = "grpc_asyncio", request_type=clouddms.PromoteMigrationJobRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataMigrationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -4297,7 +4261,7 @@ async def test_promote_migration_job_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4317,11 +4281,6 @@ async def test_promote_migration_job_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_promote_migration_job_async_from_dict():
-    await test_promote_migration_job_async(request_type=dict)
 
 
 def test_promote_migration_job_field_headers():
@@ -4392,8 +4351,8 @@ async def test_promote_migration_job_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        clouddms.VerifyMigrationJobRequest,
-        dict,
+        clouddms.VerifyMigrationJobRequest(),
+        {},
     ],
 )
 def test_verify_migration_job(request_type, transport: str = "grpc"):
@@ -4404,7 +4363,7 @@ def test_verify_migration_job(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4449,9 +4408,10 @@ def test_verify_migration_job_non_empty_request_with_auto_populated_field():
         client.verify_migration_job(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == clouddms.VerifyMigrationJobRequest(
+        request_msg = clouddms.VerifyMigrationJobRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_verify_migration_job_use_cached_wrapped_rpc():
@@ -4546,8 +4506,15 @@ async def test_verify_migration_job_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        clouddms.VerifyMigrationJobRequest(),
+        {},
+    ],
+)
 async def test_verify_migration_job_async(
-    transport: str = "grpc_asyncio", request_type=clouddms.VerifyMigrationJobRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataMigrationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -4556,7 +4523,7 @@ async def test_verify_migration_job_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4576,11 +4543,6 @@ async def test_verify_migration_job_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_verify_migration_job_async_from_dict():
-    await test_verify_migration_job_async(request_type=dict)
 
 
 def test_verify_migration_job_field_headers():
@@ -4651,8 +4613,8 @@ async def test_verify_migration_job_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        clouddms.RestartMigrationJobRequest,
-        dict,
+        clouddms.RestartMigrationJobRequest(),
+        {},
     ],
 )
 def test_restart_migration_job(request_type, transport: str = "grpc"):
@@ -4663,7 +4625,7 @@ def test_restart_migration_job(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4708,9 +4670,10 @@ def test_restart_migration_job_non_empty_request_with_auto_populated_field():
         client.restart_migration_job(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == clouddms.RestartMigrationJobRequest(
+        request_msg = clouddms.RestartMigrationJobRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_restart_migration_job_use_cached_wrapped_rpc():
@@ -4806,8 +4769,15 @@ async def test_restart_migration_job_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        clouddms.RestartMigrationJobRequest(),
+        {},
+    ],
+)
 async def test_restart_migration_job_async(
-    transport: str = "grpc_asyncio", request_type=clouddms.RestartMigrationJobRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataMigrationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -4816,7 +4786,7 @@ async def test_restart_migration_job_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4836,11 +4806,6 @@ async def test_restart_migration_job_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_restart_migration_job_async_from_dict():
-    await test_restart_migration_job_async(request_type=dict)
 
 
 def test_restart_migration_job_field_headers():
@@ -4911,8 +4876,8 @@ async def test_restart_migration_job_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        clouddms.GenerateSshScriptRequest,
-        dict,
+        clouddms.GenerateSshScriptRequest(),
+        {},
     ],
 )
 def test_generate_ssh_script(request_type, transport: str = "grpc"):
@@ -4923,7 +4888,7 @@ def test_generate_ssh_script(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4972,10 +4937,11 @@ def test_generate_ssh_script_non_empty_request_with_auto_populated_field():
         client.generate_ssh_script(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == clouddms.GenerateSshScriptRequest(
+        request_msg = clouddms.GenerateSshScriptRequest(
             migration_job="migration_job_value",
             vm="vm_value",
         )
+        assert args[0] == request_msg
 
 
 def test_generate_ssh_script_use_cached_wrapped_rpc():
@@ -5060,9 +5026,14 @@ async def test_generate_ssh_script_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_generate_ssh_script_async(
-    transport: str = "grpc_asyncio", request_type=clouddms.GenerateSshScriptRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        clouddms.GenerateSshScriptRequest(),
+        {},
+    ],
+)
+async def test_generate_ssh_script_async(request_type, transport: str = "grpc_asyncio"):
     client = DataMigrationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -5070,7 +5041,7 @@ async def test_generate_ssh_script_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5093,11 +5064,6 @@ async def test_generate_ssh_script_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, clouddms.SshScript)
     assert response.script == "script_value"
-
-
-@pytest.mark.asyncio
-async def test_generate_ssh_script_async_from_dict():
-    await test_generate_ssh_script_async(request_type=dict)
 
 
 def test_generate_ssh_script_field_headers():
@@ -5166,8 +5132,8 @@ async def test_generate_ssh_script_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        clouddms.GenerateTcpProxyScriptRequest,
-        dict,
+        clouddms.GenerateTcpProxyScriptRequest(),
+        {},
     ],
 )
 def test_generate_tcp_proxy_script(request_type, transport: str = "grpc"):
@@ -5178,7 +5144,7 @@ def test_generate_tcp_proxy_script(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5230,13 +5196,14 @@ def test_generate_tcp_proxy_script_non_empty_request_with_auto_populated_field()
         client.generate_tcp_proxy_script(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == clouddms.GenerateTcpProxyScriptRequest(
+        request_msg = clouddms.GenerateTcpProxyScriptRequest(
             migration_job="migration_job_value",
             vm_name="vm_name_value",
             vm_machine_type="vm_machine_type_value",
             vm_zone="vm_zone_value",
             vm_subnet="vm_subnet_value",
         )
+        assert args[0] == request_msg
 
 
 def test_generate_tcp_proxy_script_use_cached_wrapped_rpc():
@@ -5322,8 +5289,15 @@ async def test_generate_tcp_proxy_script_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        clouddms.GenerateTcpProxyScriptRequest(),
+        {},
+    ],
+)
 async def test_generate_tcp_proxy_script_async(
-    transport: str = "grpc_asyncio", request_type=clouddms.GenerateTcpProxyScriptRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataMigrationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -5332,7 +5306,7 @@ async def test_generate_tcp_proxy_script_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5355,11 +5329,6 @@ async def test_generate_tcp_proxy_script_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, clouddms.TcpProxyScript)
     assert response.script == "script_value"
-
-
-@pytest.mark.asyncio
-async def test_generate_tcp_proxy_script_async_from_dict():
-    await test_generate_tcp_proxy_script_async(request_type=dict)
 
 
 def test_generate_tcp_proxy_script_field_headers():
@@ -5430,8 +5399,8 @@ async def test_generate_tcp_proxy_script_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        clouddms.ListConnectionProfilesRequest,
-        dict,
+        clouddms.ListConnectionProfilesRequest(),
+        {},
     ],
 )
 def test_list_connection_profiles(request_type, transport: str = "grpc"):
@@ -5442,7 +5411,7 @@ def test_list_connection_profiles(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5495,12 +5464,13 @@ def test_list_connection_profiles_non_empty_request_with_auto_populated_field():
         client.list_connection_profiles(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == clouddms.ListConnectionProfilesRequest(
+        request_msg = clouddms.ListConnectionProfilesRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_connection_profiles_use_cached_wrapped_rpc():
@@ -5586,8 +5556,15 @@ async def test_list_connection_profiles_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        clouddms.ListConnectionProfilesRequest(),
+        {},
+    ],
+)
 async def test_list_connection_profiles_async(
-    transport: str = "grpc_asyncio", request_type=clouddms.ListConnectionProfilesRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataMigrationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -5596,7 +5573,7 @@ async def test_list_connection_profiles_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5621,11 +5598,6 @@ async def test_list_connection_profiles_async(
     assert isinstance(response, pagers.ListConnectionProfilesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_connection_profiles_async_from_dict():
-    await test_list_connection_profiles_async(request_type=dict)
 
 
 def test_list_connection_profiles_field_headers():
@@ -5832,6 +5804,9 @@ def test_list_connection_profiles_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, clouddms_resources.ConnectionProfile) for i in results)
@@ -5924,6 +5899,8 @@ async def test_list_connection_profiles_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -5975,11 +5952,7 @@ async def test_list_connection_profiles_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_connection_profiles(request={})
-        ).pages:
+        async for page_ in (await client.list_connection_profiles(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -5988,8 +5961,8 @@ async def test_list_connection_profiles_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        clouddms.GetConnectionProfileRequest,
-        dict,
+        clouddms.GetConnectionProfileRequest(),
+        {},
     ],
 )
 def test_get_connection_profile(request_type, transport: str = "grpc"):
@@ -6000,7 +5973,7 @@ def test_get_connection_profile(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6054,9 +6027,10 @@ def test_get_connection_profile_non_empty_request_with_auto_populated_field():
         client.get_connection_profile(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == clouddms.GetConnectionProfileRequest(
+        request_msg = clouddms.GetConnectionProfileRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_connection_profile_use_cached_wrapped_rpc():
@@ -6142,8 +6116,15 @@ async def test_get_connection_profile_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        clouddms.GetConnectionProfileRequest(),
+        {},
+    ],
+)
 async def test_get_connection_profile_async(
-    transport: str = "grpc_asyncio", request_type=clouddms.GetConnectionProfileRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataMigrationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -6152,7 +6133,7 @@ async def test_get_connection_profile_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6181,11 +6162,6 @@ async def test_get_connection_profile_async(
     assert response.state == clouddms_resources.ConnectionProfile.State.DRAFT
     assert response.display_name == "display_name_value"
     assert response.provider == clouddms_resources.DatabaseProvider.CLOUDSQL
-
-
-@pytest.mark.asyncio
-async def test_get_connection_profile_async_from_dict():
-    await test_get_connection_profile_async(request_type=dict)
 
 
 def test_get_connection_profile_field_headers():
@@ -6342,8 +6318,8 @@ async def test_get_connection_profile_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        clouddms.CreateConnectionProfileRequest,
-        dict,
+        clouddms.CreateConnectionProfileRequest(),
+        {},
     ],
 )
 def test_create_connection_profile(request_type, transport: str = "grpc"):
@@ -6354,7 +6330,7 @@ def test_create_connection_profile(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6401,11 +6377,12 @@ def test_create_connection_profile_non_empty_request_with_auto_populated_field()
         client.create_connection_profile(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == clouddms.CreateConnectionProfileRequest(
+        request_msg = clouddms.CreateConnectionProfileRequest(
             parent="parent_value",
             connection_profile_id="connection_profile_id_value",
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_connection_profile_use_cached_wrapped_rpc():
@@ -6501,9 +6478,15 @@ async def test_create_connection_profile_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        clouddms.CreateConnectionProfileRequest(),
+        {},
+    ],
+)
 async def test_create_connection_profile_async(
-    transport: str = "grpc_asyncio",
-    request_type=clouddms.CreateConnectionProfileRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataMigrationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -6512,7 +6495,7 @@ async def test_create_connection_profile_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6532,11 +6515,6 @@ async def test_create_connection_profile_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_connection_profile_async_from_dict():
-    await test_create_connection_profile_async(request_type=dict)
 
 
 def test_create_connection_profile_field_headers():
@@ -6713,8 +6691,8 @@ async def test_create_connection_profile_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        clouddms.UpdateConnectionProfileRequest,
-        dict,
+        clouddms.UpdateConnectionProfileRequest(),
+        {},
     ],
 )
 def test_update_connection_profile(request_type, transport: str = "grpc"):
@@ -6725,7 +6703,7 @@ def test_update_connection_profile(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6770,9 +6748,10 @@ def test_update_connection_profile_non_empty_request_with_auto_populated_field()
         client.update_connection_profile(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == clouddms.UpdateConnectionProfileRequest(
+        request_msg = clouddms.UpdateConnectionProfileRequest(
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_update_connection_profile_use_cached_wrapped_rpc():
@@ -6868,9 +6847,15 @@ async def test_update_connection_profile_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        clouddms.UpdateConnectionProfileRequest(),
+        {},
+    ],
+)
 async def test_update_connection_profile_async(
-    transport: str = "grpc_asyncio",
-    request_type=clouddms.UpdateConnectionProfileRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataMigrationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -6879,7 +6864,7 @@ async def test_update_connection_profile_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6899,11 +6884,6 @@ async def test_update_connection_profile_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_connection_profile_async_from_dict():
-    await test_update_connection_profile_async(request_type=dict)
 
 
 def test_update_connection_profile_field_headers():
@@ -7070,8 +7050,8 @@ async def test_update_connection_profile_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        clouddms.DeleteConnectionProfileRequest,
-        dict,
+        clouddms.DeleteConnectionProfileRequest(),
+        {},
     ],
 )
 def test_delete_connection_profile(request_type, transport: str = "grpc"):
@@ -7082,7 +7062,7 @@ def test_delete_connection_profile(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7128,10 +7108,11 @@ def test_delete_connection_profile_non_empty_request_with_auto_populated_field()
         client.delete_connection_profile(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == clouddms.DeleteConnectionProfileRequest(
+        request_msg = clouddms.DeleteConnectionProfileRequest(
             name="name_value",
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_connection_profile_use_cached_wrapped_rpc():
@@ -7227,9 +7208,15 @@ async def test_delete_connection_profile_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        clouddms.DeleteConnectionProfileRequest(),
+        {},
+    ],
+)
 async def test_delete_connection_profile_async(
-    transport: str = "grpc_asyncio",
-    request_type=clouddms.DeleteConnectionProfileRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataMigrationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -7238,7 +7225,7 @@ async def test_delete_connection_profile_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7258,11 +7245,6 @@ async def test_delete_connection_profile_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_connection_profile_async_from_dict():
-    await test_delete_connection_profile_async(request_type=dict)
 
 
 def test_delete_connection_profile_field_headers():
@@ -7419,8 +7401,8 @@ async def test_delete_connection_profile_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        clouddms.CreatePrivateConnectionRequest,
-        dict,
+        clouddms.CreatePrivateConnectionRequest(),
+        {},
     ],
 )
 def test_create_private_connection(request_type, transport: str = "grpc"):
@@ -7431,7 +7413,7 @@ def test_create_private_connection(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7478,11 +7460,12 @@ def test_create_private_connection_non_empty_request_with_auto_populated_field()
         client.create_private_connection(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == clouddms.CreatePrivateConnectionRequest(
+        request_msg = clouddms.CreatePrivateConnectionRequest(
             parent="parent_value",
             private_connection_id="private_connection_id_value",
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_private_connection_use_cached_wrapped_rpc():
@@ -7578,9 +7561,15 @@ async def test_create_private_connection_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        clouddms.CreatePrivateConnectionRequest(),
+        {},
+    ],
+)
 async def test_create_private_connection_async(
-    transport: str = "grpc_asyncio",
-    request_type=clouddms.CreatePrivateConnectionRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataMigrationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -7589,7 +7578,7 @@ async def test_create_private_connection_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7609,11 +7598,6 @@ async def test_create_private_connection_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_private_connection_async_from_dict():
-    await test_create_private_connection_async(request_type=dict)
 
 
 def test_create_private_connection_field_headers():
@@ -7790,8 +7774,8 @@ async def test_create_private_connection_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        clouddms.GetPrivateConnectionRequest,
-        dict,
+        clouddms.GetPrivateConnectionRequest(),
+        {},
     ],
 )
 def test_get_private_connection(request_type, transport: str = "grpc"):
@@ -7802,7 +7786,7 @@ def test_get_private_connection(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7854,9 +7838,10 @@ def test_get_private_connection_non_empty_request_with_auto_populated_field():
         client.get_private_connection(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == clouddms.GetPrivateConnectionRequest(
+        request_msg = clouddms.GetPrivateConnectionRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_private_connection_use_cached_wrapped_rpc():
@@ -7942,8 +7927,15 @@ async def test_get_private_connection_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        clouddms.GetPrivateConnectionRequest(),
+        {},
+    ],
+)
 async def test_get_private_connection_async(
-    transport: str = "grpc_asyncio", request_type=clouddms.GetPrivateConnectionRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataMigrationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -7952,7 +7944,7 @@ async def test_get_private_connection_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7979,11 +7971,6 @@ async def test_get_private_connection_async(
     assert response.name == "name_value"
     assert response.display_name == "display_name_value"
     assert response.state == clouddms_resources.PrivateConnection.State.CREATING
-
-
-@pytest.mark.asyncio
-async def test_get_private_connection_async_from_dict():
-    await test_get_private_connection_async(request_type=dict)
 
 
 def test_get_private_connection_field_headers():
@@ -8140,8 +8127,8 @@ async def test_get_private_connection_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        clouddms.ListPrivateConnectionsRequest,
-        dict,
+        clouddms.ListPrivateConnectionsRequest(),
+        {},
     ],
 )
 def test_list_private_connections(request_type, transport: str = "grpc"):
@@ -8152,7 +8139,7 @@ def test_list_private_connections(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -8205,12 +8192,13 @@ def test_list_private_connections_non_empty_request_with_auto_populated_field():
         client.list_private_connections(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == clouddms.ListPrivateConnectionsRequest(
+        request_msg = clouddms.ListPrivateConnectionsRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_private_connections_use_cached_wrapped_rpc():
@@ -8296,8 +8284,15 @@ async def test_list_private_connections_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        clouddms.ListPrivateConnectionsRequest(),
+        {},
+    ],
+)
 async def test_list_private_connections_async(
-    transport: str = "grpc_asyncio", request_type=clouddms.ListPrivateConnectionsRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataMigrationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -8306,7 +8301,7 @@ async def test_list_private_connections_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -8331,11 +8326,6 @@ async def test_list_private_connections_async(
     assert isinstance(response, pagers.ListPrivateConnectionsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_private_connections_async_from_dict():
-    await test_list_private_connections_async(request_type=dict)
 
 
 def test_list_private_connections_field_headers():
@@ -8542,6 +8532,9 @@ def test_list_private_connections_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, clouddms_resources.PrivateConnection) for i in results)
@@ -8634,6 +8627,8 @@ async def test_list_private_connections_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -8685,11 +8680,7 @@ async def test_list_private_connections_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_private_connections(request={})
-        ).pages:
+        async for page_ in (await client.list_private_connections(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -8698,8 +8689,8 @@ async def test_list_private_connections_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        clouddms.DeletePrivateConnectionRequest,
-        dict,
+        clouddms.DeletePrivateConnectionRequest(),
+        {},
     ],
 )
 def test_delete_private_connection(request_type, transport: str = "grpc"):
@@ -8710,7 +8701,7 @@ def test_delete_private_connection(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -8756,10 +8747,11 @@ def test_delete_private_connection_non_empty_request_with_auto_populated_field()
         client.delete_private_connection(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == clouddms.DeletePrivateConnectionRequest(
+        request_msg = clouddms.DeletePrivateConnectionRequest(
             name="name_value",
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_private_connection_use_cached_wrapped_rpc():
@@ -8855,9 +8847,15 @@ async def test_delete_private_connection_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        clouddms.DeletePrivateConnectionRequest(),
+        {},
+    ],
+)
 async def test_delete_private_connection_async(
-    transport: str = "grpc_asyncio",
-    request_type=clouddms.DeletePrivateConnectionRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataMigrationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -8866,7 +8864,7 @@ async def test_delete_private_connection_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -8886,11 +8884,6 @@ async def test_delete_private_connection_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_private_connection_async_from_dict():
-    await test_delete_private_connection_async(request_type=dict)
 
 
 def test_delete_private_connection_field_headers():
@@ -9047,8 +9040,8 @@ async def test_delete_private_connection_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        clouddms.GetConversionWorkspaceRequest,
-        dict,
+        clouddms.GetConversionWorkspaceRequest(),
+        {},
     ],
 )
 def test_get_conversion_workspace(request_type, transport: str = "grpc"):
@@ -9059,7 +9052,7 @@ def test_get_conversion_workspace(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9113,9 +9106,10 @@ def test_get_conversion_workspace_non_empty_request_with_auto_populated_field():
         client.get_conversion_workspace(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == clouddms.GetConversionWorkspaceRequest(
+        request_msg = clouddms.GetConversionWorkspaceRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_conversion_workspace_use_cached_wrapped_rpc():
@@ -9201,8 +9195,15 @@ async def test_get_conversion_workspace_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        clouddms.GetConversionWorkspaceRequest(),
+        {},
+    ],
+)
 async def test_get_conversion_workspace_async(
-    transport: str = "grpc_asyncio", request_type=clouddms.GetConversionWorkspaceRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataMigrationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -9211,7 +9212,7 @@ async def test_get_conversion_workspace_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9240,11 +9241,6 @@ async def test_get_conversion_workspace_async(
     assert response.has_uncommitted_changes is True
     assert response.latest_commit_id == "latest_commit_id_value"
     assert response.display_name == "display_name_value"
-
-
-@pytest.mark.asyncio
-async def test_get_conversion_workspace_async_from_dict():
-    await test_get_conversion_workspace_async(request_type=dict)
 
 
 def test_get_conversion_workspace_field_headers():
@@ -9401,8 +9397,8 @@ async def test_get_conversion_workspace_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        clouddms.ListConversionWorkspacesRequest,
-        dict,
+        clouddms.ListConversionWorkspacesRequest(),
+        {},
     ],
 )
 def test_list_conversion_workspaces(request_type, transport: str = "grpc"):
@@ -9413,7 +9409,7 @@ def test_list_conversion_workspaces(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9465,11 +9461,12 @@ def test_list_conversion_workspaces_non_empty_request_with_auto_populated_field(
         client.list_conversion_workspaces(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == clouddms.ListConversionWorkspacesRequest(
+        request_msg = clouddms.ListConversionWorkspacesRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_conversion_workspaces_use_cached_wrapped_rpc():
@@ -9555,9 +9552,15 @@ async def test_list_conversion_workspaces_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        clouddms.ListConversionWorkspacesRequest(),
+        {},
+    ],
+)
 async def test_list_conversion_workspaces_async(
-    transport: str = "grpc_asyncio",
-    request_type=clouddms.ListConversionWorkspacesRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataMigrationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -9566,7 +9569,7 @@ async def test_list_conversion_workspaces_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9591,11 +9594,6 @@ async def test_list_conversion_workspaces_async(
     assert isinstance(response, pagers.ListConversionWorkspacesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_conversion_workspaces_async_from_dict():
-    await test_list_conversion_workspaces_async(request_type=dict)
 
 
 def test_list_conversion_workspaces_field_headers():
@@ -9802,6 +9800,9 @@ def test_list_conversion_workspaces_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(
@@ -9897,6 +9898,8 @@ async def test_list_conversion_workspaces_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -9949,11 +9952,7 @@ async def test_list_conversion_workspaces_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_conversion_workspaces(request={})
-        ).pages:
+        async for page_ in (await client.list_conversion_workspaces(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -9962,8 +9961,8 @@ async def test_list_conversion_workspaces_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        clouddms.CreateConversionWorkspaceRequest,
-        dict,
+        clouddms.CreateConversionWorkspaceRequest(),
+        {},
     ],
 )
 def test_create_conversion_workspace(request_type, transport: str = "grpc"):
@@ -9974,7 +9973,7 @@ def test_create_conversion_workspace(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -10021,11 +10020,12 @@ def test_create_conversion_workspace_non_empty_request_with_auto_populated_field
         client.create_conversion_workspace(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == clouddms.CreateConversionWorkspaceRequest(
+        request_msg = clouddms.CreateConversionWorkspaceRequest(
             parent="parent_value",
             conversion_workspace_id="conversion_workspace_id_value",
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_conversion_workspace_use_cached_wrapped_rpc():
@@ -10121,9 +10121,15 @@ async def test_create_conversion_workspace_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        clouddms.CreateConversionWorkspaceRequest(),
+        {},
+    ],
+)
 async def test_create_conversion_workspace_async(
-    transport: str = "grpc_asyncio",
-    request_type=clouddms.CreateConversionWorkspaceRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataMigrationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -10132,7 +10138,7 @@ async def test_create_conversion_workspace_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -10152,11 +10158,6 @@ async def test_create_conversion_workspace_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_conversion_workspace_async_from_dict():
-    await test_create_conversion_workspace_async(request_type=dict)
 
 
 def test_create_conversion_workspace_field_headers():
@@ -10341,8 +10342,8 @@ async def test_create_conversion_workspace_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        clouddms.UpdateConversionWorkspaceRequest,
-        dict,
+        clouddms.UpdateConversionWorkspaceRequest(),
+        {},
     ],
 )
 def test_update_conversion_workspace(request_type, transport: str = "grpc"):
@@ -10353,7 +10354,7 @@ def test_update_conversion_workspace(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -10398,9 +10399,10 @@ def test_update_conversion_workspace_non_empty_request_with_auto_populated_field
         client.update_conversion_workspace(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == clouddms.UpdateConversionWorkspaceRequest(
+        request_msg = clouddms.UpdateConversionWorkspaceRequest(
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_update_conversion_workspace_use_cached_wrapped_rpc():
@@ -10496,9 +10498,15 @@ async def test_update_conversion_workspace_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        clouddms.UpdateConversionWorkspaceRequest(),
+        {},
+    ],
+)
 async def test_update_conversion_workspace_async(
-    transport: str = "grpc_asyncio",
-    request_type=clouddms.UpdateConversionWorkspaceRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataMigrationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -10507,7 +10515,7 @@ async def test_update_conversion_workspace_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -10527,11 +10535,6 @@ async def test_update_conversion_workspace_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_conversion_workspace_async_from_dict():
-    await test_update_conversion_workspace_async(request_type=dict)
 
 
 def test_update_conversion_workspace_field_headers():
@@ -10706,8 +10709,8 @@ async def test_update_conversion_workspace_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        clouddms.DeleteConversionWorkspaceRequest,
-        dict,
+        clouddms.DeleteConversionWorkspaceRequest(),
+        {},
     ],
 )
 def test_delete_conversion_workspace(request_type, transport: str = "grpc"):
@@ -10718,7 +10721,7 @@ def test_delete_conversion_workspace(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -10764,10 +10767,11 @@ def test_delete_conversion_workspace_non_empty_request_with_auto_populated_field
         client.delete_conversion_workspace(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == clouddms.DeleteConversionWorkspaceRequest(
+        request_msg = clouddms.DeleteConversionWorkspaceRequest(
             name="name_value",
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_conversion_workspace_use_cached_wrapped_rpc():
@@ -10863,9 +10867,15 @@ async def test_delete_conversion_workspace_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        clouddms.DeleteConversionWorkspaceRequest(),
+        {},
+    ],
+)
 async def test_delete_conversion_workspace_async(
-    transport: str = "grpc_asyncio",
-    request_type=clouddms.DeleteConversionWorkspaceRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataMigrationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -10874,7 +10884,7 @@ async def test_delete_conversion_workspace_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -10894,11 +10904,6 @@ async def test_delete_conversion_workspace_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_conversion_workspace_async_from_dict():
-    await test_delete_conversion_workspace_async(request_type=dict)
 
 
 def test_delete_conversion_workspace_field_headers():
@@ -11055,8 +11060,8 @@ async def test_delete_conversion_workspace_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        clouddms.CreateMappingRuleRequest,
-        dict,
+        clouddms.CreateMappingRuleRequest(),
+        {},
     ],
 )
 def test_create_mapping_rule(request_type, transport: str = "grpc"):
@@ -11067,7 +11072,7 @@ def test_create_mapping_rule(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -11130,11 +11135,12 @@ def test_create_mapping_rule_non_empty_request_with_auto_populated_field():
         client.create_mapping_rule(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == clouddms.CreateMappingRuleRequest(
+        request_msg = clouddms.CreateMappingRuleRequest(
             parent="parent_value",
             mapping_rule_id="mapping_rule_id_value",
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_mapping_rule_use_cached_wrapped_rpc():
@@ -11219,9 +11225,14 @@ async def test_create_mapping_rule_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_mapping_rule_async(
-    transport: str = "grpc_asyncio", request_type=clouddms.CreateMappingRuleRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        clouddms.CreateMappingRuleRequest(),
+        {},
+    ],
+)
+async def test_create_mapping_rule_async(request_type, transport: str = "grpc_asyncio"):
     client = DataMigrationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -11229,7 +11240,7 @@ async def test_create_mapping_rule_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -11265,11 +11276,6 @@ async def test_create_mapping_rule_async(
     )
     assert response.rule_order == 1075
     assert response.revision_id == "revision_id_value"
-
-
-@pytest.mark.asyncio
-async def test_create_mapping_rule_async_from_dict():
-    await test_create_mapping_rule_async(request_type=dict)
 
 
 def test_create_mapping_rule_field_headers():
@@ -11446,8 +11452,8 @@ async def test_create_mapping_rule_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        clouddms.DeleteMappingRuleRequest,
-        dict,
+        clouddms.DeleteMappingRuleRequest(),
+        {},
     ],
 )
 def test_delete_mapping_rule(request_type, transport: str = "grpc"):
@@ -11458,7 +11464,7 @@ def test_delete_mapping_rule(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -11504,10 +11510,11 @@ def test_delete_mapping_rule_non_empty_request_with_auto_populated_field():
         client.delete_mapping_rule(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == clouddms.DeleteMappingRuleRequest(
+        request_msg = clouddms.DeleteMappingRuleRequest(
             name="name_value",
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_mapping_rule_use_cached_wrapped_rpc():
@@ -11592,9 +11599,14 @@ async def test_delete_mapping_rule_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_mapping_rule_async(
-    transport: str = "grpc_asyncio", request_type=clouddms.DeleteMappingRuleRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        clouddms.DeleteMappingRuleRequest(),
+        {},
+    ],
+)
+async def test_delete_mapping_rule_async(request_type, transport: str = "grpc_asyncio"):
     client = DataMigrationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -11602,7 +11614,7 @@ async def test_delete_mapping_rule_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -11620,11 +11632,6 @@ async def test_delete_mapping_rule_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_mapping_rule_async_from_dict():
-    await test_delete_mapping_rule_async(request_type=dict)
 
 
 def test_delete_mapping_rule_field_headers():
@@ -11777,8 +11784,8 @@ async def test_delete_mapping_rule_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        clouddms.ListMappingRulesRequest,
-        dict,
+        clouddms.ListMappingRulesRequest(),
+        {},
     ],
 )
 def test_list_mapping_rules(request_type, transport: str = "grpc"):
@@ -11789,7 +11796,7 @@ def test_list_mapping_rules(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -11838,10 +11845,11 @@ def test_list_mapping_rules_non_empty_request_with_auto_populated_field():
         client.list_mapping_rules(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == clouddms.ListMappingRulesRequest(
+        request_msg = clouddms.ListMappingRulesRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_mapping_rules_use_cached_wrapped_rpc():
@@ -11926,9 +11934,14 @@ async def test_list_mapping_rules_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_mapping_rules_async(
-    transport: str = "grpc_asyncio", request_type=clouddms.ListMappingRulesRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        clouddms.ListMappingRulesRequest(),
+        {},
+    ],
+)
+async def test_list_mapping_rules_async(request_type, transport: str = "grpc_asyncio"):
     client = DataMigrationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -11936,7 +11949,7 @@ async def test_list_mapping_rules_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -11959,11 +11972,6 @@ async def test_list_mapping_rules_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListMappingRulesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_mapping_rules_async_from_dict():
-    await test_list_mapping_rules_async(request_type=dict)
 
 
 def test_list_mapping_rules_field_headers():
@@ -12168,6 +12176,9 @@ def test_list_mapping_rules_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(
@@ -12262,6 +12273,8 @@ async def test_list_mapping_rules_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -12313,11 +12326,7 @@ async def test_list_mapping_rules_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_mapping_rules(request={})
-        ).pages:
+        async for page_ in (await client.list_mapping_rules(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -12326,8 +12335,8 @@ async def test_list_mapping_rules_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        clouddms.GetMappingRuleRequest,
-        dict,
+        clouddms.GetMappingRuleRequest(),
+        {},
     ],
 )
 def test_get_mapping_rule(request_type, transport: str = "grpc"):
@@ -12338,7 +12347,7 @@ def test_get_mapping_rule(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_mapping_rule), "__call__") as call:
@@ -12395,9 +12404,10 @@ def test_get_mapping_rule_non_empty_request_with_auto_populated_field():
         client.get_mapping_rule(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == clouddms.GetMappingRuleRequest(
+        request_msg = clouddms.GetMappingRuleRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_mapping_rule_use_cached_wrapped_rpc():
@@ -12480,9 +12490,14 @@ async def test_get_mapping_rule_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_mapping_rule_async(
-    transport: str = "grpc_asyncio", request_type=clouddms.GetMappingRuleRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        clouddms.GetMappingRuleRequest(),
+        {},
+    ],
+)
+async def test_get_mapping_rule_async(request_type, transport: str = "grpc_asyncio"):
     client = DataMigrationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -12490,7 +12505,7 @@ async def test_get_mapping_rule_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_mapping_rule), "__call__") as call:
@@ -12524,11 +12539,6 @@ async def test_get_mapping_rule_async(
     )
     assert response.rule_order == 1075
     assert response.revision_id == "revision_id_value"
-
-
-@pytest.mark.asyncio
-async def test_get_mapping_rule_async_from_dict():
-    await test_get_mapping_rule_async(request_type=dict)
 
 
 def test_get_mapping_rule_field_headers():
@@ -12677,8 +12687,8 @@ async def test_get_mapping_rule_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        clouddms.SeedConversionWorkspaceRequest,
-        dict,
+        clouddms.SeedConversionWorkspaceRequest(),
+        {},
     ],
 )
 def test_seed_conversion_workspace(request_type, transport: str = "grpc"):
@@ -12689,7 +12699,7 @@ def test_seed_conversion_workspace(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -12736,11 +12746,12 @@ def test_seed_conversion_workspace_non_empty_request_with_auto_populated_field()
         client.seed_conversion_workspace(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == clouddms.SeedConversionWorkspaceRequest(
+        request_msg = clouddms.SeedConversionWorkspaceRequest(
             name="name_value",
             source_connection_profile="source_connection_profile_value",
             destination_connection_profile="destination_connection_profile_value",
         )
+        assert args[0] == request_msg
 
 
 def test_seed_conversion_workspace_use_cached_wrapped_rpc():
@@ -12836,9 +12847,15 @@ async def test_seed_conversion_workspace_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        clouddms.SeedConversionWorkspaceRequest(),
+        {},
+    ],
+)
 async def test_seed_conversion_workspace_async(
-    transport: str = "grpc_asyncio",
-    request_type=clouddms.SeedConversionWorkspaceRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataMigrationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -12847,7 +12864,7 @@ async def test_seed_conversion_workspace_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -12867,11 +12884,6 @@ async def test_seed_conversion_workspace_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_seed_conversion_workspace_async_from_dict():
-    await test_seed_conversion_workspace_async(request_type=dict)
 
 
 def test_seed_conversion_workspace_field_headers():
@@ -12942,8 +12954,8 @@ async def test_seed_conversion_workspace_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        clouddms.ImportMappingRulesRequest,
-        dict,
+        clouddms.ImportMappingRulesRequest(),
+        {},
     ],
 )
 def test_import_mapping_rules(request_type, transport: str = "grpc"):
@@ -12954,7 +12966,7 @@ def test_import_mapping_rules(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -12999,9 +13011,10 @@ def test_import_mapping_rules_non_empty_request_with_auto_populated_field():
         client.import_mapping_rules(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == clouddms.ImportMappingRulesRequest(
+        request_msg = clouddms.ImportMappingRulesRequest(
             parent="parent_value",
         )
+        assert args[0] == request_msg
 
 
 def test_import_mapping_rules_use_cached_wrapped_rpc():
@@ -13096,8 +13109,15 @@ async def test_import_mapping_rules_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        clouddms.ImportMappingRulesRequest(),
+        {},
+    ],
+)
 async def test_import_mapping_rules_async(
-    transport: str = "grpc_asyncio", request_type=clouddms.ImportMappingRulesRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataMigrationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -13106,7 +13126,7 @@ async def test_import_mapping_rules_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -13126,11 +13146,6 @@ async def test_import_mapping_rules_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_import_mapping_rules_async_from_dict():
-    await test_import_mapping_rules_async(request_type=dict)
 
 
 def test_import_mapping_rules_field_headers():
@@ -13201,8 +13216,8 @@ async def test_import_mapping_rules_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        clouddms.ConvertConversionWorkspaceRequest,
-        dict,
+        clouddms.ConvertConversionWorkspaceRequest(),
+        {},
     ],
 )
 def test_convert_conversion_workspace(request_type, transport: str = "grpc"):
@@ -13213,7 +13228,7 @@ def test_convert_conversion_workspace(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -13259,10 +13274,11 @@ def test_convert_conversion_workspace_non_empty_request_with_auto_populated_fiel
         client.convert_conversion_workspace(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == clouddms.ConvertConversionWorkspaceRequest(
+        request_msg = clouddms.ConvertConversionWorkspaceRequest(
             name="name_value",
             filter="filter_value",
         )
+        assert args[0] == request_msg
 
 
 def test_convert_conversion_workspace_use_cached_wrapped_rpc():
@@ -13358,9 +13374,15 @@ async def test_convert_conversion_workspace_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        clouddms.ConvertConversionWorkspaceRequest(),
+        {},
+    ],
+)
 async def test_convert_conversion_workspace_async(
-    transport: str = "grpc_asyncio",
-    request_type=clouddms.ConvertConversionWorkspaceRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataMigrationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -13369,7 +13391,7 @@ async def test_convert_conversion_workspace_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -13389,11 +13411,6 @@ async def test_convert_conversion_workspace_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_convert_conversion_workspace_async_from_dict():
-    await test_convert_conversion_workspace_async(request_type=dict)
 
 
 def test_convert_conversion_workspace_field_headers():
@@ -13464,8 +13481,8 @@ async def test_convert_conversion_workspace_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        clouddms.CommitConversionWorkspaceRequest,
-        dict,
+        clouddms.CommitConversionWorkspaceRequest(),
+        {},
     ],
 )
 def test_commit_conversion_workspace(request_type, transport: str = "grpc"):
@@ -13476,7 +13493,7 @@ def test_commit_conversion_workspace(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -13522,10 +13539,11 @@ def test_commit_conversion_workspace_non_empty_request_with_auto_populated_field
         client.commit_conversion_workspace(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == clouddms.CommitConversionWorkspaceRequest(
+        request_msg = clouddms.CommitConversionWorkspaceRequest(
             name="name_value",
             commit_name="commit_name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_commit_conversion_workspace_use_cached_wrapped_rpc():
@@ -13621,9 +13639,15 @@ async def test_commit_conversion_workspace_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        clouddms.CommitConversionWorkspaceRequest(),
+        {},
+    ],
+)
 async def test_commit_conversion_workspace_async(
-    transport: str = "grpc_asyncio",
-    request_type=clouddms.CommitConversionWorkspaceRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataMigrationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -13632,7 +13656,7 @@ async def test_commit_conversion_workspace_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -13652,11 +13676,6 @@ async def test_commit_conversion_workspace_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_commit_conversion_workspace_async_from_dict():
-    await test_commit_conversion_workspace_async(request_type=dict)
 
 
 def test_commit_conversion_workspace_field_headers():
@@ -13727,8 +13746,8 @@ async def test_commit_conversion_workspace_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        clouddms.RollbackConversionWorkspaceRequest,
-        dict,
+        clouddms.RollbackConversionWorkspaceRequest(),
+        {},
     ],
 )
 def test_rollback_conversion_workspace(request_type, transport: str = "grpc"):
@@ -13739,7 +13758,7 @@ def test_rollback_conversion_workspace(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -13784,9 +13803,10 @@ def test_rollback_conversion_workspace_non_empty_request_with_auto_populated_fie
         client.rollback_conversion_workspace(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == clouddms.RollbackConversionWorkspaceRequest(
+        request_msg = clouddms.RollbackConversionWorkspaceRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_rollback_conversion_workspace_use_cached_wrapped_rpc():
@@ -13882,9 +13902,15 @@ async def test_rollback_conversion_workspace_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        clouddms.RollbackConversionWorkspaceRequest(),
+        {},
+    ],
+)
 async def test_rollback_conversion_workspace_async(
-    transport: str = "grpc_asyncio",
-    request_type=clouddms.RollbackConversionWorkspaceRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataMigrationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -13893,7 +13919,7 @@ async def test_rollback_conversion_workspace_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -13913,11 +13939,6 @@ async def test_rollback_conversion_workspace_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_rollback_conversion_workspace_async_from_dict():
-    await test_rollback_conversion_workspace_async(request_type=dict)
 
 
 def test_rollback_conversion_workspace_field_headers():
@@ -13988,8 +14009,8 @@ async def test_rollback_conversion_workspace_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        clouddms.ApplyConversionWorkspaceRequest,
-        dict,
+        clouddms.ApplyConversionWorkspaceRequest(),
+        {},
     ],
 )
 def test_apply_conversion_workspace(request_type, transport: str = "grpc"):
@@ -14000,7 +14021,7 @@ def test_apply_conversion_workspace(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -14047,11 +14068,12 @@ def test_apply_conversion_workspace_non_empty_request_with_auto_populated_field(
         client.apply_conversion_workspace(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == clouddms.ApplyConversionWorkspaceRequest(
+        request_msg = clouddms.ApplyConversionWorkspaceRequest(
             name="name_value",
             filter="filter_value",
             connection_profile="connection_profile_value",
         )
+        assert args[0] == request_msg
 
 
 def test_apply_conversion_workspace_use_cached_wrapped_rpc():
@@ -14147,9 +14169,15 @@ async def test_apply_conversion_workspace_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        clouddms.ApplyConversionWorkspaceRequest(),
+        {},
+    ],
+)
 async def test_apply_conversion_workspace_async(
-    transport: str = "grpc_asyncio",
-    request_type=clouddms.ApplyConversionWorkspaceRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataMigrationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -14158,7 +14186,7 @@ async def test_apply_conversion_workspace_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -14178,11 +14206,6 @@ async def test_apply_conversion_workspace_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_apply_conversion_workspace_async_from_dict():
-    await test_apply_conversion_workspace_async(request_type=dict)
 
 
 def test_apply_conversion_workspace_field_headers():
@@ -14253,8 +14276,8 @@ async def test_apply_conversion_workspace_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        clouddms.DescribeDatabaseEntitiesRequest,
-        dict,
+        clouddms.DescribeDatabaseEntitiesRequest(),
+        {},
     ],
 )
 def test_describe_database_entities(request_type, transport: str = "grpc"):
@@ -14265,7 +14288,7 @@ def test_describe_database_entities(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -14316,12 +14339,13 @@ def test_describe_database_entities_non_empty_request_with_auto_populated_field(
         client.describe_database_entities(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == clouddms.DescribeDatabaseEntitiesRequest(
+        request_msg = clouddms.DescribeDatabaseEntitiesRequest(
             conversion_workspace="conversion_workspace_value",
             page_token="page_token_value",
             commit_id="commit_id_value",
             filter="filter_value",
         )
+        assert args[0] == request_msg
 
 
 def test_describe_database_entities_use_cached_wrapped_rpc():
@@ -14407,9 +14431,15 @@ async def test_describe_database_entities_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        clouddms.DescribeDatabaseEntitiesRequest(),
+        {},
+    ],
+)
 async def test_describe_database_entities_async(
-    transport: str = "grpc_asyncio",
-    request_type=clouddms.DescribeDatabaseEntitiesRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataMigrationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -14418,7 +14448,7 @@ async def test_describe_database_entities_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -14441,11 +14471,6 @@ async def test_describe_database_entities_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.DescribeDatabaseEntitiesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_describe_database_entities_async_from_dict():
-    await test_describe_database_entities_async(request_type=dict)
 
 
 def test_describe_database_entities_field_headers():
@@ -14566,6 +14591,9 @@ def test_describe_database_entities_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(
@@ -14660,6 +14688,8 @@ async def test_describe_database_entities_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -14712,11 +14742,7 @@ async def test_describe_database_entities_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.describe_database_entities(request={})
-        ).pages:
+        async for page_ in (await client.describe_database_entities(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -14725,8 +14751,8 @@ async def test_describe_database_entities_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        clouddms.SearchBackgroundJobsRequest,
-        dict,
+        clouddms.SearchBackgroundJobsRequest(),
+        {},
     ],
 )
 def test_search_background_jobs(request_type, transport: str = "grpc"):
@@ -14737,7 +14763,7 @@ def test_search_background_jobs(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -14782,9 +14808,10 @@ def test_search_background_jobs_non_empty_request_with_auto_populated_field():
         client.search_background_jobs(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == clouddms.SearchBackgroundJobsRequest(
+        request_msg = clouddms.SearchBackgroundJobsRequest(
             conversion_workspace="conversion_workspace_value",
         )
+        assert args[0] == request_msg
 
 
 def test_search_background_jobs_use_cached_wrapped_rpc():
@@ -14870,8 +14897,15 @@ async def test_search_background_jobs_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        clouddms.SearchBackgroundJobsRequest(),
+        {},
+    ],
+)
 async def test_search_background_jobs_async(
-    transport: str = "grpc_asyncio", request_type=clouddms.SearchBackgroundJobsRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataMigrationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -14880,7 +14914,7 @@ async def test_search_background_jobs_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -14900,11 +14934,6 @@ async def test_search_background_jobs_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, clouddms.SearchBackgroundJobsResponse)
-
-
-@pytest.mark.asyncio
-async def test_search_background_jobs_async_from_dict():
-    await test_search_background_jobs_async(request_type=dict)
 
 
 def test_search_background_jobs_field_headers():
@@ -14975,8 +15004,8 @@ async def test_search_background_jobs_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        clouddms.DescribeConversionWorkspaceRevisionsRequest,
-        dict,
+        clouddms.DescribeConversionWorkspaceRevisionsRequest(),
+        {},
     ],
 )
 def test_describe_conversion_workspace_revisions(request_type, transport: str = "grpc"):
@@ -14987,7 +15016,7 @@ def test_describe_conversion_workspace_revisions(request_type, transport: str = 
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -15033,10 +15062,11 @@ def test_describe_conversion_workspace_revisions_non_empty_request_with_auto_pop
         client.describe_conversion_workspace_revisions(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == clouddms.DescribeConversionWorkspaceRevisionsRequest(
+        request_msg = clouddms.DescribeConversionWorkspaceRevisionsRequest(
             conversion_workspace="conversion_workspace_value",
             commit_id="commit_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_describe_conversion_workspace_revisions_use_cached_wrapped_rpc():
@@ -15122,9 +15152,15 @@ async def test_describe_conversion_workspace_revisions_async_use_cached_wrapped_
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        clouddms.DescribeConversionWorkspaceRevisionsRequest(),
+        {},
+    ],
+)
 async def test_describe_conversion_workspace_revisions_async(
-    transport: str = "grpc_asyncio",
-    request_type=clouddms.DescribeConversionWorkspaceRevisionsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataMigrationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -15133,7 +15169,7 @@ async def test_describe_conversion_workspace_revisions_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -15153,11 +15189,6 @@ async def test_describe_conversion_workspace_revisions_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, clouddms.DescribeConversionWorkspaceRevisionsResponse)
-
-
-@pytest.mark.asyncio
-async def test_describe_conversion_workspace_revisions_async_from_dict():
-    await test_describe_conversion_workspace_revisions_async(request_type=dict)
 
 
 def test_describe_conversion_workspace_revisions_field_headers():
@@ -15228,8 +15259,8 @@ async def test_describe_conversion_workspace_revisions_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        clouddms.FetchStaticIpsRequest,
-        dict,
+        clouddms.FetchStaticIpsRequest(),
+        {},
     ],
 )
 def test_fetch_static_ips(request_type, transport: str = "grpc"):
@@ -15240,7 +15271,7 @@ def test_fetch_static_ips(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.fetch_static_ips), "__call__") as call:
@@ -15287,10 +15318,11 @@ def test_fetch_static_ips_non_empty_request_with_auto_populated_field():
         client.fetch_static_ips(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == clouddms.FetchStaticIpsRequest(
+        request_msg = clouddms.FetchStaticIpsRequest(
             name="name_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_fetch_static_ips_use_cached_wrapped_rpc():
@@ -15373,9 +15405,14 @@ async def test_fetch_static_ips_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_fetch_static_ips_async(
-    transport: str = "grpc_asyncio", request_type=clouddms.FetchStaticIpsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        clouddms.FetchStaticIpsRequest(),
+        {},
+    ],
+)
+async def test_fetch_static_ips_async(request_type, transport: str = "grpc_asyncio"):
     client = DataMigrationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -15383,7 +15420,7 @@ async def test_fetch_static_ips_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.fetch_static_ips), "__call__") as call:
@@ -15406,11 +15443,6 @@ async def test_fetch_static_ips_async(
     assert isinstance(response, pagers.FetchStaticIpsAsyncPager)
     assert response.static_ips == ["static_ips_value"]
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_fetch_static_ips_async_from_dict():
-    await test_fetch_static_ips_async(request_type=dict)
 
 
 def test_fetch_static_ips_field_headers():
@@ -15605,6 +15637,9 @@ def test_fetch_static_ips_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, str) for i in results)
@@ -15693,6 +15728,8 @@ async def test_fetch_static_ips_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -15740,11 +15777,7 @@ async def test_fetch_static_ips_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.fetch_static_ips(request={})
-        ).pages:
+        async for page_ in (await client.fetch_static_ips(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -15874,7 +15907,6 @@ def test_list_migration_jobs_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.ListMigrationJobsRequest()
-
         assert args[0] == request_msg
 
 
@@ -15897,7 +15929,6 @@ def test_get_migration_job_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.GetMigrationJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -15920,7 +15951,6 @@ def test_create_migration_job_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.CreateMigrationJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -15943,7 +15973,6 @@ def test_update_migration_job_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.UpdateMigrationJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -15966,7 +15995,6 @@ def test_delete_migration_job_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.DeleteMigrationJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -15989,7 +16017,6 @@ def test_start_migration_job_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.StartMigrationJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -16012,7 +16039,6 @@ def test_stop_migration_job_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.StopMigrationJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -16035,7 +16061,6 @@ def test_resume_migration_job_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.ResumeMigrationJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -16058,7 +16083,6 @@ def test_promote_migration_job_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.PromoteMigrationJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -16081,7 +16105,6 @@ def test_verify_migration_job_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.VerifyMigrationJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -16104,7 +16127,6 @@ def test_restart_migration_job_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.RestartMigrationJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -16127,7 +16149,6 @@ def test_generate_ssh_script_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.GenerateSshScriptRequest()
-
         assert args[0] == request_msg
 
 
@@ -16150,7 +16171,6 @@ def test_generate_tcp_proxy_script_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.GenerateTcpProxyScriptRequest()
-
         assert args[0] == request_msg
 
 
@@ -16173,7 +16193,6 @@ def test_list_connection_profiles_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.ListConnectionProfilesRequest()
-
         assert args[0] == request_msg
 
 
@@ -16196,7 +16215,6 @@ def test_get_connection_profile_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.GetConnectionProfileRequest()
-
         assert args[0] == request_msg
 
 
@@ -16219,7 +16237,6 @@ def test_create_connection_profile_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.CreateConnectionProfileRequest()
-
         assert args[0] == request_msg
 
 
@@ -16242,7 +16259,6 @@ def test_update_connection_profile_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.UpdateConnectionProfileRequest()
-
         assert args[0] == request_msg
 
 
@@ -16265,7 +16281,6 @@ def test_delete_connection_profile_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.DeleteConnectionProfileRequest()
-
         assert args[0] == request_msg
 
 
@@ -16288,7 +16303,6 @@ def test_create_private_connection_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.CreatePrivateConnectionRequest()
-
         assert args[0] == request_msg
 
 
@@ -16311,7 +16325,6 @@ def test_get_private_connection_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.GetPrivateConnectionRequest()
-
         assert args[0] == request_msg
 
 
@@ -16334,7 +16347,6 @@ def test_list_private_connections_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.ListPrivateConnectionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -16357,7 +16369,6 @@ def test_delete_private_connection_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.DeletePrivateConnectionRequest()
-
         assert args[0] == request_msg
 
 
@@ -16380,7 +16391,6 @@ def test_get_conversion_workspace_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.GetConversionWorkspaceRequest()
-
         assert args[0] == request_msg
 
 
@@ -16403,7 +16413,6 @@ def test_list_conversion_workspaces_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.ListConversionWorkspacesRequest()
-
         assert args[0] == request_msg
 
 
@@ -16426,7 +16435,6 @@ def test_create_conversion_workspace_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.CreateConversionWorkspaceRequest()
-
         assert args[0] == request_msg
 
 
@@ -16449,7 +16457,6 @@ def test_update_conversion_workspace_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.UpdateConversionWorkspaceRequest()
-
         assert args[0] == request_msg
 
 
@@ -16472,7 +16479,6 @@ def test_delete_conversion_workspace_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.DeleteConversionWorkspaceRequest()
-
         assert args[0] == request_msg
 
 
@@ -16495,7 +16501,6 @@ def test_create_mapping_rule_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.CreateMappingRuleRequest()
-
         assert args[0] == request_msg
 
 
@@ -16518,7 +16523,6 @@ def test_delete_mapping_rule_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.DeleteMappingRuleRequest()
-
         assert args[0] == request_msg
 
 
@@ -16541,7 +16545,6 @@ def test_list_mapping_rules_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.ListMappingRulesRequest()
-
         assert args[0] == request_msg
 
 
@@ -16562,7 +16565,6 @@ def test_get_mapping_rule_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.GetMappingRuleRequest()
-
         assert args[0] == request_msg
 
 
@@ -16585,7 +16587,6 @@ def test_seed_conversion_workspace_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.SeedConversionWorkspaceRequest()
-
         assert args[0] == request_msg
 
 
@@ -16608,7 +16609,6 @@ def test_import_mapping_rules_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.ImportMappingRulesRequest()
-
         assert args[0] == request_msg
 
 
@@ -16631,7 +16631,6 @@ def test_convert_conversion_workspace_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.ConvertConversionWorkspaceRequest()
-
         assert args[0] == request_msg
 
 
@@ -16654,7 +16653,6 @@ def test_commit_conversion_workspace_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.CommitConversionWorkspaceRequest()
-
         assert args[0] == request_msg
 
 
@@ -16677,7 +16675,6 @@ def test_rollback_conversion_workspace_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.RollbackConversionWorkspaceRequest()
-
         assert args[0] == request_msg
 
 
@@ -16700,7 +16697,6 @@ def test_apply_conversion_workspace_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.ApplyConversionWorkspaceRequest()
-
         assert args[0] == request_msg
 
 
@@ -16723,7 +16719,6 @@ def test_describe_database_entities_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.DescribeDatabaseEntitiesRequest()
-
         assert args[0] == request_msg
 
 
@@ -16746,7 +16741,6 @@ def test_search_background_jobs_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.SearchBackgroundJobsRequest()
-
         assert args[0] == request_msg
 
 
@@ -16769,7 +16763,6 @@ def test_describe_conversion_workspace_revisions_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.DescribeConversionWorkspaceRevisionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -16790,7 +16783,6 @@ def test_fetch_static_ips_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.FetchStaticIpsRequest()
-
         assert args[0] == request_msg
 
 
@@ -16834,7 +16826,6 @@ async def test_list_migration_jobs_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.ListMigrationJobsRequest()
-
         assert args[0] == request_msg
 
 
@@ -16872,7 +16863,6 @@ async def test_get_migration_job_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.GetMigrationJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -16899,7 +16889,6 @@ async def test_create_migration_job_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.CreateMigrationJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -16926,7 +16915,6 @@ async def test_update_migration_job_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.UpdateMigrationJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -16953,7 +16941,6 @@ async def test_delete_migration_job_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.DeleteMigrationJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -16980,7 +16967,6 @@ async def test_start_migration_job_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.StartMigrationJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -17007,7 +16993,6 @@ async def test_stop_migration_job_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.StopMigrationJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -17034,7 +17019,6 @@ async def test_resume_migration_job_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.ResumeMigrationJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -17061,7 +17045,6 @@ async def test_promote_migration_job_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.PromoteMigrationJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -17088,7 +17071,6 @@ async def test_verify_migration_job_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.VerifyMigrationJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -17115,7 +17097,6 @@ async def test_restart_migration_job_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.RestartMigrationJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -17144,7 +17125,6 @@ async def test_generate_ssh_script_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.GenerateSshScriptRequest()
-
         assert args[0] == request_msg
 
 
@@ -17173,7 +17153,6 @@ async def test_generate_tcp_proxy_script_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.GenerateTcpProxyScriptRequest()
-
         assert args[0] == request_msg
 
 
@@ -17203,7 +17182,6 @@ async def test_list_connection_profiles_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.ListConnectionProfilesRequest()
-
         assert args[0] == request_msg
 
 
@@ -17235,7 +17213,6 @@ async def test_get_connection_profile_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.GetConnectionProfileRequest()
-
         assert args[0] == request_msg
 
 
@@ -17262,7 +17239,6 @@ async def test_create_connection_profile_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.CreateConnectionProfileRequest()
-
         assert args[0] == request_msg
 
 
@@ -17289,7 +17265,6 @@ async def test_update_connection_profile_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.UpdateConnectionProfileRequest()
-
         assert args[0] == request_msg
 
 
@@ -17316,7 +17291,6 @@ async def test_delete_connection_profile_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.DeleteConnectionProfileRequest()
-
         assert args[0] == request_msg
 
 
@@ -17343,7 +17317,6 @@ async def test_create_private_connection_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.CreatePrivateConnectionRequest()
-
         assert args[0] == request_msg
 
 
@@ -17374,7 +17347,6 @@ async def test_get_private_connection_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.GetPrivateConnectionRequest()
-
         assert args[0] == request_msg
 
 
@@ -17404,7 +17376,6 @@ async def test_list_private_connections_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.ListPrivateConnectionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -17431,7 +17402,6 @@ async def test_delete_private_connection_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.DeletePrivateConnectionRequest()
-
         assert args[0] == request_msg
 
 
@@ -17463,7 +17433,6 @@ async def test_get_conversion_workspace_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.GetConversionWorkspaceRequest()
-
         assert args[0] == request_msg
 
 
@@ -17493,7 +17462,6 @@ async def test_list_conversion_workspaces_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.ListConversionWorkspacesRequest()
-
         assert args[0] == request_msg
 
 
@@ -17520,7 +17488,6 @@ async def test_create_conversion_workspace_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.CreateConversionWorkspaceRequest()
-
         assert args[0] == request_msg
 
 
@@ -17547,7 +17514,6 @@ async def test_update_conversion_workspace_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.UpdateConversionWorkspaceRequest()
-
         assert args[0] == request_msg
 
 
@@ -17574,7 +17540,6 @@ async def test_delete_conversion_workspace_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.DeleteConversionWorkspaceRequest()
-
         assert args[0] == request_msg
 
 
@@ -17608,7 +17573,6 @@ async def test_create_mapping_rule_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.CreateMappingRuleRequest()
-
         assert args[0] == request_msg
 
 
@@ -17633,7 +17597,6 @@ async def test_delete_mapping_rule_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.DeleteMappingRuleRequest()
-
         assert args[0] == request_msg
 
 
@@ -17662,7 +17625,6 @@ async def test_list_mapping_rules_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.ListMappingRulesRequest()
-
         assert args[0] == request_msg
 
 
@@ -17694,7 +17656,6 @@ async def test_get_mapping_rule_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.GetMappingRuleRequest()
-
         assert args[0] == request_msg
 
 
@@ -17721,7 +17682,6 @@ async def test_seed_conversion_workspace_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.SeedConversionWorkspaceRequest()
-
         assert args[0] == request_msg
 
 
@@ -17748,7 +17708,6 @@ async def test_import_mapping_rules_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.ImportMappingRulesRequest()
-
         assert args[0] == request_msg
 
 
@@ -17775,7 +17734,6 @@ async def test_convert_conversion_workspace_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.ConvertConversionWorkspaceRequest()
-
         assert args[0] == request_msg
 
 
@@ -17802,7 +17760,6 @@ async def test_commit_conversion_workspace_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.CommitConversionWorkspaceRequest()
-
         assert args[0] == request_msg
 
 
@@ -17829,7 +17786,6 @@ async def test_rollback_conversion_workspace_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.RollbackConversionWorkspaceRequest()
-
         assert args[0] == request_msg
 
 
@@ -17856,7 +17812,6 @@ async def test_apply_conversion_workspace_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.ApplyConversionWorkspaceRequest()
-
         assert args[0] == request_msg
 
 
@@ -17885,7 +17840,6 @@ async def test_describe_database_entities_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.DescribeDatabaseEntitiesRequest()
-
         assert args[0] == request_msg
 
 
@@ -17912,7 +17866,6 @@ async def test_search_background_jobs_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.SearchBackgroundJobsRequest()
-
         assert args[0] == request_msg
 
 
@@ -17939,7 +17892,6 @@ async def test_describe_conversion_workspace_revisions_empty_call_grpc_asyncio()
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.DescribeConversionWorkspaceRevisionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -17967,7 +17919,6 @@ async def test_fetch_static_ips_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clouddms.FetchStaticIpsRequest()
-
         assert args[0] == request_msg
 
 
@@ -18112,6 +18063,36 @@ def test_data_migration_service_base_transport_with_adc():
         adc.return_value = (ga_credentials.AnonymousCredentials(), None)
         transport = transports.DataMigrationServiceTransport()
         adc.assert_called_once()
+
+
+# Test _ignore_credentials=True skips Application Default Credentials (ADC)
+# and a host without a port defaults to :443.
+
+
+@pytest.mark.parametrize(
+    "host,expected_host",
+    [
+        pytest.param(
+            "squid.clam.whelk",
+            "squid.clam.whelk:443",
+            id="host_without_port_defaults_to_443",
+        ),
+        pytest.param(
+            "squid.clam.whelk:8080",
+            "squid.clam.whelk:8080",
+            id="host_with_port_preserved",
+        ),
+    ],
+)
+def test_data_migration_service_base_transport_ignore_credentials(host, expected_host):
+    class IgnoreCredsTransport(transports.DataMigrationServiceTransport):
+        _ignore_credentials = True
+
+    with mock.patch.object(google.auth, "default", autospec=True, spec_set=True) as adc:
+        transport = IgnoreCredsTransport(host=host)
+        adc.assert_not_called()
+        assert transport._credentials is None
+        assert transport.host == expected_host
 
 
 def test_data_migration_service_auth_adc():
@@ -18298,6 +18279,8 @@ def test_data_migration_service_grpc_transport_channel():
     assert transport.grpc_channel == channel
     assert transport._host == "squid.clam.whelk:443"
     assert transport._ssl_channel_credentials == None
+    assert transport._user_provided_channel is True
+    assert transport._default_host is None
 
 
 def test_data_migration_service_grpc_asyncio_transport_channel():
@@ -18311,6 +18294,8 @@ def test_data_migration_service_grpc_asyncio_transport_channel():
     assert transport.grpc_channel == channel
     assert transport._host == "squid.clam.whelk:443"
     assert transport._ssl_channel_credentials == None
+    assert transport._user_provided_channel is True
+    assert transport._default_host is None
 
 
 # Remove this test when deprecated arguments (api_mtls_endpoint, client_cert_source) are
@@ -20492,3 +20477,346 @@ def test_api_key_credentials(client_class, transport_class):
                 always_use_jwt_access=True,
                 api_audience=None,
             )
+
+
+@pytest.mark.parametrize(
+    "supports_default_host,is_concrete,expected_kind,expected_has_default_host",
+    [
+        pytest.param(
+            True,
+            True,
+            "grpc",
+            True,
+            id="concrete_transport_supports_default_host",
+        ),
+        pytest.param(
+            False,
+            False,
+            None,
+            False,
+            id="base_transport_no_default_host",
+        ),
+    ],
+)
+def test_data_migration_service_base_transport_wrap_method_modern_api_core(
+    monkeypatch,
+    supports_default_host,
+    is_concrete,
+    expected_kind,
+    expected_has_default_host,
+):
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_TRACING", True)
+    monkeypatch.setattr(
+        transports.base, "_SUPPORTS_DEFAULT_HOST", supports_default_host
+    )
+    transport_cls = (
+        transports.DataMigrationServiceGrpcTransport
+        if is_concrete
+        else transports.DataMigrationServiceTransport
+    )
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        transport = transport_cls(credentials=ga_credentials.AnonymousCredentials())
+        func = mock.MagicMock()
+        transport._wrap_method(func)
+        if expected_kind:
+            assert mock_wrap.call_args.kwargs["kind"] == expected_kind
+        else:
+            assert "kind" not in mock_wrap.call_args.kwargs
+        assert "client_options" in mock_wrap.call_args.kwargs
+        if expected_has_default_host:
+            assert mock_wrap.call_args.kwargs["default_host"] == transport._default_host
+        else:
+            assert "default_host" not in mock_wrap.call_args.kwargs
+
+
+def test_data_migration_service_base_transport_client_options_none():
+    transport = transports.DataMigrationServiceTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=None,
+    )
+    assert transport._client_options is None
+    assert transport._default_host == "default.example.com:443"
+
+
+@pytest.mark.parametrize(
+    "initial_endpoint",
+    [
+        pytest.param(None, id="unset_api_endpoint"),
+        pytest.param("custom.example.com:443", id="explicit_api_endpoint"),
+    ],
+)
+def test_data_migration_service_base_transport_client_options_object(
+    initial_endpoint,
+):
+    options = client_options.ClientOptions(api_endpoint=initial_endpoint)
+    transport = transports.DataMigrationServiceTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.api_endpoint == initial_endpoint
+    assert transport._user_provided_channel is False
+    assert transport._default_host == "default.example.com:443"
+
+
+@pytest.mark.parametrize(
+    "initial_options,expected_endpoint",
+    [
+        pytest.param(
+            {},
+            None,
+            id="unset_api_endpoint",
+        ),
+        pytest.param(
+            {"api_endpoint": "custom.example.com:443"},
+            "custom.example.com:443",
+            id="explicit_api_endpoint",
+        ),
+    ],
+)
+def test_data_migration_service_base_transport_client_options_dict(
+    initial_options, expected_endpoint
+):
+    options = dict(initial_options)
+    transport = transports.DataMigrationServiceTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.get("api_endpoint") == expected_endpoint
+    assert transport._user_provided_channel is False
+    assert transport._default_host == "default.example.com:443"
+    assert options == initial_options
+
+
+def test_data_migration_service_base_transport_default_host_ignored_when_custom_grpc_channel():
+    class _CustomChannelTransport(transports.DataMigrationServiceTransport):
+        def __init__(self, **kwargs):
+            self._ignore_credentials = True
+            self._user_provided_channel = True
+            super().__init__(**kwargs)
+
+    options = client_options.ClientOptions()
+    transport = _CustomChannelTransport(
+        host="default.example.com:443",
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.api_endpoint is None
+    assert transport._user_provided_channel is True
+    assert transport._default_host is None
+
+
+def test_data_migration_service_base_transport_wrap_method_older_api_core_fallbacks(
+    monkeypatch,
+):
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_TRACING", False)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method"):
+        transport = transports.DataMigrationServiceGrpcTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+
+    # Era 1: Ancient google-api-core (< 2.29.0: can be removed once google-api-core < 2.29.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_KIND", False)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        base_transport = transports.DataMigrationServiceTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    # Era 2: Intermediate google-api-core (>= 2.29.0, < 2.36.0: can be removed once google-api-core < 2.36.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_KIND", True)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert kwargs.get("kind") == "grpc"
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        base_transport = transports.DataMigrationServiceTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+
+@pytest.mark.parametrize(
+    "supports_default_host,is_concrete,expected_kind,expected_has_default_host",
+    [
+        pytest.param(
+            True,
+            True,
+            "grpc_asyncio",
+            True,
+            id="concrete_transport_supports_default_host",
+        ),
+        pytest.param(
+            False,
+            False,
+            None,
+            False,
+            id="base_transport_no_default_host",
+        ),
+    ],
+)
+def test_data_migration_service_base_transport_wrap_async_method_modern_api_core(
+    monkeypatch,
+    supports_default_host,
+    is_concrete,
+    expected_kind,
+    expected_has_default_host,
+):
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_TRACING", True)
+    monkeypatch.setattr(
+        transports.base, "_SUPPORTS_DEFAULT_HOST", supports_default_host
+    )
+    transport_cls = (
+        transports.DataMigrationServiceGrpcAsyncIOTransport
+        if is_concrete
+        else transports.DataMigrationServiceTransport
+    )
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        transport = transport_cls(credentials=ga_credentials.AnonymousCredentials())
+        func = mock.MagicMock()
+        transport._wrap_async_method(func)
+        if expected_kind:
+            assert mock_wrap.call_args.kwargs["kind"] == expected_kind
+        else:
+            assert "kind" not in mock_wrap.call_args.kwargs
+        assert "client_options" in mock_wrap.call_args.kwargs
+        if expected_has_default_host:
+            assert mock_wrap.call_args.kwargs["default_host"] == transport._default_host
+        else:
+            assert "default_host" not in mock_wrap.call_args.kwargs
+
+
+def test_data_migration_service_base_transport_wrap_async_method_older_api_core_fallbacks(
+    monkeypatch,
+):
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_TRACING", False)
+    with mock.patch.object(transports.base.gapic_v1.method_async, "wrap_method"):
+        transport = transports.DataMigrationServiceGrpcAsyncIOTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+
+    # Era 1: Ancient google-api-core (< 2.29.0: can be removed once google-api-core < 2.29.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_KIND", False)
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        base_transport = transports.DataMigrationServiceTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    # Era 2: Intermediate google-api-core (>= 2.29.0, < 2.36.0: can be removed once google-api-core < 2.36.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_KIND", True)
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert kwargs.get("kind") == "grpc_asyncio"
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        base_transport = transports.DataMigrationServiceTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs

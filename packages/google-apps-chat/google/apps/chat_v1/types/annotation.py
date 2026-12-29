@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -63,10 +63,10 @@ class AnnotationType(proto.Enum):
 
 
 class Annotation(proto.Message):
-    r"""Output only. Annotations can be associated with the plain-text body
-    of the message or with chips that link to Google Workspace resources
-    like Google Docs or Sheets with ``start_index`` and ``length`` of 0.
-    To add basic formatting to a text message, see `Format text
+    r"""Annotations can be associated with the plain-text body of the
+    message or with chips that link to Google Workspace resources like
+    Google Docs or Sheets with ``start_index`` and ``length`` of 0. To
+    add basic formatting to a text message, see `Format text
     messages <https://developers.google.com/workspace/chat/format-messages>`__.
 
     Example plain-text message body:

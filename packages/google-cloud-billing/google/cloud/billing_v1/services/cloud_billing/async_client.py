@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -520,6 +520,12 @@ class CloudBillingAsyncClient:
             self._client._transport.list_billing_accounts
         ]
 
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("parent", request.parent),)),
+        )
+
         # Validate the universe domain.
         self._client._validate_universe_domain()
 
@@ -797,6 +803,12 @@ class CloudBillingAsyncClient:
         rpc = self._client._transport._wrapped_methods[
             self._client._transport.create_billing_account
         ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("parent", request.parent),)),
+        )
 
         # Validate the universe domain.
         self._client._validate_universe_domain()
@@ -1708,7 +1720,12 @@ class CloudBillingAsyncClient:
         # Certain fields should be provided within the metadata header;
         # add these here.
         metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+            gapic_v1.routing_header.to_grpc_metadata(
+                (
+                    ("name", request.name),
+                    ("destination_parent", request.destination_parent),
+                )
+            ),
         )
 
         # Validate the universe domain.
@@ -1735,9 +1752,7 @@ class CloudBillingAsyncClient:
 DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(
     gapic_version=package_version.__version__
 )
-
-if hasattr(DEFAULT_CLIENT_INFO, "protobuf_runtime_version"):  # pragma: NO COVER
-    DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
+DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
 
 
 __all__ = ("CloudBillingAsyncClient",)

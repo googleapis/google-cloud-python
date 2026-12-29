@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -17,14 +17,13 @@ from __future__ import annotations
 
 from typing import MutableMapping, MutableSequence
 
+import google.protobuf.duration_pb2 as duration_pb2  # type: ignore
+import google.protobuf.timestamp_pb2 as timestamp_pb2  # type: ignore
+import google.rpc.status_pb2 as status_pb2  # type: ignore
 import proto  # type: ignore
 
 from google.cloud.bigtable_admin_v2.types import types
 from google.cloud.bigtable_admin_v2.utils import oneof_message
-from google.protobuf import duration_pb2  # type: ignore
-from google.protobuf import timestamp_pb2  # type: ignore
-from google.rpc import status_pb2  # type: ignore
-
 
 __protobuf__ = proto.module(
     package="google.bigtable.admin.v2",
@@ -43,6 +42,7 @@ __protobuf__ = proto.module(
         "TieredStorageConfig",
         "TieredStorageRule",
         "ProtoSchema",
+        "AvroSchema",
         "SchemaBundle",
     },
 )
@@ -58,6 +58,7 @@ class RestoreSourceType(proto.Enum):
             A backup was used as the source of the
             restore.
     """
+
     RESTORE_SOURCE_TYPE_UNSPECIFIED = 0
     BACKUP = 1
 
@@ -168,6 +169,11 @@ class Table(proto.Message):
             disabled.
 
             This field is a member of `oneof`_ ``automated_backup_config``.
+        effective_automated_backup_policy (google.cloud.bigtable_admin_v2.types.Table.AutomatedBackupPolicy):
+            Output only. The effective automated backup policy applied
+            to the table. This represents the policy actually in effect,
+            which may be a system-default policy if the user has not
+            explicitly configured one. Views: ``SCHEMA_VIEW``, ``FULL``.
         tiered_storage_config (google.cloud.bigtable_admin_v2.types.TieredStorageConfig):
             Rules to specify what data is stored in each
             storage tier. Different tiers store data
@@ -246,9 +252,14 @@ class Table(proto.Message):
             MILLIS (1):
                 The table keeps data versioned at a
                 granularity of 1ms.
+            MICROS (2):
+                The table keeps data versioned at a
+                granularity of 1us.
         """
+
         TIMESTAMP_GRANULARITY_UNSPECIFIED = 0
         MILLIS = 1
+        MICROS = 2
 
     class View(proto.Enum):
         r"""Defines a view over a table's fields.
@@ -271,6 +282,7 @@ class Table(proto.Message):
             FULL (4):
                 Populates all fields.
         """
+
         VIEW_UNSPECIFIED = 0
         NAME_ONLY = 1
         SCHEMA_VIEW = 2
@@ -328,6 +340,7 @@ class Table(proto.Message):
                     optimizations are complete, the table will transition to
                     ``READY`` state.
             """
+
             STATE_NOT_KNOWN = 0
             INITIALIZING = 1
             PLANNED_MAINTENANCE = 2
@@ -351,13 +364,36 @@ class Table(proto.Message):
 
         Attributes:
             retention_period (google.protobuf.duration_pb2.Duration):
-                Required. How long the automated backups
-                should be retained. The only supported value at
-                this time is 3 days.
+                Optional. How long the automated backups
+                should be retained. Values must be at least 3
+                days and at most 90 days. Required unless
+                automated backups are disabled.
             frequency (google.protobuf.duration_pb2.Duration):
-                Required. How frequently automated backups
-                should occur. The only supported value at this
-                time is 24 hours.
+                How frequently automated backups should
+                occur. The only supported value at this time is
+                24 hours. An undefined frequency is treated as
+                24 hours.
+            locations (MutableSequence[str]):
+                Optional. A list of Cloud Bigtable zones where automated
+                backups are allowed to be created. If empty, automated
+                backups will be created in all zones of the instance.
+                Locations are in the format
+                ``projects/{project}/locations/{zone}``. This field can only
+                set for tables in Enterprise Plus instances.
+            keep_hot_duration (google.protobuf.duration_pb2.Duration):
+                Optional. The amount of time that the automated backups
+                remain hot. If specified, the backups created by this policy
+                are ``HOT`` backups. If not specified, the backups are
+                ``STANDARD`` backups.
+
+                The value must be at least 24 hours and at most 10 days, and
+                can't exceed the policy's ``retention_period``.
+
+                Only SSD instances support ``HOT`` automated backups.
+            disabled (bool):
+                Optional. If ``true``, automated backups are explicitly
+                disabled on this table. This allows users to opt out of
+                default enablement.
         """
 
         retention_period: duration_pb2.Duration = proto.Field(
@@ -369,6 +405,19 @@ class Table(proto.Message):
             proto.MESSAGE,
             number=2,
             message=duration_pb2.Duration,
+        )
+        locations: MutableSequence[str] = proto.RepeatedField(
+            proto.STRING,
+            number=3,
+        )
+        keep_hot_duration: duration_pb2.Duration = proto.Field(
+            proto.MESSAGE,
+            number=4,
+            message=duration_pb2.Duration,
+        )
+        disabled: bool = proto.Field(
+            proto.BOOL,
+            number=5,
         )
 
     name: str = proto.Field(
@@ -410,6 +459,11 @@ class Table(proto.Message):
         proto.MESSAGE,
         number=13,
         oneof="automated_backup_config",
+        message=AutomatedBackupPolicy,
+    )
+    effective_automated_backup_policy: AutomatedBackupPolicy = proto.Field(
+        proto.MESSAGE,
+        number=19,
         message=AutomatedBackupPolicy,
     )
     tiered_storage_config: "TieredStorageConfig" = proto.Field(
@@ -470,6 +524,7 @@ class AuthorizedView(proto.Message):
             FULL (3):
                 Populates every fields.
         """
+
         RESPONSE_VIEW_UNSPECIFIED = 0
         NAME_ONLY = 1
         BASIC = 2
@@ -520,13 +575,13 @@ class AuthorizedView(proto.Message):
             proto.BYTES,
             number=1,
         )
-        family_subsets: MutableMapping[
-            str, "AuthorizedView.FamilySubsets"
-        ] = proto.MapField(
-            proto.STRING,
-            proto.MESSAGE,
-            number=2,
-            message="AuthorizedView.FamilySubsets",
+        family_subsets: MutableMapping[str, "AuthorizedView.FamilySubsets"] = (
+            proto.MapField(
+                proto.STRING,
+                proto.MESSAGE,
+                number=2,
+                message="AuthorizedView.FamilySubsets",
+            )
         )
 
     name: str = proto.Field(
@@ -723,6 +778,7 @@ class EncryptionInfo(proto.Message):
                 version is populated but its status is not tracked and is
                 reported as ``UNKNOWN``.
         """
+
         ENCRYPTION_TYPE_UNSPECIFIED = 0
         GOOGLE_DEFAULT_ENCRYPTION = 1
         CUSTOMER_MANAGED_ENCRYPTION = 2
@@ -798,6 +854,7 @@ class Snapshot(proto.Message):
                 encounters an error. A snapshot may not be
                 restored to a table while it is being created.
         """
+
         STATE_NOT_KNOWN = 0
         READY = 1
         CREATING = 2
@@ -917,6 +974,7 @@ class Backup(proto.Message):
             READY (2):
                 The backup is complete and ready for use.
         """
+
         STATE_UNSPECIFIED = 0
         CREATING = 1
         READY = 2
@@ -939,6 +997,7 @@ class Backup(proto.Message):
                 a hot backup reaches production performance more
                 quickly than a standard backup.
         """
+
         BACKUP_TYPE_UNSPECIFIED = 0
         STANDARD = 1
         HOT = 2
@@ -1091,7 +1150,7 @@ class TieredStorageRule(proto.Message):
 
 
 class ProtoSchema(proto.Message):
-    r"""Represents a protobuf schema.
+    r"""Represents a collection of protobuf schemas.
 
     Attributes:
         proto_descriptors (bytes):
@@ -1120,8 +1179,33 @@ class ProtoSchema(proto.Message):
     )
 
 
+class AvroSchema(proto.Message):
+    r"""Represents a collection of Avro schemas.
+
+    Attributes:
+        json_schemas (MutableSequence[str]):
+            Required. The Avro schemas in JSON format.
+            Each element must be the content of a valid,
+            self-contained Avro schema file (.avsc), as
+            described in
+            https://avro.apache.org/docs/1.8.1/spec.html.
+            Use repeated elements to include multiple Avro
+            schema files in a single bundle.
+    """
+
+    json_schemas: MutableSequence[str] = proto.RepeatedField(
+        proto.STRING,
+        number=1,
+    )
+
+
 class SchemaBundle(proto.Message):
     r"""A named collection of related schemas.
+
+    This message has `oneof`_ fields (mutually exclusive fields).
+    For each oneof, at most one member field can be set at the same time.
+    Setting any member of the oneof automatically clears all other
+    members.
 
     .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
 
@@ -1132,6 +1216,10 @@ class SchemaBundle(proto.Message):
             ``projects/{project}/instances/{instance}/tables/{table}/schemaBundles/{schema_bundle}``
         proto_schema (google.cloud.bigtable_admin_v2.types.ProtoSchema):
             Schema for Protobufs.
+
+            This field is a member of `oneof`_ ``type``.
+        avro_schema (google.cloud.bigtable_admin_v2.types.AvroSchema):
+            Optional. Schema for Avros.
 
             This field is a member of `oneof`_ ``type``.
         etag (str):
@@ -1151,6 +1239,12 @@ class SchemaBundle(proto.Message):
         number=2,
         oneof="type",
         message="ProtoSchema",
+    )
+    avro_schema: "AvroSchema" = proto.Field(
+        proto.MESSAGE,
+        number=6,
+        oneof="type",
+        message="AvroSchema",
     )
     etag: str = proto.Field(
         proto.STRING,

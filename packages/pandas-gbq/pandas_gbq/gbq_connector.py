@@ -4,32 +4,36 @@
 
 from __future__ import annotations
 
+import copy
 import logging
 import time
 import typing
-from typing import Any, Dict, Optional, Union
 import warnings
+from collections.abc import Mapping
+from typing import Any, Dict, Optional, Union
 
 # Only import at module-level at type checking time to avoid circular
 # dependencies in the pandas package, which has an optional dependency on
 # pandas-gbq.
 if typing.TYPE_CHECKING:  # pragma: NO COVER
+    import google.api_core.client_options
     import pandas
 
-from pandas_gbq import dry_runs
 import pandas_gbq.constants
-from pandas_gbq.contexts import context
 import pandas_gbq.core.read
 import pandas_gbq.environment as environment
 import pandas_gbq.exceptions
+import pandas_gbq.query
+from pandas_gbq import dry_runs
+from pandas_gbq.contexts import context
 from pandas_gbq.exceptions import QueryTimeout
 from pandas_gbq.features import FEATURES
-import pandas_gbq.query
 
+tqdm: Any = None
 try:
     import tqdm  # noqa
 except ImportError:
-    tqdm = None
+    pass
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +55,9 @@ class GbqConnector:
         user_agent=None,
         rfc9110_delimiter=False,
         bigquery_client=None,
+        client_options: (
+            google.api_core.client_options.ClientOptions | Mapping[str, Any] | None
+        ) = None,
     ):
         from pandas_gbq import auth
 
@@ -68,6 +75,7 @@ class GbqConnector:
         self.user_agent = user_agent
         self.rfc9110_delimiter = rfc9110_delimiter
         self.use_bqstorage_api = use_bqstorage_api
+        self.client_options = client_options
 
         if bigquery_client is not None:
             # If a bq client is already provided, use it to populate auth fields.
@@ -84,12 +92,13 @@ class GbqConnector:
             self.project_id = credentials.project_id
 
         # Load credentials from cache.
-        if not self.credentials:
+        credentials_from_argument = self.credentials is not None
+        if not credentials_from_argument:
             self.credentials = context.credentials
             default_project = context.project
 
         # Credentials were explicitly asked for, so don't use the cache.
-        if private_key or reauth or not self.credentials:
+        if private_key or reauth or self.credentials is None:
             self.credentials, default_project = auth.get_credentials(
                 private_key=private_key,
                 project_id=project_id,
@@ -99,6 +108,17 @@ class GbqConnector:
                 client_id=client_id,
                 client_secret=client_secret,
             )
+            credentials_from_argument = False
+        elif not credentials_from_argument and context._credentials_from_argument:
+            warnings.warn(
+                "This call reuses credentials passed to an earlier call. "
+                "In a future version, pandas-gbq will no longer cache credentials "
+                "passed with credentials=. Pass credentials= on each call or set "
+                "pandas_gbq.context.credentials and pandas_gbq.context.project "
+                "for the session.",
+                FutureWarning,
+                stacklevel=3,
+            )
 
         if self.project_id is None:
             self.project_id = default_project
@@ -106,14 +126,22 @@ class GbqConnector:
         if self.project_id is None:
             raise ValueError("Could not determine project ID and one was not supplied.")
 
-        # Cache the credentials if they haven't been set yet.
-        if context.credentials is None:
-            context.credentials = self.credentials
-        if context.project is None:
+        # Cache the credentials and project if they haven't been set yet. After
+        # reauth, replace both, so that later calls don't go back to the old
+        # account or its project.
+        if reauth or context.credentials is None:
+            context._set_credentials(
+                self.credentials, from_argument=credentials_from_argument
+            )
+        if reauth or context.project is None:
             context.project = self.project_id
 
         self.client = _get_client(
-            self.user_agent, self.rfc9110_delimiter, self.project_id, self.credentials
+            self.user_agent,
+            self.rfc9110_delimiter,
+            self.project_id,
+            self.credentials,
+            client_options=self.client_options,
         )
 
     def _start_timer(self):
@@ -128,21 +156,14 @@ class GbqConnector:
             logger.info("{} {} {}".format(prefix, sec, postfix))
 
     def get_client(self):
-        import google.api_core.client_info
-
-        bigquery = FEATURES.bigquery_try_import()
-
-        user_agent = create_user_agent(
-            user_agent=self.user_agent, rfc9110_delimiter=self.rfc9110_delimiter
-        )
-
-        client_info = google.api_core.client_info.ClientInfo(
-            user_agent=user_agent,
-        )
-        return bigquery.Client(
-            project=self.project_id,
-            credentials=self.credentials,
-            client_info=client_info,
+        if self.client is not None:
+            return self.client
+        return _get_client(
+            self.user_agent,
+            self.rfc9110_delimiter,
+            self.project_id,
+            self.credentials,
+            client_options=self.client_options,
         )
 
     @staticmethod
@@ -187,23 +208,21 @@ class GbqConnector:
     ):
         from google.cloud import bigquery
 
-        job_config_dict = {
-            "query": {
-                "useLegacySql": self.dialect
-                == "legacy"
-                # 'allowLargeResults', 'createDisposition',
-                # 'preserveNulls', destinationTable, useQueryCache
-            }
-        }
+        job_config_dict: dict = {}
         config = kwargs.get("configuration")
         if config is not None:
             job_config_dict.update(config)
+        query_config = dict(job_config_dict.get("query") or {})
+        query_config.setdefault("useLegacySql", self.dialect == "legacy")
+        job_config_dict["query"] = query_config
 
         timeout_ms = job_config_dict.get("jobTimeoutMs") or job_config_dict[
             "query"
         ].get("timeoutMs")
 
         if timeout_ms:
+            if not isinstance(timeout_ms, (str, int, float)):
+                raise TypeError(f"Expected str, int or float, got {type(timeout_ms)}")
             timeout_ms = int(timeout_ms)
             # Having too small a timeout_ms results in individual
             # API calls timing out before they can finish.
@@ -220,30 +239,19 @@ class GbqConnector:
 
         self._start_timer()
         job_config = bigquery.QueryJobConfig.from_api_repr(job_config_dict)
+        job_config = typing.cast(bigquery.QueryJobConfig, job_config)
         job_config.dry_run = dry_run
 
-        if FEATURES.bigquery_has_query_and_wait:
-            rows_iter = pandas_gbq.query.query_and_wait_via_client_library(
-                self,
-                self.client,
-                query,
-                location=self.location,
-                project_id=self.project_id,
-                job_config=job_config,
-                max_results=max_results,
-                timeout_ms=timeout_ms,
-            )
-        else:
-            rows_iter = pandas_gbq.query.query_and_wait(
-                self,
-                self.client,
-                query,
-                location=self.location,
-                project_id=self.project_id,
-                job_config=job_config,
-                max_results=max_results,
-                timeout_ms=timeout_ms,
-            )
+        rows_iter = pandas_gbq.query.query_and_wait_via_client_library(
+            self,
+            self.client,
+            query,
+            location=self.location,
+            project_id=self.project_id,
+            job_config=job_config,
+            max_results=max_results,
+            timeout_ms=timeout_ms,
+        )
 
         if dry_run:
             return dry_runs.get_query_stats(rows_iter.job)
@@ -264,7 +272,7 @@ class GbqConnector:
     ):
         return pandas_gbq.core.read.download_results(
             rows_iter,
-            bqclient=self.get_client(),
+            bqclient=self.client,
             progress_bar_type=progress_bar_type,
             warn_on_large_results=True,
             max_results=max_results,
@@ -311,7 +319,54 @@ class GbqConnector:
             self.process_http_error(ex)
 
 
-def _get_client(user_agent, rfc9110_delimiter, project_id, credentials):
+# TODO(https://github.com/googleapis/google-cloud-python/issues/19297): Replace with
+# google.api_core.client_options.normalize_client_options once available and
+# minimum allowed google-api-core version exceeds that release.
+def _normalize_client_options(
+    client_options: (
+        google.api_core.client_options.ClientOptions | Mapping[str, Any] | None
+    ),
+) -> google.api_core.client_options.ClientOptions | None:
+    """Normalize ``client_options`` to a fresh ``ClientOptions`` copy or ``None``.
+
+    Args:
+        client_options: Optional ``ClientOptions`` instance, ``Mapping``, or
+            ``None``.
+
+    Returns:
+        A fresh ``ClientOptions`` copy, or ``None`` if ``client_options`` is
+        ``None``.
+
+    Raises:
+        TypeError: If ``client_options`` is not a ``ClientOptions`` instance,
+            ``Mapping``, or ``None``.
+        ValueError: If ``client_options`` is a ``Mapping`` containing an
+            unrecognized option name.
+    """
+    if client_options is None:
+        return None
+
+    import google.api_core.client_options as client_options_lib
+
+    if isinstance(client_options, Mapping):
+        return client_options_lib.from_dict(client_options)
+    if isinstance(client_options, client_options_lib.ClientOptions):
+        return copy.copy(client_options)
+    raise TypeError(
+        "client_options must be a ClientOptions instance, Mapping, or None; "
+        f"got {type(client_options).__name__}"
+    )
+
+
+def _get_client(
+    user_agent,
+    rfc9110_delimiter,
+    project_id,
+    credentials,
+    client_options: (
+        google.api_core.client_options.ClientOptions | Mapping[str, Any] | None
+    ) = None,
+):
     import google.api_core.client_info
 
     bigquery = FEATURES.bigquery_try_import()
@@ -323,10 +378,15 @@ def _get_client(user_agent, rfc9110_delimiter, project_id, credentials):
     client_info = google.api_core.client_info.ClientInfo(
         user_agent=user_agent,
     )
+    kwargs: dict[str, Any] = {}
+    normalized_options = _normalize_client_options(client_options)
+    if normalized_options is not None:
+        kwargs["client_options"] = normalized_options
     return bigquery.Client(
         project=project_id,
         credentials=credentials,
         client_info=client_info,
+        **kwargs,
     )
 
 

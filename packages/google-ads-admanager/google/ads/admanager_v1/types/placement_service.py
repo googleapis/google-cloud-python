@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -81,9 +81,29 @@ class ListPlacementsRequest(proto.Message):
             ``ListPlacements`` must match the call that provided the
             page token.
         filter (str):
-            Optional. Expression to filter the response.
-            See syntax details at
+            Optional. Expression to filter the response. See syntax
+            details at
             https://developers.google.com/ad-manager/api/beta/filters
+
+            Syntax summary: double-quoted ``"..."`` (never ``'...'``)
+            strings and RFC 3339 timestamps, full resource names on
+            reference fields (for example,
+            ``order = "networks/123/orders/456"``, not ``*Id`` or bare
+            IDs), prefix or suffix ``*`` wildcards with ``=``
+            (``displayName = "foo*"``), ``:`` for substring or
+            repeated-field matching, unquoted enums and booleans,
+            uppercase ``AND``/``OR``/``NOT``, and standalone
+            ``IN(field, SET(v1, v2))`` (not ``field IN (...)``).
+
+            **Filterable fields:**
+
+            - ``description``
+            - ``displayName``
+            - ``name``
+            - ``placementCode``
+            - ``status``
+            - ``targetedAdUnits``
+            - ``updateTime``
         order_by (str):
             Optional. Expression to specify sorting
             order. See syntax details at
@@ -237,7 +257,7 @@ class UpdatePlacementRequest(proto.Message):
             ``Placement`` to update. Format:
             ``networks/{network_code}/placements/{placement_id}``
         update_mask (google.protobuf.field_mask_pb2.FieldMask):
-            Required. The list of fields to update.
+            Optional. The list of fields to update.
     """
 
     placement: placement_messages.Placement = proto.Field(

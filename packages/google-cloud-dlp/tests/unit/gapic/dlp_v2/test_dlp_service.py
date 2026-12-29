@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -13,18 +13,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-import os
-
-# try/except added for compatibility with python < 3.8
-try:
-    from unittest import mock
-    from unittest.mock import AsyncMock  # pragma: NO COVER
-except ImportError:  # pragma: NO COVER
-    import mock
-
+import asyncio
 import json
 import math
+import os
 from collections.abc import AsyncIterable, Iterable, Mapping, Sequence
+from unittest import mock
+from unittest.mock import AsyncMock
 
 import grpc
 import pytest
@@ -73,6 +68,7 @@ from google.cloud.dlp_v2.services.dlp_service import (
     pagers,
     transports,
 )
+from google.cloud.dlp_v2.services.dlp_service.client import _observability
 from google.cloud.dlp_v2.types import dlp, storage
 
 CRED_INFO_JSON = {
@@ -81,6 +77,18 @@ CRED_INFO_JSON = {
     "principal": "service-account@example.com",
 }
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
+
+
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
 
 
 async def mock_async_gen(data, chunk_size=1):
@@ -123,184 +131,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-    custom_endpoint = ".custom"
-
-    assert DlpServiceClient._get_default_mtls_endpoint(None) is None
-    assert (
-        DlpServiceClient._get_default_mtls_endpoint(api_endpoint) == api_mtls_endpoint
-    )
-    assert (
-        DlpServiceClient._get_default_mtls_endpoint(api_mtls_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        DlpServiceClient._get_default_mtls_endpoint(sandbox_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        DlpServiceClient._get_default_mtls_endpoint(sandbox_mtls_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert DlpServiceClient._get_default_mtls_endpoint(non_googleapi) == non_googleapi
-    assert (
-        DlpServiceClient._get_default_mtls_endpoint(custom_endpoint) == custom_endpoint
-    )
-
-
-def test__read_environment_variables():
-    assert DlpServiceClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert DlpServiceClient._read_environment_variables() == (True, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert DlpServiceClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                DlpServiceClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert DlpServiceClient._read_environment_variables() == (
-                False,
-                "auto",
-                None,
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert DlpServiceClient._read_environment_variables() == (False, "never", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert DlpServiceClient._read_environment_variables() == (False, "always", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert DlpServiceClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            DlpServiceClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert DlpServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            "foo.com",
-        )
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert DlpServiceClient._use_client_cert_effective() is True
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert DlpServiceClient._use_client_cert_effective() is False
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert DlpServiceClient._use_client_cert_effective() is True
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert DlpServiceClient._use_client_cert_effective() is False
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert DlpServiceClient._use_client_cert_effective() is True
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert DlpServiceClient._use_client_cert_effective() is False
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert DlpServiceClient._use_client_cert_effective() is True
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert DlpServiceClient._use_client_cert_effective() is False
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert DlpServiceClient._use_client_cert_effective() is False
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                DlpServiceClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert DlpServiceClient._use_client_cert_effective() is False
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert DlpServiceClient._use_client_cert_effective() is False
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -334,97 +177,6 @@ def test__get_client_cert_source():
                 )
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    DlpServiceClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(DlpServiceClient),
-)
-@mock.patch.object(
-    DlpServiceAsyncClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(DlpServiceAsyncClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = DlpServiceClient._DEFAULT_UNIVERSE
-    default_endpoint = DlpServiceClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=default_universe
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = DlpServiceClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=mock_universe
-    )
-
-    assert (
-        DlpServiceClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        DlpServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == DlpServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        DlpServiceClient._get_api_endpoint(None, None, default_universe, "auto")
-        == default_endpoint
-    )
-    assert (
-        DlpServiceClient._get_api_endpoint(None, None, default_universe, "always")
-        == DlpServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        DlpServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == DlpServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        DlpServiceClient._get_api_endpoint(None, None, mock_universe, "never")
-        == mock_endpoint
-    )
-    assert (
-        DlpServiceClient._get_api_endpoint(None, None, default_universe, "never")
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        DlpServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        DlpServiceClient._get_universe_domain(
-            client_universe_domain, universe_domain_env
-        )
-        == client_universe_domain
-    )
-    assert (
-        DlpServiceClient._get_universe_domain(None, universe_domain_env)
-        == universe_domain_env
-    )
-    assert (
-        DlpServiceClient._get_universe_domain(None, None)
-        == DlpServiceClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        DlpServiceClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -924,11 +676,19 @@ def test_dlp_service_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -971,11 +731,19 @@ def test_dlp_service_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1217,6 +985,210 @@ def test_dlp_service_client_client_options_from_dict():
         )
 
 
+@pytest.mark.skipif(
+    _observability is None,
+    reason="Requires google-api-core with OpenTelemetry support (>= 2.36.0)",
+)
+@pytest.mark.parametrize(
+    "capabilities_enabled, expected_options_injected",
+    [
+        pytest.param(True, True, id="otel_injection_enabled"),
+        pytest.param(False, False, id="otel_injection_disabled"),
+    ],
+)
+def test_dlp_service_client_otel_channel_injection(
+    capabilities_enabled, expected_options_injected
+):
+    with (
+        mock.patch.object(
+            _observability,
+            "is_otel_capabilities_enabled",
+            return_value=capabilities_enabled,
+            autospec=True,
+        ) as mock_is_otel_enabled,
+        mock.patch.object(
+            transports.DlpServiceGrpcTransport, "__init__", return_value=None
+        ) as patched_transport_init,
+    ):
+        client = DlpServiceClient(transport="grpc")
+
+        mock_is_otel_enabled.assert_called_once_with(client._client_options)
+        called_kwargs = patched_transport_init.call_args.kwargs
+        if expected_options_injected:
+            assert called_kwargs.get("client_options") == client._client_options
+        else:
+            assert not called_kwargs.get("client_options")
+
+
+def test_dlp_service_grpc_transport_channel_interceptors():
+    mock_interceptor = mock.Mock()
+    mock_channel = mock.Mock()
+
+    with (
+        mock.patch.object(
+            transports.DlpServiceGrpcTransport,
+            "create_channel",
+            return_value=mock_channel,
+        ),
+        mock.patch.object(
+            grpc_helpers,
+            "apply_channel_interceptors",
+            return_value=mock_channel,
+            create=True,
+        ) as mock_apply_interceptors,
+    ):
+        transport = transports.DlpServiceGrpcTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            interceptors=[mock_interceptor],
+        )
+
+        mock_apply_interceptors.assert_called_once_with(
+            mock_channel, [mock_interceptor]
+        )
+        assert transport.grpc_channel == mock_channel
+
+
+@pytest.mark.skipif(
+    _observability is None,
+    reason="Requires google-api-core with OpenTelemetry support (>= 2.36.0)",
+)
+def test_dlp_service_grpc_transport_otel_channel_interceptor():
+    mock_otel_interceptor = mock.Mock()
+    mock_channel = mock.Mock()
+
+    with (
+        mock.patch.object(
+            _observability,
+            "get_otel_interceptor",
+            return_value=mock_otel_interceptor,
+        ) as mock_get_interceptor,
+        mock.patch.object(
+            transports.DlpServiceGrpcTransport,
+            "create_channel",
+            return_value=mock_channel,
+        ),
+        mock.patch.object(
+            grpc_helpers,
+            "apply_channel_interceptors",
+            return_value=mock_channel,
+            create=True,
+        ) as mock_apply_interceptors,
+    ):
+        options = client_options.ClientOptions()
+        transport = transports.DlpServiceGrpcTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            client_options=options,
+        )
+
+        expected_kwargs = (
+            {"default_host": transport._default_host}
+            if transports.grpc._SUPPORTS_DEFAULT_HOST
+            else {}
+        )
+        mock_get_interceptor.assert_called_once_with(
+            transport._client_options, **expected_kwargs
+        )
+        mock_apply_interceptors.assert_called_once_with(
+            mock_channel, [mock_otel_interceptor]
+        )
+        assert transport.grpc_channel == mock_channel
+
+
+def test_dlp_service_grpc_transport_custom_channel_interceptors():
+    mock_interceptor = mock.Mock()
+    mock_custom_channel = mock.Mock(spec=grpc.Channel)
+
+    with mock.patch.object(
+        grpc_helpers,
+        "apply_channel_interceptors",
+        return_value=mock_custom_channel,
+        create=True,
+    ) as mock_apply_interceptors:
+        transport = transports.DlpServiceGrpcTransport(
+            channel=mock_custom_channel,
+            interceptors=[mock_interceptor],
+        )
+
+        mock_apply_interceptors.assert_called_once_with(
+            mock_custom_channel, [mock_interceptor]
+        )
+        assert transport.grpc_channel == mock_custom_channel
+
+
+def test_dlp_service_grpc_asyncio_transport_channel_interceptors():
+    mock_interceptor = mock.Mock()
+    mock_channel = mock.Mock()
+    mock_channel._unary_unary_interceptors = []
+
+    with mock.patch.object(
+        transports.DlpServiceGrpcAsyncIOTransport,
+        "create_channel",
+        return_value=mock_channel,
+    ) as mock_create_channel:
+        transport = transports.DlpServiceGrpcAsyncIOTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            interceptors=[mock_interceptor],
+        )
+
+        assert mock_create_channel.call_count == 1
+        assert mock_interceptor in transport.grpc_channel._unary_unary_interceptors
+        assert transport.grpc_channel == mock_channel
+
+
+@pytest.mark.skipif(
+    _observability is None
+    or not hasattr(_observability, "apply_otel_async_channel_interceptors"),
+    reason="Requires google-api-core with OpenTelemetry async channel interceptors support (>= v2.43.0)",
+)
+def test_dlp_service_grpc_asyncio_transport_otel_channel_interceptor():
+    mock_channel = mock.Mock()
+    mock_channel._unary_unary_interceptors = []
+
+    with (
+        mock.patch.object(
+            _observability,
+            "apply_otel_async_channel_interceptors",
+            return_value=mock_channel,
+        ) as mock_apply_async_interceptors,
+        mock.patch.object(
+            transports.DlpServiceGrpcAsyncIOTransport,
+            "create_channel",
+            return_value=mock_channel,
+        ) as mock_create_channel,
+    ):
+        options = client_options.ClientOptions()
+        transport = transports.DlpServiceGrpcAsyncIOTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            client_options=options,
+        )
+
+        expected_kwargs = (
+            {"default_host": transport._default_host}
+            if transports.grpc_asyncio._SUPPORTS_DEFAULT_HOST
+            else {}
+        )
+        mock_apply_async_interceptors.assert_called_once_with(
+            mock_channel, transport._client_options, **expected_kwargs
+        )
+        assert mock_create_channel.call_count == 1
+        assert transport.grpc_channel == mock_channel
+
+
+def test_dlp_service_grpc_asyncio_transport_custom_channel():
+    mock_custom_channel = mock.Mock(spec=aio.Channel)
+
+    with mock.patch.object(
+        transports.DlpServiceGrpcAsyncIOTransport,
+        "create_channel",
+    ) as mock_create_channel:
+        transport = transports.DlpServiceGrpcAsyncIOTransport(
+            channel=mock_custom_channel,
+        )
+
+        assert mock_create_channel.call_count == 0
+        assert transport.grpc_channel == mock_custom_channel
+
+
 @pytest.mark.parametrize(
     "client_class,transport_class,transport_name,grpc_helpers",
     [
@@ -1284,8 +1256,8 @@ def test_dlp_service_client_create_channel_credentials_file(
 @pytest.mark.parametrize(
     "request_type",
     [
-        dlp.InspectContentRequest,
-        dict,
+        dlp.InspectContentRequest(),
+        {},
     ],
 )
 def test_inspect_content(request_type, transport: str = "grpc"):
@@ -1296,7 +1268,7 @@ def test_inspect_content(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.inspect_content), "__call__") as call:
@@ -1339,11 +1311,12 @@ def test_inspect_content_non_empty_request_with_auto_populated_field():
         client.inspect_content(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dlp.InspectContentRequest(
+        request_msg = dlp.InspectContentRequest(
             parent="parent_value",
             inspect_template_name="inspect_template_name_value",
             location_id="location_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_inspect_content_use_cached_wrapped_rpc():
@@ -1424,9 +1397,14 @@ async def test_inspect_content_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_inspect_content_async(
-    transport: str = "grpc_asyncio", request_type=dlp.InspectContentRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.InspectContentRequest(),
+        {},
+    ],
+)
+async def test_inspect_content_async(request_type, transport: str = "grpc_asyncio"):
     client = DlpServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1434,7 +1412,7 @@ async def test_inspect_content_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.inspect_content), "__call__") as call:
@@ -1452,11 +1430,6 @@ async def test_inspect_content_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, dlp.InspectContentResponse)
-
-
-@pytest.mark.asyncio
-async def test_inspect_content_async_from_dict():
-    await test_inspect_content_async(request_type=dict)
 
 
 def test_inspect_content_field_headers():
@@ -1523,8 +1496,8 @@ async def test_inspect_content_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dlp.RedactImageRequest,
-        dict,
+        dlp.RedactImageRequest(),
+        {},
     ],
 )
 def test_redact_image(request_type, transport: str = "grpc"):
@@ -1535,7 +1508,7 @@ def test_redact_image(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.redact_image), "__call__") as call:
@@ -1584,12 +1557,13 @@ def test_redact_image_non_empty_request_with_auto_populated_field():
         client.redact_image(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dlp.RedactImageRequest(
+        request_msg = dlp.RedactImageRequest(
             parent="parent_value",
             location_id="location_id_value",
             inspect_template="inspect_template_value",
             deidentify_template="deidentify_template_value",
         )
+        assert args[0] == request_msg
 
 
 def test_redact_image_use_cached_wrapped_rpc():
@@ -1670,9 +1644,14 @@ async def test_redact_image_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_redact_image_async(
-    transport: str = "grpc_asyncio", request_type=dlp.RedactImageRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.RedactImageRequest(),
+        {},
+    ],
+)
+async def test_redact_image_async(request_type, transport: str = "grpc_asyncio"):
     client = DlpServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1680,7 +1659,7 @@ async def test_redact_image_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.redact_image), "__call__") as call:
@@ -1703,11 +1682,6 @@ async def test_redact_image_async(
     assert isinstance(response, dlp.RedactImageResponse)
     assert response.redacted_image == b"redacted_image_blob"
     assert response.extracted_text == "extracted_text_value"
-
-
-@pytest.mark.asyncio
-async def test_redact_image_async_from_dict():
-    await test_redact_image_async(request_type=dict)
 
 
 def test_redact_image_field_headers():
@@ -1774,8 +1748,8 @@ async def test_redact_image_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dlp.DeidentifyContentRequest,
-        dict,
+        dlp.DeidentifyContentRequest(),
+        {},
     ],
 )
 def test_deidentify_content(request_type, transport: str = "grpc"):
@@ -1786,7 +1760,7 @@ def test_deidentify_content(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1834,12 +1808,13 @@ def test_deidentify_content_non_empty_request_with_auto_populated_field():
         client.deidentify_content(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dlp.DeidentifyContentRequest(
+        request_msg = dlp.DeidentifyContentRequest(
             parent="parent_value",
             inspect_template_name="inspect_template_name_value",
             deidentify_template_name="deidentify_template_name_value",
             location_id="location_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_deidentify_content_use_cached_wrapped_rpc():
@@ -1924,9 +1899,14 @@ async def test_deidentify_content_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_deidentify_content_async(
-    transport: str = "grpc_asyncio", request_type=dlp.DeidentifyContentRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.DeidentifyContentRequest(),
+        {},
+    ],
+)
+async def test_deidentify_content_async(request_type, transport: str = "grpc_asyncio"):
     client = DlpServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1934,7 +1914,7 @@ async def test_deidentify_content_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1954,11 +1934,6 @@ async def test_deidentify_content_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, dlp.DeidentifyContentResponse)
-
-
-@pytest.mark.asyncio
-async def test_deidentify_content_async_from_dict():
-    await test_deidentify_content_async(request_type=dict)
 
 
 def test_deidentify_content_field_headers():
@@ -2029,8 +2004,8 @@ async def test_deidentify_content_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dlp.ReidentifyContentRequest,
-        dict,
+        dlp.ReidentifyContentRequest(),
+        {},
     ],
 )
 def test_reidentify_content(request_type, transport: str = "grpc"):
@@ -2041,7 +2016,7 @@ def test_reidentify_content(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2089,12 +2064,13 @@ def test_reidentify_content_non_empty_request_with_auto_populated_field():
         client.reidentify_content(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dlp.ReidentifyContentRequest(
+        request_msg = dlp.ReidentifyContentRequest(
             parent="parent_value",
             inspect_template_name="inspect_template_name_value",
             reidentify_template_name="reidentify_template_name_value",
             location_id="location_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_reidentify_content_use_cached_wrapped_rpc():
@@ -2179,9 +2155,14 @@ async def test_reidentify_content_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_reidentify_content_async(
-    transport: str = "grpc_asyncio", request_type=dlp.ReidentifyContentRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.ReidentifyContentRequest(),
+        {},
+    ],
+)
+async def test_reidentify_content_async(request_type, transport: str = "grpc_asyncio"):
     client = DlpServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2189,7 +2170,7 @@ async def test_reidentify_content_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2209,11 +2190,6 @@ async def test_reidentify_content_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, dlp.ReidentifyContentResponse)
-
-
-@pytest.mark.asyncio
-async def test_reidentify_content_async_from_dict():
-    await test_reidentify_content_async(request_type=dict)
 
 
 def test_reidentify_content_field_headers():
@@ -2284,8 +2260,8 @@ async def test_reidentify_content_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dlp.ListInfoTypesRequest,
-        dict,
+        dlp.ListInfoTypesRequest(),
+        {},
     ],
 )
 def test_list_info_types(request_type, transport: str = "grpc"):
@@ -2296,7 +2272,7 @@ def test_list_info_types(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_info_types), "__call__") as call:
@@ -2340,12 +2316,13 @@ def test_list_info_types_non_empty_request_with_auto_populated_field():
         client.list_info_types(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dlp.ListInfoTypesRequest(
+        request_msg = dlp.ListInfoTypesRequest(
             parent="parent_value",
             language_code="language_code_value",
             filter="filter_value",
             location_id="location_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_info_types_use_cached_wrapped_rpc():
@@ -2426,9 +2403,14 @@ async def test_list_info_types_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_info_types_async(
-    transport: str = "grpc_asyncio", request_type=dlp.ListInfoTypesRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.ListInfoTypesRequest(),
+        {},
+    ],
+)
+async def test_list_info_types_async(request_type, transport: str = "grpc_asyncio"):
     client = DlpServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2436,7 +2418,7 @@ async def test_list_info_types_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_info_types), "__call__") as call:
@@ -2456,9 +2438,65 @@ async def test_list_info_types_async(
     assert isinstance(response, dlp.ListInfoTypesResponse)
 
 
+def test_list_info_types_field_headers():
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = dlp.ListInfoTypesRequest()
+
+    request.parent = "parent_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.list_info_types), "__call__") as call:
+        call.return_value = dlp.ListInfoTypesResponse()
+        client.list_info_types(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "parent=parent_value",
+    ) in kw["metadata"]
+
+
 @pytest.mark.asyncio
-async def test_list_info_types_async_from_dict():
-    await test_list_info_types_async(request_type=dict)
+async def test_list_info_types_field_headers_async():
+    client = DlpServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = dlp.ListInfoTypesRequest()
+
+    request.parent = "parent_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.list_info_types), "__call__") as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            dlp.ListInfoTypesResponse()
+        )
+        await client.list_info_types(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "parent=parent_value",
+    ) in kw["metadata"]
 
 
 def test_list_info_types_flattened():
@@ -2546,8 +2584,8 @@ async def test_list_info_types_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dlp.CreateInspectTemplateRequest,
-        dict,
+        dlp.CreateInspectTemplateRequest(),
+        {},
     ],
 )
 def test_create_inspect_template(request_type, transport: str = "grpc"):
@@ -2558,7 +2596,7 @@ def test_create_inspect_template(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2569,6 +2607,7 @@ def test_create_inspect_template(request_type, transport: str = "grpc"):
             name="name_value",
             display_name="display_name_value",
             description="description_value",
+            allow_limited_availability_info_types=True,
         )
         response = client.create_inspect_template(request)
 
@@ -2583,6 +2622,7 @@ def test_create_inspect_template(request_type, transport: str = "grpc"):
     assert response.name == "name_value"
     assert response.display_name == "display_name_value"
     assert response.description == "description_value"
+    assert response.allow_limited_availability_info_types is True
 
 
 def test_create_inspect_template_non_empty_request_with_auto_populated_field():
@@ -2612,11 +2652,12 @@ def test_create_inspect_template_non_empty_request_with_auto_populated_field():
         client.create_inspect_template(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dlp.CreateInspectTemplateRequest(
+        request_msg = dlp.CreateInspectTemplateRequest(
             parent="parent_value",
             template_id="template_id_value",
             location_id="location_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_inspect_template_use_cached_wrapped_rpc():
@@ -2702,8 +2743,15 @@ async def test_create_inspect_template_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.CreateInspectTemplateRequest(),
+        {},
+    ],
+)
 async def test_create_inspect_template_async(
-    transport: str = "grpc_asyncio", request_type=dlp.CreateInspectTemplateRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DlpServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -2712,7 +2760,7 @@ async def test_create_inspect_template_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2724,6 +2772,7 @@ async def test_create_inspect_template_async(
                 name="name_value",
                 display_name="display_name_value",
                 description="description_value",
+                allow_limited_availability_info_types=True,
             )
         )
         response = await client.create_inspect_template(request)
@@ -2739,11 +2788,7 @@ async def test_create_inspect_template_async(
     assert response.name == "name_value"
     assert response.display_name == "display_name_value"
     assert response.description == "description_value"
-
-
-@pytest.mark.asyncio
-async def test_create_inspect_template_async_from_dict():
-    await test_create_inspect_template_async(request_type=dict)
+    assert response.allow_limited_availability_info_types is True
 
 
 def test_create_inspect_template_field_headers():
@@ -2906,8 +2951,8 @@ async def test_create_inspect_template_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dlp.UpdateInspectTemplateRequest,
-        dict,
+        dlp.UpdateInspectTemplateRequest(),
+        {},
     ],
 )
 def test_update_inspect_template(request_type, transport: str = "grpc"):
@@ -2918,7 +2963,7 @@ def test_update_inspect_template(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2929,6 +2974,7 @@ def test_update_inspect_template(request_type, transport: str = "grpc"):
             name="name_value",
             display_name="display_name_value",
             description="description_value",
+            allow_limited_availability_info_types=True,
         )
         response = client.update_inspect_template(request)
 
@@ -2943,6 +2989,7 @@ def test_update_inspect_template(request_type, transport: str = "grpc"):
     assert response.name == "name_value"
     assert response.display_name == "display_name_value"
     assert response.description == "description_value"
+    assert response.allow_limited_availability_info_types is True
 
 
 def test_update_inspect_template_non_empty_request_with_auto_populated_field():
@@ -2970,9 +3017,10 @@ def test_update_inspect_template_non_empty_request_with_auto_populated_field():
         client.update_inspect_template(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dlp.UpdateInspectTemplateRequest(
+        request_msg = dlp.UpdateInspectTemplateRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_update_inspect_template_use_cached_wrapped_rpc():
@@ -3058,8 +3106,15 @@ async def test_update_inspect_template_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.UpdateInspectTemplateRequest(),
+        {},
+    ],
+)
 async def test_update_inspect_template_async(
-    transport: str = "grpc_asyncio", request_type=dlp.UpdateInspectTemplateRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DlpServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -3068,7 +3123,7 @@ async def test_update_inspect_template_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3080,6 +3135,7 @@ async def test_update_inspect_template_async(
                 name="name_value",
                 display_name="display_name_value",
                 description="description_value",
+                allow_limited_availability_info_types=True,
             )
         )
         response = await client.update_inspect_template(request)
@@ -3095,11 +3151,7 @@ async def test_update_inspect_template_async(
     assert response.name == "name_value"
     assert response.display_name == "display_name_value"
     assert response.description == "description_value"
-
-
-@pytest.mark.asyncio
-async def test_update_inspect_template_async_from_dict():
-    await test_update_inspect_template_async(request_type=dict)
+    assert response.allow_limited_availability_info_types is True
 
 
 def test_update_inspect_template_field_headers():
@@ -3272,8 +3324,8 @@ async def test_update_inspect_template_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dlp.GetInspectTemplateRequest,
-        dict,
+        dlp.GetInspectTemplateRequest(),
+        {},
     ],
 )
 def test_get_inspect_template(request_type, transport: str = "grpc"):
@@ -3284,7 +3336,7 @@ def test_get_inspect_template(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3295,6 +3347,7 @@ def test_get_inspect_template(request_type, transport: str = "grpc"):
             name="name_value",
             display_name="display_name_value",
             description="description_value",
+            allow_limited_availability_info_types=True,
         )
         response = client.get_inspect_template(request)
 
@@ -3309,6 +3362,7 @@ def test_get_inspect_template(request_type, transport: str = "grpc"):
     assert response.name == "name_value"
     assert response.display_name == "display_name_value"
     assert response.description == "description_value"
+    assert response.allow_limited_availability_info_types is True
 
 
 def test_get_inspect_template_non_empty_request_with_auto_populated_field():
@@ -3336,9 +3390,10 @@ def test_get_inspect_template_non_empty_request_with_auto_populated_field():
         client.get_inspect_template(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dlp.GetInspectTemplateRequest(
+        request_msg = dlp.GetInspectTemplateRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_inspect_template_use_cached_wrapped_rpc():
@@ -3423,8 +3478,15 @@ async def test_get_inspect_template_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.GetInspectTemplateRequest(),
+        {},
+    ],
+)
 async def test_get_inspect_template_async(
-    transport: str = "grpc_asyncio", request_type=dlp.GetInspectTemplateRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DlpServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -3433,7 +3495,7 @@ async def test_get_inspect_template_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3445,6 +3507,7 @@ async def test_get_inspect_template_async(
                 name="name_value",
                 display_name="display_name_value",
                 description="description_value",
+                allow_limited_availability_info_types=True,
             )
         )
         response = await client.get_inspect_template(request)
@@ -3460,11 +3523,7 @@ async def test_get_inspect_template_async(
     assert response.name == "name_value"
     assert response.display_name == "display_name_value"
     assert response.description == "description_value"
-
-
-@pytest.mark.asyncio
-async def test_get_inspect_template_async_from_dict():
-    await test_get_inspect_template_async(request_type=dict)
+    assert response.allow_limited_availability_info_types is True
 
 
 def test_get_inspect_template_field_headers():
@@ -3617,8 +3676,8 @@ async def test_get_inspect_template_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dlp.ListInspectTemplatesRequest,
-        dict,
+        dlp.ListInspectTemplatesRequest(),
+        {},
     ],
 )
 def test_list_inspect_templates(request_type, transport: str = "grpc"):
@@ -3629,7 +3688,7 @@ def test_list_inspect_templates(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3680,12 +3739,13 @@ def test_list_inspect_templates_non_empty_request_with_auto_populated_field():
         client.list_inspect_templates(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dlp.ListInspectTemplatesRequest(
+        request_msg = dlp.ListInspectTemplatesRequest(
             parent="parent_value",
             page_token="page_token_value",
             order_by="order_by_value",
             location_id="location_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_inspect_templates_use_cached_wrapped_rpc():
@@ -3771,8 +3831,15 @@ async def test_list_inspect_templates_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.ListInspectTemplatesRequest(),
+        {},
+    ],
+)
 async def test_list_inspect_templates_async(
-    transport: str = "grpc_asyncio", request_type=dlp.ListInspectTemplatesRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DlpServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -3781,7 +3848,7 @@ async def test_list_inspect_templates_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3804,11 +3871,6 @@ async def test_list_inspect_templates_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListInspectTemplatesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_inspect_templates_async_from_dict():
-    await test_list_inspect_templates_async(request_type=dict)
 
 
 def test_list_inspect_templates_field_headers():
@@ -4013,6 +4075,9 @@ def test_list_inspect_templates_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, dlp.InspectTemplate) for i in results)
@@ -4105,6 +4170,8 @@ async def test_list_inspect_templates_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -4154,11 +4221,7 @@ async def test_list_inspect_templates_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_inspect_templates(request={})
-        ).pages:
+        async for page_ in (await client.list_inspect_templates(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -4167,8 +4230,8 @@ async def test_list_inspect_templates_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dlp.DeleteInspectTemplateRequest,
-        dict,
+        dlp.DeleteInspectTemplateRequest(),
+        {},
     ],
 )
 def test_delete_inspect_template(request_type, transport: str = "grpc"):
@@ -4179,7 +4242,7 @@ def test_delete_inspect_template(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4224,9 +4287,10 @@ def test_delete_inspect_template_non_empty_request_with_auto_populated_field():
         client.delete_inspect_template(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dlp.DeleteInspectTemplateRequest(
+        request_msg = dlp.DeleteInspectTemplateRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_inspect_template_use_cached_wrapped_rpc():
@@ -4312,8 +4376,15 @@ async def test_delete_inspect_template_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.DeleteInspectTemplateRequest(),
+        {},
+    ],
+)
 async def test_delete_inspect_template_async(
-    transport: str = "grpc_asyncio", request_type=dlp.DeleteInspectTemplateRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DlpServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -4322,7 +4393,7 @@ async def test_delete_inspect_template_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4340,11 +4411,6 @@ async def test_delete_inspect_template_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_inspect_template_async_from_dict():
-    await test_delete_inspect_template_async(request_type=dict)
 
 
 def test_delete_inspect_template_field_headers():
@@ -4497,8 +4563,8 @@ async def test_delete_inspect_template_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dlp.CreateDeidentifyTemplateRequest,
-        dict,
+        dlp.CreateDeidentifyTemplateRequest(),
+        {},
     ],
 )
 def test_create_deidentify_template(request_type, transport: str = "grpc"):
@@ -4509,7 +4575,7 @@ def test_create_deidentify_template(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4563,11 +4629,12 @@ def test_create_deidentify_template_non_empty_request_with_auto_populated_field(
         client.create_deidentify_template(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dlp.CreateDeidentifyTemplateRequest(
+        request_msg = dlp.CreateDeidentifyTemplateRequest(
             parent="parent_value",
             template_id="template_id_value",
             location_id="location_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_deidentify_template_use_cached_wrapped_rpc():
@@ -4653,8 +4720,15 @@ async def test_create_deidentify_template_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.CreateDeidentifyTemplateRequest(),
+        {},
+    ],
+)
 async def test_create_deidentify_template_async(
-    transport: str = "grpc_asyncio", request_type=dlp.CreateDeidentifyTemplateRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DlpServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -4663,7 +4737,7 @@ async def test_create_deidentify_template_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4690,11 +4764,6 @@ async def test_create_deidentify_template_async(
     assert response.name == "name_value"
     assert response.display_name == "display_name_value"
     assert response.description == "description_value"
-
-
-@pytest.mark.asyncio
-async def test_create_deidentify_template_async_from_dict():
-    await test_create_deidentify_template_async(request_type=dict)
 
 
 def test_create_deidentify_template_field_headers():
@@ -4861,8 +4930,8 @@ async def test_create_deidentify_template_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dlp.UpdateDeidentifyTemplateRequest,
-        dict,
+        dlp.UpdateDeidentifyTemplateRequest(),
+        {},
     ],
 )
 def test_update_deidentify_template(request_type, transport: str = "grpc"):
@@ -4873,7 +4942,7 @@ def test_update_deidentify_template(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4925,9 +4994,10 @@ def test_update_deidentify_template_non_empty_request_with_auto_populated_field(
         client.update_deidentify_template(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dlp.UpdateDeidentifyTemplateRequest(
+        request_msg = dlp.UpdateDeidentifyTemplateRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_update_deidentify_template_use_cached_wrapped_rpc():
@@ -5013,8 +5083,15 @@ async def test_update_deidentify_template_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.UpdateDeidentifyTemplateRequest(),
+        {},
+    ],
+)
 async def test_update_deidentify_template_async(
-    transport: str = "grpc_asyncio", request_type=dlp.UpdateDeidentifyTemplateRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DlpServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -5023,7 +5100,7 @@ async def test_update_deidentify_template_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5050,11 +5127,6 @@ async def test_update_deidentify_template_async(
     assert response.name == "name_value"
     assert response.display_name == "display_name_value"
     assert response.description == "description_value"
-
-
-@pytest.mark.asyncio
-async def test_update_deidentify_template_async_from_dict():
-    await test_update_deidentify_template_async(request_type=dict)
 
 
 def test_update_deidentify_template_field_headers():
@@ -5231,8 +5303,8 @@ async def test_update_deidentify_template_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dlp.GetDeidentifyTemplateRequest,
-        dict,
+        dlp.GetDeidentifyTemplateRequest(),
+        {},
     ],
 )
 def test_get_deidentify_template(request_type, transport: str = "grpc"):
@@ -5243,7 +5315,7 @@ def test_get_deidentify_template(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5295,9 +5367,10 @@ def test_get_deidentify_template_non_empty_request_with_auto_populated_field():
         client.get_deidentify_template(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dlp.GetDeidentifyTemplateRequest(
+        request_msg = dlp.GetDeidentifyTemplateRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_deidentify_template_use_cached_wrapped_rpc():
@@ -5383,8 +5456,15 @@ async def test_get_deidentify_template_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.GetDeidentifyTemplateRequest(),
+        {},
+    ],
+)
 async def test_get_deidentify_template_async(
-    transport: str = "grpc_asyncio", request_type=dlp.GetDeidentifyTemplateRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DlpServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -5393,7 +5473,7 @@ async def test_get_deidentify_template_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5420,11 +5500,6 @@ async def test_get_deidentify_template_async(
     assert response.name == "name_value"
     assert response.display_name == "display_name_value"
     assert response.description == "description_value"
-
-
-@pytest.mark.asyncio
-async def test_get_deidentify_template_async_from_dict():
-    await test_get_deidentify_template_async(request_type=dict)
 
 
 def test_get_deidentify_template_field_headers():
@@ -5581,8 +5656,8 @@ async def test_get_deidentify_template_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dlp.ListDeidentifyTemplatesRequest,
-        dict,
+        dlp.ListDeidentifyTemplatesRequest(),
+        {},
     ],
 )
 def test_list_deidentify_templates(request_type, transport: str = "grpc"):
@@ -5593,7 +5668,7 @@ def test_list_deidentify_templates(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5644,12 +5719,13 @@ def test_list_deidentify_templates_non_empty_request_with_auto_populated_field()
         client.list_deidentify_templates(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dlp.ListDeidentifyTemplatesRequest(
+        request_msg = dlp.ListDeidentifyTemplatesRequest(
             parent="parent_value",
             page_token="page_token_value",
             order_by="order_by_value",
             location_id="location_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_deidentify_templates_use_cached_wrapped_rpc():
@@ -5735,8 +5811,15 @@ async def test_list_deidentify_templates_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.ListDeidentifyTemplatesRequest(),
+        {},
+    ],
+)
 async def test_list_deidentify_templates_async(
-    transport: str = "grpc_asyncio", request_type=dlp.ListDeidentifyTemplatesRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DlpServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -5745,7 +5828,7 @@ async def test_list_deidentify_templates_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5768,11 +5851,6 @@ async def test_list_deidentify_templates_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListDeidentifyTemplatesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_deidentify_templates_async_from_dict():
-    await test_list_deidentify_templates_async(request_type=dict)
 
 
 def test_list_deidentify_templates_field_headers():
@@ -5979,6 +6057,9 @@ def test_list_deidentify_templates_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, dlp.DeidentifyTemplate) for i in results)
@@ -6071,6 +6152,8 @@ async def test_list_deidentify_templates_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -6120,11 +6203,7 @@ async def test_list_deidentify_templates_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_deidentify_templates(request={})
-        ).pages:
+        async for page_ in (await client.list_deidentify_templates(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -6133,8 +6212,8 @@ async def test_list_deidentify_templates_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dlp.DeleteDeidentifyTemplateRequest,
-        dict,
+        dlp.DeleteDeidentifyTemplateRequest(),
+        {},
     ],
 )
 def test_delete_deidentify_template(request_type, transport: str = "grpc"):
@@ -6145,7 +6224,7 @@ def test_delete_deidentify_template(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6190,9 +6269,10 @@ def test_delete_deidentify_template_non_empty_request_with_auto_populated_field(
         client.delete_deidentify_template(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dlp.DeleteDeidentifyTemplateRequest(
+        request_msg = dlp.DeleteDeidentifyTemplateRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_deidentify_template_use_cached_wrapped_rpc():
@@ -6278,8 +6358,15 @@ async def test_delete_deidentify_template_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.DeleteDeidentifyTemplateRequest(),
+        {},
+    ],
+)
 async def test_delete_deidentify_template_async(
-    transport: str = "grpc_asyncio", request_type=dlp.DeleteDeidentifyTemplateRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DlpServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -6288,7 +6375,7 @@ async def test_delete_deidentify_template_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6306,11 +6393,6 @@ async def test_delete_deidentify_template_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_deidentify_template_async_from_dict():
-    await test_delete_deidentify_template_async(request_type=dict)
 
 
 def test_delete_deidentify_template_field_headers():
@@ -6463,8 +6545,8 @@ async def test_delete_deidentify_template_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dlp.CreateJobTriggerRequest,
-        dict,
+        dlp.CreateJobTriggerRequest(),
+        {},
     ],
 )
 def test_create_job_trigger(request_type, transport: str = "grpc"):
@@ -6475,7 +6557,7 @@ def test_create_job_trigger(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6531,11 +6613,12 @@ def test_create_job_trigger_non_empty_request_with_auto_populated_field():
         client.create_job_trigger(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dlp.CreateJobTriggerRequest(
+        request_msg = dlp.CreateJobTriggerRequest(
             parent="parent_value",
             trigger_id="trigger_id_value",
             location_id="location_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_job_trigger_use_cached_wrapped_rpc():
@@ -6620,9 +6703,14 @@ async def test_create_job_trigger_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_job_trigger_async(
-    transport: str = "grpc_asyncio", request_type=dlp.CreateJobTriggerRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.CreateJobTriggerRequest(),
+        {},
+    ],
+)
+async def test_create_job_trigger_async(request_type, transport: str = "grpc_asyncio"):
     client = DlpServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -6630,7 +6718,7 @@ async def test_create_job_trigger_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6659,11 +6747,6 @@ async def test_create_job_trigger_async(
     assert response.display_name == "display_name_value"
     assert response.description == "description_value"
     assert response.status == dlp.JobTrigger.Status.HEALTHY
-
-
-@pytest.mark.asyncio
-async def test_create_job_trigger_async_from_dict():
-    await test_create_job_trigger_async(request_type=dict)
 
 
 def test_create_job_trigger_field_headers():
@@ -6826,8 +6909,8 @@ async def test_create_job_trigger_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dlp.UpdateJobTriggerRequest,
-        dict,
+        dlp.UpdateJobTriggerRequest(),
+        {},
     ],
 )
 def test_update_job_trigger(request_type, transport: str = "grpc"):
@@ -6838,7 +6921,7 @@ def test_update_job_trigger(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6892,9 +6975,10 @@ def test_update_job_trigger_non_empty_request_with_auto_populated_field():
         client.update_job_trigger(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dlp.UpdateJobTriggerRequest(
+        request_msg = dlp.UpdateJobTriggerRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_update_job_trigger_use_cached_wrapped_rpc():
@@ -6979,9 +7063,14 @@ async def test_update_job_trigger_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_job_trigger_async(
-    transport: str = "grpc_asyncio", request_type=dlp.UpdateJobTriggerRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.UpdateJobTriggerRequest(),
+        {},
+    ],
+)
+async def test_update_job_trigger_async(request_type, transport: str = "grpc_asyncio"):
     client = DlpServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -6989,7 +7078,7 @@ async def test_update_job_trigger_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7018,11 +7107,6 @@ async def test_update_job_trigger_async(
     assert response.display_name == "display_name_value"
     assert response.description == "description_value"
     assert response.status == dlp.JobTrigger.Status.HEALTHY
-
-
-@pytest.mark.asyncio
-async def test_update_job_trigger_async_from_dict():
-    await test_update_job_trigger_async(request_type=dict)
 
 
 def test_update_job_trigger_field_headers():
@@ -7195,8 +7279,8 @@ async def test_update_job_trigger_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dlp.HybridInspectJobTriggerRequest,
-        dict,
+        dlp.HybridInspectJobTriggerRequest(),
+        {},
     ],
 )
 def test_hybrid_inspect_job_trigger(request_type, transport: str = "grpc"):
@@ -7207,7 +7291,7 @@ def test_hybrid_inspect_job_trigger(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7252,9 +7336,10 @@ def test_hybrid_inspect_job_trigger_non_empty_request_with_auto_populated_field(
         client.hybrid_inspect_job_trigger(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dlp.HybridInspectJobTriggerRequest(
+        request_msg = dlp.HybridInspectJobTriggerRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_hybrid_inspect_job_trigger_use_cached_wrapped_rpc():
@@ -7340,8 +7425,15 @@ async def test_hybrid_inspect_job_trigger_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.HybridInspectJobTriggerRequest(),
+        {},
+    ],
+)
 async def test_hybrid_inspect_job_trigger_async(
-    transport: str = "grpc_asyncio", request_type=dlp.HybridInspectJobTriggerRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DlpServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -7350,7 +7442,7 @@ async def test_hybrid_inspect_job_trigger_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7370,11 +7462,6 @@ async def test_hybrid_inspect_job_trigger_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, dlp.HybridInspectResponse)
-
-
-@pytest.mark.asyncio
-async def test_hybrid_inspect_job_trigger_async_from_dict():
-    await test_hybrid_inspect_job_trigger_async(request_type=dict)
 
 
 def test_hybrid_inspect_job_trigger_field_headers():
@@ -7531,8 +7618,8 @@ async def test_hybrid_inspect_job_trigger_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dlp.GetJobTriggerRequest,
-        dict,
+        dlp.GetJobTriggerRequest(),
+        {},
     ],
 )
 def test_get_job_trigger(request_type, transport: str = "grpc"):
@@ -7543,7 +7630,7 @@ def test_get_job_trigger(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_job_trigger), "__call__") as call:
@@ -7593,9 +7680,10 @@ def test_get_job_trigger_non_empty_request_with_auto_populated_field():
         client.get_job_trigger(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dlp.GetJobTriggerRequest(
+        request_msg = dlp.GetJobTriggerRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_job_trigger_use_cached_wrapped_rpc():
@@ -7676,9 +7764,14 @@ async def test_get_job_trigger_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_job_trigger_async(
-    transport: str = "grpc_asyncio", request_type=dlp.GetJobTriggerRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.GetJobTriggerRequest(),
+        {},
+    ],
+)
+async def test_get_job_trigger_async(request_type, transport: str = "grpc_asyncio"):
     client = DlpServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -7686,7 +7779,7 @@ async def test_get_job_trigger_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_job_trigger), "__call__") as call:
@@ -7713,11 +7806,6 @@ async def test_get_job_trigger_async(
     assert response.display_name == "display_name_value"
     assert response.description == "description_value"
     assert response.status == dlp.JobTrigger.Status.HEALTHY
-
-
-@pytest.mark.asyncio
-async def test_get_job_trigger_async_from_dict():
-    await test_get_job_trigger_async(request_type=dict)
 
 
 def test_get_job_trigger_field_headers():
@@ -7862,8 +7950,8 @@ async def test_get_job_trigger_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dlp.ListJobTriggersRequest,
-        dict,
+        dlp.ListJobTriggersRequest(),
+        {},
     ],
 )
 def test_list_job_triggers(request_type, transport: str = "grpc"):
@@ -7874,7 +7962,7 @@ def test_list_job_triggers(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7926,13 +8014,14 @@ def test_list_job_triggers_non_empty_request_with_auto_populated_field():
         client.list_job_triggers(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dlp.ListJobTriggersRequest(
+        request_msg = dlp.ListJobTriggersRequest(
             parent="parent_value",
             page_token="page_token_value",
             order_by="order_by_value",
             filter="filter_value",
             location_id="location_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_job_triggers_use_cached_wrapped_rpc():
@@ -8015,9 +8104,14 @@ async def test_list_job_triggers_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_job_triggers_async(
-    transport: str = "grpc_asyncio", request_type=dlp.ListJobTriggersRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.ListJobTriggersRequest(),
+        {},
+    ],
+)
+async def test_list_job_triggers_async(request_type, transport: str = "grpc_asyncio"):
     client = DlpServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -8025,7 +8119,7 @@ async def test_list_job_triggers_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -8048,11 +8142,6 @@ async def test_list_job_triggers_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListJobTriggersAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_job_triggers_async_from_dict():
-    await test_list_job_triggers_async(request_type=dict)
 
 
 def test_list_job_triggers_field_headers():
@@ -8257,6 +8346,9 @@ def test_list_job_triggers_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, dlp.JobTrigger) for i in results)
@@ -8349,6 +8441,8 @@ async def test_list_job_triggers_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -8398,11 +8492,7 @@ async def test_list_job_triggers_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_job_triggers(request={})
-        ).pages:
+        async for page_ in (await client.list_job_triggers(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -8411,8 +8501,8 @@ async def test_list_job_triggers_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dlp.DeleteJobTriggerRequest,
-        dict,
+        dlp.DeleteJobTriggerRequest(),
+        {},
     ],
 )
 def test_delete_job_trigger(request_type, transport: str = "grpc"):
@@ -8423,7 +8513,7 @@ def test_delete_job_trigger(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -8468,9 +8558,10 @@ def test_delete_job_trigger_non_empty_request_with_auto_populated_field():
         client.delete_job_trigger(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dlp.DeleteJobTriggerRequest(
+        request_msg = dlp.DeleteJobTriggerRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_job_trigger_use_cached_wrapped_rpc():
@@ -8555,9 +8646,14 @@ async def test_delete_job_trigger_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_job_trigger_async(
-    transport: str = "grpc_asyncio", request_type=dlp.DeleteJobTriggerRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.DeleteJobTriggerRequest(),
+        {},
+    ],
+)
+async def test_delete_job_trigger_async(request_type, transport: str = "grpc_asyncio"):
     client = DlpServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -8565,7 +8661,7 @@ async def test_delete_job_trigger_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -8583,11 +8679,6 @@ async def test_delete_job_trigger_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_job_trigger_async_from_dict():
-    await test_delete_job_trigger_async(request_type=dict)
 
 
 def test_delete_job_trigger_field_headers():
@@ -8740,8 +8831,8 @@ async def test_delete_job_trigger_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dlp.ActivateJobTriggerRequest,
-        dict,
+        dlp.ActivateJobTriggerRequest(),
+        {},
     ],
 )
 def test_activate_job_trigger(request_type, transport: str = "grpc"):
@@ -8752,7 +8843,7 @@ def test_activate_job_trigger(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -8806,9 +8897,10 @@ def test_activate_job_trigger_non_empty_request_with_auto_populated_field():
         client.activate_job_trigger(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dlp.ActivateJobTriggerRequest(
+        request_msg = dlp.ActivateJobTriggerRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_activate_job_trigger_use_cached_wrapped_rpc():
@@ -8893,8 +8985,15 @@ async def test_activate_job_trigger_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.ActivateJobTriggerRequest(),
+        {},
+    ],
+)
 async def test_activate_job_trigger_async(
-    transport: str = "grpc_asyncio", request_type=dlp.ActivateJobTriggerRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DlpServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -8903,7 +9002,7 @@ async def test_activate_job_trigger_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -8932,11 +9031,6 @@ async def test_activate_job_trigger_async(
     assert response.type_ == dlp.DlpJobType.INSPECT_JOB
     assert response.state == dlp.DlpJob.JobState.PENDING
     assert response.job_trigger_name == "job_trigger_name_value"
-
-
-@pytest.mark.asyncio
-async def test_activate_job_trigger_async_from_dict():
-    await test_activate_job_trigger_async(request_type=dict)
 
 
 def test_activate_job_trigger_field_headers():
@@ -9005,8 +9099,8 @@ async def test_activate_job_trigger_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dlp.CreateDiscoveryConfigRequest,
-        dict,
+        dlp.CreateDiscoveryConfigRequest(),
+        {},
     ],
 )
 def test_create_discovery_config(request_type, transport: str = "grpc"):
@@ -9017,7 +9111,7 @@ def test_create_discovery_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9072,10 +9166,11 @@ def test_create_discovery_config_non_empty_request_with_auto_populated_field():
         client.create_discovery_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dlp.CreateDiscoveryConfigRequest(
+        request_msg = dlp.CreateDiscoveryConfigRequest(
             parent="parent_value",
             config_id="config_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_discovery_config_use_cached_wrapped_rpc():
@@ -9161,8 +9256,15 @@ async def test_create_discovery_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.CreateDiscoveryConfigRequest(),
+        {},
+    ],
+)
 async def test_create_discovery_config_async(
-    transport: str = "grpc_asyncio", request_type=dlp.CreateDiscoveryConfigRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DlpServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -9171,7 +9273,7 @@ async def test_create_discovery_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9200,11 +9302,6 @@ async def test_create_discovery_config_async(
     assert response.display_name == "display_name_value"
     assert response.inspect_templates == ["inspect_templates_value"]
     assert response.status == dlp.DiscoveryConfig.Status.RUNNING
-
-
-@pytest.mark.asyncio
-async def test_create_discovery_config_async_from_dict():
-    await test_create_discovery_config_async(request_type=dict)
 
 
 def test_create_discovery_config_field_headers():
@@ -9367,8 +9464,8 @@ async def test_create_discovery_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dlp.UpdateDiscoveryConfigRequest,
-        dict,
+        dlp.UpdateDiscoveryConfigRequest(),
+        {},
     ],
 )
 def test_update_discovery_config(request_type, transport: str = "grpc"):
@@ -9379,7 +9476,7 @@ def test_update_discovery_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9433,9 +9530,10 @@ def test_update_discovery_config_non_empty_request_with_auto_populated_field():
         client.update_discovery_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dlp.UpdateDiscoveryConfigRequest(
+        request_msg = dlp.UpdateDiscoveryConfigRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_update_discovery_config_use_cached_wrapped_rpc():
@@ -9521,8 +9619,15 @@ async def test_update_discovery_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.UpdateDiscoveryConfigRequest(),
+        {},
+    ],
+)
 async def test_update_discovery_config_async(
-    transport: str = "grpc_asyncio", request_type=dlp.UpdateDiscoveryConfigRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DlpServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -9531,7 +9636,7 @@ async def test_update_discovery_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9560,11 +9665,6 @@ async def test_update_discovery_config_async(
     assert response.display_name == "display_name_value"
     assert response.inspect_templates == ["inspect_templates_value"]
     assert response.status == dlp.DiscoveryConfig.Status.RUNNING
-
-
-@pytest.mark.asyncio
-async def test_update_discovery_config_async_from_dict():
-    await test_update_discovery_config_async(request_type=dict)
 
 
 def test_update_discovery_config_field_headers():
@@ -9737,8 +9837,8 @@ async def test_update_discovery_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dlp.GetDiscoveryConfigRequest,
-        dict,
+        dlp.GetDiscoveryConfigRequest(),
+        {},
     ],
 )
 def test_get_discovery_config(request_type, transport: str = "grpc"):
@@ -9749,7 +9849,7 @@ def test_get_discovery_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9803,9 +9903,10 @@ def test_get_discovery_config_non_empty_request_with_auto_populated_field():
         client.get_discovery_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dlp.GetDiscoveryConfigRequest(
+        request_msg = dlp.GetDiscoveryConfigRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_discovery_config_use_cached_wrapped_rpc():
@@ -9890,8 +9991,15 @@ async def test_get_discovery_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.GetDiscoveryConfigRequest(),
+        {},
+    ],
+)
 async def test_get_discovery_config_async(
-    transport: str = "grpc_asyncio", request_type=dlp.GetDiscoveryConfigRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DlpServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -9900,7 +10008,7 @@ async def test_get_discovery_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9929,11 +10037,6 @@ async def test_get_discovery_config_async(
     assert response.display_name == "display_name_value"
     assert response.inspect_templates == ["inspect_templates_value"]
     assert response.status == dlp.DiscoveryConfig.Status.RUNNING
-
-
-@pytest.mark.asyncio
-async def test_get_discovery_config_async_from_dict():
-    await test_get_discovery_config_async(request_type=dict)
 
 
 def test_get_discovery_config_field_headers():
@@ -10086,8 +10189,8 @@ async def test_get_discovery_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dlp.ListDiscoveryConfigsRequest,
-        dict,
+        dlp.ListDiscoveryConfigsRequest(),
+        {},
     ],
 )
 def test_list_discovery_configs(request_type, transport: str = "grpc"):
@@ -10098,7 +10201,7 @@ def test_list_discovery_configs(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -10148,11 +10251,12 @@ def test_list_discovery_configs_non_empty_request_with_auto_populated_field():
         client.list_discovery_configs(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dlp.ListDiscoveryConfigsRequest(
+        request_msg = dlp.ListDiscoveryConfigsRequest(
             parent="parent_value",
             page_token="page_token_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_discovery_configs_use_cached_wrapped_rpc():
@@ -10238,8 +10342,15 @@ async def test_list_discovery_configs_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.ListDiscoveryConfigsRequest(),
+        {},
+    ],
+)
 async def test_list_discovery_configs_async(
-    transport: str = "grpc_asyncio", request_type=dlp.ListDiscoveryConfigsRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DlpServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -10248,7 +10359,7 @@ async def test_list_discovery_configs_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -10271,11 +10382,6 @@ async def test_list_discovery_configs_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListDiscoveryConfigsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_discovery_configs_async_from_dict():
-    await test_list_discovery_configs_async(request_type=dict)
 
 
 def test_list_discovery_configs_field_headers():
@@ -10480,6 +10586,9 @@ def test_list_discovery_configs_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, dlp.DiscoveryConfig) for i in results)
@@ -10572,6 +10681,8 @@ async def test_list_discovery_configs_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -10621,11 +10732,7 @@ async def test_list_discovery_configs_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_discovery_configs(request={})
-        ).pages:
+        async for page_ in (await client.list_discovery_configs(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -10634,8 +10741,8 @@ async def test_list_discovery_configs_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dlp.DeleteDiscoveryConfigRequest,
-        dict,
+        dlp.DeleteDiscoveryConfigRequest(),
+        {},
     ],
 )
 def test_delete_discovery_config(request_type, transport: str = "grpc"):
@@ -10646,7 +10753,7 @@ def test_delete_discovery_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -10691,9 +10798,10 @@ def test_delete_discovery_config_non_empty_request_with_auto_populated_field():
         client.delete_discovery_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dlp.DeleteDiscoveryConfigRequest(
+        request_msg = dlp.DeleteDiscoveryConfigRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_discovery_config_use_cached_wrapped_rpc():
@@ -10779,8 +10887,15 @@ async def test_delete_discovery_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.DeleteDiscoveryConfigRequest(),
+        {},
+    ],
+)
 async def test_delete_discovery_config_async(
-    transport: str = "grpc_asyncio", request_type=dlp.DeleteDiscoveryConfigRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DlpServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -10789,7 +10904,7 @@ async def test_delete_discovery_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -10807,11 +10922,6 @@ async def test_delete_discovery_config_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_discovery_config_async_from_dict():
-    await test_delete_discovery_config_async(request_type=dict)
 
 
 def test_delete_discovery_config_field_headers():
@@ -10964,8 +11074,8 @@ async def test_delete_discovery_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dlp.CreateDlpJobRequest,
-        dict,
+        dlp.CreateDlpJobRequest(),
+        {},
     ],
 )
 def test_create_dlp_job(request_type, transport: str = "grpc"):
@@ -10976,7 +11086,7 @@ def test_create_dlp_job(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_dlp_job), "__call__") as call:
@@ -11028,11 +11138,12 @@ def test_create_dlp_job_non_empty_request_with_auto_populated_field():
         client.create_dlp_job(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dlp.CreateDlpJobRequest(
+        request_msg = dlp.CreateDlpJobRequest(
             parent="parent_value",
             job_id="job_id_value",
             location_id="location_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_dlp_job_use_cached_wrapped_rpc():
@@ -11113,9 +11224,14 @@ async def test_create_dlp_job_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_dlp_job_async(
-    transport: str = "grpc_asyncio", request_type=dlp.CreateDlpJobRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.CreateDlpJobRequest(),
+        {},
+    ],
+)
+async def test_create_dlp_job_async(request_type, transport: str = "grpc_asyncio"):
     client = DlpServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -11123,7 +11239,7 @@ async def test_create_dlp_job_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_dlp_job), "__call__") as call:
@@ -11150,11 +11266,6 @@ async def test_create_dlp_job_async(
     assert response.type_ == dlp.DlpJobType.INSPECT_JOB
     assert response.state == dlp.DlpJob.JobState.PENDING
     assert response.job_trigger_name == "job_trigger_name_value"
-
-
-@pytest.mark.asyncio
-async def test_create_dlp_job_async_from_dict():
-    await test_create_dlp_job_async(request_type=dict)
 
 
 def test_create_dlp_job_field_headers():
@@ -11369,8 +11480,8 @@ async def test_create_dlp_job_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dlp.ListDlpJobsRequest,
-        dict,
+        dlp.ListDlpJobsRequest(),
+        {},
     ],
 )
 def test_list_dlp_jobs(request_type, transport: str = "grpc"):
@@ -11381,7 +11492,7 @@ def test_list_dlp_jobs(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_dlp_jobs), "__call__") as call:
@@ -11429,13 +11540,14 @@ def test_list_dlp_jobs_non_empty_request_with_auto_populated_field():
         client.list_dlp_jobs(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dlp.ListDlpJobsRequest(
+        request_msg = dlp.ListDlpJobsRequest(
             parent="parent_value",
             filter="filter_value",
             page_token="page_token_value",
             order_by="order_by_value",
             location_id="location_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_dlp_jobs_use_cached_wrapped_rpc():
@@ -11516,9 +11628,14 @@ async def test_list_dlp_jobs_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_dlp_jobs_async(
-    transport: str = "grpc_asyncio", request_type=dlp.ListDlpJobsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.ListDlpJobsRequest(),
+        {},
+    ],
+)
+async def test_list_dlp_jobs_async(request_type, transport: str = "grpc_asyncio"):
     client = DlpServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -11526,7 +11643,7 @@ async def test_list_dlp_jobs_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_dlp_jobs), "__call__") as call:
@@ -11547,11 +11664,6 @@ async def test_list_dlp_jobs_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListDlpJobsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_dlp_jobs_async_from_dict():
-    await test_list_dlp_jobs_async(request_type=dict)
 
 
 def test_list_dlp_jobs_field_headers():
@@ -11746,6 +11858,9 @@ def test_list_dlp_jobs_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, dlp.DlpJob) for i in results)
@@ -11834,6 +11949,8 @@ async def test_list_dlp_jobs_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -11881,11 +11998,7 @@ async def test_list_dlp_jobs_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_dlp_jobs(request={})
-        ).pages:
+        async for page_ in (await client.list_dlp_jobs(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -11894,8 +12007,8 @@ async def test_list_dlp_jobs_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dlp.GetDlpJobRequest,
-        dict,
+        dlp.GetDlpJobRequest(),
+        {},
     ],
 )
 def test_get_dlp_job(request_type, transport: str = "grpc"):
@@ -11906,7 +12019,7 @@ def test_get_dlp_job(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_dlp_job), "__call__") as call:
@@ -11956,9 +12069,10 @@ def test_get_dlp_job_non_empty_request_with_auto_populated_field():
         client.get_dlp_job(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dlp.GetDlpJobRequest(
+        request_msg = dlp.GetDlpJobRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_dlp_job_use_cached_wrapped_rpc():
@@ -12039,9 +12153,14 @@ async def test_get_dlp_job_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_dlp_job_async(
-    transport: str = "grpc_asyncio", request_type=dlp.GetDlpJobRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.GetDlpJobRequest(),
+        {},
+    ],
+)
+async def test_get_dlp_job_async(request_type, transport: str = "grpc_asyncio"):
     client = DlpServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -12049,7 +12168,7 @@ async def test_get_dlp_job_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_dlp_job), "__call__") as call:
@@ -12076,11 +12195,6 @@ async def test_get_dlp_job_async(
     assert response.type_ == dlp.DlpJobType.INSPECT_JOB
     assert response.state == dlp.DlpJob.JobState.PENDING
     assert response.job_trigger_name == "job_trigger_name_value"
-
-
-@pytest.mark.asyncio
-async def test_get_dlp_job_async_from_dict():
-    await test_get_dlp_job_async(request_type=dict)
 
 
 def test_get_dlp_job_field_headers():
@@ -12225,8 +12339,8 @@ async def test_get_dlp_job_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dlp.DeleteDlpJobRequest,
-        dict,
+        dlp.DeleteDlpJobRequest(),
+        {},
     ],
 )
 def test_delete_dlp_job(request_type, transport: str = "grpc"):
@@ -12237,7 +12351,7 @@ def test_delete_dlp_job(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_dlp_job), "__call__") as call:
@@ -12278,9 +12392,10 @@ def test_delete_dlp_job_non_empty_request_with_auto_populated_field():
         client.delete_dlp_job(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dlp.DeleteDlpJobRequest(
+        request_msg = dlp.DeleteDlpJobRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_dlp_job_use_cached_wrapped_rpc():
@@ -12361,9 +12476,14 @@ async def test_delete_dlp_job_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_dlp_job_async(
-    transport: str = "grpc_asyncio", request_type=dlp.DeleteDlpJobRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.DeleteDlpJobRequest(),
+        {},
+    ],
+)
+async def test_delete_dlp_job_async(request_type, transport: str = "grpc_asyncio"):
     client = DlpServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -12371,7 +12491,7 @@ async def test_delete_dlp_job_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_dlp_job), "__call__") as call:
@@ -12387,11 +12507,6 @@ async def test_delete_dlp_job_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_dlp_job_async_from_dict():
-    await test_delete_dlp_job_async(request_type=dict)
 
 
 def test_delete_dlp_job_field_headers():
@@ -12536,8 +12651,8 @@ async def test_delete_dlp_job_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dlp.CancelDlpJobRequest,
-        dict,
+        dlp.CancelDlpJobRequest(),
+        {},
     ],
 )
 def test_cancel_dlp_job(request_type, transport: str = "grpc"):
@@ -12548,7 +12663,7 @@ def test_cancel_dlp_job(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.cancel_dlp_job), "__call__") as call:
@@ -12589,9 +12704,10 @@ def test_cancel_dlp_job_non_empty_request_with_auto_populated_field():
         client.cancel_dlp_job(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dlp.CancelDlpJobRequest(
+        request_msg = dlp.CancelDlpJobRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_cancel_dlp_job_use_cached_wrapped_rpc():
@@ -12672,9 +12788,14 @@ async def test_cancel_dlp_job_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_cancel_dlp_job_async(
-    transport: str = "grpc_asyncio", request_type=dlp.CancelDlpJobRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.CancelDlpJobRequest(),
+        {},
+    ],
+)
+async def test_cancel_dlp_job_async(request_type, transport: str = "grpc_asyncio"):
     client = DlpServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -12682,7 +12803,7 @@ async def test_cancel_dlp_job_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.cancel_dlp_job), "__call__") as call:
@@ -12698,11 +12819,6 @@ async def test_cancel_dlp_job_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_cancel_dlp_job_async_from_dict():
-    await test_cancel_dlp_job_async(request_type=dict)
 
 
 def test_cancel_dlp_job_field_headers():
@@ -12767,8 +12883,8 @@ async def test_cancel_dlp_job_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dlp.CreateStoredInfoTypeRequest,
-        dict,
+        dlp.CreateStoredInfoTypeRequest(),
+        {},
     ],
 )
 def test_create_stored_info_type(request_type, transport: str = "grpc"):
@@ -12779,7 +12895,7 @@ def test_create_stored_info_type(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -12829,11 +12945,12 @@ def test_create_stored_info_type_non_empty_request_with_auto_populated_field():
         client.create_stored_info_type(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dlp.CreateStoredInfoTypeRequest(
+        request_msg = dlp.CreateStoredInfoTypeRequest(
             parent="parent_value",
             stored_info_type_id="stored_info_type_id_value",
             location_id="location_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_stored_info_type_use_cached_wrapped_rpc():
@@ -12919,8 +13036,15 @@ async def test_create_stored_info_type_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.CreateStoredInfoTypeRequest(),
+        {},
+    ],
+)
 async def test_create_stored_info_type_async(
-    transport: str = "grpc_asyncio", request_type=dlp.CreateStoredInfoTypeRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DlpServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -12929,7 +13053,7 @@ async def test_create_stored_info_type_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -12952,11 +13076,6 @@ async def test_create_stored_info_type_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, dlp.StoredInfoType)
     assert response.name == "name_value"
-
-
-@pytest.mark.asyncio
-async def test_create_stored_info_type_async_from_dict():
-    await test_create_stored_info_type_async(request_type=dict)
 
 
 def test_create_stored_info_type_field_headers():
@@ -13119,8 +13238,8 @@ async def test_create_stored_info_type_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dlp.UpdateStoredInfoTypeRequest,
-        dict,
+        dlp.UpdateStoredInfoTypeRequest(),
+        {},
     ],
 )
 def test_update_stored_info_type(request_type, transport: str = "grpc"):
@@ -13131,7 +13250,7 @@ def test_update_stored_info_type(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -13179,9 +13298,10 @@ def test_update_stored_info_type_non_empty_request_with_auto_populated_field():
         client.update_stored_info_type(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dlp.UpdateStoredInfoTypeRequest(
+        request_msg = dlp.UpdateStoredInfoTypeRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_update_stored_info_type_use_cached_wrapped_rpc():
@@ -13267,8 +13387,15 @@ async def test_update_stored_info_type_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.UpdateStoredInfoTypeRequest(),
+        {},
+    ],
+)
 async def test_update_stored_info_type_async(
-    transport: str = "grpc_asyncio", request_type=dlp.UpdateStoredInfoTypeRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DlpServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -13277,7 +13404,7 @@ async def test_update_stored_info_type_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -13300,11 +13427,6 @@ async def test_update_stored_info_type_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, dlp.StoredInfoType)
     assert response.name == "name_value"
-
-
-@pytest.mark.asyncio
-async def test_update_stored_info_type_async_from_dict():
-    await test_update_stored_info_type_async(request_type=dict)
 
 
 def test_update_stored_info_type_field_headers():
@@ -13477,8 +13599,8 @@ async def test_update_stored_info_type_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dlp.GetStoredInfoTypeRequest,
-        dict,
+        dlp.GetStoredInfoTypeRequest(),
+        {},
     ],
 )
 def test_get_stored_info_type(request_type, transport: str = "grpc"):
@@ -13489,7 +13611,7 @@ def test_get_stored_info_type(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -13537,9 +13659,10 @@ def test_get_stored_info_type_non_empty_request_with_auto_populated_field():
         client.get_stored_info_type(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dlp.GetStoredInfoTypeRequest(
+        request_msg = dlp.GetStoredInfoTypeRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_stored_info_type_use_cached_wrapped_rpc():
@@ -13624,8 +13747,15 @@ async def test_get_stored_info_type_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.GetStoredInfoTypeRequest(),
+        {},
+    ],
+)
 async def test_get_stored_info_type_async(
-    transport: str = "grpc_asyncio", request_type=dlp.GetStoredInfoTypeRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DlpServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -13634,7 +13764,7 @@ async def test_get_stored_info_type_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -13657,11 +13787,6 @@ async def test_get_stored_info_type_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, dlp.StoredInfoType)
     assert response.name == "name_value"
-
-
-@pytest.mark.asyncio
-async def test_get_stored_info_type_async_from_dict():
-    await test_get_stored_info_type_async(request_type=dict)
 
 
 def test_get_stored_info_type_field_headers():
@@ -13814,8 +13939,8 @@ async def test_get_stored_info_type_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dlp.ListStoredInfoTypesRequest,
-        dict,
+        dlp.ListStoredInfoTypesRequest(),
+        {},
     ],
 )
 def test_list_stored_info_types(request_type, transport: str = "grpc"):
@@ -13826,7 +13951,7 @@ def test_list_stored_info_types(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -13877,12 +14002,13 @@ def test_list_stored_info_types_non_empty_request_with_auto_populated_field():
         client.list_stored_info_types(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dlp.ListStoredInfoTypesRequest(
+        request_msg = dlp.ListStoredInfoTypesRequest(
             parent="parent_value",
             page_token="page_token_value",
             order_by="order_by_value",
             location_id="location_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_stored_info_types_use_cached_wrapped_rpc():
@@ -13968,8 +14094,15 @@ async def test_list_stored_info_types_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.ListStoredInfoTypesRequest(),
+        {},
+    ],
+)
 async def test_list_stored_info_types_async(
-    transport: str = "grpc_asyncio", request_type=dlp.ListStoredInfoTypesRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DlpServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -13978,7 +14111,7 @@ async def test_list_stored_info_types_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -14001,11 +14134,6 @@ async def test_list_stored_info_types_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListStoredInfoTypesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_stored_info_types_async_from_dict():
-    await test_list_stored_info_types_async(request_type=dict)
 
 
 def test_list_stored_info_types_field_headers():
@@ -14210,6 +14338,9 @@ def test_list_stored_info_types_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, dlp.StoredInfoType) for i in results)
@@ -14302,6 +14433,8 @@ async def test_list_stored_info_types_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -14351,11 +14484,7 @@ async def test_list_stored_info_types_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_stored_info_types(request={})
-        ).pages:
+        async for page_ in (await client.list_stored_info_types(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -14364,8 +14493,8 @@ async def test_list_stored_info_types_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dlp.DeleteStoredInfoTypeRequest,
-        dict,
+        dlp.DeleteStoredInfoTypeRequest(),
+        {},
     ],
 )
 def test_delete_stored_info_type(request_type, transport: str = "grpc"):
@@ -14376,7 +14505,7 @@ def test_delete_stored_info_type(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -14421,9 +14550,10 @@ def test_delete_stored_info_type_non_empty_request_with_auto_populated_field():
         client.delete_stored_info_type(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dlp.DeleteStoredInfoTypeRequest(
+        request_msg = dlp.DeleteStoredInfoTypeRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_stored_info_type_use_cached_wrapped_rpc():
@@ -14509,8 +14639,15 @@ async def test_delete_stored_info_type_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.DeleteStoredInfoTypeRequest(),
+        {},
+    ],
+)
 async def test_delete_stored_info_type_async(
-    transport: str = "grpc_asyncio", request_type=dlp.DeleteStoredInfoTypeRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DlpServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -14519,7 +14656,7 @@ async def test_delete_stored_info_type_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -14537,11 +14674,6 @@ async def test_delete_stored_info_type_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_stored_info_type_async_from_dict():
-    await test_delete_stored_info_type_async(request_type=dict)
 
 
 def test_delete_stored_info_type_field_headers():
@@ -14694,8 +14826,8 @@ async def test_delete_stored_info_type_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dlp.ListProjectDataProfilesRequest,
-        dict,
+        dlp.ListProjectDataProfilesRequest(),
+        {},
     ],
 )
 def test_list_project_data_profiles(request_type, transport: str = "grpc"):
@@ -14706,7 +14838,7 @@ def test_list_project_data_profiles(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -14757,12 +14889,13 @@ def test_list_project_data_profiles_non_empty_request_with_auto_populated_field(
         client.list_project_data_profiles(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dlp.ListProjectDataProfilesRequest(
+        request_msg = dlp.ListProjectDataProfilesRequest(
             parent="parent_value",
             page_token="page_token_value",
             order_by="order_by_value",
             filter="filter_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_project_data_profiles_use_cached_wrapped_rpc():
@@ -14848,8 +14981,15 @@ async def test_list_project_data_profiles_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.ListProjectDataProfilesRequest(),
+        {},
+    ],
+)
 async def test_list_project_data_profiles_async(
-    transport: str = "grpc_asyncio", request_type=dlp.ListProjectDataProfilesRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DlpServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -14858,7 +14998,7 @@ async def test_list_project_data_profiles_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -14881,11 +15021,6 @@ async def test_list_project_data_profiles_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListProjectDataProfilesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_project_data_profiles_async_from_dict():
-    await test_list_project_data_profiles_async(request_type=dict)
 
 
 def test_list_project_data_profiles_field_headers():
@@ -15092,6 +15227,9 @@ def test_list_project_data_profiles_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, dlp.ProjectDataProfile) for i in results)
@@ -15184,6 +15322,8 @@ async def test_list_project_data_profiles_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -15233,11 +15373,7 @@ async def test_list_project_data_profiles_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_project_data_profiles(request={})
-        ).pages:
+        async for page_ in (await client.list_project_data_profiles(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -15246,8 +15382,8 @@ async def test_list_project_data_profiles_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dlp.ListTableDataProfilesRequest,
-        dict,
+        dlp.ListTableDataProfilesRequest(),
+        {},
     ],
 )
 def test_list_table_data_profiles(request_type, transport: str = "grpc"):
@@ -15258,7 +15394,7 @@ def test_list_table_data_profiles(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -15309,12 +15445,13 @@ def test_list_table_data_profiles_non_empty_request_with_auto_populated_field():
         client.list_table_data_profiles(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dlp.ListTableDataProfilesRequest(
+        request_msg = dlp.ListTableDataProfilesRequest(
             parent="parent_value",
             page_token="page_token_value",
             order_by="order_by_value",
             filter="filter_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_table_data_profiles_use_cached_wrapped_rpc():
@@ -15400,8 +15537,15 @@ async def test_list_table_data_profiles_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.ListTableDataProfilesRequest(),
+        {},
+    ],
+)
 async def test_list_table_data_profiles_async(
-    transport: str = "grpc_asyncio", request_type=dlp.ListTableDataProfilesRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DlpServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -15410,7 +15554,7 @@ async def test_list_table_data_profiles_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -15433,11 +15577,6 @@ async def test_list_table_data_profiles_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListTableDataProfilesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_table_data_profiles_async_from_dict():
-    await test_list_table_data_profiles_async(request_type=dict)
 
 
 def test_list_table_data_profiles_field_headers():
@@ -15644,6 +15783,9 @@ def test_list_table_data_profiles_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, dlp.TableDataProfile) for i in results)
@@ -15736,6 +15878,8 @@ async def test_list_table_data_profiles_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -15785,11 +15929,7 @@ async def test_list_table_data_profiles_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_table_data_profiles(request={})
-        ).pages:
+        async for page_ in (await client.list_table_data_profiles(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -15798,8 +15938,8 @@ async def test_list_table_data_profiles_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dlp.ListColumnDataProfilesRequest,
-        dict,
+        dlp.ListColumnDataProfilesRequest(),
+        {},
     ],
 )
 def test_list_column_data_profiles(request_type, transport: str = "grpc"):
@@ -15810,7 +15950,7 @@ def test_list_column_data_profiles(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -15861,12 +16001,13 @@ def test_list_column_data_profiles_non_empty_request_with_auto_populated_field()
         client.list_column_data_profiles(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dlp.ListColumnDataProfilesRequest(
+        request_msg = dlp.ListColumnDataProfilesRequest(
             parent="parent_value",
             page_token="page_token_value",
             order_by="order_by_value",
             filter="filter_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_column_data_profiles_use_cached_wrapped_rpc():
@@ -15952,8 +16093,15 @@ async def test_list_column_data_profiles_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.ListColumnDataProfilesRequest(),
+        {},
+    ],
+)
 async def test_list_column_data_profiles_async(
-    transport: str = "grpc_asyncio", request_type=dlp.ListColumnDataProfilesRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DlpServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -15962,7 +16110,7 @@ async def test_list_column_data_profiles_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -15985,11 +16133,6 @@ async def test_list_column_data_profiles_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListColumnDataProfilesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_column_data_profiles_async_from_dict():
-    await test_list_column_data_profiles_async(request_type=dict)
 
 
 def test_list_column_data_profiles_field_headers():
@@ -16196,6 +16339,9 @@ def test_list_column_data_profiles_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, dlp.ColumnDataProfile) for i in results)
@@ -16288,6 +16434,8 @@ async def test_list_column_data_profiles_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -16337,11 +16485,7 @@ async def test_list_column_data_profiles_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_column_data_profiles(request={})
-        ).pages:
+        async for page_ in (await client.list_column_data_profiles(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -16350,8 +16494,8 @@ async def test_list_column_data_profiles_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dlp.GetProjectDataProfileRequest,
-        dict,
+        dlp.GetProjectDataProfileRequest(),
+        {},
     ],
 )
 def test_get_project_data_profile(request_type, transport: str = "grpc"):
@@ -16362,7 +16506,7 @@ def test_get_project_data_profile(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -16416,9 +16560,10 @@ def test_get_project_data_profile_non_empty_request_with_auto_populated_field():
         client.get_project_data_profile(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dlp.GetProjectDataProfileRequest(
+        request_msg = dlp.GetProjectDataProfileRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_project_data_profile_use_cached_wrapped_rpc():
@@ -16504,8 +16649,15 @@ async def test_get_project_data_profile_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.GetProjectDataProfileRequest(),
+        {},
+    ],
+)
 async def test_get_project_data_profile_async(
-    transport: str = "grpc_asyncio", request_type=dlp.GetProjectDataProfileRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DlpServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -16514,7 +16666,7 @@ async def test_get_project_data_profile_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -16543,11 +16695,6 @@ async def test_get_project_data_profile_async(
     assert response.project_id == "project_id_value"
     assert response.table_data_profile_count == 2521
     assert response.file_store_data_profile_count == 3069
-
-
-@pytest.mark.asyncio
-async def test_get_project_data_profile_async_from_dict():
-    await test_get_project_data_profile_async(request_type=dict)
 
 
 def test_get_project_data_profile_field_headers():
@@ -16704,8 +16851,8 @@ async def test_get_project_data_profile_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dlp.ListFileStoreDataProfilesRequest,
-        dict,
+        dlp.ListFileStoreDataProfilesRequest(),
+        {},
     ],
 )
 def test_list_file_store_data_profiles(request_type, transport: str = "grpc"):
@@ -16716,7 +16863,7 @@ def test_list_file_store_data_profiles(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -16767,12 +16914,13 @@ def test_list_file_store_data_profiles_non_empty_request_with_auto_populated_fie
         client.list_file_store_data_profiles(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dlp.ListFileStoreDataProfilesRequest(
+        request_msg = dlp.ListFileStoreDataProfilesRequest(
             parent="parent_value",
             page_token="page_token_value",
             order_by="order_by_value",
             filter="filter_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_file_store_data_profiles_use_cached_wrapped_rpc():
@@ -16858,8 +17006,15 @@ async def test_list_file_store_data_profiles_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.ListFileStoreDataProfilesRequest(),
+        {},
+    ],
+)
 async def test_list_file_store_data_profiles_async(
-    transport: str = "grpc_asyncio", request_type=dlp.ListFileStoreDataProfilesRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DlpServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -16868,7 +17023,7 @@ async def test_list_file_store_data_profiles_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -16891,11 +17046,6 @@ async def test_list_file_store_data_profiles_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListFileStoreDataProfilesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_file_store_data_profiles_async_from_dict():
-    await test_list_file_store_data_profiles_async(request_type=dict)
 
 
 def test_list_file_store_data_profiles_field_headers():
@@ -17102,6 +17252,9 @@ def test_list_file_store_data_profiles_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, dlp.FileStoreDataProfile) for i in results)
@@ -17194,6 +17347,8 @@ async def test_list_file_store_data_profiles_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -17243,9 +17398,7 @@ async def test_list_file_store_data_profiles_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
+        async for page_ in (
             await client.list_file_store_data_profiles(request={})
         ).pages:
             pages.append(page_)
@@ -17256,8 +17409,8 @@ async def test_list_file_store_data_profiles_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dlp.GetFileStoreDataProfileRequest,
-        dict,
+        dlp.GetFileStoreDataProfileRequest(),
+        {},
     ],
 )
 def test_get_file_store_data_profile(request_type, transport: str = "grpc"):
@@ -17268,7 +17421,7 @@ def test_get_file_store_data_profile(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -17339,9 +17492,10 @@ def test_get_file_store_data_profile_non_empty_request_with_auto_populated_field
         client.get_file_store_data_profile(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dlp.GetFileStoreDataProfileRequest(
+        request_msg = dlp.GetFileStoreDataProfileRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_file_store_data_profile_use_cached_wrapped_rpc():
@@ -17427,8 +17581,15 @@ async def test_get_file_store_data_profile_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.GetFileStoreDataProfileRequest(),
+        {},
+    ],
+)
 async def test_get_file_store_data_profile_async(
-    transport: str = "grpc_asyncio", request_type=dlp.GetFileStoreDataProfileRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DlpServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -17437,7 +17598,7 @@ async def test_get_file_store_data_profile_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -17483,11 +17644,6 @@ async def test_get_file_store_data_profile_async(
         == dlp.ResourceVisibility.RESOURCE_VISIBILITY_PUBLIC
     )
     assert response.file_store_is_empty is True
-
-
-@pytest.mark.asyncio
-async def test_get_file_store_data_profile_async_from_dict():
-    await test_get_file_store_data_profile_async(request_type=dict)
 
 
 def test_get_file_store_data_profile_field_headers():
@@ -17644,8 +17800,8 @@ async def test_get_file_store_data_profile_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dlp.DeleteFileStoreDataProfileRequest,
-        dict,
+        dlp.DeleteFileStoreDataProfileRequest(),
+        {},
     ],
 )
 def test_delete_file_store_data_profile(request_type, transport: str = "grpc"):
@@ -17656,7 +17812,7 @@ def test_delete_file_store_data_profile(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -17701,9 +17857,10 @@ def test_delete_file_store_data_profile_non_empty_request_with_auto_populated_fi
         client.delete_file_store_data_profile(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dlp.DeleteFileStoreDataProfileRequest(
+        request_msg = dlp.DeleteFileStoreDataProfileRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_file_store_data_profile_use_cached_wrapped_rpc():
@@ -17789,8 +17946,15 @@ async def test_delete_file_store_data_profile_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.DeleteFileStoreDataProfileRequest(),
+        {},
+    ],
+)
 async def test_delete_file_store_data_profile_async(
-    transport: str = "grpc_asyncio", request_type=dlp.DeleteFileStoreDataProfileRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DlpServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -17799,7 +17963,7 @@ async def test_delete_file_store_data_profile_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -17817,11 +17981,6 @@ async def test_delete_file_store_data_profile_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_file_store_data_profile_async_from_dict():
-    await test_delete_file_store_data_profile_async(request_type=dict)
 
 
 def test_delete_file_store_data_profile_field_headers():
@@ -17974,8 +18133,8 @@ async def test_delete_file_store_data_profile_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dlp.GetTableDataProfileRequest,
-        dict,
+        dlp.GetTableDataProfileRequest(),
+        {},
     ],
 )
 def test_get_table_data_profile(request_type, transport: str = "grpc"):
@@ -17986,7 +18145,7 @@ def test_get_table_data_profile(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -18063,9 +18222,10 @@ def test_get_table_data_profile_non_empty_request_with_auto_populated_field():
         client.get_table_data_profile(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dlp.GetTableDataProfileRequest(
+        request_msg = dlp.GetTableDataProfileRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_table_data_profile_use_cached_wrapped_rpc():
@@ -18151,8 +18311,15 @@ async def test_get_table_data_profile_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.GetTableDataProfileRequest(),
+        {},
+    ],
+)
 async def test_get_table_data_profile_async(
-    transport: str = "grpc_asyncio", request_type=dlp.GetTableDataProfileRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DlpServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -18161,7 +18328,7 @@ async def test_get_table_data_profile_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -18213,11 +18380,6 @@ async def test_get_table_data_profile_async(
         response.resource_visibility
         == dlp.ResourceVisibility.RESOURCE_VISIBILITY_PUBLIC
     )
-
-
-@pytest.mark.asyncio
-async def test_get_table_data_profile_async_from_dict():
-    await test_get_table_data_profile_async(request_type=dict)
 
 
 def test_get_table_data_profile_field_headers():
@@ -18374,8 +18536,8 @@ async def test_get_table_data_profile_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dlp.GetColumnDataProfileRequest,
-        dict,
+        dlp.GetColumnDataProfileRequest(),
+        {},
     ],
 )
 def test_get_column_data_profile(request_type, transport: str = "grpc"):
@@ -18386,7 +18548,7 @@ def test_get_column_data_profile(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -18469,9 +18631,10 @@ def test_get_column_data_profile_non_empty_request_with_auto_populated_field():
         client.get_column_data_profile(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dlp.GetColumnDataProfileRequest(
+        request_msg = dlp.GetColumnDataProfileRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_column_data_profile_use_cached_wrapped_rpc():
@@ -18557,8 +18720,15 @@ async def test_get_column_data_profile_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.GetColumnDataProfileRequest(),
+        {},
+    ],
+)
 async def test_get_column_data_profile_async(
-    transport: str = "grpc_asyncio", request_type=dlp.GetColumnDataProfileRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DlpServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -18567,7 +18737,7 @@ async def test_get_column_data_profile_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -18625,11 +18795,6 @@ async def test_get_column_data_profile_async(
         response.policy_state
         == dlp.ColumnDataProfile.ColumnPolicyState.COLUMN_POLICY_TAGGED
     )
-
-
-@pytest.mark.asyncio
-async def test_get_column_data_profile_async_from_dict():
-    await test_get_column_data_profile_async(request_type=dict)
 
 
 def test_get_column_data_profile_field_headers():
@@ -18786,8 +18951,8 @@ async def test_get_column_data_profile_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dlp.DeleteTableDataProfileRequest,
-        dict,
+        dlp.DeleteTableDataProfileRequest(),
+        {},
     ],
 )
 def test_delete_table_data_profile(request_type, transport: str = "grpc"):
@@ -18798,7 +18963,7 @@ def test_delete_table_data_profile(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -18843,9 +19008,10 @@ def test_delete_table_data_profile_non_empty_request_with_auto_populated_field()
         client.delete_table_data_profile(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dlp.DeleteTableDataProfileRequest(
+        request_msg = dlp.DeleteTableDataProfileRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_table_data_profile_use_cached_wrapped_rpc():
@@ -18931,8 +19097,15 @@ async def test_delete_table_data_profile_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.DeleteTableDataProfileRequest(),
+        {},
+    ],
+)
 async def test_delete_table_data_profile_async(
-    transport: str = "grpc_asyncio", request_type=dlp.DeleteTableDataProfileRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DlpServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -18941,7 +19114,7 @@ async def test_delete_table_data_profile_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -18959,11 +19132,6 @@ async def test_delete_table_data_profile_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_table_data_profile_async_from_dict():
-    await test_delete_table_data_profile_async(request_type=dict)
 
 
 def test_delete_table_data_profile_field_headers():
@@ -19116,8 +19284,8 @@ async def test_delete_table_data_profile_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dlp.HybridInspectDlpJobRequest,
-        dict,
+        dlp.HybridInspectDlpJobRequest(),
+        {},
     ],
 )
 def test_hybrid_inspect_dlp_job(request_type, transport: str = "grpc"):
@@ -19128,7 +19296,7 @@ def test_hybrid_inspect_dlp_job(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -19173,9 +19341,10 @@ def test_hybrid_inspect_dlp_job_non_empty_request_with_auto_populated_field():
         client.hybrid_inspect_dlp_job(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dlp.HybridInspectDlpJobRequest(
+        request_msg = dlp.HybridInspectDlpJobRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_hybrid_inspect_dlp_job_use_cached_wrapped_rpc():
@@ -19261,8 +19430,15 @@ async def test_hybrid_inspect_dlp_job_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.HybridInspectDlpJobRequest(),
+        {},
+    ],
+)
 async def test_hybrid_inspect_dlp_job_async(
-    transport: str = "grpc_asyncio", request_type=dlp.HybridInspectDlpJobRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DlpServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -19271,7 +19447,7 @@ async def test_hybrid_inspect_dlp_job_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -19291,11 +19467,6 @@ async def test_hybrid_inspect_dlp_job_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, dlp.HybridInspectResponse)
-
-
-@pytest.mark.asyncio
-async def test_hybrid_inspect_dlp_job_async_from_dict():
-    await test_hybrid_inspect_dlp_job_async(request_type=dict)
 
 
 def test_hybrid_inspect_dlp_job_field_headers():
@@ -19452,8 +19623,8 @@ async def test_hybrid_inspect_dlp_job_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dlp.FinishDlpJobRequest,
-        dict,
+        dlp.FinishDlpJobRequest(),
+        {},
     ],
 )
 def test_finish_dlp_job(request_type, transport: str = "grpc"):
@@ -19464,7 +19635,7 @@ def test_finish_dlp_job(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.finish_dlp_job), "__call__") as call:
@@ -19505,9 +19676,10 @@ def test_finish_dlp_job_non_empty_request_with_auto_populated_field():
         client.finish_dlp_job(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dlp.FinishDlpJobRequest(
+        request_msg = dlp.FinishDlpJobRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_finish_dlp_job_use_cached_wrapped_rpc():
@@ -19588,9 +19760,14 @@ async def test_finish_dlp_job_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_finish_dlp_job_async(
-    transport: str = "grpc_asyncio", request_type=dlp.FinishDlpJobRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.FinishDlpJobRequest(),
+        {},
+    ],
+)
+async def test_finish_dlp_job_async(request_type, transport: str = "grpc_asyncio"):
     client = DlpServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -19598,7 +19775,7 @@ async def test_finish_dlp_job_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.finish_dlp_job), "__call__") as call:
@@ -19614,11 +19791,6 @@ async def test_finish_dlp_job_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_finish_dlp_job_async_from_dict():
-    await test_finish_dlp_job_async(request_type=dict)
 
 
 def test_finish_dlp_job_field_headers():
@@ -19683,8 +19855,8 @@ async def test_finish_dlp_job_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dlp.CreateConnectionRequest,
-        dict,
+        dlp.CreateConnectionRequest(),
+        {},
     ],
 )
 def test_create_connection(request_type, transport: str = "grpc"):
@@ -19695,7 +19867,7 @@ def test_create_connection(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -19745,9 +19917,10 @@ def test_create_connection_non_empty_request_with_auto_populated_field():
         client.create_connection(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dlp.CreateConnectionRequest(
+        request_msg = dlp.CreateConnectionRequest(
             parent="parent_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_connection_use_cached_wrapped_rpc():
@@ -19830,9 +20003,14 @@ async def test_create_connection_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_connection_async(
-    transport: str = "grpc_asyncio", request_type=dlp.CreateConnectionRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.CreateConnectionRequest(),
+        {},
+    ],
+)
+async def test_create_connection_async(request_type, transport: str = "grpc_asyncio"):
     client = DlpServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -19840,7 +20018,7 @@ async def test_create_connection_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -19865,11 +20043,6 @@ async def test_create_connection_async(
     assert isinstance(response, dlp.Connection)
     assert response.name == "name_value"
     assert response.state == dlp.ConnectionState.MISSING_CREDENTIALS
-
-
-@pytest.mark.asyncio
-async def test_create_connection_async_from_dict():
-    await test_create_connection_async(request_type=dict)
 
 
 def test_create_connection_field_headers():
@@ -20032,8 +20205,8 @@ async def test_create_connection_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dlp.GetConnectionRequest,
-        dict,
+        dlp.GetConnectionRequest(),
+        {},
     ],
 )
 def test_get_connection(request_type, transport: str = "grpc"):
@@ -20044,7 +20217,7 @@ def test_get_connection(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_connection), "__call__") as call:
@@ -20090,9 +20263,10 @@ def test_get_connection_non_empty_request_with_auto_populated_field():
         client.get_connection(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dlp.GetConnectionRequest(
+        request_msg = dlp.GetConnectionRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_connection_use_cached_wrapped_rpc():
@@ -20173,9 +20347,14 @@ async def test_get_connection_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_connection_async(
-    transport: str = "grpc_asyncio", request_type=dlp.GetConnectionRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.GetConnectionRequest(),
+        {},
+    ],
+)
+async def test_get_connection_async(request_type, transport: str = "grpc_asyncio"):
     client = DlpServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -20183,7 +20362,7 @@ async def test_get_connection_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_connection), "__call__") as call:
@@ -20206,11 +20385,6 @@ async def test_get_connection_async(
     assert isinstance(response, dlp.Connection)
     assert response.name == "name_value"
     assert response.state == dlp.ConnectionState.MISSING_CREDENTIALS
-
-
-@pytest.mark.asyncio
-async def test_get_connection_async_from_dict():
-    await test_get_connection_async(request_type=dict)
 
 
 def test_get_connection_field_headers():
@@ -20355,8 +20529,8 @@ async def test_get_connection_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dlp.ListConnectionsRequest,
-        dict,
+        dlp.ListConnectionsRequest(),
+        {},
     ],
 )
 def test_list_connections(request_type, transport: str = "grpc"):
@@ -20367,7 +20541,7 @@ def test_list_connections(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_connections), "__call__") as call:
@@ -20413,11 +20587,12 @@ def test_list_connections_non_empty_request_with_auto_populated_field():
         client.list_connections(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dlp.ListConnectionsRequest(
+        request_msg = dlp.ListConnectionsRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_connections_use_cached_wrapped_rpc():
@@ -20500,9 +20675,14 @@ async def test_list_connections_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_connections_async(
-    transport: str = "grpc_asyncio", request_type=dlp.ListConnectionsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.ListConnectionsRequest(),
+        {},
+    ],
+)
+async def test_list_connections_async(request_type, transport: str = "grpc_asyncio"):
     client = DlpServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -20510,7 +20690,7 @@ async def test_list_connections_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_connections), "__call__") as call:
@@ -20531,11 +20711,6 @@ async def test_list_connections_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListConnectionsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_connections_async_from_dict():
-    await test_list_connections_async(request_type=dict)
 
 
 def test_list_connections_field_headers():
@@ -20730,6 +20905,9 @@ def test_list_connections_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, dlp.Connection) for i in results)
@@ -20818,6 +20996,8 @@ async def test_list_connections_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -20865,11 +21045,7 @@ async def test_list_connections_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_connections(request={})
-        ).pages:
+        async for page_ in (await client.list_connections(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -20878,8 +21054,8 @@ async def test_list_connections_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dlp.SearchConnectionsRequest,
-        dict,
+        dlp.SearchConnectionsRequest(),
+        {},
     ],
 )
 def test_search_connections(request_type, transport: str = "grpc"):
@@ -20890,7 +21066,7 @@ def test_search_connections(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -20940,11 +21116,12 @@ def test_search_connections_non_empty_request_with_auto_populated_field():
         client.search_connections(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dlp.SearchConnectionsRequest(
+        request_msg = dlp.SearchConnectionsRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
         )
+        assert args[0] == request_msg
 
 
 def test_search_connections_use_cached_wrapped_rpc():
@@ -21029,9 +21206,14 @@ async def test_search_connections_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_search_connections_async(
-    transport: str = "grpc_asyncio", request_type=dlp.SearchConnectionsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.SearchConnectionsRequest(),
+        {},
+    ],
+)
+async def test_search_connections_async(request_type, transport: str = "grpc_asyncio"):
     client = DlpServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -21039,7 +21221,7 @@ async def test_search_connections_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -21062,11 +21244,6 @@ async def test_search_connections_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.SearchConnectionsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_search_connections_async_from_dict():
-    await test_search_connections_async(request_type=dict)
 
 
 def test_search_connections_field_headers():
@@ -21271,6 +21448,9 @@ def test_search_connections_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, dlp.Connection) for i in results)
@@ -21363,6 +21543,8 @@ async def test_search_connections_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -21412,11 +21594,7 @@ async def test_search_connections_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.search_connections(request={})
-        ).pages:
+        async for page_ in (await client.search_connections(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -21425,8 +21603,8 @@ async def test_search_connections_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dlp.DeleteConnectionRequest,
-        dict,
+        dlp.DeleteConnectionRequest(),
+        {},
     ],
 )
 def test_delete_connection(request_type, transport: str = "grpc"):
@@ -21437,7 +21615,7 @@ def test_delete_connection(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -21482,9 +21660,10 @@ def test_delete_connection_non_empty_request_with_auto_populated_field():
         client.delete_connection(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dlp.DeleteConnectionRequest(
+        request_msg = dlp.DeleteConnectionRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_connection_use_cached_wrapped_rpc():
@@ -21567,9 +21746,14 @@ async def test_delete_connection_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_connection_async(
-    transport: str = "grpc_asyncio", request_type=dlp.DeleteConnectionRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.DeleteConnectionRequest(),
+        {},
+    ],
+)
+async def test_delete_connection_async(request_type, transport: str = "grpc_asyncio"):
     client = DlpServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -21577,7 +21761,7 @@ async def test_delete_connection_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -21595,11 +21779,6 @@ async def test_delete_connection_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_connection_async_from_dict():
-    await test_delete_connection_async(request_type=dict)
 
 
 def test_delete_connection_field_headers():
@@ -21752,8 +21931,8 @@ async def test_delete_connection_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dlp.UpdateConnectionRequest,
-        dict,
+        dlp.UpdateConnectionRequest(),
+        {},
     ],
 )
 def test_update_connection(request_type, transport: str = "grpc"):
@@ -21764,7 +21943,7 @@ def test_update_connection(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -21814,9 +21993,10 @@ def test_update_connection_non_empty_request_with_auto_populated_field():
         client.update_connection(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dlp.UpdateConnectionRequest(
+        request_msg = dlp.UpdateConnectionRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_update_connection_use_cached_wrapped_rpc():
@@ -21899,9 +22079,14 @@ async def test_update_connection_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_connection_async(
-    transport: str = "grpc_asyncio", request_type=dlp.UpdateConnectionRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.UpdateConnectionRequest(),
+        {},
+    ],
+)
+async def test_update_connection_async(request_type, transport: str = "grpc_asyncio"):
     client = DlpServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -21909,7 +22094,7 @@ async def test_update_connection_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -21934,11 +22119,6 @@ async def test_update_connection_async(
     assert isinstance(response, dlp.Connection)
     assert response.name == "name_value"
     assert response.state == dlp.ConnectionState.MISSING_CREDENTIALS
-
-
-@pytest.mark.asyncio
-async def test_update_connection_async_from_dict():
-    await test_update_connection_async(request_type=dict)
 
 
 def test_update_connection_field_headers():
@@ -22084,6 +22264,1953 @@ async def test_update_connection_flattened_error_async():
     with pytest.raises(ValueError):
         await client.update_connection(
             dlp.UpdateConnectionRequest(),
+            name="name_value",
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.CreateContentPolicyRequest(),
+        {},
+    ],
+)
+def test_create_content_policy(request_type, transport: str = "grpc"):
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_content_policy), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = dlp.ContentPolicy(
+            name="name_value",
+            display_name="display_name_value",
+        )
+        response = client.create_content_policy(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = dlp.CreateContentPolicyRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, dlp.ContentPolicy)
+    assert response.name == "name_value"
+    assert response.display_name == "display_name_value"
+
+
+def test_create_content_policy_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = dlp.CreateContentPolicyRequest(
+        parent="parent_value",
+        content_policy_id="content_policy_id_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_content_policy), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.create_content_policy(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dlp.CreateContentPolicyRequest(
+            parent="parent_value",
+            content_policy_id="content_policy_id_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_create_content_policy_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = DlpServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.create_content_policy
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.create_content_policy] = (
+            mock_rpc
+        )
+        request = {}
+        client.create_content_policy(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.create_content_policy(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_create_content_policy_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = DlpServiceAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.create_content_policy
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.create_content_policy
+        ] = mock_rpc
+
+        request = {}
+        await client.create_content_policy(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.create_content_policy(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.CreateContentPolicyRequest(),
+        {},
+    ],
+)
+async def test_create_content_policy_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = DlpServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_content_policy), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            dlp.ContentPolicy(
+                name="name_value",
+                display_name="display_name_value",
+            )
+        )
+        response = await client.create_content_policy(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = dlp.CreateContentPolicyRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, dlp.ContentPolicy)
+    assert response.name == "name_value"
+    assert response.display_name == "display_name_value"
+
+
+def test_create_content_policy_field_headers():
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = dlp.CreateContentPolicyRequest()
+
+    request.parent = "parent_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_content_policy), "__call__"
+    ) as call:
+        call.return_value = dlp.ContentPolicy()
+        client.create_content_policy(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "parent=parent_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_create_content_policy_field_headers_async():
+    client = DlpServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = dlp.CreateContentPolicyRequest()
+
+    request.parent = "parent_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_content_policy), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(dlp.ContentPolicy())
+        await client.create_content_policy(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "parent=parent_value",
+    ) in kw["metadata"]
+
+
+def test_create_content_policy_flattened():
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_content_policy), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = dlp.ContentPolicy()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.create_content_policy(
+            parent="parent_value",
+            content_policy=dlp.ContentPolicy(name="name_value"),
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].content_policy
+        mock_val = dlp.ContentPolicy(name="name_value")
+        assert arg == mock_val
+
+
+def test_create_content_policy_flattened_error():
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.create_content_policy(
+            dlp.CreateContentPolicyRequest(),
+            parent="parent_value",
+            content_policy=dlp.ContentPolicy(name="name_value"),
+        )
+
+
+@pytest.mark.asyncio
+async def test_create_content_policy_flattened_async():
+    client = DlpServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_content_policy), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = dlp.ContentPolicy()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(dlp.ContentPolicy())
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.create_content_policy(
+            parent="parent_value",
+            content_policy=dlp.ContentPolicy(name="name_value"),
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].content_policy
+        mock_val = dlp.ContentPolicy(name="name_value")
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_create_content_policy_flattened_error_async():
+    client = DlpServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.create_content_policy(
+            dlp.CreateContentPolicyRequest(),
+            parent="parent_value",
+            content_policy=dlp.ContentPolicy(name="name_value"),
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.UpdateContentPolicyRequest(),
+        {},
+    ],
+)
+def test_update_content_policy(request_type, transport: str = "grpc"):
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_content_policy), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = dlp.ContentPolicy(
+            name="name_value",
+            display_name="display_name_value",
+        )
+        response = client.update_content_policy(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = dlp.UpdateContentPolicyRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, dlp.ContentPolicy)
+    assert response.name == "name_value"
+    assert response.display_name == "display_name_value"
+
+
+def test_update_content_policy_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = dlp.UpdateContentPolicyRequest(
+        name="name_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_content_policy), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.update_content_policy(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dlp.UpdateContentPolicyRequest(
+            name="name_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_update_content_policy_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = DlpServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.update_content_policy
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.update_content_policy] = (
+            mock_rpc
+        )
+        request = {}
+        client.update_content_policy(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.update_content_policy(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_update_content_policy_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = DlpServiceAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.update_content_policy
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.update_content_policy
+        ] = mock_rpc
+
+        request = {}
+        await client.update_content_policy(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.update_content_policy(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.UpdateContentPolicyRequest(),
+        {},
+    ],
+)
+async def test_update_content_policy_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = DlpServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_content_policy), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            dlp.ContentPolicy(
+                name="name_value",
+                display_name="display_name_value",
+            )
+        )
+        response = await client.update_content_policy(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = dlp.UpdateContentPolicyRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, dlp.ContentPolicy)
+    assert response.name == "name_value"
+    assert response.display_name == "display_name_value"
+
+
+def test_update_content_policy_field_headers():
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = dlp.UpdateContentPolicyRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_content_policy), "__call__"
+    ) as call:
+        call.return_value = dlp.ContentPolicy()
+        client.update_content_policy(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_update_content_policy_field_headers_async():
+    client = DlpServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = dlp.UpdateContentPolicyRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_content_policy), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(dlp.ContentPolicy())
+        await client.update_content_policy(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_update_content_policy_flattened():
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_content_policy), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = dlp.ContentPolicy()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.update_content_policy(
+            name="name_value",
+            content_policy=dlp.ContentPolicy(name="name_value"),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].content_policy
+        mock_val = dlp.ContentPolicy(name="name_value")
+        assert arg == mock_val
+        arg = args[0].update_mask
+        mock_val = field_mask_pb2.FieldMask(paths=["paths_value"])
+        assert arg == mock_val
+
+
+def test_update_content_policy_flattened_error():
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.update_content_policy(
+            dlp.UpdateContentPolicyRequest(),
+            name="name_value",
+            content_policy=dlp.ContentPolicy(name="name_value"),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+
+
+@pytest.mark.asyncio
+async def test_update_content_policy_flattened_async():
+    client = DlpServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_content_policy), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = dlp.ContentPolicy()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(dlp.ContentPolicy())
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.update_content_policy(
+            name="name_value",
+            content_policy=dlp.ContentPolicy(name="name_value"),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].content_policy
+        mock_val = dlp.ContentPolicy(name="name_value")
+        assert arg == mock_val
+        arg = args[0].update_mask
+        mock_val = field_mask_pb2.FieldMask(paths=["paths_value"])
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_update_content_policy_flattened_error_async():
+    client = DlpServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.update_content_policy(
+            dlp.UpdateContentPolicyRequest(),
+            name="name_value",
+            content_policy=dlp.ContentPolicy(name="name_value"),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.GetContentPolicyRequest(),
+        {},
+    ],
+)
+def test_get_content_policy(request_type, transport: str = "grpc"):
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_content_policy), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = dlp.ContentPolicy(
+            name="name_value",
+            display_name="display_name_value",
+        )
+        response = client.get_content_policy(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = dlp.GetContentPolicyRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, dlp.ContentPolicy)
+    assert response.name == "name_value"
+    assert response.display_name == "display_name_value"
+
+
+def test_get_content_policy_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = dlp.GetContentPolicyRequest(
+        name="name_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_content_policy), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.get_content_policy(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dlp.GetContentPolicyRequest(
+            name="name_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_get_content_policy_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = DlpServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.get_content_policy in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.get_content_policy] = (
+            mock_rpc
+        )
+        request = {}
+        client.get_content_policy(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.get_content_policy(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_get_content_policy_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = DlpServiceAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.get_content_policy
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.get_content_policy
+        ] = mock_rpc
+
+        request = {}
+        await client.get_content_policy(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.get_content_policy(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.GetContentPolicyRequest(),
+        {},
+    ],
+)
+async def test_get_content_policy_async(request_type, transport: str = "grpc_asyncio"):
+    client = DlpServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_content_policy), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            dlp.ContentPolicy(
+                name="name_value",
+                display_name="display_name_value",
+            )
+        )
+        response = await client.get_content_policy(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = dlp.GetContentPolicyRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, dlp.ContentPolicy)
+    assert response.name == "name_value"
+    assert response.display_name == "display_name_value"
+
+
+def test_get_content_policy_field_headers():
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = dlp.GetContentPolicyRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_content_policy), "__call__"
+    ) as call:
+        call.return_value = dlp.ContentPolicy()
+        client.get_content_policy(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_get_content_policy_field_headers_async():
+    client = DlpServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = dlp.GetContentPolicyRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_content_policy), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(dlp.ContentPolicy())
+        await client.get_content_policy(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_get_content_policy_flattened():
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_content_policy), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = dlp.ContentPolicy()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.get_content_policy(
+            name="name_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+
+
+def test_get_content_policy_flattened_error():
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.get_content_policy(
+            dlp.GetContentPolicyRequest(),
+            name="name_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_get_content_policy_flattened_async():
+    client = DlpServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_content_policy), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = dlp.ContentPolicy()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(dlp.ContentPolicy())
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.get_content_policy(
+            name="name_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_get_content_policy_flattened_error_async():
+    client = DlpServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.get_content_policy(
+            dlp.GetContentPolicyRequest(),
+            name="name_value",
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.ListContentPoliciesRequest(),
+        {},
+    ],
+)
+def test_list_content_policies(request_type, transport: str = "grpc"):
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_content_policies), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = dlp.ListContentPoliciesResponse(
+            next_page_token="next_page_token_value",
+        )
+        response = client.list_content_policies(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = dlp.ListContentPoliciesRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.ListContentPoliciesPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+def test_list_content_policies_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = dlp.ListContentPoliciesRequest(
+        parent="parent_value",
+        page_token="page_token_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_content_policies), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.list_content_policies(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dlp.ListContentPoliciesRequest(
+            parent="parent_value",
+            page_token="page_token_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_list_content_policies_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = DlpServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.list_content_policies
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.list_content_policies] = (
+            mock_rpc
+        )
+        request = {}
+        client.list_content_policies(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.list_content_policies(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_list_content_policies_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = DlpServiceAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.list_content_policies
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.list_content_policies
+        ] = mock_rpc
+
+        request = {}
+        await client.list_content_policies(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.list_content_policies(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.ListContentPoliciesRequest(),
+        {},
+    ],
+)
+async def test_list_content_policies_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = DlpServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_content_policies), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            dlp.ListContentPoliciesResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        response = await client.list_content_policies(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = dlp.ListContentPoliciesRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.ListContentPoliciesAsyncPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+def test_list_content_policies_field_headers():
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = dlp.ListContentPoliciesRequest()
+
+    request.parent = "parent_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_content_policies), "__call__"
+    ) as call:
+        call.return_value = dlp.ListContentPoliciesResponse()
+        client.list_content_policies(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "parent=parent_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_list_content_policies_field_headers_async():
+    client = DlpServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = dlp.ListContentPoliciesRequest()
+
+    request.parent = "parent_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_content_policies), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            dlp.ListContentPoliciesResponse()
+        )
+        await client.list_content_policies(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "parent=parent_value",
+    ) in kw["metadata"]
+
+
+def test_list_content_policies_flattened():
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_content_policies), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = dlp.ListContentPoliciesResponse()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.list_content_policies(
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+def test_list_content_policies_flattened_error():
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.list_content_policies(
+            dlp.ListContentPoliciesRequest(),
+            parent="parent_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_list_content_policies_flattened_async():
+    client = DlpServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_content_policies), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = dlp.ListContentPoliciesResponse()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            dlp.ListContentPoliciesResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.list_content_policies(
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_list_content_policies_flattened_error_async():
+    client = DlpServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.list_content_policies(
+            dlp.ListContentPoliciesRequest(),
+            parent="parent_value",
+        )
+
+
+def test_list_content_policies_pager(transport_name: str = "grpc"):
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_content_policies), "__call__"
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            dlp.ListContentPoliciesResponse(
+                content_policies=[
+                    dlp.ContentPolicy(),
+                    dlp.ContentPolicy(),
+                    dlp.ContentPolicy(),
+                ],
+                next_page_token="abc",
+            ),
+            dlp.ListContentPoliciesResponse(
+                content_policies=[],
+                next_page_token="def",
+            ),
+            dlp.ListContentPoliciesResponse(
+                content_policies=[
+                    dlp.ContentPolicy(),
+                ],
+                next_page_token="ghi",
+            ),
+            dlp.ListContentPoliciesResponse(
+                content_policies=[
+                    dlp.ContentPolicy(),
+                    dlp.ContentPolicy(),
+                ],
+            ),
+            RuntimeError,
+        )
+
+        expected_metadata = ()
+        retry = retries.Retry()
+        timeout = 5
+        expected_metadata = tuple(expected_metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("parent", ""),)),
+        )
+        pager = client.list_content_policies(request={}, retry=retry, timeout=timeout)
+
+        assert pager._metadata == expected_metadata
+        assert pager._retry == retry
+        assert pager._timeout == timeout
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, dlp.ContentPolicy) for i in results)
+
+
+def test_list_content_policies_pages(transport_name: str = "grpc"):
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_content_policies), "__call__"
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            dlp.ListContentPoliciesResponse(
+                content_policies=[
+                    dlp.ContentPolicy(),
+                    dlp.ContentPolicy(),
+                    dlp.ContentPolicy(),
+                ],
+                next_page_token="abc",
+            ),
+            dlp.ListContentPoliciesResponse(
+                content_policies=[],
+                next_page_token="def",
+            ),
+            dlp.ListContentPoliciesResponse(
+                content_policies=[
+                    dlp.ContentPolicy(),
+                ],
+                next_page_token="ghi",
+            ),
+            dlp.ListContentPoliciesResponse(
+                content_policies=[
+                    dlp.ContentPolicy(),
+                    dlp.ContentPolicy(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = list(client.list_content_policies(request={}).pages)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.asyncio
+async def test_list_content_policies_async_pager():
+    client = DlpServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_content_policies),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            dlp.ListContentPoliciesResponse(
+                content_policies=[
+                    dlp.ContentPolicy(),
+                    dlp.ContentPolicy(),
+                    dlp.ContentPolicy(),
+                ],
+                next_page_token="abc",
+            ),
+            dlp.ListContentPoliciesResponse(
+                content_policies=[],
+                next_page_token="def",
+            ),
+            dlp.ListContentPoliciesResponse(
+                content_policies=[
+                    dlp.ContentPolicy(),
+                ],
+                next_page_token="ghi",
+            ),
+            dlp.ListContentPoliciesResponse(
+                content_policies=[
+                    dlp.ContentPolicy(),
+                    dlp.ContentPolicy(),
+                ],
+            ),
+            RuntimeError,
+        )
+        async_pager = await client.list_content_policies(
+            request={},
+        )
+        assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
+        responses = []
+        async for response in async_pager:  # pragma: no branch
+            responses.append(response)
+
+        assert len(responses) == 6
+        assert all(isinstance(i, dlp.ContentPolicy) for i in responses)
+
+
+@pytest.mark.asyncio
+async def test_list_content_policies_async_pages():
+    client = DlpServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_content_policies),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            dlp.ListContentPoliciesResponse(
+                content_policies=[
+                    dlp.ContentPolicy(),
+                    dlp.ContentPolicy(),
+                    dlp.ContentPolicy(),
+                ],
+                next_page_token="abc",
+            ),
+            dlp.ListContentPoliciesResponse(
+                content_policies=[],
+                next_page_token="def",
+            ),
+            dlp.ListContentPoliciesResponse(
+                content_policies=[
+                    dlp.ContentPolicy(),
+                ],
+                next_page_token="ghi",
+            ),
+            dlp.ListContentPoliciesResponse(
+                content_policies=[
+                    dlp.ContentPolicy(),
+                    dlp.ContentPolicy(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = []
+        async for page_ in (await client.list_content_policies(request={})).pages:
+            pages.append(page_)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.DeleteContentPolicyRequest(),
+        {},
+    ],
+)
+def test_delete_content_policy(request_type, transport: str = "grpc"):
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_content_policy), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = None
+        response = client.delete_content_policy(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = dlp.DeleteContentPolicyRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert response is None
+
+
+def test_delete_content_policy_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = dlp.DeleteContentPolicyRequest(
+        name="name_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_content_policy), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.delete_content_policy(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dlp.DeleteContentPolicyRequest(
+            name="name_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_delete_content_policy_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = DlpServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.delete_content_policy
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.delete_content_policy] = (
+            mock_rpc
+        )
+        request = {}
+        client.delete_content_policy(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.delete_content_policy(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_delete_content_policy_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = DlpServiceAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.delete_content_policy
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.delete_content_policy
+        ] = mock_rpc
+
+        request = {}
+        await client.delete_content_policy(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.delete_content_policy(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.DeleteContentPolicyRequest(),
+        {},
+    ],
+)
+async def test_delete_content_policy_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = DlpServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_content_policy), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(None)
+        response = await client.delete_content_policy(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = dlp.DeleteContentPolicyRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert response is None
+
+
+def test_delete_content_policy_field_headers():
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = dlp.DeleteContentPolicyRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_content_policy), "__call__"
+    ) as call:
+        call.return_value = None
+        client.delete_content_policy(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_delete_content_policy_field_headers_async():
+    client = DlpServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = dlp.DeleteContentPolicyRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_content_policy), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(None)
+        await client.delete_content_policy(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_delete_content_policy_flattened():
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_content_policy), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = None
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.delete_content_policy(
+            name="name_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+
+
+def test_delete_content_policy_flattened_error():
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.delete_content_policy(
+            dlp.DeleteContentPolicyRequest(),
+            name="name_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_delete_content_policy_flattened_async():
+    client = DlpServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_content_policy), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = None
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(None)
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.delete_content_policy(
+            name="name_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_delete_content_policy_flattened_error_async():
+    client = DlpServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.delete_content_policy(
+            dlp.DeleteContentPolicyRequest(),
             name="name_value",
         )
 
@@ -22255,19 +24382,19 @@ def test_reidentify_content_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).reidentify_content._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseReidentifyContent,
+        "_BaseReidentifyContent__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).reidentify_content._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -22313,16 +24440,7 @@ def test_reidentify_content_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_reidentify_content_rest_unset_required_fields():
-    transport = transports.DlpServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.reidentify_content._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("parent",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_info_types_rest_use_cached_wrapped_rpc():
@@ -22473,19 +24591,19 @@ def test_create_inspect_template_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_inspect_template._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateInspectTemplate,
+        "_BaseCreateInspectTemplate__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_inspect_template._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -22531,24 +24649,7 @@ def test_create_inspect_template_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_create_inspect_template_rest_unset_required_fields():
-    transport = transports.DlpServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_inspect_template._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "parent",
-                "inspectTemplate",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_create_inspect_template_rest_flattened():
@@ -22667,19 +24768,19 @@ def test_update_inspect_template_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_inspect_template._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateInspectTemplate,
+        "_BaseUpdateInspectTemplate__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_inspect_template._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -22725,16 +24826,7 @@ def test_update_inspect_template_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_update_inspect_template_rest_unset_required_fields():
-    transport = transports.DlpServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_inspect_template._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_update_inspect_template_rest_flattened():
@@ -22856,19 +24948,19 @@ def test_get_inspect_template_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_inspect_template._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetInspectTemplate,
+        "_BaseGetInspectTemplate__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_inspect_template._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -22913,16 +25005,7 @@ def test_get_inspect_template_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_inspect_template_rest_unset_required_fields():
-    transport = transports.DlpServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_inspect_template._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_inspect_template_rest_flattened():
@@ -23041,28 +25124,29 @@ def test_list_inspect_templates_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_inspect_templates._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListInspectTemplates,
+        "_BaseListInspectTemplates__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_inspect_templates._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "location_id",
-            "order_by",
-            "page_size",
-            "page_token",
+            "locationId",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -23107,26 +25191,7 @@ def test_list_inspect_templates_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_inspect_templates_rest_unset_required_fields():
-    transport = transports.DlpServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_inspect_templates._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "locationId",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_inspect_templates_rest_flattened():
@@ -23239,6 +25304,9 @@ def test_list_inspect_templates_rest_pager(transport: str = "rest"):
 
         pager = client.list_inspect_templates(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, dlp.InspectTemplate) for i in results)
@@ -23304,19 +25372,19 @@ def test_delete_inspect_template_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_inspect_template._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteInspectTemplate,
+        "_BaseDeleteInspectTemplate__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_inspect_template._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -23358,16 +25426,7 @@ def test_delete_inspect_template_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_delete_inspect_template_rest_unset_required_fields():
-    transport = transports.DlpServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_inspect_template._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_delete_inspect_template_rest_flattened():
@@ -23484,19 +25543,19 @@ def test_create_deidentify_template_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_deidentify_template._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateDeidentifyTemplate,
+        "_BaseCreateDeidentifyTemplate__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_deidentify_template._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -23542,24 +25601,7 @@ def test_create_deidentify_template_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_create_deidentify_template_rest_unset_required_fields():
-    transport = transports.DlpServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_deidentify_template._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "parent",
-                "deidentifyTemplate",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_create_deidentify_template_rest_flattened():
@@ -23678,19 +25720,19 @@ def test_update_deidentify_template_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_deidentify_template._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateDeidentifyTemplate,
+        "_BaseUpdateDeidentifyTemplate__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_deidentify_template._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -23736,16 +25778,7 @@ def test_update_deidentify_template_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_update_deidentify_template_rest_unset_required_fields():
-    transport = transports.DlpServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_deidentify_template._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_update_deidentify_template_rest_flattened():
@@ -23866,19 +25899,19 @@ def test_get_deidentify_template_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_deidentify_template._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetDeidentifyTemplate,
+        "_BaseGetDeidentifyTemplate__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_deidentify_template._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -23923,16 +25956,7 @@ def test_get_deidentify_template_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_deidentify_template_rest_unset_required_fields():
-    transport = transports.DlpServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_deidentify_template._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_deidentify_template_rest_flattened():
@@ -24049,28 +26073,29 @@ def test_list_deidentify_templates_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_deidentify_templates._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListDeidentifyTemplates,
+        "_BaseListDeidentifyTemplates__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_deidentify_templates._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "location_id",
-            "order_by",
-            "page_size",
-            "page_token",
+            "locationId",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -24115,26 +26140,7 @@ def test_list_deidentify_templates_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_deidentify_templates_rest_unset_required_fields():
-    transport = transports.DlpServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_deidentify_templates._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "locationId",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_deidentify_templates_rest_flattened():
@@ -24249,6 +26255,9 @@ def test_list_deidentify_templates_rest_pager(transport: str = "rest"):
 
         pager = client.list_deidentify_templates(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, dlp.DeidentifyTemplate) for i in results)
@@ -24314,19 +26323,19 @@ def test_delete_deidentify_template_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_deidentify_template._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteDeidentifyTemplate,
+        "_BaseDeleteDeidentifyTemplate__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_deidentify_template._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -24368,16 +26377,7 @@ def test_delete_deidentify_template_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_delete_deidentify_template_rest_unset_required_fields():
-    transport = transports.DlpServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_deidentify_template._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_delete_deidentify_template_rest_flattened():
@@ -24491,19 +26491,19 @@ def test_create_job_trigger_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_job_trigger._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateJobTrigger,
+        "_BaseCreateJobTrigger__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_job_trigger._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -24549,24 +26549,7 @@ def test_create_job_trigger_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_create_job_trigger_rest_unset_required_fields():
-    transport = transports.DlpServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_job_trigger._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "parent",
-                "jobTrigger",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_create_job_trigger_rest_flattened():
@@ -24682,19 +26665,19 @@ def test_update_job_trigger_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_job_trigger._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateJobTrigger,
+        "_BaseUpdateJobTrigger__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_job_trigger._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -24740,16 +26723,7 @@ def test_update_job_trigger_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_update_job_trigger_rest_unset_required_fields():
-    transport = transports.DlpServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_job_trigger._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_update_job_trigger_rest_flattened():
@@ -24868,19 +26842,19 @@ def test_hybrid_inspect_job_trigger_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).hybrid_inspect_job_trigger._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseHybridInspectJobTrigger,
+        "_BaseHybridInspectJobTrigger__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).hybrid_inspect_job_trigger._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -24926,16 +26900,7 @@ def test_hybrid_inspect_job_trigger_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_hybrid_inspect_job_trigger_rest_unset_required_fields():
-    transport = transports.DlpServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.hybrid_inspect_job_trigger._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_hybrid_inspect_job_trigger_rest_flattened():
@@ -25047,19 +27012,19 @@ def test_get_job_trigger_rest_required_fields(request_type=dlp.GetJobTriggerRequ
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_job_trigger._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetJobTrigger,
+        "_BaseGetJobTrigger__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_job_trigger._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -25104,16 +27069,7 @@ def test_get_job_trigger_rest_required_fields(request_type=dlp.GetJobTriggerRequ
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_job_trigger_rest_unset_required_fields():
-    transport = transports.DlpServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_job_trigger._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_job_trigger_rest_flattened():
@@ -25225,30 +27181,31 @@ def test_list_job_triggers_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_job_triggers._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListJobTriggers,
+        "_BaseListJobTriggers__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_job_triggers._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "location_id",
-            "order_by",
-            "page_size",
-            "page_token",
-            "type_",
+            "locationId",
+            "orderBy",
+            "pageSize",
+            "pageToken",
+            "type",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -25293,28 +27250,7 @@ def test_list_job_triggers_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_job_triggers_rest_unset_required_fields():
-    transport = transports.DlpServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_job_triggers._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "locationId",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-                "type",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_job_triggers_rest_flattened():
@@ -25425,6 +27361,9 @@ def test_list_job_triggers_rest_pager(transport: str = "rest"):
 
         pager = client.list_job_triggers(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, dlp.JobTrigger) for i in results)
@@ -25489,19 +27428,19 @@ def test_delete_job_trigger_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_job_trigger._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteJobTrigger,
+        "_BaseDeleteJobTrigger__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_job_trigger._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -25543,16 +27482,7 @@ def test_delete_job_trigger_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_delete_job_trigger_rest_unset_required_fields():
-    transport = transports.DlpServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_job_trigger._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_delete_job_trigger_rest_flattened():
@@ -25664,19 +27594,19 @@ def test_activate_job_trigger_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).activate_job_trigger._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseActivateJobTrigger,
+        "_BaseActivateJobTrigger__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).activate_job_trigger._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -25722,16 +27652,7 @@ def test_activate_job_trigger_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_activate_job_trigger_rest_unset_required_fields():
-    transport = transports.DlpServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.activate_job_trigger._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_create_discovery_config_rest_use_cached_wrapped_rpc():
@@ -25790,19 +27711,19 @@ def test_create_discovery_config_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_discovery_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateDiscoveryConfig,
+        "_BaseCreateDiscoveryConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_discovery_config._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -25848,24 +27769,7 @@ def test_create_discovery_config_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_create_discovery_config_rest_unset_required_fields():
-    transport = transports.DlpServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_discovery_config._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "parent",
-                "discoveryConfig",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_create_discovery_config_rest_flattened():
@@ -25984,19 +27888,19 @@ def test_update_discovery_config_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_discovery_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateDiscoveryConfig,
+        "_BaseUpdateDiscoveryConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_discovery_config._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -26042,24 +27946,7 @@ def test_update_discovery_config_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_update_discovery_config_rest_unset_required_fields():
-    transport = transports.DlpServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_discovery_config._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "name",
-                "discoveryConfig",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_update_discovery_config_rest_flattened():
@@ -26181,19 +28068,19 @@ def test_get_discovery_config_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_discovery_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetDiscoveryConfig,
+        "_BaseGetDiscoveryConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_discovery_config._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -26238,16 +28125,7 @@ def test_get_discovery_config_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_discovery_config_rest_unset_required_fields():
-    transport = transports.DlpServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_discovery_config._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_discovery_config_rest_flattened():
@@ -26366,27 +28244,28 @@ def test_list_discovery_configs_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_discovery_configs._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListDiscoveryConfigs,
+        "_BaseListDiscoveryConfigs__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_discovery_configs._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -26431,25 +28310,7 @@ def test_list_discovery_configs_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_discovery_configs_rest_unset_required_fields():
-    transport = transports.DlpServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_discovery_configs._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_discovery_configs_rest_flattened():
@@ -26562,6 +28423,9 @@ def test_list_discovery_configs_rest_pager(transport: str = "rest"):
 
         pager = client.list_discovery_configs(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, dlp.DiscoveryConfig) for i in results)
@@ -26627,19 +28491,19 @@ def test_delete_discovery_config_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_discovery_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteDiscoveryConfig,
+        "_BaseDeleteDiscoveryConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_discovery_config._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -26681,16 +28545,7 @@ def test_delete_discovery_config_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_delete_discovery_config_rest_unset_required_fields():
-    transport = transports.DlpServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_discovery_config._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_delete_discovery_config_rest_flattened():
@@ -26800,19 +28655,19 @@ def test_create_dlp_job_rest_required_fields(request_type=dlp.CreateDlpJobReques
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_dlp_job._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateDlpJob,
+        "_BaseCreateDlpJob__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_dlp_job._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -26858,16 +28713,7 @@ def test_create_dlp_job_rest_required_fields(request_type=dlp.CreateDlpJobReques
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_create_dlp_job_rest_unset_required_fields():
-    transport = transports.DlpServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_dlp_job._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("parent",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_create_dlp_job_rest_flattened():
@@ -26908,6 +28754,42 @@ def test_create_dlp_job_rest_flattened():
         _, args, _ = req.mock_calls[0]
         assert path_template.validate(
             "%s/v2/{parent=projects/*}/dlpJobs" % client.transport._host, args[1]
+        )
+
+    # Verify flattened oneof fields on the constructed request without
+    # conflicting with HTTP path template transcoding.
+    with mock.patch.object(
+        type(client.transport.create_dlp_job),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        call.return_value = dlp.DlpJob()
+        client.create_dlp_job(
+            parent="parent_value",
+            inspect_job=dlp.InspectJobConfig(
+                storage_config=storage.StorageConfig(
+                    datastore_options=storage.DatastoreOptions(
+                        partition_id=storage.PartitionId(project_id="project_id_value")
+                    )
+                )
+            ),
+            risk_job=dlp.RiskAnalysisJobConfig(
+                privacy_metric=dlp.PrivacyMetric(
+                    numerical_stats_config=dlp.PrivacyMetric.NumericalStatsConfig(
+                        field=storage.FieldId(name="name_value")
+                    )
+                )
+            ),
+        )
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[1].risk_job == dlp.RiskAnalysisJobConfig(
+            privacy_metric=dlp.PrivacyMetric(
+                numerical_stats_config=dlp.PrivacyMetric.NumericalStatsConfig(
+                    field=storage.FieldId(name="name_value")
+                )
+            )
         )
 
 
@@ -26989,30 +28871,31 @@ def test_list_dlp_jobs_rest_required_fields(request_type=dlp.ListDlpJobsRequest)
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_dlp_jobs._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListDlpJobs,
+        "_BaseListDlpJobs__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_dlp_jobs._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "location_id",
-            "order_by",
-            "page_size",
-            "page_token",
-            "type_",
+            "locationId",
+            "orderBy",
+            "pageSize",
+            "pageToken",
+            "type",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -27057,28 +28940,7 @@ def test_list_dlp_jobs_rest_required_fields(request_type=dlp.ListDlpJobsRequest)
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_dlp_jobs_rest_unset_required_fields():
-    transport = transports.DlpServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_dlp_jobs._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "locationId",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-                "type",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_dlp_jobs_rest_flattened():
@@ -27189,6 +29051,9 @@ def test_list_dlp_jobs_rest_pager(transport: str = "rest"):
 
         pager = client.list_dlp_jobs(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, dlp.DlpJob) for i in results)
@@ -27247,19 +29112,19 @@ def test_get_dlp_job_rest_required_fields(request_type=dlp.GetDlpJobRequest):
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_dlp_job._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetDlpJob,
+        "_BaseGetDlpJob__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_dlp_job._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -27304,16 +29169,7 @@ def test_get_dlp_job_rest_required_fields(request_type=dlp.GetDlpJobRequest):
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_dlp_job_rest_unset_required_fields():
-    transport = transports.DlpServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_dlp_job._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_dlp_job_rest_flattened():
@@ -27421,19 +29277,19 @@ def test_delete_dlp_job_rest_required_fields(request_type=dlp.DeleteDlpJobReques
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_dlp_job._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteDlpJob,
+        "_BaseDeleteDlpJob__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_dlp_job._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -27475,16 +29331,7 @@ def test_delete_dlp_job_rest_required_fields(request_type=dlp.DeleteDlpJobReques
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_delete_dlp_job_rest_unset_required_fields():
-    transport = transports.DlpServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_dlp_job._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_delete_dlp_job_rest_flattened():
@@ -27590,19 +29437,19 @@ def test_cancel_dlp_job_rest_required_fields(request_type=dlp.CancelDlpJobReques
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).cancel_dlp_job._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCancelDlpJob,
+        "_BaseCancelDlpJob__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).cancel_dlp_job._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -27645,16 +29492,7 @@ def test_cancel_dlp_job_rest_required_fields(request_type=dlp.CancelDlpJobReques
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_cancel_dlp_job_rest_unset_required_fields():
-    transport = transports.DlpServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.cancel_dlp_job._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_create_stored_info_type_rest_use_cached_wrapped_rpc():
@@ -27713,19 +29551,19 @@ def test_create_stored_info_type_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_stored_info_type._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateStoredInfoType,
+        "_BaseCreateStoredInfoType__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_stored_info_type._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -27771,24 +29609,7 @@ def test_create_stored_info_type_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_create_stored_info_type_rest_unset_required_fields():
-    transport = transports.DlpServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_stored_info_type._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "parent",
-                "config",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_create_stored_info_type_rest_flattened():
@@ -27906,19 +29727,19 @@ def test_update_stored_info_type_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_stored_info_type._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateStoredInfoType,
+        "_BaseUpdateStoredInfoType__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_stored_info_type._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -27964,16 +29785,7 @@ def test_update_stored_info_type_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_update_stored_info_type_rest_unset_required_fields():
-    transport = transports.DlpServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_stored_info_type._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_update_stored_info_type_rest_flattened():
@@ -28092,19 +29904,19 @@ def test_get_stored_info_type_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_stored_info_type._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetStoredInfoType,
+        "_BaseGetStoredInfoType__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_stored_info_type._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -28149,16 +29961,7 @@ def test_get_stored_info_type_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_stored_info_type_rest_unset_required_fields():
-    transport = transports.DlpServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_stored_info_type._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_stored_info_type_rest_flattened():
@@ -28274,28 +30077,29 @@ def test_list_stored_info_types_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_stored_info_types._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListStoredInfoTypes,
+        "_BaseListStoredInfoTypes__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_stored_info_types._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "location_id",
-            "order_by",
-            "page_size",
-            "page_token",
+            "locationId",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -28340,26 +30144,7 @@ def test_list_stored_info_types_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_stored_info_types_rest_unset_required_fields():
-    transport = transports.DlpServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_stored_info_types._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "locationId",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_stored_info_types_rest_flattened():
@@ -28471,6 +30256,9 @@ def test_list_stored_info_types_rest_pager(transport: str = "rest"):
 
         pager = client.list_stored_info_types(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, dlp.StoredInfoType) for i in results)
@@ -28536,19 +30324,19 @@ def test_delete_stored_info_type_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_stored_info_type._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteStoredInfoType,
+        "_BaseDeleteStoredInfoType__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_stored_info_type._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -28590,16 +30378,7 @@ def test_delete_stored_info_type_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_delete_stored_info_type_rest_unset_required_fields():
-    transport = transports.DlpServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_stored_info_type._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_delete_stored_info_type_rest_flattened():
@@ -28713,28 +30492,29 @@ def test_list_project_data_profiles_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_project_data_profiles._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListProjectDataProfiles,
+        "_BaseListProjectDataProfiles__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_project_data_profiles._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -28779,26 +30559,7 @@ def test_list_project_data_profiles_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_project_data_profiles_rest_unset_required_fields():
-    transport = transports.DlpServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_project_data_profiles._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_project_data_profiles_rest_flattened():
@@ -28913,6 +30674,9 @@ def test_list_project_data_profiles_rest_pager(transport: str = "rest"):
 
         pager = client.list_project_data_profiles(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, dlp.ProjectDataProfile) for i in results)
@@ -28978,28 +30742,29 @@ def test_list_table_data_profiles_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_table_data_profiles._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListTableDataProfiles,
+        "_BaseListTableDataProfiles__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_table_data_profiles._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -29044,26 +30809,7 @@ def test_list_table_data_profiles_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_table_data_profiles_rest_unset_required_fields():
-    transport = transports.DlpServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_table_data_profiles._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_table_data_profiles_rest_flattened():
@@ -29176,6 +30922,9 @@ def test_list_table_data_profiles_rest_pager(transport: str = "rest"):
 
         pager = client.list_table_data_profiles(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, dlp.TableDataProfile) for i in results)
@@ -29241,28 +30990,29 @@ def test_list_column_data_profiles_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_column_data_profiles._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListColumnDataProfiles,
+        "_BaseListColumnDataProfiles__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_column_data_profiles._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -29307,26 +31057,7 @@ def test_list_column_data_profiles_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_column_data_profiles_rest_unset_required_fields():
-    transport = transports.DlpServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_column_data_profiles._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_column_data_profiles_rest_flattened():
@@ -29441,6 +31172,9 @@ def test_list_column_data_profiles_rest_pager(transport: str = "rest"):
 
         pager = client.list_column_data_profiles(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, dlp.ColumnDataProfile) for i in results)
@@ -29506,19 +31240,19 @@ def test_get_project_data_profile_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_project_data_profile._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetProjectDataProfile,
+        "_BaseGetProjectDataProfile__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_project_data_profile._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -29563,16 +31297,7 @@ def test_get_project_data_profile_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_project_data_profile_rest_unset_required_fields():
-    transport = transports.DlpServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_project_data_profile._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_project_data_profile_rest_flattened():
@@ -29691,28 +31416,29 @@ def test_list_file_store_data_profiles_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_file_store_data_profiles._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListFileStoreDataProfiles,
+        "_BaseListFileStoreDataProfiles__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_file_store_data_profiles._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -29757,28 +31483,7 @@ def test_list_file_store_data_profiles_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_file_store_data_profiles_rest_unset_required_fields():
-    transport = transports.DlpServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_file_store_data_profiles._get_unset_required_fields(
-        {}
-    )
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_file_store_data_profiles_rest_flattened():
@@ -29893,6 +31598,9 @@ def test_list_file_store_data_profiles_rest_pager(transport: str = "rest"):
 
         pager = client.list_file_store_data_profiles(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, dlp.FileStoreDataProfile) for i in results)
@@ -29958,19 +31666,19 @@ def test_get_file_store_data_profile_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_file_store_data_profile._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetFileStoreDataProfile,
+        "_BaseGetFileStoreDataProfile__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_file_store_data_profile._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -30015,16 +31723,7 @@ def test_get_file_store_data_profile_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_file_store_data_profile_rest_unset_required_fields():
-    transport = transports.DlpServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_file_store_data_profile._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_file_store_data_profile_rest_flattened():
@@ -30143,19 +31842,19 @@ def test_delete_file_store_data_profile_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_file_store_data_profile._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteFileStoreDataProfile,
+        "_BaseDeleteFileStoreDataProfile__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_file_store_data_profile._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -30197,18 +31896,7 @@ def test_delete_file_store_data_profile_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_delete_file_store_data_profile_rest_unset_required_fields():
-    transport = transports.DlpServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_file_store_data_profile._get_unset_required_fields(
-        {}
-    )
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_delete_file_store_data_profile_rest_flattened():
@@ -30325,19 +32013,19 @@ def test_get_table_data_profile_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_table_data_profile._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetTableDataProfile,
+        "_BaseGetTableDataProfile__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_table_data_profile._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -30382,16 +32070,7 @@ def test_get_table_data_profile_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_table_data_profile_rest_unset_required_fields():
-    transport = transports.DlpServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_table_data_profile._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_table_data_profile_rest_flattened():
@@ -30510,19 +32189,19 @@ def test_get_column_data_profile_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_column_data_profile._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetColumnDataProfile,
+        "_BaseGetColumnDataProfile__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_column_data_profile._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -30567,16 +32246,7 @@ def test_get_column_data_profile_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_column_data_profile_rest_unset_required_fields():
-    transport = transports.DlpServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_column_data_profile._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_column_data_profile_rest_flattened():
@@ -30695,19 +32365,19 @@ def test_delete_table_data_profile_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_table_data_profile._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteTableDataProfile,
+        "_BaseDeleteTableDataProfile__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_table_data_profile._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -30749,16 +32419,7 @@ def test_delete_table_data_profile_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_delete_table_data_profile_rest_unset_required_fields():
-    transport = transports.DlpServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_table_data_profile._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_delete_table_data_profile_rest_flattened():
@@ -30875,19 +32536,19 @@ def test_hybrid_inspect_dlp_job_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).hybrid_inspect_dlp_job._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseHybridInspectDlpJob,
+        "_BaseHybridInspectDlpJob__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).hybrid_inspect_dlp_job._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -30933,16 +32594,7 @@ def test_hybrid_inspect_dlp_job_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_hybrid_inspect_dlp_job_rest_unset_required_fields():
-    transport = transports.DlpServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.hybrid_inspect_dlp_job._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_hybrid_inspect_dlp_job_rest_flattened():
@@ -31052,19 +32704,19 @@ def test_finish_dlp_job_rest_required_fields(request_type=dlp.FinishDlpJobReques
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).finish_dlp_job._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseFinishDlpJob,
+        "_BaseFinishDlpJob__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).finish_dlp_job._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -31107,16 +32759,7 @@ def test_finish_dlp_job_rest_required_fields(request_type=dlp.FinishDlpJobReques
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_finish_dlp_job_rest_unset_required_fields():
-    transport = transports.DlpServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.finish_dlp_job._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_create_connection_rest_use_cached_wrapped_rpc():
@@ -31172,19 +32815,19 @@ def test_create_connection_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_connection._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateConnection,
+        "_BaseCreateConnection__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_connection._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -31230,24 +32873,7 @@ def test_create_connection_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_create_connection_rest_unset_required_fields():
-    transport = transports.DlpServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_connection._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "parent",
-                "connection",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_create_connection_rest_flattened():
@@ -31359,19 +32985,19 @@ def test_get_connection_rest_required_fields(request_type=dlp.GetConnectionReque
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_connection._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetConnection,
+        "_BaseGetConnection__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_connection._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -31416,16 +33042,7 @@ def test_get_connection_rest_required_fields(request_type=dlp.GetConnectionReque
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_connection_rest_unset_required_fields():
-    transport = transports.DlpServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_connection._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_connection_rest_flattened():
@@ -31539,27 +33156,28 @@ def test_list_connections_rest_required_fields(request_type=dlp.ListConnectionsR
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_connections._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListConnections,
+        "_BaseListConnections__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_connections._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -31604,25 +33222,7 @@ def test_list_connections_rest_required_fields(request_type=dlp.ListConnectionsR
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_connections_rest_unset_required_fields():
-    transport = transports.DlpServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_connections._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_connections_rest_flattened():
@@ -31735,6 +33335,9 @@ def test_list_connections_rest_pager(transport: str = "rest"):
 
         pager = client.list_connections(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, dlp.Connection) for i in results)
@@ -31799,27 +33402,28 @@ def test_search_connections_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).search_connections._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseSearchConnections,
+        "_BaseSearchConnections__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).search_connections._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -31864,25 +33468,7 @@ def test_search_connections_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_search_connections_rest_unset_required_fields():
-    transport = transports.DlpServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.search_connections._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_search_connections_rest_flattened():
@@ -31995,6 +33581,9 @@ def test_search_connections_rest_pager(transport: str = "rest"):
 
         pager = client.search_connections(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, dlp.Connection) for i in results)
@@ -32057,19 +33646,19 @@ def test_delete_connection_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_connection._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteConnection,
+        "_BaseDeleteConnection__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_connection._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -32111,16 +33700,7 @@ def test_delete_connection_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_delete_connection_rest_unset_required_fields():
-    transport = transports.DlpServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_connection._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_delete_connection_rest_flattened():
@@ -32234,19 +33814,19 @@ def test_update_connection_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_connection._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateConnection,
+        "_BaseUpdateConnection__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_connection._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -32292,24 +33872,7 @@ def test_update_connection_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_update_connection_rest_unset_required_fields():
-    transport = transports.DlpServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_connection._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "name",
-                "connection",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_update_connection_rest_flattened():
@@ -32368,6 +33931,956 @@ def test_update_connection_rest_flattened_error(transport: str = "rest"):
     with pytest.raises(ValueError):
         client.update_connection(
             dlp.UpdateConnectionRequest(),
+            name="name_value",
+        )
+
+
+def test_create_content_policy_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = DlpServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.create_content_policy
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.create_content_policy] = (
+            mock_rpc
+        )
+
+        request = {}
+        client.create_content_policy(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.create_content_policy(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_create_content_policy_rest_required_fields(
+    request_type=dlp.CreateContentPolicyRequest,
+):
+    transport_class = transports.DlpServiceRestTransport
+
+    request_init = {}
+    request_init["parent"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseCreateContentPolicy,
+        "_BaseCreateContentPolicy__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["parent"] = "parent_value"
+
+    # verify required fields with non-default values are left alone
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = dlp.ContentPolicy()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "post",
+                "query_params": pb_request,
+            }
+            transcode_result["body"] = pb_request
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = dlp.ContentPolicy.pb(return_value)
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.create_content_policy(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_create_content_policy_rest_flattened():
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = dlp.ContentPolicy()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {"parent": "projects/sample1/locations/sample2"}
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            parent="parent_value",
+            content_policy=dlp.ContentPolicy(name="name_value"),
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = dlp.ContentPolicy.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.create_content_policy(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v2/{parent=projects/*/locations/*}/contentPolicies"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_create_content_policy_rest_flattened_error(transport: str = "rest"):
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.create_content_policy(
+            dlp.CreateContentPolicyRequest(),
+            parent="parent_value",
+            content_policy=dlp.ContentPolicy(name="name_value"),
+        )
+
+
+def test_update_content_policy_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = DlpServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.update_content_policy
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.update_content_policy] = (
+            mock_rpc
+        )
+
+        request = {}
+        client.update_content_policy(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.update_content_policy(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_update_content_policy_rest_required_fields(
+    request_type=dlp.UpdateContentPolicyRequest,
+):
+    transport_class = transports.DlpServiceRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseUpdateContentPolicy,
+        "_BaseUpdateContentPolicy__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["name"] = "name_value"
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = dlp.ContentPolicy()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "patch",
+                "query_params": pb_request,
+            }
+            transcode_result["body"] = pb_request
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = dlp.ContentPolicy.pb(return_value)
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.update_content_policy(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_update_content_policy_rest_flattened():
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = dlp.ContentPolicy()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/contentPolicies/sample3"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+            content_policy=dlp.ContentPolicy(name="name_value"),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = dlp.ContentPolicy.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.update_content_policy(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v2/{name=projects/*/locations/*/contentPolicies/*}"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_update_content_policy_rest_flattened_error(transport: str = "rest"):
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.update_content_policy(
+            dlp.UpdateContentPolicyRequest(),
+            name="name_value",
+            content_policy=dlp.ContentPolicy(name="name_value"),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+
+
+def test_get_content_policy_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = DlpServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.get_content_policy in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.get_content_policy] = (
+            mock_rpc
+        )
+
+        request = {}
+        client.get_content_policy(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.get_content_policy(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_get_content_policy_rest_required_fields(
+    request_type=dlp.GetContentPolicyRequest,
+):
+    transport_class = transports.DlpServiceRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseGetContentPolicy,
+        "_BaseGetContentPolicy__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["name"] = "name_value"
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = dlp.ContentPolicy()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = dlp.ContentPolicy.pb(return_value)
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.get_content_policy(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_get_content_policy_rest_flattened():
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = dlp.ContentPolicy()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/contentPolicies/sample3"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = dlp.ContentPolicy.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.get_content_policy(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v2/{name=projects/*/locations/*/contentPolicies/*}"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_get_content_policy_rest_flattened_error(transport: str = "rest"):
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.get_content_policy(
+            dlp.GetContentPolicyRequest(),
+            name="name_value",
+        )
+
+
+def test_list_content_policies_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = DlpServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.list_content_policies
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.list_content_policies] = (
+            mock_rpc
+        )
+
+        request = {}
+        client.list_content_policies(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.list_content_policies(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_list_content_policies_rest_required_fields(
+    request_type=dlp.ListContentPoliciesRequest,
+):
+    transport_class = transports.DlpServiceRestTransport
+
+    request_init = {}
+    request_init["parent"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseListContentPolicies,
+        "_BaseListContentPolicies__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["parent"] = "parent_value"
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(
+        (
+            "pageSize",
+            "pageToken",
+        )
+    )
+
+    # verify required fields with non-default values are left alone
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = dlp.ListContentPoliciesResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = dlp.ListContentPoliciesResponse.pb(return_value)
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.list_content_policies(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_list_content_policies_rest_flattened():
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = dlp.ListContentPoliciesResponse()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {"parent": "projects/sample1/locations/sample2"}
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            parent="parent_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = dlp.ListContentPoliciesResponse.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.list_content_policies(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v2/{parent=projects/*/locations/*}/contentPolicies"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_list_content_policies_rest_flattened_error(transport: str = "rest"):
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.list_content_policies(
+            dlp.ListContentPoliciesRequest(),
+            parent="parent_value",
+        )
+
+
+def test_list_content_policies_rest_pager(transport: str = "rest"):
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # TODO(kbandes): remove this mock unless there's a good reason for it.
+        # with mock.patch.object(path_template, 'transcode') as transcode:
+        # Set the response as a series of pages
+        response = (
+            dlp.ListContentPoliciesResponse(
+                content_policies=[
+                    dlp.ContentPolicy(),
+                    dlp.ContentPolicy(),
+                    dlp.ContentPolicy(),
+                ],
+                next_page_token="abc",
+            ),
+            dlp.ListContentPoliciesResponse(
+                content_policies=[],
+                next_page_token="def",
+            ),
+            dlp.ListContentPoliciesResponse(
+                content_policies=[
+                    dlp.ContentPolicy(),
+                ],
+                next_page_token="ghi",
+            ),
+            dlp.ListContentPoliciesResponse(
+                content_policies=[
+                    dlp.ContentPolicy(),
+                    dlp.ContentPolicy(),
+                ],
+            ),
+        )
+        # Two responses for two calls
+        response = response + response
+
+        # Wrap the values into proper Response objs
+        response = tuple(dlp.ListContentPoliciesResponse.to_json(x) for x in response)
+        return_values = tuple(Response() for i in response)
+        for return_val, response_val in zip(return_values, response):
+            return_val._content = response_val.encode("UTF-8")
+            return_val.status_code = 200
+        req.side_effect = return_values
+
+        sample_request = {"parent": "projects/sample1/locations/sample2"}
+
+        pager = client.list_content_policies(request=sample_request)
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, dlp.ContentPolicy) for i in results)
+
+        pages = list(client.list_content_policies(request=sample_request).pages)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+def test_delete_content_policy_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = DlpServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.delete_content_policy
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.delete_content_policy] = (
+            mock_rpc
+        )
+
+        request = {}
+        client.delete_content_policy(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.delete_content_policy(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_delete_content_policy_rest_required_fields(
+    request_type=dlp.DeleteContentPolicyRequest,
+):
+    transport_class = transports.DlpServiceRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseDeleteContentPolicy,
+        "_BaseDeleteContentPolicy__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["name"] = "name_value"
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = None
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "delete",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+            json_return_value = ""
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.delete_content_policy(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_delete_content_policy_rest_flattened():
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = None
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/contentPolicies/sample3"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        json_return_value = ""
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.delete_content_policy(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v2/{name=projects/*/locations/*/contentPolicies/*}"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_delete_content_policy_rest_flattened_error(transport: str = "rest"):
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.delete_content_policy(
+            dlp.DeleteContentPolicyRequest(),
             name="name_value",
         )
 
@@ -32495,7 +35008,6 @@ def test_inspect_content_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.InspectContentRequest()
-
         assert args[0] == request_msg
 
 
@@ -32516,7 +35028,6 @@ def test_redact_image_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.RedactImageRequest()
-
         assert args[0] == request_msg
 
 
@@ -32539,7 +35050,6 @@ def test_deidentify_content_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.DeidentifyContentRequest()
-
         assert args[0] == request_msg
 
 
@@ -32562,7 +35072,6 @@ def test_reidentify_content_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.ReidentifyContentRequest()
-
         assert args[0] == request_msg
 
 
@@ -32583,7 +35092,6 @@ def test_list_info_types_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.ListInfoTypesRequest()
-
         assert args[0] == request_msg
 
 
@@ -32606,7 +35114,6 @@ def test_create_inspect_template_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.CreateInspectTemplateRequest()
-
         assert args[0] == request_msg
 
 
@@ -32629,7 +35136,6 @@ def test_update_inspect_template_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.UpdateInspectTemplateRequest()
-
         assert args[0] == request_msg
 
 
@@ -32652,7 +35158,6 @@ def test_get_inspect_template_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.GetInspectTemplateRequest()
-
         assert args[0] == request_msg
 
 
@@ -32675,7 +35180,6 @@ def test_list_inspect_templates_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.ListInspectTemplatesRequest()
-
         assert args[0] == request_msg
 
 
@@ -32698,7 +35202,6 @@ def test_delete_inspect_template_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.DeleteInspectTemplateRequest()
-
         assert args[0] == request_msg
 
 
@@ -32721,7 +35224,6 @@ def test_create_deidentify_template_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.CreateDeidentifyTemplateRequest()
-
         assert args[0] == request_msg
 
 
@@ -32744,7 +35246,6 @@ def test_update_deidentify_template_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.UpdateDeidentifyTemplateRequest()
-
         assert args[0] == request_msg
 
 
@@ -32767,7 +35268,6 @@ def test_get_deidentify_template_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.GetDeidentifyTemplateRequest()
-
         assert args[0] == request_msg
 
 
@@ -32790,7 +35290,6 @@ def test_list_deidentify_templates_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.ListDeidentifyTemplatesRequest()
-
         assert args[0] == request_msg
 
 
@@ -32813,7 +35312,6 @@ def test_delete_deidentify_template_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.DeleteDeidentifyTemplateRequest()
-
         assert args[0] == request_msg
 
 
@@ -32836,7 +35334,6 @@ def test_create_job_trigger_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.CreateJobTriggerRequest()
-
         assert args[0] == request_msg
 
 
@@ -32859,7 +35356,6 @@ def test_update_job_trigger_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.UpdateJobTriggerRequest()
-
         assert args[0] == request_msg
 
 
@@ -32882,7 +35378,6 @@ def test_hybrid_inspect_job_trigger_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.HybridInspectJobTriggerRequest()
-
         assert args[0] == request_msg
 
 
@@ -32903,7 +35398,6 @@ def test_get_job_trigger_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.GetJobTriggerRequest()
-
         assert args[0] == request_msg
 
 
@@ -32926,7 +35420,6 @@ def test_list_job_triggers_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.ListJobTriggersRequest()
-
         assert args[0] == request_msg
 
 
@@ -32949,7 +35442,6 @@ def test_delete_job_trigger_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.DeleteJobTriggerRequest()
-
         assert args[0] == request_msg
 
 
@@ -32972,7 +35464,6 @@ def test_activate_job_trigger_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.ActivateJobTriggerRequest()
-
         assert args[0] == request_msg
 
 
@@ -32995,7 +35486,6 @@ def test_create_discovery_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.CreateDiscoveryConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -33018,7 +35508,6 @@ def test_update_discovery_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.UpdateDiscoveryConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -33041,7 +35530,6 @@ def test_get_discovery_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.GetDiscoveryConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -33064,7 +35552,6 @@ def test_list_discovery_configs_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.ListDiscoveryConfigsRequest()
-
         assert args[0] == request_msg
 
 
@@ -33087,7 +35574,6 @@ def test_delete_discovery_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.DeleteDiscoveryConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -33108,7 +35594,6 @@ def test_create_dlp_job_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.CreateDlpJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -33129,7 +35614,6 @@ def test_list_dlp_jobs_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.ListDlpJobsRequest()
-
         assert args[0] == request_msg
 
 
@@ -33150,7 +35634,6 @@ def test_get_dlp_job_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.GetDlpJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -33171,7 +35654,6 @@ def test_delete_dlp_job_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.DeleteDlpJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -33192,7 +35674,6 @@ def test_cancel_dlp_job_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.CancelDlpJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -33215,7 +35696,6 @@ def test_create_stored_info_type_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.CreateStoredInfoTypeRequest()
-
         assert args[0] == request_msg
 
 
@@ -33238,7 +35718,6 @@ def test_update_stored_info_type_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.UpdateStoredInfoTypeRequest()
-
         assert args[0] == request_msg
 
 
@@ -33261,7 +35740,6 @@ def test_get_stored_info_type_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.GetStoredInfoTypeRequest()
-
         assert args[0] == request_msg
 
 
@@ -33284,7 +35762,6 @@ def test_list_stored_info_types_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.ListStoredInfoTypesRequest()
-
         assert args[0] == request_msg
 
 
@@ -33307,7 +35784,6 @@ def test_delete_stored_info_type_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.DeleteStoredInfoTypeRequest()
-
         assert args[0] == request_msg
 
 
@@ -33330,7 +35806,6 @@ def test_list_project_data_profiles_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.ListProjectDataProfilesRequest()
-
         assert args[0] == request_msg
 
 
@@ -33353,7 +35828,6 @@ def test_list_table_data_profiles_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.ListTableDataProfilesRequest()
-
         assert args[0] == request_msg
 
 
@@ -33376,7 +35850,6 @@ def test_list_column_data_profiles_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.ListColumnDataProfilesRequest()
-
         assert args[0] == request_msg
 
 
@@ -33399,7 +35872,6 @@ def test_get_project_data_profile_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.GetProjectDataProfileRequest()
-
         assert args[0] == request_msg
 
 
@@ -33422,7 +35894,6 @@ def test_list_file_store_data_profiles_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.ListFileStoreDataProfilesRequest()
-
         assert args[0] == request_msg
 
 
@@ -33445,7 +35916,6 @@ def test_get_file_store_data_profile_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.GetFileStoreDataProfileRequest()
-
         assert args[0] == request_msg
 
 
@@ -33468,7 +35938,6 @@ def test_delete_file_store_data_profile_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.DeleteFileStoreDataProfileRequest()
-
         assert args[0] == request_msg
 
 
@@ -33491,7 +35960,6 @@ def test_get_table_data_profile_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.GetTableDataProfileRequest()
-
         assert args[0] == request_msg
 
 
@@ -33514,7 +35982,6 @@ def test_get_column_data_profile_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.GetColumnDataProfileRequest()
-
         assert args[0] == request_msg
 
 
@@ -33537,7 +36004,6 @@ def test_delete_table_data_profile_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.DeleteTableDataProfileRequest()
-
         assert args[0] == request_msg
 
 
@@ -33560,7 +36026,6 @@ def test_hybrid_inspect_dlp_job_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.HybridInspectDlpJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -33581,7 +36046,6 @@ def test_finish_dlp_job_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.FinishDlpJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -33604,7 +36068,6 @@ def test_create_connection_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.CreateConnectionRequest()
-
         assert args[0] == request_msg
 
 
@@ -33625,7 +36088,6 @@ def test_get_connection_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.GetConnectionRequest()
-
         assert args[0] == request_msg
 
 
@@ -33646,7 +36108,6 @@ def test_list_connections_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.ListConnectionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -33669,7 +36130,6 @@ def test_search_connections_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.SearchConnectionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -33692,7 +36152,6 @@ def test_delete_connection_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.DeleteConnectionRequest()
-
         assert args[0] == request_msg
 
 
@@ -33715,7 +36174,116 @@ def test_update_connection_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.UpdateConnectionRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_create_content_policy_empty_call_grpc():
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_content_policy), "__call__"
+    ) as call:
+        call.return_value = dlp.ContentPolicy()
+        client.create_content_policy(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dlp.CreateContentPolicyRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_update_content_policy_empty_call_grpc():
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_content_policy), "__call__"
+    ) as call:
+        call.return_value = dlp.ContentPolicy()
+        client.update_content_policy(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dlp.UpdateContentPolicyRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_get_content_policy_empty_call_grpc():
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_content_policy), "__call__"
+    ) as call:
+        call.return_value = dlp.ContentPolicy()
+        client.get_content_policy(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dlp.GetContentPolicyRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_list_content_policies_empty_call_grpc():
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_content_policies), "__call__"
+    ) as call:
+        call.return_value = dlp.ListContentPoliciesResponse()
+        client.list_content_policies(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dlp.ListContentPoliciesRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_delete_content_policy_empty_call_grpc():
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_content_policy), "__call__"
+    ) as call:
+        call.return_value = None
+        client.delete_content_policy(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dlp.DeleteContentPolicyRequest()
         assert args[0] == request_msg
 
 
@@ -33754,7 +36322,6 @@ async def test_inspect_content_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.InspectContentRequest()
-
         assert args[0] == request_msg
 
 
@@ -33782,7 +36349,6 @@ async def test_redact_image_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.RedactImageRequest()
-
         assert args[0] == request_msg
 
 
@@ -33809,7 +36375,6 @@ async def test_deidentify_content_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.DeidentifyContentRequest()
-
         assert args[0] == request_msg
 
 
@@ -33836,7 +36401,6 @@ async def test_reidentify_content_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.ReidentifyContentRequest()
-
         assert args[0] == request_msg
 
 
@@ -33861,7 +36425,6 @@ async def test_list_info_types_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.ListInfoTypesRequest()
-
         assert args[0] == request_msg
 
 
@@ -33884,6 +36447,7 @@ async def test_create_inspect_template_empty_call_grpc_asyncio():
                 name="name_value",
                 display_name="display_name_value",
                 description="description_value",
+                allow_limited_availability_info_types=True,
             )
         )
         await client.create_inspect_template(request=None)
@@ -33892,7 +36456,6 @@ async def test_create_inspect_template_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.CreateInspectTemplateRequest()
-
         assert args[0] == request_msg
 
 
@@ -33915,6 +36478,7 @@ async def test_update_inspect_template_empty_call_grpc_asyncio():
                 name="name_value",
                 display_name="display_name_value",
                 description="description_value",
+                allow_limited_availability_info_types=True,
             )
         )
         await client.update_inspect_template(request=None)
@@ -33923,7 +36487,6 @@ async def test_update_inspect_template_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.UpdateInspectTemplateRequest()
-
         assert args[0] == request_msg
 
 
@@ -33946,6 +36509,7 @@ async def test_get_inspect_template_empty_call_grpc_asyncio():
                 name="name_value",
                 display_name="display_name_value",
                 description="description_value",
+                allow_limited_availability_info_types=True,
             )
         )
         await client.get_inspect_template(request=None)
@@ -33954,7 +36518,6 @@ async def test_get_inspect_template_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.GetInspectTemplateRequest()
-
         assert args[0] == request_msg
 
 
@@ -33983,7 +36546,6 @@ async def test_list_inspect_templates_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.ListInspectTemplatesRequest()
-
         assert args[0] == request_msg
 
 
@@ -34008,7 +36570,6 @@ async def test_delete_inspect_template_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.DeleteInspectTemplateRequest()
-
         assert args[0] == request_msg
 
 
@@ -34039,7 +36600,6 @@ async def test_create_deidentify_template_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.CreateDeidentifyTemplateRequest()
-
         assert args[0] == request_msg
 
 
@@ -34070,7 +36630,6 @@ async def test_update_deidentify_template_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.UpdateDeidentifyTemplateRequest()
-
         assert args[0] == request_msg
 
 
@@ -34101,7 +36660,6 @@ async def test_get_deidentify_template_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.GetDeidentifyTemplateRequest()
-
         assert args[0] == request_msg
 
 
@@ -34130,7 +36688,6 @@ async def test_list_deidentify_templates_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.ListDeidentifyTemplatesRequest()
-
         assert args[0] == request_msg
 
 
@@ -34155,7 +36712,6 @@ async def test_delete_deidentify_template_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.DeleteDeidentifyTemplateRequest()
-
         assert args[0] == request_msg
 
 
@@ -34187,7 +36743,6 @@ async def test_create_job_trigger_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.CreateJobTriggerRequest()
-
         assert args[0] == request_msg
 
 
@@ -34219,7 +36774,6 @@ async def test_update_job_trigger_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.UpdateJobTriggerRequest()
-
         assert args[0] == request_msg
 
 
@@ -34246,7 +36800,6 @@ async def test_hybrid_inspect_job_trigger_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.HybridInspectJobTriggerRequest()
-
         assert args[0] == request_msg
 
 
@@ -34276,7 +36829,6 @@ async def test_get_job_trigger_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.GetJobTriggerRequest()
-
         assert args[0] == request_msg
 
 
@@ -34305,7 +36857,6 @@ async def test_list_job_triggers_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.ListJobTriggersRequest()
-
         assert args[0] == request_msg
 
 
@@ -34330,7 +36881,6 @@ async def test_delete_job_trigger_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.DeleteJobTriggerRequest()
-
         assert args[0] == request_msg
 
 
@@ -34362,7 +36912,6 @@ async def test_activate_job_trigger_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.ActivateJobTriggerRequest()
-
         assert args[0] == request_msg
 
 
@@ -34394,7 +36943,6 @@ async def test_create_discovery_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.CreateDiscoveryConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -34426,7 +36974,6 @@ async def test_update_discovery_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.UpdateDiscoveryConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -34458,7 +37005,6 @@ async def test_get_discovery_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.GetDiscoveryConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -34487,7 +37033,6 @@ async def test_list_discovery_configs_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.ListDiscoveryConfigsRequest()
-
         assert args[0] == request_msg
 
 
@@ -34512,7 +37057,6 @@ async def test_delete_discovery_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.DeleteDiscoveryConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -34542,7 +37086,6 @@ async def test_create_dlp_job_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.CreateDlpJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -34569,7 +37112,6 @@ async def test_list_dlp_jobs_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.ListDlpJobsRequest()
-
         assert args[0] == request_msg
 
 
@@ -34599,7 +37141,6 @@ async def test_get_dlp_job_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.GetDlpJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -34622,7 +37163,6 @@ async def test_delete_dlp_job_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.DeleteDlpJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -34645,7 +37185,6 @@ async def test_cancel_dlp_job_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.CancelDlpJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -34674,7 +37213,6 @@ async def test_create_stored_info_type_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.CreateStoredInfoTypeRequest()
-
         assert args[0] == request_msg
 
 
@@ -34703,7 +37241,6 @@ async def test_update_stored_info_type_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.UpdateStoredInfoTypeRequest()
-
         assert args[0] == request_msg
 
 
@@ -34732,7 +37269,6 @@ async def test_get_stored_info_type_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.GetStoredInfoTypeRequest()
-
         assert args[0] == request_msg
 
 
@@ -34761,7 +37297,6 @@ async def test_list_stored_info_types_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.ListStoredInfoTypesRequest()
-
         assert args[0] == request_msg
 
 
@@ -34786,7 +37321,6 @@ async def test_delete_stored_info_type_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.DeleteStoredInfoTypeRequest()
-
         assert args[0] == request_msg
 
 
@@ -34815,7 +37349,6 @@ async def test_list_project_data_profiles_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.ListProjectDataProfilesRequest()
-
         assert args[0] == request_msg
 
 
@@ -34844,7 +37377,6 @@ async def test_list_table_data_profiles_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.ListTableDataProfilesRequest()
-
         assert args[0] == request_msg
 
 
@@ -34873,7 +37405,6 @@ async def test_list_column_data_profiles_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.ListColumnDataProfilesRequest()
-
         assert args[0] == request_msg
 
 
@@ -34905,7 +37436,6 @@ async def test_get_project_data_profile_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.GetProjectDataProfileRequest()
-
         assert args[0] == request_msg
 
 
@@ -34934,7 +37464,6 @@ async def test_list_file_store_data_profiles_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.ListFileStoreDataProfilesRequest()
-
         assert args[0] == request_msg
 
 
@@ -34973,7 +37502,6 @@ async def test_get_file_store_data_profile_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.GetFileStoreDataProfileRequest()
-
         assert args[0] == request_msg
 
 
@@ -34998,7 +37526,6 @@ async def test_delete_file_store_data_profile_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.DeleteFileStoreDataProfileRequest()
-
         assert args[0] == request_msg
 
 
@@ -35040,7 +37567,6 @@ async def test_get_table_data_profile_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.GetTableDataProfileRequest()
-
         assert args[0] == request_msg
 
 
@@ -35082,7 +37608,6 @@ async def test_get_column_data_profile_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.GetColumnDataProfileRequest()
-
         assert args[0] == request_msg
 
 
@@ -35107,7 +37632,6 @@ async def test_delete_table_data_profile_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.DeleteTableDataProfileRequest()
-
         assert args[0] == request_msg
 
 
@@ -35134,7 +37658,6 @@ async def test_hybrid_inspect_dlp_job_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.HybridInspectDlpJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -35157,7 +37680,6 @@ async def test_finish_dlp_job_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.FinishDlpJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -35187,7 +37709,6 @@ async def test_create_connection_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.CreateConnectionRequest()
-
         assert args[0] == request_msg
 
 
@@ -35215,7 +37736,6 @@ async def test_get_connection_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.GetConnectionRequest()
-
         assert args[0] == request_msg
 
 
@@ -35242,7 +37762,6 @@ async def test_list_connections_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.ListConnectionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -35271,7 +37790,6 @@ async def test_search_connections_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.SearchConnectionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -35296,7 +37814,6 @@ async def test_delete_connection_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.DeleteConnectionRequest()
-
         assert args[0] == request_msg
 
 
@@ -35326,7 +37843,145 @@ async def test_update_connection_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.UpdateConnectionRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_create_content_policy_empty_call_grpc_asyncio():
+    client = DlpServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_content_policy), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            dlp.ContentPolicy(
+                name="name_value",
+                display_name="display_name_value",
+            )
+        )
+        await client.create_content_policy(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dlp.CreateContentPolicyRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_update_content_policy_empty_call_grpc_asyncio():
+    client = DlpServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_content_policy), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            dlp.ContentPolicy(
+                name="name_value",
+                display_name="display_name_value",
+            )
+        )
+        await client.update_content_policy(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dlp.UpdateContentPolicyRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_get_content_policy_empty_call_grpc_asyncio():
+    client = DlpServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_content_policy), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            dlp.ContentPolicy(
+                name="name_value",
+                display_name="display_name_value",
+            )
+        )
+        await client.get_content_policy(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dlp.GetContentPolicyRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_list_content_policies_empty_call_grpc_asyncio():
+    client = DlpServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_content_policies), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            dlp.ListContentPoliciesResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        await client.list_content_policies(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dlp.ListContentPoliciesRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_delete_content_policy_empty_call_grpc_asyncio():
+    client = DlpServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_content_policy), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(None)
+        await client.delete_content_policy(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dlp.DeleteContentPolicyRequest()
         assert args[0] == request_msg
 
 
@@ -36012,6 +38667,7 @@ def test_create_inspect_template_rest_call_success(request_type):
             name="name_value",
             display_name="display_name_value",
             description="description_value",
+            allow_limited_availability_info_types=True,
         )
 
         # Wrap the value into a proper Response obj
@@ -36031,6 +38687,7 @@ def test_create_inspect_template_rest_call_success(request_type):
     assert response.name == "name_value"
     assert response.display_name == "display_name_value"
     assert response.description == "description_value"
+    assert response.allow_limited_availability_info_types is True
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -36151,6 +38808,7 @@ def test_update_inspect_template_rest_call_success(request_type):
             name="name_value",
             display_name="display_name_value",
             description="description_value",
+            allow_limited_availability_info_types=True,
         )
 
         # Wrap the value into a proper Response obj
@@ -36170,6 +38828,7 @@ def test_update_inspect_template_rest_call_success(request_type):
     assert response.name == "name_value"
     assert response.display_name == "display_name_value"
     assert response.description == "description_value"
+    assert response.allow_limited_availability_info_types is True
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -36290,6 +38949,7 @@ def test_get_inspect_template_rest_call_success(request_type):
             name="name_value",
             display_name="display_name_value",
             description="description_value",
+            allow_limited_availability_info_types=True,
         )
 
         # Wrap the value into a proper Response obj
@@ -36309,6 +38969,7 @@ def test_get_inspect_template_rest_call_success(request_type):
     assert response.name == "name_value"
     assert response.display_name == "display_name_value"
     assert response.description == "description_value"
+    assert response.allow_limited_availability_info_types is True
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -42441,6 +45102,648 @@ def test_update_connection_rest_interceptors(null_interceptor):
         post_with_metadata.assert_called_once()
 
 
+def test_create_content_policy_rest_bad_request(
+    request_type=dlp.CreateContentPolicyRequest,
+):
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {"parent": "projects/sample1/locations/sample2"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.create_content_policy(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.CreateContentPolicyRequest,
+        dict,
+    ],
+)
+def test_create_content_policy_rest_call_success(request_type):
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {"parent": "projects/sample1/locations/sample2"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = dlp.ContentPolicy(
+            name="name_value",
+            display_name="display_name_value",
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = dlp.ContentPolicy.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.create_content_policy(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, dlp.ContentPolicy)
+    assert response.name == "name_value"
+    assert response.display_name == "display_name_value"
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_create_content_policy_rest_interceptors(null_interceptor):
+    transport = transports.DlpServiceRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.DlpServiceRestInterceptor(),
+    )
+    client = DlpServiceClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.DlpServiceRestInterceptor, "post_create_content_policy"
+        ) as post,
+        mock.patch.object(
+            transports.DlpServiceRestInterceptor,
+            "post_create_content_policy_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.DlpServiceRestInterceptor, "pre_create_content_policy"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = dlp.CreateContentPolicyRequest.pb(dlp.CreateContentPolicyRequest())
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = dlp.ContentPolicy.to_json(dlp.ContentPolicy())
+        req.return_value.content = return_value
+
+        request = dlp.CreateContentPolicyRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = dlp.ContentPolicy()
+        post_with_metadata.return_value = dlp.ContentPolicy(), metadata
+
+        client.create_content_policy(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_update_content_policy_rest_bad_request(
+    request_type=dlp.UpdateContentPolicyRequest,
+):
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/contentPolicies/sample3"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.update_content_policy(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.UpdateContentPolicyRequest,
+        dict,
+    ],
+)
+def test_update_content_policy_rest_call_success(request_type):
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/contentPolicies/sample3"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = dlp.ContentPolicy(
+            name="name_value",
+            display_name="display_name_value",
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = dlp.ContentPolicy.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.update_content_policy(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, dlp.ContentPolicy)
+    assert response.name == "name_value"
+    assert response.display_name == "display_name_value"
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_update_content_policy_rest_interceptors(null_interceptor):
+    transport = transports.DlpServiceRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.DlpServiceRestInterceptor(),
+    )
+    client = DlpServiceClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.DlpServiceRestInterceptor, "post_update_content_policy"
+        ) as post,
+        mock.patch.object(
+            transports.DlpServiceRestInterceptor,
+            "post_update_content_policy_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.DlpServiceRestInterceptor, "pre_update_content_policy"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = dlp.UpdateContentPolicyRequest.pb(dlp.UpdateContentPolicyRequest())
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = dlp.ContentPolicy.to_json(dlp.ContentPolicy())
+        req.return_value.content = return_value
+
+        request = dlp.UpdateContentPolicyRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = dlp.ContentPolicy()
+        post_with_metadata.return_value = dlp.ContentPolicy(), metadata
+
+        client.update_content_policy(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_get_content_policy_rest_bad_request(request_type=dlp.GetContentPolicyRequest):
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/contentPolicies/sample3"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.get_content_policy(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.GetContentPolicyRequest,
+        dict,
+    ],
+)
+def test_get_content_policy_rest_call_success(request_type):
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/contentPolicies/sample3"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = dlp.ContentPolicy(
+            name="name_value",
+            display_name="display_name_value",
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = dlp.ContentPolicy.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.get_content_policy(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, dlp.ContentPolicy)
+    assert response.name == "name_value"
+    assert response.display_name == "display_name_value"
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_get_content_policy_rest_interceptors(null_interceptor):
+    transport = transports.DlpServiceRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.DlpServiceRestInterceptor(),
+    )
+    client = DlpServiceClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.DlpServiceRestInterceptor, "post_get_content_policy"
+        ) as post,
+        mock.patch.object(
+            transports.DlpServiceRestInterceptor,
+            "post_get_content_policy_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.DlpServiceRestInterceptor, "pre_get_content_policy"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = dlp.GetContentPolicyRequest.pb(dlp.GetContentPolicyRequest())
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = dlp.ContentPolicy.to_json(dlp.ContentPolicy())
+        req.return_value.content = return_value
+
+        request = dlp.GetContentPolicyRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = dlp.ContentPolicy()
+        post_with_metadata.return_value = dlp.ContentPolicy(), metadata
+
+        client.get_content_policy(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_list_content_policies_rest_bad_request(
+    request_type=dlp.ListContentPoliciesRequest,
+):
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {"parent": "projects/sample1/locations/sample2"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.list_content_policies(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.ListContentPoliciesRequest,
+        dict,
+    ],
+)
+def test_list_content_policies_rest_call_success(request_type):
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {"parent": "projects/sample1/locations/sample2"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = dlp.ListContentPoliciesResponse(
+            next_page_token="next_page_token_value",
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = dlp.ListContentPoliciesResponse.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.list_content_policies(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.ListContentPoliciesPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_list_content_policies_rest_interceptors(null_interceptor):
+    transport = transports.DlpServiceRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.DlpServiceRestInterceptor(),
+    )
+    client = DlpServiceClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.DlpServiceRestInterceptor, "post_list_content_policies"
+        ) as post,
+        mock.patch.object(
+            transports.DlpServiceRestInterceptor,
+            "post_list_content_policies_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.DlpServiceRestInterceptor, "pre_list_content_policies"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = dlp.ListContentPoliciesRequest.pb(dlp.ListContentPoliciesRequest())
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = dlp.ListContentPoliciesResponse.to_json(
+            dlp.ListContentPoliciesResponse()
+        )
+        req.return_value.content = return_value
+
+        request = dlp.ListContentPoliciesRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = dlp.ListContentPoliciesResponse()
+        post_with_metadata.return_value = dlp.ListContentPoliciesResponse(), metadata
+
+        client.list_content_policies(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_delete_content_policy_rest_bad_request(
+    request_type=dlp.DeleteContentPolicyRequest,
+):
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/contentPolicies/sample3"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.delete_content_policy(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dlp.DeleteContentPolicyRequest,
+        dict,
+    ],
+)
+def test_delete_content_policy_rest_call_success(request_type):
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/contentPolicies/sample3"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = None
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+        json_return_value = ""
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.delete_content_policy(request)
+
+    # Establish that the response is the type that we expect.
+    assert response is None
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_delete_content_policy_rest_interceptors(null_interceptor):
+    transport = transports.DlpServiceRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.DlpServiceRestInterceptor(),
+    )
+    client = DlpServiceClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.DlpServiceRestInterceptor, "pre_delete_content_policy"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        pb_message = dlp.DeleteContentPolicyRequest.pb(dlp.DeleteContentPolicyRequest())
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        request = dlp.DeleteContentPolicyRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+
+        client.delete_content_policy(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+
+
 def test_initialize_client_w_rest():
     client = DlpServiceClient(
         credentials=ga_credentials.AnonymousCredentials(), transport="rest"
@@ -42464,7 +45767,6 @@ def test_inspect_content_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.InspectContentRequest()
-
         assert args[0] == request_msg
 
 
@@ -42484,7 +45786,6 @@ def test_redact_image_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.RedactImageRequest()
-
         assert args[0] == request_msg
 
 
@@ -42506,7 +45807,6 @@ def test_deidentify_content_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.DeidentifyContentRequest()
-
         assert args[0] == request_msg
 
 
@@ -42528,7 +45828,6 @@ def test_reidentify_content_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.ReidentifyContentRequest()
-
         assert args[0] == request_msg
 
 
@@ -42548,7 +45847,6 @@ def test_list_info_types_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.ListInfoTypesRequest()
-
         assert args[0] == request_msg
 
 
@@ -42570,7 +45868,6 @@ def test_create_inspect_template_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.CreateInspectTemplateRequest()
-
         assert args[0] == request_msg
 
 
@@ -42592,7 +45889,6 @@ def test_update_inspect_template_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.UpdateInspectTemplateRequest()
-
         assert args[0] == request_msg
 
 
@@ -42614,7 +45910,6 @@ def test_get_inspect_template_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.GetInspectTemplateRequest()
-
         assert args[0] == request_msg
 
 
@@ -42636,7 +45931,6 @@ def test_list_inspect_templates_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.ListInspectTemplatesRequest()
-
         assert args[0] == request_msg
 
 
@@ -42658,7 +45952,6 @@ def test_delete_inspect_template_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.DeleteInspectTemplateRequest()
-
         assert args[0] == request_msg
 
 
@@ -42680,7 +45973,6 @@ def test_create_deidentify_template_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.CreateDeidentifyTemplateRequest()
-
         assert args[0] == request_msg
 
 
@@ -42702,7 +45994,6 @@ def test_update_deidentify_template_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.UpdateDeidentifyTemplateRequest()
-
         assert args[0] == request_msg
 
 
@@ -42724,7 +46015,6 @@ def test_get_deidentify_template_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.GetDeidentifyTemplateRequest()
-
         assert args[0] == request_msg
 
 
@@ -42746,7 +46036,6 @@ def test_list_deidentify_templates_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.ListDeidentifyTemplatesRequest()
-
         assert args[0] == request_msg
 
 
@@ -42768,7 +46057,6 @@ def test_delete_deidentify_template_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.DeleteDeidentifyTemplateRequest()
-
         assert args[0] == request_msg
 
 
@@ -42790,7 +46078,6 @@ def test_create_job_trigger_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.CreateJobTriggerRequest()
-
         assert args[0] == request_msg
 
 
@@ -42812,7 +46099,6 @@ def test_update_job_trigger_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.UpdateJobTriggerRequest()
-
         assert args[0] == request_msg
 
 
@@ -42834,7 +46120,6 @@ def test_hybrid_inspect_job_trigger_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.HybridInspectJobTriggerRequest()
-
         assert args[0] == request_msg
 
 
@@ -42854,7 +46139,6 @@ def test_get_job_trigger_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.GetJobTriggerRequest()
-
         assert args[0] == request_msg
 
 
@@ -42876,7 +46160,6 @@ def test_list_job_triggers_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.ListJobTriggersRequest()
-
         assert args[0] == request_msg
 
 
@@ -42898,7 +46181,6 @@ def test_delete_job_trigger_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.DeleteJobTriggerRequest()
-
         assert args[0] == request_msg
 
 
@@ -42920,7 +46202,6 @@ def test_activate_job_trigger_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.ActivateJobTriggerRequest()
-
         assert args[0] == request_msg
 
 
@@ -42942,7 +46223,6 @@ def test_create_discovery_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.CreateDiscoveryConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -42964,7 +46244,6 @@ def test_update_discovery_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.UpdateDiscoveryConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -42986,7 +46265,6 @@ def test_get_discovery_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.GetDiscoveryConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -43008,7 +46286,6 @@ def test_list_discovery_configs_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.ListDiscoveryConfigsRequest()
-
         assert args[0] == request_msg
 
 
@@ -43030,7 +46307,6 @@ def test_delete_discovery_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.DeleteDiscoveryConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -43050,7 +46326,6 @@ def test_create_dlp_job_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.CreateDlpJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -43070,7 +46345,6 @@ def test_list_dlp_jobs_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.ListDlpJobsRequest()
-
         assert args[0] == request_msg
 
 
@@ -43090,7 +46364,6 @@ def test_get_dlp_job_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.GetDlpJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -43110,7 +46383,6 @@ def test_delete_dlp_job_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.DeleteDlpJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -43130,7 +46402,6 @@ def test_cancel_dlp_job_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.CancelDlpJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -43152,7 +46423,6 @@ def test_create_stored_info_type_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.CreateStoredInfoTypeRequest()
-
         assert args[0] == request_msg
 
 
@@ -43174,7 +46444,6 @@ def test_update_stored_info_type_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.UpdateStoredInfoTypeRequest()
-
         assert args[0] == request_msg
 
 
@@ -43196,7 +46465,6 @@ def test_get_stored_info_type_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.GetStoredInfoTypeRequest()
-
         assert args[0] == request_msg
 
 
@@ -43218,7 +46486,6 @@ def test_list_stored_info_types_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.ListStoredInfoTypesRequest()
-
         assert args[0] == request_msg
 
 
@@ -43240,7 +46507,6 @@ def test_delete_stored_info_type_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.DeleteStoredInfoTypeRequest()
-
         assert args[0] == request_msg
 
 
@@ -43262,7 +46528,6 @@ def test_list_project_data_profiles_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.ListProjectDataProfilesRequest()
-
         assert args[0] == request_msg
 
 
@@ -43284,7 +46549,6 @@ def test_list_table_data_profiles_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.ListTableDataProfilesRequest()
-
         assert args[0] == request_msg
 
 
@@ -43306,7 +46570,6 @@ def test_list_column_data_profiles_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.ListColumnDataProfilesRequest()
-
         assert args[0] == request_msg
 
 
@@ -43328,7 +46591,6 @@ def test_get_project_data_profile_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.GetProjectDataProfileRequest()
-
         assert args[0] == request_msg
 
 
@@ -43350,7 +46612,6 @@ def test_list_file_store_data_profiles_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.ListFileStoreDataProfilesRequest()
-
         assert args[0] == request_msg
 
 
@@ -43372,7 +46633,6 @@ def test_get_file_store_data_profile_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.GetFileStoreDataProfileRequest()
-
         assert args[0] == request_msg
 
 
@@ -43394,7 +46654,6 @@ def test_delete_file_store_data_profile_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.DeleteFileStoreDataProfileRequest()
-
         assert args[0] == request_msg
 
 
@@ -43416,7 +46675,6 @@ def test_get_table_data_profile_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.GetTableDataProfileRequest()
-
         assert args[0] == request_msg
 
 
@@ -43438,7 +46696,6 @@ def test_get_column_data_profile_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.GetColumnDataProfileRequest()
-
         assert args[0] == request_msg
 
 
@@ -43460,7 +46717,6 @@ def test_delete_table_data_profile_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.DeleteTableDataProfileRequest()
-
         assert args[0] == request_msg
 
 
@@ -43482,7 +46738,6 @@ def test_hybrid_inspect_dlp_job_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.HybridInspectDlpJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -43502,7 +46757,6 @@ def test_finish_dlp_job_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.FinishDlpJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -43524,7 +46778,6 @@ def test_create_connection_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.CreateConnectionRequest()
-
         assert args[0] == request_msg
 
 
@@ -43544,7 +46797,6 @@ def test_get_connection_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.GetConnectionRequest()
-
         assert args[0] == request_msg
 
 
@@ -43564,7 +46816,6 @@ def test_list_connections_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.ListConnectionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -43586,7 +46837,6 @@ def test_search_connections_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.SearchConnectionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -43608,7 +46858,6 @@ def test_delete_connection_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.DeleteConnectionRequest()
-
         assert args[0] == request_msg
 
 
@@ -43630,7 +46879,111 @@ def test_update_connection_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dlp.UpdateConnectionRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_create_content_policy_empty_call_rest():
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_content_policy), "__call__"
+    ) as call:
+        client.create_content_policy(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dlp.CreateContentPolicyRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_update_content_policy_empty_call_rest():
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_content_policy), "__call__"
+    ) as call:
+        client.update_content_policy(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dlp.UpdateContentPolicyRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_get_content_policy_empty_call_rest():
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_content_policy), "__call__"
+    ) as call:
+        client.get_content_policy(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dlp.GetContentPolicyRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_list_content_policies_empty_call_rest():
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_content_policies), "__call__"
+    ) as call:
+        client.list_content_policies(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dlp.ListContentPoliciesRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_delete_content_policy_empty_call_rest():
+    client = DlpServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_content_policy), "__call__"
+    ) as call:
+        client.delete_content_policy(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dlp.DeleteContentPolicyRequest()
         assert args[0] == request_msg
 
 
@@ -43722,6 +47075,11 @@ def test_dlp_service_base_transport():
         "search_connections",
         "delete_connection",
         "update_connection",
+        "create_content_policy",
+        "update_content_policy",
+        "get_content_policy",
+        "list_content_policies",
+        "delete_content_policy",
     )
     for method in methods:
         with pytest.raises(NotImplementedError):
@@ -43775,6 +47133,36 @@ def test_dlp_service_base_transport_with_adc():
         adc.return_value = (ga_credentials.AnonymousCredentials(), None)
         transport = transports.DlpServiceTransport()
         adc.assert_called_once()
+
+
+# Test _ignore_credentials=True skips Application Default Credentials (ADC)
+# and a host without a port defaults to :443.
+
+
+@pytest.mark.parametrize(
+    "host,expected_host",
+    [
+        pytest.param(
+            "squid.clam.whelk",
+            "squid.clam.whelk:443",
+            id="host_without_port_defaults_to_443",
+        ),
+        pytest.param(
+            "squid.clam.whelk:8080",
+            "squid.clam.whelk:8080",
+            id="host_with_port_preserved",
+        ),
+    ],
+)
+def test_dlp_service_base_transport_ignore_credentials(host, expected_host):
+    class IgnoreCredsTransport(transports.DlpServiceTransport):
+        _ignore_credentials = True
+
+    with mock.patch.object(google.auth, "default", autospec=True, spec_set=True) as adc:
+        transport = IgnoreCredsTransport(host=host)
+        adc.assert_not_called()
+        assert transport._credentials is None
+        assert transport.host == expected_host
 
 
 def test_dlp_service_auth_adc():
@@ -44147,6 +47535,21 @@ def test_dlp_service_client_transport_session_collision(transport_name):
     session1 = client1.transport.update_connection._session
     session2 = client2.transport.update_connection._session
     assert session1 != session2
+    session1 = client1.transport.create_content_policy._session
+    session2 = client2.transport.create_content_policy._session
+    assert session1 != session2
+    session1 = client1.transport.update_content_policy._session
+    session2 = client2.transport.update_content_policy._session
+    assert session1 != session2
+    session1 = client1.transport.get_content_policy._session
+    session2 = client2.transport.get_content_policy._session
+    assert session1 != session2
+    session1 = client1.transport.list_content_policies._session
+    session2 = client2.transport.list_content_policies._session
+    assert session1 != session2
+    session1 = client1.transport.delete_content_policy._session
+    session2 = client2.transport.delete_content_policy._session
+    assert session1 != session2
 
 
 def test_dlp_service_grpc_transport_channel():
@@ -44160,6 +47563,8 @@ def test_dlp_service_grpc_transport_channel():
     assert transport.grpc_channel == channel
     assert transport._host == "squid.clam.whelk:443"
     assert transport._ssl_channel_credentials == None
+    assert transport._user_provided_channel is True
+    assert transport._default_host is None
 
 
 def test_dlp_service_grpc_asyncio_transport_channel():
@@ -44173,6 +47578,8 @@ def test_dlp_service_grpc_asyncio_transport_channel():
     assert transport.grpc_channel == channel
     assert transport._host == "squid.clam.whelk:443"
     assert transport._ssl_channel_credentials == None
+    assert transport._user_provided_channel is True
+    assert transport._default_host is None
 
 
 # Remove this test when deprecated arguments (api_mtls_endpoint, client_cert_source) are
@@ -44324,9 +47731,35 @@ def test_parse_connection_path():
     assert expected == actual
 
 
+def test_content_policy_path():
+    project = "squid"
+    location = "clam"
+    content_policy = "whelk"
+    expected = "projects/{project}/locations/{location}/contentPolicies/{content_policy}".format(
+        project=project,
+        location=location,
+        content_policy=content_policy,
+    )
+    actual = DlpServiceClient.content_policy_path(project, location, content_policy)
+    assert expected == actual
+
+
+def test_parse_content_policy_path():
+    expected = {
+        "project": "octopus",
+        "location": "oyster",
+        "content_policy": "nudibranch",
+    }
+    path = DlpServiceClient.content_policy_path(**expected)
+
+    # Check that the path construction is reversible.
+    actual = DlpServiceClient.parse_content_policy_path(path)
+    assert expected == actual
+
+
 def test_deidentify_template_path():
-    organization = "squid"
-    deidentify_template = "clam"
+    organization = "cuttlefish"
+    deidentify_template = "mussel"
     expected = (
         "organizations/{organization}/deidentifyTemplates/{deidentify_template}".format(
             organization=organization,
@@ -44341,8 +47774,8 @@ def test_deidentify_template_path():
 
 def test_parse_deidentify_template_path():
     expected = {
-        "organization": "whelk",
-        "deidentify_template": "octopus",
+        "organization": "winkle",
+        "deidentify_template": "nautilus",
     }
     path = DlpServiceClient.deidentify_template_path(**expected)
 
@@ -44352,9 +47785,9 @@ def test_parse_deidentify_template_path():
 
 
 def test_discovery_config_path():
-    project = "oyster"
-    location = "nudibranch"
-    discovery_config = "cuttlefish"
+    project = "scallop"
+    location = "abalone"
+    discovery_config = "squid"
     expected = "projects/{project}/locations/{location}/discoveryConfigs/{discovery_config}".format(
         project=project,
         location=location,
@@ -44366,9 +47799,9 @@ def test_discovery_config_path():
 
 def test_parse_discovery_config_path():
     expected = {
-        "project": "mussel",
-        "location": "winkle",
-        "discovery_config": "nautilus",
+        "project": "clam",
+        "location": "whelk",
+        "discovery_config": "octopus",
     }
     path = DlpServiceClient.discovery_config_path(**expected)
 
@@ -44378,7 +47811,7 @@ def test_parse_discovery_config_path():
 
 
 def test_dlp_content_path():
-    project = "scallop"
+    project = "oyster"
     expected = "projects/{project}/dlpContent".format(
         project=project,
     )
@@ -44388,7 +47821,7 @@ def test_dlp_content_path():
 
 def test_parse_dlp_content_path():
     expected = {
-        "project": "abalone",
+        "project": "nudibranch",
     }
     path = DlpServiceClient.dlp_content_path(**expected)
 
@@ -44398,8 +47831,8 @@ def test_parse_dlp_content_path():
 
 
 def test_dlp_job_path():
-    project = "squid"
-    dlp_job = "clam"
+    project = "cuttlefish"
+    dlp_job = "mussel"
     expected = "projects/{project}/dlpJobs/{dlp_job}".format(
         project=project,
         dlp_job=dlp_job,
@@ -44410,8 +47843,8 @@ def test_dlp_job_path():
 
 def test_parse_dlp_job_path():
     expected = {
-        "project": "whelk",
-        "dlp_job": "octopus",
+        "project": "winkle",
+        "dlp_job": "nautilus",
     }
     path = DlpServiceClient.dlp_job_path(**expected)
 
@@ -44421,9 +47854,9 @@ def test_parse_dlp_job_path():
 
 
 def test_file_store_data_profile_path():
-    organization = "oyster"
-    location = "nudibranch"
-    file_store_data_profile = "cuttlefish"
+    organization = "scallop"
+    location = "abalone"
+    file_store_data_profile = "squid"
     expected = "organizations/{organization}/locations/{location}/fileStoreDataProfiles/{file_store_data_profile}".format(
         organization=organization,
         location=location,
@@ -44437,9 +47870,9 @@ def test_file_store_data_profile_path():
 
 def test_parse_file_store_data_profile_path():
     expected = {
-        "organization": "mussel",
-        "location": "winkle",
-        "file_store_data_profile": "nautilus",
+        "organization": "clam",
+        "location": "whelk",
+        "file_store_data_profile": "octopus",
     }
     path = DlpServiceClient.file_store_data_profile_path(**expected)
 
@@ -44449,9 +47882,9 @@ def test_parse_file_store_data_profile_path():
 
 
 def test_finding_path():
-    project = "scallop"
-    location = "abalone"
-    finding = "squid"
+    project = "oyster"
+    location = "nudibranch"
+    finding = "cuttlefish"
     expected = "projects/{project}/locations/{location}/findings/{finding}".format(
         project=project,
         location=location,
@@ -44463,9 +47896,9 @@ def test_finding_path():
 
 def test_parse_finding_path():
     expected = {
-        "project": "clam",
-        "location": "whelk",
-        "finding": "octopus",
+        "project": "mussel",
+        "location": "winkle",
+        "finding": "nautilus",
     }
     path = DlpServiceClient.finding_path(**expected)
 
@@ -44475,8 +47908,8 @@ def test_parse_finding_path():
 
 
 def test_inspect_template_path():
-    organization = "oyster"
-    inspect_template = "nudibranch"
+    organization = "scallop"
+    inspect_template = "abalone"
     expected = (
         "organizations/{organization}/inspectTemplates/{inspect_template}".format(
             organization=organization,
@@ -44489,8 +47922,8 @@ def test_inspect_template_path():
 
 def test_parse_inspect_template_path():
     expected = {
-        "organization": "cuttlefish",
-        "inspect_template": "mussel",
+        "organization": "squid",
+        "inspect_template": "clam",
     }
     path = DlpServiceClient.inspect_template_path(**expected)
 
@@ -44500,8 +47933,8 @@ def test_parse_inspect_template_path():
 
 
 def test_job_trigger_path():
-    project = "winkle"
-    job_trigger = "nautilus"
+    project = "whelk"
+    job_trigger = "octopus"
     expected = "projects/{project}/jobTriggers/{job_trigger}".format(
         project=project,
         job_trigger=job_trigger,
@@ -44512,8 +47945,8 @@ def test_job_trigger_path():
 
 def test_parse_job_trigger_path():
     expected = {
-        "project": "scallop",
-        "job_trigger": "abalone",
+        "project": "oyster",
+        "job_trigger": "nudibranch",
     }
     path = DlpServiceClient.job_trigger_path(**expected)
 
@@ -44523,9 +47956,9 @@ def test_parse_job_trigger_path():
 
 
 def test_project_data_profile_path():
-    organization = "squid"
-    location = "clam"
-    project_data_profile = "whelk"
+    organization = "cuttlefish"
+    location = "mussel"
+    project_data_profile = "winkle"
     expected = "organizations/{organization}/locations/{location}/projectDataProfiles/{project_data_profile}".format(
         organization=organization,
         location=location,
@@ -44539,9 +47972,9 @@ def test_project_data_profile_path():
 
 def test_parse_project_data_profile_path():
     expected = {
-        "organization": "octopus",
-        "location": "oyster",
-        "project_data_profile": "nudibranch",
+        "organization": "nautilus",
+        "location": "scallop",
+        "project_data_profile": "abalone",
     }
     path = DlpServiceClient.project_data_profile_path(**expected)
 
@@ -44551,8 +47984,8 @@ def test_parse_project_data_profile_path():
 
 
 def test_stored_info_type_path():
-    organization = "cuttlefish"
-    stored_info_type = "mussel"
+    organization = "squid"
+    stored_info_type = "clam"
     expected = "organizations/{organization}/storedInfoTypes/{stored_info_type}".format(
         organization=organization,
         stored_info_type=stored_info_type,
@@ -44563,8 +47996,8 @@ def test_stored_info_type_path():
 
 def test_parse_stored_info_type_path():
     expected = {
-        "organization": "winkle",
-        "stored_info_type": "nautilus",
+        "organization": "whelk",
+        "stored_info_type": "octopus",
     }
     path = DlpServiceClient.stored_info_type_path(**expected)
 
@@ -44574,9 +48007,9 @@ def test_parse_stored_info_type_path():
 
 
 def test_table_data_profile_path():
-    organization = "scallop"
-    location = "abalone"
-    table_data_profile = "squid"
+    organization = "oyster"
+    location = "nudibranch"
+    table_data_profile = "cuttlefish"
     expected = "organizations/{organization}/locations/{location}/tableDataProfiles/{table_data_profile}".format(
         organization=organization,
         location=location,
@@ -44590,9 +48023,9 @@ def test_table_data_profile_path():
 
 def test_parse_table_data_profile_path():
     expected = {
-        "organization": "clam",
-        "location": "whelk",
-        "table_data_profile": "octopus",
+        "organization": "mussel",
+        "location": "winkle",
+        "table_data_profile": "nautilus",
     }
     path = DlpServiceClient.table_data_profile_path(**expected)
 
@@ -44602,7 +48035,7 @@ def test_parse_table_data_profile_path():
 
 
 def test_common_billing_account_path():
-    billing_account = "oyster"
+    billing_account = "scallop"
     expected = "billingAccounts/{billing_account}".format(
         billing_account=billing_account,
     )
@@ -44612,7 +48045,7 @@ def test_common_billing_account_path():
 
 def test_parse_common_billing_account_path():
     expected = {
-        "billing_account": "nudibranch",
+        "billing_account": "abalone",
     }
     path = DlpServiceClient.common_billing_account_path(**expected)
 
@@ -44622,7 +48055,7 @@ def test_parse_common_billing_account_path():
 
 
 def test_common_folder_path():
-    folder = "cuttlefish"
+    folder = "squid"
     expected = "folders/{folder}".format(
         folder=folder,
     )
@@ -44632,7 +48065,7 @@ def test_common_folder_path():
 
 def test_parse_common_folder_path():
     expected = {
-        "folder": "mussel",
+        "folder": "clam",
     }
     path = DlpServiceClient.common_folder_path(**expected)
 
@@ -44642,7 +48075,7 @@ def test_parse_common_folder_path():
 
 
 def test_common_organization_path():
-    organization = "winkle"
+    organization = "whelk"
     expected = "organizations/{organization}".format(
         organization=organization,
     )
@@ -44652,7 +48085,7 @@ def test_common_organization_path():
 
 def test_parse_common_organization_path():
     expected = {
-        "organization": "nautilus",
+        "organization": "octopus",
     }
     path = DlpServiceClient.common_organization_path(**expected)
 
@@ -44662,7 +48095,7 @@ def test_parse_common_organization_path():
 
 
 def test_common_project_path():
-    project = "scallop"
+    project = "oyster"
     expected = "projects/{project}".format(
         project=project,
     )
@@ -44672,7 +48105,7 @@ def test_common_project_path():
 
 def test_parse_common_project_path():
     expected = {
-        "project": "abalone",
+        "project": "nudibranch",
     }
     path = DlpServiceClient.common_project_path(**expected)
 
@@ -44682,8 +48115,8 @@ def test_parse_common_project_path():
 
 
 def test_common_location_path():
-    project = "squid"
-    location = "clam"
+    project = "cuttlefish"
+    location = "mussel"
     expected = "projects/{project}/locations/{location}".format(
         project=project,
         location=location,
@@ -44694,8 +48127,8 @@ def test_common_location_path():
 
 def test_parse_common_location_path():
     expected = {
-        "project": "whelk",
-        "location": "octopus",
+        "project": "winkle",
+        "location": "nautilus",
     }
     path = DlpServiceClient.common_location_path(**expected)
 
@@ -44812,3 +48245,344 @@ def test_api_key_credentials(client_class, transport_class):
                 always_use_jwt_access=True,
                 api_audience=None,
             )
+
+
+@pytest.mark.parametrize(
+    "supports_default_host,is_concrete,expected_kind,expected_has_default_host",
+    [
+        pytest.param(
+            True,
+            True,
+            "grpc",
+            True,
+            id="concrete_transport_supports_default_host",
+        ),
+        pytest.param(
+            False,
+            False,
+            None,
+            False,
+            id="base_transport_no_default_host",
+        ),
+    ],
+)
+def test_dlp_service_base_transport_wrap_method_modern_api_core(
+    monkeypatch,
+    supports_default_host,
+    is_concrete,
+    expected_kind,
+    expected_has_default_host,
+):
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_TRACING", True)
+    monkeypatch.setattr(
+        transports.base, "_SUPPORTS_DEFAULT_HOST", supports_default_host
+    )
+    transport_cls = (
+        transports.DlpServiceGrpcTransport
+        if is_concrete
+        else transports.DlpServiceTransport
+    )
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        transport = transport_cls(credentials=ga_credentials.AnonymousCredentials())
+        func = mock.MagicMock()
+        transport._wrap_method(func)
+        if expected_kind:
+            assert mock_wrap.call_args.kwargs["kind"] == expected_kind
+        else:
+            assert "kind" not in mock_wrap.call_args.kwargs
+        assert "client_options" in mock_wrap.call_args.kwargs
+        if expected_has_default_host:
+            assert mock_wrap.call_args.kwargs["default_host"] == transport._default_host
+        else:
+            assert "default_host" not in mock_wrap.call_args.kwargs
+
+
+def test_dlp_service_base_transport_client_options_none():
+    transport = transports.DlpServiceTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=None,
+    )
+    assert transport._client_options is None
+    assert transport._default_host == "default.example.com:443"
+
+
+@pytest.mark.parametrize(
+    "initial_endpoint",
+    [
+        pytest.param(None, id="unset_api_endpoint"),
+        pytest.param("custom.example.com:443", id="explicit_api_endpoint"),
+    ],
+)
+def test_dlp_service_base_transport_client_options_object(
+    initial_endpoint,
+):
+    options = client_options.ClientOptions(api_endpoint=initial_endpoint)
+    transport = transports.DlpServiceTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.api_endpoint == initial_endpoint
+    assert transport._user_provided_channel is False
+    assert transport._default_host == "default.example.com:443"
+
+
+@pytest.mark.parametrize(
+    "initial_options,expected_endpoint",
+    [
+        pytest.param(
+            {},
+            None,
+            id="unset_api_endpoint",
+        ),
+        pytest.param(
+            {"api_endpoint": "custom.example.com:443"},
+            "custom.example.com:443",
+            id="explicit_api_endpoint",
+        ),
+    ],
+)
+def test_dlp_service_base_transport_client_options_dict(
+    initial_options, expected_endpoint
+):
+    options = dict(initial_options)
+    transport = transports.DlpServiceTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.get("api_endpoint") == expected_endpoint
+    assert transport._user_provided_channel is False
+    assert transport._default_host == "default.example.com:443"
+    assert options == initial_options
+
+
+def test_dlp_service_base_transport_default_host_ignored_when_custom_grpc_channel():
+    class _CustomChannelTransport(transports.DlpServiceTransport):
+        def __init__(self, **kwargs):
+            self._ignore_credentials = True
+            self._user_provided_channel = True
+            super().__init__(**kwargs)
+
+    options = client_options.ClientOptions()
+    transport = _CustomChannelTransport(
+        host="default.example.com:443",
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.api_endpoint is None
+    assert transport._user_provided_channel is True
+    assert transport._default_host is None
+
+
+def test_dlp_service_base_transport_wrap_method_older_api_core_fallbacks(monkeypatch):
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_TRACING", False)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method"):
+        transport = transports.DlpServiceGrpcTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+
+    # Era 1: Ancient google-api-core (< 2.29.0: can be removed once google-api-core < 2.29.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_KIND", False)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        base_transport = transports.DlpServiceTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    # Era 2: Intermediate google-api-core (>= 2.29.0, < 2.36.0: can be removed once google-api-core < 2.36.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_KIND", True)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert kwargs.get("kind") == "grpc"
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        base_transport = transports.DlpServiceTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+
+@pytest.mark.parametrize(
+    "supports_default_host,is_concrete,expected_kind,expected_has_default_host",
+    [
+        pytest.param(
+            True,
+            True,
+            "grpc_asyncio",
+            True,
+            id="concrete_transport_supports_default_host",
+        ),
+        pytest.param(
+            False,
+            False,
+            None,
+            False,
+            id="base_transport_no_default_host",
+        ),
+    ],
+)
+def test_dlp_service_base_transport_wrap_async_method_modern_api_core(
+    monkeypatch,
+    supports_default_host,
+    is_concrete,
+    expected_kind,
+    expected_has_default_host,
+):
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_TRACING", True)
+    monkeypatch.setattr(
+        transports.base, "_SUPPORTS_DEFAULT_HOST", supports_default_host
+    )
+    transport_cls = (
+        transports.DlpServiceGrpcAsyncIOTransport
+        if is_concrete
+        else transports.DlpServiceTransport
+    )
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        transport = transport_cls(credentials=ga_credentials.AnonymousCredentials())
+        func = mock.MagicMock()
+        transport._wrap_async_method(func)
+        if expected_kind:
+            assert mock_wrap.call_args.kwargs["kind"] == expected_kind
+        else:
+            assert "kind" not in mock_wrap.call_args.kwargs
+        assert "client_options" in mock_wrap.call_args.kwargs
+        if expected_has_default_host:
+            assert mock_wrap.call_args.kwargs["default_host"] == transport._default_host
+        else:
+            assert "default_host" not in mock_wrap.call_args.kwargs
+
+
+def test_dlp_service_base_transport_wrap_async_method_older_api_core_fallbacks(
+    monkeypatch,
+):
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_TRACING", False)
+    with mock.patch.object(transports.base.gapic_v1.method_async, "wrap_method"):
+        transport = transports.DlpServiceGrpcAsyncIOTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+
+    # Era 1: Ancient google-api-core (< 2.29.0: can be removed once google-api-core < 2.29.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_KIND", False)
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        base_transport = transports.DlpServiceTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    # Era 2: Intermediate google-api-core (>= 2.29.0, < 2.36.0: can be removed once google-api-core < 2.36.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_KIND", True)
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert kwargs.get("kind") == "grpc_asyncio"
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        base_transport = transports.DlpServiceTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs

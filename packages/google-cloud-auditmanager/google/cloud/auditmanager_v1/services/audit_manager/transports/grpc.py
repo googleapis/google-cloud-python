@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -17,12 +17,13 @@ import json
 import logging as std_logging
 import pickle
 import warnings
-from typing import Callable, Dict, Optional, Sequence, Tuple, Union
+from typing import TYPE_CHECKING, Callable, Dict, Optional, Sequence, Tuple, Union
 
 import google.auth  # type: ignore
 import google.protobuf.message
 import grpc  # type: ignore
 import proto  # type: ignore
+from google.api_core import client_options as client_options_lib
 from google.api_core import gapic_v1, grpc_helpers, operations_v1
 from google.auth import credentials as ga_credentials  # type: ignore
 from google.auth.transport.grpc import SslCredentials  # type: ignore
@@ -30,9 +31,22 @@ from google.cloud.location import locations_pb2  # type: ignore
 from google.longrunning import operations_pb2  # type: ignore
 from google.protobuf.json_format import MessageToJson
 
+from google.cloud.auditmanager_v1._compat import (
+    SUPPORTS_DEFAULT_HOST as _SUPPORTS_DEFAULT_HOST,
+)
+from google.cloud.auditmanager_v1._compat import (
+    _observability,
+    apply_channel_interceptors,
+)
 from google.cloud.auditmanager_v1.types import auditmanager
 
 from .base import DEFAULT_CLIENT_INFO, AuditManagerTransport
+
+if TYPE_CHECKING:  # pragma: NO COVER
+    # ClientInterceptor was added in google-api-core 2.36.0+; ignore attribute-defined for older api-core versions during type checking
+    from google.api_core.grpc_helpers import (
+        ClientInterceptor,  # type: ignore[attr-defined]
+    )
 
 try:
     from google.api_core import client_logging  # type: ignore
@@ -140,6 +154,10 @@ class AuditManagerGrpcTransport(AuditManagerTransport):
         client_info: gapic_v1.client_info.ClientInfo = DEFAULT_CLIENT_INFO,
         always_use_jwt_access: Optional[bool] = False,
         api_audience: Optional[str] = None,
+        interceptors: Optional[
+            Sequence[Union["ClientInterceptor", Callable[[grpc.Channel], grpc.Channel]]]
+        ] = None,
+        client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None,
     ) -> None:
         """Instantiate the transport.
 
@@ -190,6 +208,12 @@ class AuditManagerGrpcTransport(AuditManagerTransport):
                 to the service that will be set when using certain 3rd party
                 authentication flows. Audience is typically a resource identifier.
                 If not set, the host value will be used as a default.
+            interceptors (Optional[Sequence[Union[ClientInterceptor, Callable[[grpc.Channel], grpc.Channel]]]]):
+                Additional interceptors (or callables that apply interceptors) to apply to the
+                gRPC channel.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
 
         Raises:
           google.auth.exceptions.MutualTLSChannelError: If mutual TLS transport
@@ -213,6 +237,7 @@ class AuditManagerGrpcTransport(AuditManagerTransport):
             self._ignore_credentials = True
             # If a channel was explicitly provided, set it.
             self._grpc_channel = channel
+            self._user_provided_channel = True
             self._ssl_channel_credentials = None
 
         else:
@@ -246,6 +271,7 @@ class AuditManagerGrpcTransport(AuditManagerTransport):
             client_info=client_info,
             always_use_jwt_access=always_use_jwt_access,
             api_audience=api_audience,
+            client_options=client_options,
         )
 
         if not self._grpc_channel:
@@ -266,6 +292,30 @@ class AuditManagerGrpcTransport(AuditManagerTransport):
                     ("grpc.max_receive_message_length", -1),
                 ],
             )
+
+        channel_interceptors = list(interceptors) if interceptors else []
+        _otel_interceptor_kwargs = (
+            {"default_host": self._default_host} if _SUPPORTS_DEFAULT_HOST else {}
+        )
+        if (
+            _observability is not None
+            and (
+                otel_interceptor := _observability.get_otel_interceptor(
+                    self._client_options, **_otel_interceptor_kwargs
+                )
+            )
+            is not None
+            and otel_interceptor not in channel_interceptors
+            and not any(
+                getattr(i, "_is_otel_interceptor", None) is True
+                for i in channel_interceptors
+            )
+        ):
+            channel_interceptors.append(otel_interceptor)
+
+        self._grpc_channel = apply_channel_interceptors(
+            self._grpc_channel, channel_interceptors
+        )
 
         self._interceptor = _LoggingClientInterceptor()
         self._logged_channel = grpc.intercept_channel(
@@ -345,19 +395,130 @@ class AuditManagerGrpcTransport(AuditManagerTransport):
         return self._operations_client
 
     @property
+    def create_audit_schedule(
+        self,
+    ) -> Callable[
+        [auditmanager.CreateAuditScheduleRequest], auditmanager.AuditSchedule
+    ]:
+        r"""Return a callable for the create audit schedule method over gRPC.
+
+        Creates a new audit schedule in a given location for
+        an organization, folder, or project.
+
+        Returns:
+            Callable[[~.CreateAuditScheduleRequest],
+                    ~.AuditSchedule]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "create_audit_schedule" not in self._stubs:
+            self._stubs["create_audit_schedule"] = self._logged_channel.unary_unary(
+                "/google.cloud.auditmanager.v1.AuditManager/CreateAuditSchedule",
+                request_serializer=auditmanager.CreateAuditScheduleRequest.serialize,
+                response_deserializer=auditmanager.AuditSchedule.deserialize,
+            )
+        return self._stubs["create_audit_schedule"]
+
+    @property
+    def update_audit_schedule(
+        self,
+    ) -> Callable[
+        [auditmanager.UpdateAuditScheduleRequest], auditmanager.AuditSchedule
+    ]:
+        r"""Return a callable for the update audit schedule method over gRPC.
+
+        Updates an existing audit schedule.
+
+        Returns:
+            Callable[[~.UpdateAuditScheduleRequest],
+                    ~.AuditSchedule]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "update_audit_schedule" not in self._stubs:
+            self._stubs["update_audit_schedule"] = self._logged_channel.unary_unary(
+                "/google.cloud.auditmanager.v1.AuditManager/UpdateAuditSchedule",
+                request_serializer=auditmanager.UpdateAuditScheduleRequest.serialize,
+                response_deserializer=auditmanager.AuditSchedule.deserialize,
+            )
+        return self._stubs["update_audit_schedule"]
+
+    @property
+    def get_audit_schedule(
+        self,
+    ) -> Callable[[auditmanager.GetAuditScheduleRequest], auditmanager.AuditSchedule]:
+        r"""Return a callable for the get audit schedule method over gRPC.
+
+        Gets details of a single audit schedule.
+
+        Returns:
+            Callable[[~.GetAuditScheduleRequest],
+                    ~.AuditSchedule]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "get_audit_schedule" not in self._stubs:
+            self._stubs["get_audit_schedule"] = self._logged_channel.unary_unary(
+                "/google.cloud.auditmanager.v1.AuditManager/GetAuditSchedule",
+                request_serializer=auditmanager.GetAuditScheduleRequest.serialize,
+                response_deserializer=auditmanager.AuditSchedule.deserialize,
+            )
+        return self._stubs["get_audit_schedule"]
+
+    @property
+    def list_audit_schedules(
+        self,
+    ) -> Callable[
+        [auditmanager.ListAuditSchedulesRequest],
+        auditmanager.ListAuditSchedulesResponse,
+    ]:
+        r"""Return a callable for the list audit schedules method over gRPC.
+
+        Lists audit schedules in a given location for an
+        organization, folder, or project.
+
+        Returns:
+            Callable[[~.ListAuditSchedulesRequest],
+                    ~.ListAuditSchedulesResponse]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "list_audit_schedules" not in self._stubs:
+            self._stubs["list_audit_schedules"] = self._logged_channel.unary_unary(
+                "/google.cloud.auditmanager.v1.AuditManager/ListAuditSchedules",
+                request_serializer=auditmanager.ListAuditSchedulesRequest.serialize,
+                response_deserializer=auditmanager.ListAuditSchedulesResponse.deserialize,
+            )
+        return self._stubs["list_audit_schedules"]
+
+    @property
     def enroll_resource(
         self,
     ) -> Callable[[auditmanager.EnrollResourceRequest], auditmanager.Enrollment]:
         r"""Return a callable for the enroll resource method over gRPC.
 
-        Enrolls the customer
-        resource(folder/project/organization) to the audit
-        manager service by creating the audit managers Service
-        Agent in customers workload and granting required
-        permissions to the Service Agent. Please note that if
-        enrollment request is made on the already enrolled
-        workload then enrollment is executed overriding the
-        existing set of destinations.
+        Adds your project, folder, or organization to Audit
+        Manager. This method creates the Audit Manager service
+        agent in your workload and grants required permissions
+        to the service agent. If you make this request on a
+        workload that's already enrolled, then this method
+        overrides the existing set of destinations.
 
         Returns:
             Callable[[~.EnrollResourceRequest],
@@ -385,10 +546,14 @@ class AuditManagerGrpcTransport(AuditManagerTransport):
     ]:
         r"""Return a callable for the generate audit scope report method over gRPC.
 
-        Generates a demo report highlighting different
-        responsibilities (Google/Customer/ shared) required to
-        be fulfilled for the customer's workload to be compliant
-        with the given standard.
+        Generates an audit scope report for the given standard.
+
+        The report includes the following:
+
+        - The technical attributes and constraints that Audit Manager
+          uses to verify your compliance with a framework.
+        - A list of Google Cloud services and resources that are within
+          the scope of the framework.
 
         Returns:
             Callable[[~.GenerateAuditScopeReportRequest],
@@ -416,9 +581,9 @@ class AuditManagerGrpcTransport(AuditManagerTransport):
     ) -> Callable[[auditmanager.GenerateAuditReportRequest], operations_pb2.Operation]:
         r"""Return a callable for the generate audit report method over gRPC.
 
-        Register the Audit Report generation requests and
-        returns the OperationId using which the customer can
-        track the report generation progress.
+        Registers audit report generation requests. This
+        method returns the operation identifier that you can use
+        to track the report generation progress.
 
         Returns:
             Callable[[~.GenerateAuditReportRequest],
@@ -446,7 +611,8 @@ class AuditManagerGrpcTransport(AuditManagerTransport):
     ]:
         r"""Return a callable for the list audit reports method over gRPC.
 
-        Lists audit reports in the selected parent scope
+        Lists the audit reports for the organization, folder,
+        or project that you specify as the parent scope.
 
         Returns:
             Callable[[~.ListAuditReportsRequest],
@@ -472,7 +638,8 @@ class AuditManagerGrpcTransport(AuditManagerTransport):
     ) -> Callable[[auditmanager.GetAuditReportRequest], auditmanager.AuditReport]:
         r"""Return a callable for the get audit report method over gRPC.
 
-        Get the overall audit report
+        Gets the full metadata and findings for an audit
+        report.
 
         Returns:
             Callable[[~.GetAuditReportRequest],
@@ -501,7 +668,7 @@ class AuditManagerGrpcTransport(AuditManagerTransport):
     ]:
         r"""Return a callable for the get resource enrollment status method over gRPC.
 
-        Get a resource along with its enrollment status.
+        Gets a resource and its enrollment status.
 
         Returns:
             Callable[[~.GetResourceEnrollmentStatusRequest],
@@ -533,8 +700,8 @@ class AuditManagerGrpcTransport(AuditManagerTransport):
         r"""Return a callable for the list resource enrollment
         statuses method over gRPC.
 
-        Fetches all resources under the parent along with
-        their enrollment.
+        Lists all the folders and projects in an organization
+        or folder, along with their enrollments.
 
         Returns:
             Callable[[~.ListResourceEnrollmentStatusesRequest],
@@ -564,8 +731,8 @@ class AuditManagerGrpcTransport(AuditManagerTransport):
     ]:
         r"""Return a callable for the list controls method over gRPC.
 
-        Gets controls needed to be implemented to be
-        compliant to a standard.
+        Lists the controls that you must implement to become
+        compliant to a regulatory standard.
 
         Returns:
             Callable[[~.ListControlsRequest],

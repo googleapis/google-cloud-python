@@ -12,13 +12,14 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import json
 import os
 import ssl
 from unittest import mock
 
 import pytest
 
-from google.auth import exceptions
+from google.auth import _agent_identity_utils, environment_vars, exceptions
 from google.auth.aio.transport import mtls
 
 CERT_DATA = b"client-cert"
@@ -26,24 +27,6 @@ KEY_DATA = b"client-key"
 
 
 class TestMTLS:
-    @pytest.mark.asyncio
-    async def test__create_temp_file(self):
-        """Tests that _create_temp_file creates a file with correct content and deletes it."""
-        content = b"test cert data"
-
-        # Test file creation and content
-        with mtls._create_temp_file(content) as file_path:
-            assert os.path.exists(file_path)
-            # Verify file is not readable by others (mkstemp default)
-            if os.name == "posix":
-                assert (os.stat(file_path).st_mode & 0o777) == 0o600
-
-            with open(file_path, "rb") as f:
-                assert f.read() == content
-
-        # Test file deletion after context exit
-        assert not os.path.exists(file_path)
-
     @pytest.mark.asyncio
     async def test_make_client_cert_ssl_context_success(self):
         """Tests successful creation of an SSLContext with client certificates."""
@@ -72,6 +55,26 @@ class TestMTLS:
 
             assert not os.path.exists(kwargs["certfile"])
             assert not os.path.exists(kwargs["keyfile"])
+
+    @pytest.mark.asyncio
+    async def test_make_client_cert_ssl_context_success_no_passphrase(self):
+        """Tests successful creation of an SSLContext with no passphrase."""
+        cert_bytes = b"cert_data"
+        key_bytes = b"key_data"
+
+        mock_context = mock.Mock(spec=ssl.SSLContext)
+
+        with mock.patch(
+            "ssl.create_default_context", return_value=mock_context
+        ) as mock_create:
+            context = mtls.make_client_cert_ssl_context(
+                cert_bytes, key_bytes, passphrase=None
+            )
+
+            assert context == mock_context
+            mock_create.assert_called_once_with(ssl.Purpose.SERVER_AUTH)
+            kwargs = mock_context.load_cert_chain.call_args.kwargs
+            assert kwargs["password"] is None
 
     @pytest.mark.asyncio
     async def test_make_client_cert_ssl_context_error(self):
@@ -141,6 +144,89 @@ class TestMTLS:
         assert "Format error" in str(excinfo.value)
 
     @pytest.mark.asyncio
+    @mock.patch(
+        "google.auth.aio.transport.mtls.get_client_cert_and_key",
+        new_callable=mock.AsyncMock,
+    )
+    @mock.patch(
+        "google.auth.transport.mtls.has_default_client_cert_source", return_value=True
+    )
+    async def test_default_client_cert_source_callback_wraps_client_cert_error(
+        self, mock_has, mock_get
+    ):
+        mock_get.side_effect = exceptions.ClientCertError("not ready")
+        callback = mtls.default_client_cert_source()
+
+        with pytest.raises(exceptions.MutualTLSChannelError) as excinfo:
+            await callback()
+        assert isinstance(excinfo.value.__cause__, exceptions.ClientCertError)
+
+    @pytest.mark.asyncio
+    @mock.patch(
+        "google.auth.aio.transport.mtls.get_client_cert_and_key",
+        new_callable=mock.AsyncMock,
+    )
+    @mock.patch(
+        "google.auth.transport.mtls.has_default_client_cert_source", return_value=True
+    )
+    async def test_default_client_cert_source_callback_no_cert(
+        self, mock_has, mock_get
+    ):
+        mock_get.return_value = (False, None, None)
+        callback = mtls.default_client_cert_source()
+
+        with pytest.raises(
+            exceptions.MutualTLSChannelError, match="did not provide a certificate"
+        ):
+            await callback()
+
+    @pytest.mark.asyncio
+    @mock.patch("google.auth.transport._mtls_helper.time.sleep", autospec=True)
+    async def test_default_client_cert_source_spiffe_mounts_during_poll(
+        self, mock_sleep, tmp_path, monkeypatch
+    ):
+        well_known_dir = tmp_path / "workload-spiffe-credentials"
+        well_known_dir.mkdir()
+        config_file = well_known_dir / "credentials.json"
+        cert_file = well_known_dir / "certificates.pem"
+        key_file = well_known_dir / "private_key.pem"
+        monkeypatch.setattr(
+            _agent_identity_utils,
+            "_WELL_KNOWN_CERT_PATH",
+            str(cert_file),
+        )
+        monkeypatch.setenv(
+            environment_vars.GOOGLE_API_CERTIFICATE_CONFIG, str(config_file)
+        )
+
+        callback = mtls.default_client_cert_source()
+        mock_sleep.assert_not_called()
+
+        def write_spiffe_files(*args, **kwargs):
+            cert_file.write_bytes(pytest.public_cert_bytes)
+            key_file.write_bytes(pytest.private_key_bytes)
+            config_file.write_text(
+                json.dumps(
+                    {
+                        "cert_configs": {
+                            "workload": {
+                                "cert_path": str(cert_file),
+                                "key_path": str(key_file),
+                            }
+                        }
+                    }
+                )
+            )
+
+        mock_sleep.side_effect = write_spiffe_files
+
+        assert await callback() == (
+            pytest.public_cert_bytes,
+            pytest.private_key_bytes,
+        )
+        assert mock_sleep.call_count == 1
+
+    @pytest.mark.asyncio
     @mock.patch("google.auth.transport._mtls_helper._get_workload_cert_and_key")
     async def test_get_client_ssl_credentials_success(self, mock_workload):
         """Tests successful retrieval of workload credentials via the executor."""
@@ -200,3 +286,18 @@ class TestMTLS:
 
         with pytest.raises(exceptions.ClientCertError, match="Failed to read metadata"):
             await mtls.get_client_ssl_credentials()
+
+    @pytest.mark.asyncio
+    @mock.patch("google.auth.aio.transport.mtls.secure_cert_key_paths")
+    async def test_make_client_cert_ssl_context_setup_error(self, mock_secure_paths):
+        """Verifies that TransportError is raised when temp file creation fails."""
+        cert_bytes = b"cert_data"
+        key_bytes = b"key_data"
+
+        mock_secure_paths.side_effect = OSError("Temp file error")
+
+        with pytest.raises(exceptions.TransportError) as exc_info:
+            mtls.make_client_cert_ssl_context(cert_bytes, key_bytes)
+
+        assert "Failed to load client certificate" in str(exc_info.value)
+        assert isinstance(exc_info.value.__cause__, OSError)

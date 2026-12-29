@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -38,10 +38,6 @@ class Role(proto.Message):
         name (str):
             Identifier. The resource name of the ``Role``. Format:
             ``networks/{network_code}/roles/{role_id}``
-        role_id (int):
-            Output only. ``Role`` ID.
-
-            This field is a member of `oneof`_ ``_role_id``.
         display_name (str):
             Required. The display name of the ``Role``.
 
@@ -64,11 +60,6 @@ class Role(proto.Message):
     name: str = proto.Field(
         proto.STRING,
         number=1,
-    )
-    role_id: int = proto.Field(
-        proto.INT64,
-        number=2,
-        optional=True,
     )
     display_name: str = proto.Field(
         proto.STRING,

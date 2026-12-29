@@ -48,6 +48,7 @@ from google.cloud.storage._helpers import (
     _PropertyMixin,
     _raise_if_more_than_one_set,
     _scalar_property,
+    _validate_signing_credentials_universe_domain,
     _virtual_hosted_style_base_url,
 )
 from google.cloud.storage._media.requests import (
@@ -60,7 +61,6 @@ from google.cloud.storage._media.requests import (
 )
 from google.cloud.storage._opentelemetry_tracing import (
     _get_opentelemetry_attributes_from_url,
-    create_trace_span,
 )
 from google.cloud.storage._signing import generate_signed_url_v2, generate_signed_url_v4
 from google.cloud.storage.acl import ACL, ObjectACL
@@ -68,9 +68,12 @@ from google.cloud.storage.constants import (
     _DEFAULT_TIMEOUT,
     ARCHIVE_STORAGE_CLASS,
     COLDLINE_STORAGE_CLASS,
+    LR_STANDARD_ENTERPRISE_STORAGE_CLASS,
     MULTI_REGIONAL_LEGACY_STORAGE_CLASS,
     NEARLINE_STORAGE_CLASS,
     REGIONAL_LEGACY_STORAGE_CLASS,
+    STANDARD_ENTERPRISE_STORAGE_CLASS,
+    STANDARD_FLEXBACKUP_ENTERPRISE_STORAGE_CLASS,
     STANDARD_STORAGE_CLASS,
 )
 from google.cloud.storage.exceptions import DataCorruption, InvalidResponse
@@ -105,6 +108,7 @@ _WRITABLE_FIELDS = (
     "name",
     "retention",
     "storageClass",
+    "contexts",
 )
 _READ_LESS_THAN_SIZE = (
     "Size {:d} was specified but the file-like object only had {:d} bytes remaining."
@@ -191,6 +195,9 @@ class Blob(_PropertyMixin):
 
     STORAGE_CLASSES = (
         STANDARD_STORAGE_CLASS,
+        STANDARD_ENTERPRISE_STORAGE_CLASS,
+        STANDARD_FLEXBACKUP_ENTERPRISE_STORAGE_CLASS,
+        LR_STANDARD_ENTERPRISE_STORAGE_CLASS,
         NEARLINE_STORAGE_CLASS,
         COLDLINE_STORAGE_CLASS,
         ARCHIVE_STORAGE_CLASS,
@@ -482,6 +489,13 @@ class Blob(_PropertyMixin):
             you can use a standard service account from a JSON file rather
             than a GCE service account.
 
+        .. warning::
+
+            The legacy V2 signing process isn't considered secure and lacks the
+            security protections of V4 signing. For stronger security, use the
+            [V4 signing process](https://cloud.google.com/storage/docs/access-control/signed-urls)
+            instead and migrate any existing V2 signed URL workflows to V4.
+
         If you have a blob that you want to allow access to for a set
         amount of time, you can use this method to generate a URL that
         is only valid within a certain time period.
@@ -564,7 +578,9 @@ class Blob(_PropertyMixin):
         :type version: str
         :param version:
             (Optional) The version of signed credential to create.  Must be one
-            of 'v2' | 'v4'.
+            of ``'v2'`` | ``'v4'``. Defaults to ``'v2'`` (the legacy V2 signing
+            process, which isn't considered secure; see the warning above and
+            use ``'v4'`` instead).
 
         :type service_account_email: str
         :param service_account_email:
@@ -593,6 +609,10 @@ class Blob(_PropertyMixin):
             when using a CDN.  Defaults to ``"http"``.
 
         :raises: :exc:`ValueError` when version is invalid or mutually exclusive arguments are used.
+        :raises: :exc:`ValueError` when ``credentials`` sign the URL, report a
+                non-default universe domain that differs from the universe
+                domain of the client, and the URL uses the default endpoint of
+                the client's universe domain.
         :raises: :exc:`TypeError` when expiration is not a valid type.
         :raises: :exc:`AttributeError` if credentials is not an instance
                 of :class:`google.auth.credentials.Signing`.
@@ -617,6 +637,14 @@ class Blob(_PropertyMixin):
         if api_access_endpoint is None:
             client = self._require_client(client)
             api_access_endpoint = client.api_endpoint
+
+        # A bucket-bound hostname replaces the endpoint in the signed URL, and
+        # ``credentials`` do not sign the URL when an access token and a
+        # service account email are both passed.
+        if not bucket_bound_hostname and not (access_token and service_account_email):
+            _validate_signing_credentials_universe_domain(
+                self._require_client(client), credentials, api_access_endpoint
+            )
 
         quoted_name = _quote(self.name, safe=b"/~")
 
@@ -743,7 +771,7 @@ class Blob(_PropertyMixin):
         :rtype: bool
         :returns: True if the blob exists in Cloud Storage.
         """
-        with create_trace_span(name="Storage.Blob.exists"):
+        with self._create_trace_span(name="Storage.Blob.exists"):
             client = self._require_client(client)
             # We only need the status code (200 or not) so we seek to
             # minimize the returned payload.
@@ -847,7 +875,7 @@ class Blob(_PropertyMixin):
                  (propagated from
                  :meth:`google.cloud.storage.bucket.Bucket.delete_blob`).
         """
-        with create_trace_span(name="Storage.Blob.delete"):
+        with self._create_trace_span(name="Storage.Blob.delete"):
             self.bucket.delete_blob(
                 self.name,
                 client=client,
@@ -1086,7 +1114,7 @@ class Blob(_PropertyMixin):
                 # not supported for chunked downloads.
                 single_shot_download=single_shot_download,
             )
-            with create_trace_span(
+            with self._create_trace_span(
                 name=f"Storage.{download_class}/consume",
                 attributes=extra_attributes,
                 api_request=args,
@@ -1115,13 +1143,35 @@ class Blob(_PropertyMixin):
                 retry=retry,
             )
 
-            with create_trace_span(
+            with self._create_trace_span(
                 name=f"Storage.{download_class}/consumeNextChunk",
                 attributes=extra_attributes,
                 api_request=args,
             ):
+                response = None
                 while not download.finished:
-                    download.consume_next_chunk(transport, timeout=timeout)
+                    response = download.consume_next_chunk(transport, timeout=timeout)
+
+        if end is not None:
+            actual_start = start if start is not None else 0
+            requested_length = end - actual_start + 1
+
+            received_bytes = getattr(download, "_bytes_downloaded", 0)
+            if isinstance(received_bytes, int) and received_bytes > requested_length:
+                from google.cloud.storage._media import _helpers as media_helpers
+
+                if (
+                    response is not None
+                    and not media_helpers._is_decompressive_transcoding(
+                        response, download._get_headers
+                    )
+                ):
+                    _logger.warning(
+                        "storage: received %d more bytes than requested from GCS for bucket %r, object %r",
+                        received_bytes - requested_length,
+                        self.bucket.name,
+                        self.name,
+                    )
 
     def download_to_file(
         self,
@@ -1243,7 +1293,7 @@ class Blob(_PropertyMixin):
 
         :raises: :class:`google.cloud.exceptions.NotFound`
         """
-        with create_trace_span(name="Storage.Blob.downloadToFile"):
+        with self._create_trace_span(name="Storage.Blob.downloadToFile"):
             self._prep_and_do_download(
                 file_obj,
                 client=client,
@@ -1399,7 +1449,7 @@ class Blob(_PropertyMixin):
 
         :raises: :class:`google.cloud.exceptions.NotFound`
         """
-        with create_trace_span(name="Storage.Blob.downloadToFilename"):
+        with self._create_trace_span(name="Storage.Blob.downloadToFilename"):
             self._handle_filename_and_download(
                 filename,
                 client=client,
@@ -1524,7 +1574,7 @@ class Blob(_PropertyMixin):
 
         :raises: :class:`google.cloud.exceptions.NotFound`
         """
-        with create_trace_span(name="Storage.Blob.downloadAsBytes"):
+        with self._create_trace_span(name="Storage.Blob.downloadAsBytes"):
             string_buffer = BytesIO()
 
             self._prep_and_do_download(
@@ -1647,7 +1697,7 @@ class Blob(_PropertyMixin):
             PendingDeprecationWarning,
             stacklevel=2,
         )
-        with create_trace_span(name="Storage.Blob.downloadAsString"):
+        with self._create_trace_span(name="Storage.Blob.downloadAsString"):
             return self.download_as_bytes(
                 client=client,
                 start=start,
@@ -1761,7 +1811,7 @@ class Blob(_PropertyMixin):
         :rtype: text
         :returns: The data stored in this blob, decoded to text.
         """
-        with create_trace_span(name="Storage.Blob.downloadAsText"):
+        with self._create_trace_span(name="Storage.Blob.downloadAsText"):
             data = self.download_as_bytes(
                 client=client,
                 start=start,
@@ -1884,7 +1934,7 @@ class Blob(_PropertyMixin):
                 client._connection.user_agent, content_type, command=command
             ),
             **_get_encryption_headers(self._encryption_key),
-            **client._extra_headers,
+            **getattr(client, "_extra_headers", {}),
         }
         object_metadata = self._get_writable_metadata()
         return headers, object_metadata, content_type
@@ -2052,7 +2102,7 @@ class Blob(_PropertyMixin):
         extra_attributes = _get_opentelemetry_attributes_from_url(upload_url)
         extra_attributes["upload.checksum"] = f"{checksum}"
         args = {"timeout": timeout}
-        with create_trace_span(
+        with self._create_trace_span(
             name="Storage.MultipartUpload/transmit",
             attributes=extra_attributes,
             client=client,
@@ -2452,7 +2502,7 @@ class Blob(_PropertyMixin):
         extra_attributes["upload.checksum"] = f"{checksum}"
 
         args = {"timeout": timeout}
-        with create_trace_span(
+        with self._create_trace_span(
             name="Storage.ResumableUpload/transmitNextChunk",
             attributes=extra_attributes,
             client=client,
@@ -3011,7 +3061,7 @@ class Blob(_PropertyMixin):
         :raises: :class:`~google.cloud.exceptions.GoogleCloudError`
                  if the upload response returns an error status.
         """
-        with create_trace_span(name="Storage.Blob.uploadFromFile"):
+        with self._create_trace_span(name="Storage.Blob.uploadFromFile"):
             self._prep_and_do_upload(
                 file_obj,
                 rewind=rewind,
@@ -3194,7 +3244,7 @@ class Blob(_PropertyMixin):
             https://datatracker.ietf.org/doc/html/rfc4960#appendix-B and
             base64: https://datatracker.ietf.org/doc/html/rfc4648#section-4
         """
-        with create_trace_span(name="Storage.Blob.uploadFromFilename"):
+        with self._create_trace_span(name="Storage.Blob.uploadFromFilename"):
             self._handle_filename_and_upload(
                 filename,
                 content_type=content_type,
@@ -3343,7 +3393,7 @@ class Blob(_PropertyMixin):
             https://datatracker.ietf.org/doc/html/rfc4960#appendix-B and
             base64: https://datatracker.ietf.org/doc/html/rfc4648#section-4
         """
-        with create_trace_span(name="Storage.Blob.uploadFromString"):
+        with self._create_trace_span(name="Storage.Blob.uploadFromString"):
             data = _to_bytes(data, encoding="utf-8")
             string_buffer = BytesIO(data)
             self.upload_from_file(
@@ -3495,7 +3545,7 @@ class Blob(_PropertyMixin):
         :raises: :class:`google.cloud.exceptions.GoogleCloudError`
                  if the session creation response returns an error status.
         """
-        with create_trace_span(name="Storage.Blob.createResumableUploadSession"):
+        with self._create_trace_span(name="Storage.Blob.createResumableUploadSession"):
             # Handle ConditionalRetryPolicy.
             if isinstance(retry, ConditionalRetryPolicy):
                 # Conditional retries are designed for non-media calls, which change
@@ -3591,7 +3641,7 @@ class Blob(_PropertyMixin):
         :returns: the policy instance, based on the resource returned from
                   the ``getIamPolicy`` API request.
         """
-        with create_trace_span(name="Storage.Blob.getIamPolicy"):
+        with self._create_trace_span(name="Storage.Blob.getIamPolicy"):
             client = self._require_client(client)
 
             query_params = {}
@@ -3652,7 +3702,7 @@ class Blob(_PropertyMixin):
         :returns: the policy instance, based on the resource returned from
                   the ``setIamPolicy`` API request.
         """
-        with create_trace_span(name="Storage.Blob.setIamPolicy"):
+        with self._create_trace_span(name="Storage.Blob.setIamPolicy"):
             client = self._require_client(client)
 
             query_params = {}
@@ -3714,7 +3764,7 @@ class Blob(_PropertyMixin):
         :returns: the permissions returned by the ``testIamPermissions`` API
                   request.
         """
-        with create_trace_span(name="Storage.Blob.testIamPermissions"):
+        with self._create_trace_span(name="Storage.Blob.testIamPermissions"):
             client = self._require_client(client)
             query_params = {"permissions": permissions}
 
@@ -3774,7 +3824,7 @@ class Blob(_PropertyMixin):
         :param retry:
             (Optional) How to retry the RPC. See: :ref:`configuring_retries`
         """
-        with create_trace_span(name="Storage.Blob.makePublic"):
+        with self._create_trace_span(name="Storage.Blob.makePublic"):
             self.acl.all().grant_read()
             self.acl.save(
                 client=client,
@@ -3828,7 +3878,7 @@ class Blob(_PropertyMixin):
         :param retry:
             (Optional) How to retry the RPC. See: :ref:`configuring_retries`
         """
-        with create_trace_span(name="Storage.Blob.makePrivate"):
+        with self._create_trace_span(name="Storage.Blob.makePrivate"):
             self.acl.all().revoke_read()
             self.acl.save(
                 client=client,
@@ -3849,6 +3899,8 @@ class Blob(_PropertyMixin):
         if_metageneration_match=None,
         if_source_generation_match=None,
         retry=DEFAULT_RETRY_IF_GENERATION_SPECIFIED,
+        destination_contexts=None,
+        delete_source_objects=None,
     ):
         """Concatenate source blobs into this one.
 
@@ -3908,8 +3960,18 @@ class Blob(_PropertyMixin):
             Change the value to ``DEFAULT_RETRY`` or another `google.api_core.retry.Retry` object
             to enable retries regardless of generation precondition setting.
             See [Configuring Retries](https://cloud.google.com/python/docs/reference/storage/latest/retry_timeout).
+
+        :type destination_contexts: :class:`~google.cloud.storage.blob.ObjectContexts`
+        :param destination_contexts:
+            (Optional) New contexts to set for the destination object.
+            See: https://docs.cloud.google.com/storage/docs/use-object-contexts#manage_object_contexts_during_object_operations
+
+        :type delete_source_objects: bool
+        :param delete_source_objects:
+            (Optional) If True, the source objects will be deleted after a
+            successful composition.
         """
-        with create_trace_span(name="Storage.Blob.compose"):
+        with self._create_trace_span(name="Storage.Blob.compose"):
             sources_len = len(sources)
             client = self._require_client(client)
             query_params = {}
@@ -3959,10 +4021,21 @@ class Blob(_PropertyMixin):
 
                 source_objects.append(source_object)
 
+            if destination_contexts is not None:
+                if isinstance(destination_contexts, ObjectContexts):
+                    self.contexts = destination_contexts
+                else:
+                    raise ValueError(
+                        "destination_contexts must be an ObjectContexts object"
+                    )
+
             request = {
                 "sourceObjects": source_objects,
                 "destination": self._properties.copy(),
             }
+
+            if delete_source_objects is not None:
+                request["deleteSourceObjects"] = delete_source_objects
 
             if self.user_project is not None:
                 query_params["userProject"] = self.user_project
@@ -3998,6 +4071,7 @@ class Blob(_PropertyMixin):
         if_source_metageneration_not_match=None,
         timeout=_DEFAULT_TIMEOUT,
         retry=DEFAULT_RETRY_IF_GENERATION_SPECIFIED,
+        destination_contexts=None,
     ):
         """Rewrite source blob into this one.
 
@@ -4081,6 +4155,11 @@ class Blob(_PropertyMixin):
             to enable retries regardless of generation precondition setting.
             See [Configuring Retries](https://cloud.google.com/python/docs/reference/storage/latest/retry_timeout).
 
+        :type destination_contexts: :class:`~google.cloud.storage.blob.ObjectContexts` or dict
+        :param destination_contexts:
+            (Optional) New contexts to set for the destination object.
+            See: https://docs.cloud.google.com/storage/docs/use-object-contexts#manage_object_contexts_during_object_operations
+
         :rtype: tuple
         :returns: ``(token, bytes_rewritten, total_bytes)``, where ``token``
                   is a rewrite token (``None`` if the rewrite is complete),
@@ -4088,7 +4167,7 @@ class Blob(_PropertyMixin):
                   and ``total_bytes`` is the total number of bytes to be
                   rewritten.
         """
-        with create_trace_span(name="Storage.Blob.rewrite"):
+        with self._create_trace_span(name="Storage.Blob.rewrite"):
             client = self._require_client(client)
             headers = _get_encryption_headers(self._encryption_key)
             headers.update(_get_encryption_headers(source._encryption_key, source=True))
@@ -4125,6 +4204,14 @@ class Blob(_PropertyMixin):
                 if_source_metageneration_match=if_source_metageneration_match,
                 if_source_metageneration_not_match=if_source_metageneration_not_match,
             )
+
+            if destination_contexts is not None:
+                if isinstance(destination_contexts, ObjectContexts):
+                    self.contexts = destination_contexts
+                else:
+                    raise ValueError(
+                        "destination_contexts must be an ObjectContexts object"
+                    )
 
             path = f"{source.path}/rewriteTo{self.path}"
             api_response = client._post_resource(
@@ -4180,6 +4267,9 @@ class Blob(_PropertyMixin):
             :attr:`~google.cloud.storage.constants.COLDLINE_STORAGE_CLASS`,
             :attr:`~google.cloud.storage.constants.ARCHIVE_STORAGE_CLASS`,
             :attr:`~google.cloud.storage.constants.STANDARD_STORAGE_CLASS`,
+            :attr:`~google.cloud.storage.constants.STANDARD_ENTERPRISE_STORAGE_CLASS`,
+            :attr:`~google.cloud.storage.constants.STANDARD_FLEXBACKUP_ENTERPRISE_STORAGE_CLASS`,
+            :attr:`~google.cloud.storage.constants.LR_STANDARD_ENTERPRISE_STORAGE_CLASS`,
             :attr:`~google.cloud.storage.constants.MULTI_REGIONAL_LEGACY_STORAGE_CLASS`,
             or
             :attr:`~google.cloud.storage.constants.REGIONAL_LEGACY_STORAGE_CLASS`.
@@ -4248,7 +4338,7 @@ class Blob(_PropertyMixin):
             to enable retries regardless of generation precondition setting.
             See [Configuring Retries](https://cloud.google.com/python/docs/reference/storage/latest/retry_timeout).
         """
-        with create_trace_span(name="Storage.Blob.updateStorageClass"):
+        with self._create_trace_span(name="Storage.Blob.updateStorageClass"):
             # Update current blob's storage class prior to rewrite
             self._patch_property("storageClass", new_class)
 
@@ -4392,7 +4482,7 @@ class Blob(_PropertyMixin):
             'google.cloud.storage.fileio', or an 'io.TextIOWrapper' around one
             of those classes, depending on the 'mode' argument.
         """
-        with create_trace_span(name="Storage.Blob.open"):
+        with self._create_trace_span(name="Storage.Blob.open"):
             if mode == "rb":
                 if encoding or errors or newline:
                     raise ValueError(
@@ -4650,7 +4740,7 @@ class Blob(_PropertyMixin):
         headers = {
             **_get_default_headers(client._connection.user_agent, command=command),
             **headers,
-            **client._extra_headers,
+            **getattr(client, "_extra_headers", {}),
         }
 
         transport = client._http
@@ -4898,6 +4988,9 @@ class Blob(_PropertyMixin):
     :returns:
         If set, one of
         :attr:`~google.cloud.storage.constants.STANDARD_STORAGE_CLASS`,
+        :attr:`~google.cloud.storage.constants.STANDARD_ENTERPRISE_STORAGE_CLASS`,
+        :attr:`~google.cloud.storage.constants.STANDARD_FLEXBACKUP_ENTERPRISE_STORAGE_CLASS`,
+        :attr:`~google.cloud.storage.constants.LR_STANDARD_ENTERPRISE_STORAGE_CLASS`,
         :attr:`~google.cloud.storage.constants.NEARLINE_STORAGE_CLASS`,
         :attr:`~google.cloud.storage.constants.COLDLINE_STORAGE_CLASS`,
         :attr:`~google.cloud.storage.constants.ARCHIVE_STORAGE_CLASS`,
@@ -5007,6 +5100,29 @@ class Blob(_PropertyMixin):
         """
         info = self._properties.get("retention", {})
         return Retention.from_api_repr(info, self)
+
+    @property
+    def contexts(self):
+        """Retrieve the contexts for this object.
+
+        :rtype: :class:`ObjectContexts`
+        :returns: an instance for managing the object's contexts.
+        """
+        info = self._properties.get("contexts", {})
+        return ObjectContexts.from_api_repr(info, self)
+
+    @contexts.setter
+    def contexts(self, value):
+        """Update the contexts for this object.
+
+        :type value: :class:`ObjectContexts` or dict or None
+        :param value: the new contexts for the object.
+        """
+        if value is None:
+            self._properties["contexts"] = None
+        else:
+            self._properties["contexts"] = value
+        self._patch_property("contexts", value)
 
     @property
     def soft_delete_time(self):
@@ -5134,6 +5250,34 @@ def _maybe_rewind(stream, rewind=False):
         stream.seek(0, os.SEEK_SET)
 
 
+def _format_request_url(url):
+    """Format a request URL with only its scheme, host/port, and path.
+
+    :type url: str, bytes, object, or None
+    :param url: The request URL to format. ``bytes`` are decoded as UTF-8
+                (undecodable bytes are replaced), and other non-``str``
+                values (such as ``urllib3.util.Url``) are converted with
+                ``str()``.
+
+    :rtype: str or None
+    :returns: The URL without userinfo, query, or fragment components,
+              ``"<invalid URL>"`` if the URL cannot be parsed, or ``None``
+              if ``url`` is ``None``.
+    """
+    if url is None:
+        return None
+    if isinstance(url, bytes):
+        url = url.decode("utf-8", errors="replace")
+    elif not isinstance(url, str):
+        url = str(url)
+    try:
+        scheme, netloc, path, _, _ = urlsplit(url)
+    except ValueError:
+        return "<invalid URL>"
+    netloc = netloc.rpartition("@")[2]
+    return urlunsplit((scheme, netloc, path, "", ""))
+
+
 def _raise_from_invalid_response(error):
     """Re-wrap and raise an ``InvalidResponse`` exception.
 
@@ -5153,7 +5297,9 @@ def _raise_from_invalid_response(error):
     else:
         error_message = str(error)
 
-    message = f"{response.request.method} {response.request.url}: {error_message}"
+    request = response.request
+    url = _format_request_url(request.url)
+    message = f"{request.method} {url}: {error_message}"
 
     raise exceptions.from_http_status(response.status_code, message, response=response)
 
@@ -5300,3 +5446,140 @@ class Retention(dict):
         retention_expiration_time = self.get("retentionExpirationTime")
         if retention_expiration_time is not None:
             return _rfc3339_nanos_to_datetime(retention_expiration_time)
+
+
+class ObjectCustomContextPayload(dict):
+    """Payload for a custom context.
+
+    :type value: str or ``NoneType``
+    :param value: (Optional) The value of the custom context.
+    """
+
+    def __init__(self, value=None):
+        data = {"value": value}
+        super(ObjectCustomContextPayload, self).__init__(data)
+        self._contexts = None
+
+    @property
+    def value(self):
+        """The value of the custom context.
+
+        :rtype: str or ``NoneType``
+        :returns: The value of the custom context.
+        """
+        return self.get("value")
+
+    @value.setter
+    def value(self, value):
+        self["value"] = value
+        if hasattr(self, "_contexts") and self._contexts and self._contexts.blob:
+            self._contexts.blob._patch_property("contexts", self._contexts)
+
+    @property
+    def create_time(self):
+        """Creation time of the custom context.
+
+        :rtype: :class:`datetime.datetime` or ``NoneType``
+        :returns: Datetime object parsed from RFC3339 valid timestamp.
+        """
+        create_time = self.get("createTime")
+        if create_time is not None:
+            return _rfc3339_nanos_to_datetime(create_time)
+
+    @property
+    def update_time(self):
+        """Last update time of the custom context.
+
+        :rtype: :class:`datetime.datetime` or ``NoneType``
+        :returns: Datetime object parsed from RFC3339 valid timestamp.
+        """
+        update_time = self.get("updateTime")
+        if update_time is not None:
+            return _rfc3339_nanos_to_datetime(update_time)
+
+
+class ObjectContexts(dict):
+    """Container for an object's contexts.
+
+    See: https://docs.cloud.google.com/storage/docs/object-contexts
+
+    :type blob: :class:`Blob`
+    :param blob: blob for which these contexts apply to.
+
+    :type custom: dict or ``NoneType``
+    :param custom: (Optional) Custom contexts mapping.
+    """
+
+    def __init__(self, blob, custom=None):
+        data = {}
+        if custom is not None:
+            if not isinstance(custom, dict):
+                raise ValueError(
+                    "custom must be a dictionary mapping keys to ObjectCustomContextPayload instances"
+                )
+            for payload in custom.values():
+                if not isinstance(payload, ObjectCustomContextPayload):
+                    raise ValueError(
+                        "All values in custom must be ObjectCustomContextPayload instances"
+                    )
+                payload._contexts = self
+            data["custom"] = custom
+        super(ObjectContexts, self).__init__(data)
+        self._blob = blob
+
+    @classmethod
+    def from_api_repr(cls, resource, blob):
+        """Factory: construct instance from resource.
+
+        :type resource: dict
+        :param resource: mapping as returned from API call.
+
+        :type blob: :class:`Blob`
+        :param blob: Blob for which these contexts apply to.
+
+        :rtype: :class:`ObjectContexts`
+        :returns: ObjectContexts instance created from resource.
+        """
+        instance = cls(blob)
+        custom = {}
+        for key, payload_resource in resource.get("custom", {}).items():
+            payload = ObjectCustomContextPayload()
+            payload.update(payload_resource)
+            payload._contexts = instance
+            custom[key] = payload
+        instance["custom"] = custom
+        return instance
+
+    @property
+    def blob(self):
+        """Blob for which these contexts apply to.
+
+        :rtype: :class:`Blob`
+        :returns: the instance's blob.
+        """
+        return self._blob
+
+    @property
+    def custom(self):
+        """Custom contexts mapping.
+
+        :rtype: dict
+        :returns: Mapping of keys to :class:`ObjectCustomContextPayload` instances.
+        """
+        if "custom" not in self:
+            self["custom"] = {}
+        return self["custom"]
+
+    @custom.setter
+    def custom(self, value):
+        if value is None:
+            value = {}
+        if not isinstance(value, dict):
+            raise ValueError(
+                "custom must be a dictionary mapping keys to ObjectCustomContextPayload instances"
+            )
+        for payload in value.values():
+            if isinstance(payload, ObjectCustomContextPayload):
+                payload._contexts = self
+        self["custom"] = value
+        self.blob._patch_property("contexts", self)

@@ -4,6 +4,20 @@
 
 [1]: https://pypi.org/project/google-cloud-webrisk/#history
 
+## [1.23.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-webrisk-v1.22.0...google-cloud-webrisk-v1.23.0) (2026-10-01)
+
+
+### Features
+
+* declare Python3.15 support ([8775794](https://github.com/googleapis/google-cloud-python/commit/8775794508e17150023c8e7152543410014458bf))
+
+## [1.22.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-webrisk-v1.21.0...google-cloud-webrisk-v1.22.0) (2026-06-22)
+
+
+### Features
+
+* regenerate google-cloud-[t-w] packages ([#17076](https://github.com/googleapis/google-cloud-python/issues/17076)) ([928a03c](https://github.com/googleapis/google-cloud-python/commit/928a03ce41fbcb82398636e89f840c00c7749cf8))
+
 ## [1.21.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-webrisk-v1.20.0...google-cloud-webrisk-v1.21.0) (2026-03-26)
 
 

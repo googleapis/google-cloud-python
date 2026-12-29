@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -13,18 +13,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-import os
-
-# try/except added for compatibility with python < 3.8
-try:
-    from unittest import mock
-    from unittest.mock import AsyncMock  # pragma: NO COVER
-except ImportError:  # pragma: NO COVER
-    import mock
-
+import asyncio
 import json
 import math
+import os
 from collections.abc import AsyncIterable, Iterable, Mapping, Sequence
+from unittest import mock
+from unittest.mock import AsyncMock
 
 import grpc
 import pytest
@@ -44,6 +39,7 @@ except ImportError:  # pragma: NO COVER
     HAS_GOOGLE_AUTH_AIO = False
 
 import google.auth
+import google.protobuf.duration_pb2 as duration_pb2  # type: ignore
 import google.protobuf.field_mask_pb2 as field_mask_pb2  # type: ignore
 import google.protobuf.timestamp_pb2 as timestamp_pb2  # type: ignore
 import google.protobuf.wrappers_pb2 as wrappers_pb2  # type: ignore
@@ -69,18 +65,28 @@ from google.apps.chat_v1.services.chat_service import (
     pagers,
     transports,
 )
+from google.apps.chat_v1.services.chat_service.client import _observability
 from google.apps.chat_v1.types import (
     action_status,
     annotation,
     attachment,
+    audience,
+    availability,
+    citation,
+    cited_source,
     contextual_addon,
     deletion_metadata,
+    elements,
+    elements_common,
     event_payload,
     group,
     history_state,
+    icon,
+    markup_syntax,
     matched_url,
     membership,
     message,
+    message_pin,
     reaction,
     section,
     slash_command,
@@ -89,12 +95,18 @@ from google.apps.chat_v1.types import (
     space_notification_setting,
     space_read_state,
     space_setup,
+    step,
+    steps,
+    stream_message,
+    thread,
     thread_read_state,
     user,
     widgets,
 )
+from google.apps.chat_v1.types import availability as gc_availability
 from google.apps.chat_v1.types import membership as gc_membership
 from google.apps.chat_v1.types import message as gc_message
+from google.apps.chat_v1.types import message_pin as gc_message_pin
 from google.apps.chat_v1.types import reaction as gc_reaction
 from google.apps.chat_v1.types import section as gc_section
 from google.apps.chat_v1.types import space as gc_space
@@ -102,6 +114,9 @@ from google.apps.chat_v1.types import (
     space_notification_setting as gc_space_notification_setting,
 )
 from google.apps.chat_v1.types import space_read_state as gc_space_read_state
+from google.apps.chat_v1.types import stream_message as gc_stream_message
+from google.apps.chat_v1.types import thread as gc_thread
+from google.apps.chat_v1.types import thread_read_state as gc_thread_read_state
 
 CRED_INFO_JSON = {
     "credential_source": "/path/to/file",
@@ -109,6 +124,18 @@ CRED_INFO_JSON = {
     "principal": "service-account@example.com",
 }
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
+
+
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
 
 
 async def mock_async_gen(data, chunk_size=1):
@@ -151,188 +178,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-    custom_endpoint = ".custom"
-
-    assert ChatServiceClient._get_default_mtls_endpoint(None) is None
-    assert (
-        ChatServiceClient._get_default_mtls_endpoint(api_endpoint) == api_mtls_endpoint
-    )
-    assert (
-        ChatServiceClient._get_default_mtls_endpoint(api_mtls_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        ChatServiceClient._get_default_mtls_endpoint(sandbox_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        ChatServiceClient._get_default_mtls_endpoint(sandbox_mtls_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert ChatServiceClient._get_default_mtls_endpoint(non_googleapi) == non_googleapi
-    assert (
-        ChatServiceClient._get_default_mtls_endpoint(custom_endpoint) == custom_endpoint
-    )
-
-
-def test__read_environment_variables():
-    assert ChatServiceClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert ChatServiceClient._read_environment_variables() == (True, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert ChatServiceClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                ChatServiceClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert ChatServiceClient._read_environment_variables() == (
-                False,
-                "auto",
-                None,
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert ChatServiceClient._read_environment_variables() == (False, "never", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert ChatServiceClient._read_environment_variables() == (
-            False,
-            "always",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert ChatServiceClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            ChatServiceClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert ChatServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            "foo.com",
-        )
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert ChatServiceClient._use_client_cert_effective() is True
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert ChatServiceClient._use_client_cert_effective() is False
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert ChatServiceClient._use_client_cert_effective() is True
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert ChatServiceClient._use_client_cert_effective() is False
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert ChatServiceClient._use_client_cert_effective() is True
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert ChatServiceClient._use_client_cert_effective() is False
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert ChatServiceClient._use_client_cert_effective() is True
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert ChatServiceClient._use_client_cert_effective() is False
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert ChatServiceClient._use_client_cert_effective() is False
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                ChatServiceClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert ChatServiceClient._use_client_cert_effective() is False
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert ChatServiceClient._use_client_cert_effective() is False
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -366,97 +224,6 @@ def test__get_client_cert_source():
                 )
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    ChatServiceClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(ChatServiceClient),
-)
-@mock.patch.object(
-    ChatServiceAsyncClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(ChatServiceAsyncClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = ChatServiceClient._DEFAULT_UNIVERSE
-    default_endpoint = ChatServiceClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=default_universe
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = ChatServiceClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=mock_universe
-    )
-
-    assert (
-        ChatServiceClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        ChatServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == ChatServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        ChatServiceClient._get_api_endpoint(None, None, default_universe, "auto")
-        == default_endpoint
-    )
-    assert (
-        ChatServiceClient._get_api_endpoint(None, None, default_universe, "always")
-        == ChatServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        ChatServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == ChatServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        ChatServiceClient._get_api_endpoint(None, None, mock_universe, "never")
-        == mock_endpoint
-    )
-    assert (
-        ChatServiceClient._get_api_endpoint(None, None, default_universe, "never")
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        ChatServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        ChatServiceClient._get_universe_domain(
-            client_universe_domain, universe_domain_env
-        )
-        == client_universe_domain
-    )
-    assert (
-        ChatServiceClient._get_universe_domain(None, universe_domain_env)
-        == universe_domain_env
-    )
-    assert (
-        ChatServiceClient._get_universe_domain(None, None)
-        == ChatServiceClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        ChatServiceClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -956,11 +723,19 @@ def test_chat_service_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1003,11 +778,19 @@ def test_chat_service_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1249,6 +1032,210 @@ def test_chat_service_client_client_options_from_dict():
         )
 
 
+@pytest.mark.skipif(
+    _observability is None,
+    reason="Requires google-api-core with OpenTelemetry support (>= 2.36.0)",
+)
+@pytest.mark.parametrize(
+    "capabilities_enabled, expected_options_injected",
+    [
+        pytest.param(True, True, id="otel_injection_enabled"),
+        pytest.param(False, False, id="otel_injection_disabled"),
+    ],
+)
+def test_chat_service_client_otel_channel_injection(
+    capabilities_enabled, expected_options_injected
+):
+    with (
+        mock.patch.object(
+            _observability,
+            "is_otel_capabilities_enabled",
+            return_value=capabilities_enabled,
+            autospec=True,
+        ) as mock_is_otel_enabled,
+        mock.patch.object(
+            transports.ChatServiceGrpcTransport, "__init__", return_value=None
+        ) as patched_transport_init,
+    ):
+        client = ChatServiceClient(transport="grpc")
+
+        mock_is_otel_enabled.assert_called_once_with(client._client_options)
+        called_kwargs = patched_transport_init.call_args.kwargs
+        if expected_options_injected:
+            assert called_kwargs.get("client_options") == client._client_options
+        else:
+            assert not called_kwargs.get("client_options")
+
+
+def test_chat_service_grpc_transport_channel_interceptors():
+    mock_interceptor = mock.Mock()
+    mock_channel = mock.Mock()
+
+    with (
+        mock.patch.object(
+            transports.ChatServiceGrpcTransport,
+            "create_channel",
+            return_value=mock_channel,
+        ),
+        mock.patch.object(
+            grpc_helpers,
+            "apply_channel_interceptors",
+            return_value=mock_channel,
+            create=True,
+        ) as mock_apply_interceptors,
+    ):
+        transport = transports.ChatServiceGrpcTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            interceptors=[mock_interceptor],
+        )
+
+        mock_apply_interceptors.assert_called_once_with(
+            mock_channel, [mock_interceptor]
+        )
+        assert transport.grpc_channel == mock_channel
+
+
+@pytest.mark.skipif(
+    _observability is None,
+    reason="Requires google-api-core with OpenTelemetry support (>= 2.36.0)",
+)
+def test_chat_service_grpc_transport_otel_channel_interceptor():
+    mock_otel_interceptor = mock.Mock()
+    mock_channel = mock.Mock()
+
+    with (
+        mock.patch.object(
+            _observability,
+            "get_otel_interceptor",
+            return_value=mock_otel_interceptor,
+        ) as mock_get_interceptor,
+        mock.patch.object(
+            transports.ChatServiceGrpcTransport,
+            "create_channel",
+            return_value=mock_channel,
+        ),
+        mock.patch.object(
+            grpc_helpers,
+            "apply_channel_interceptors",
+            return_value=mock_channel,
+            create=True,
+        ) as mock_apply_interceptors,
+    ):
+        options = client_options.ClientOptions()
+        transport = transports.ChatServiceGrpcTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            client_options=options,
+        )
+
+        expected_kwargs = (
+            {"default_host": transport._default_host}
+            if transports.grpc._SUPPORTS_DEFAULT_HOST
+            else {}
+        )
+        mock_get_interceptor.assert_called_once_with(
+            transport._client_options, **expected_kwargs
+        )
+        mock_apply_interceptors.assert_called_once_with(
+            mock_channel, [mock_otel_interceptor]
+        )
+        assert transport.grpc_channel == mock_channel
+
+
+def test_chat_service_grpc_transport_custom_channel_interceptors():
+    mock_interceptor = mock.Mock()
+    mock_custom_channel = mock.Mock(spec=grpc.Channel)
+
+    with mock.patch.object(
+        grpc_helpers,
+        "apply_channel_interceptors",
+        return_value=mock_custom_channel,
+        create=True,
+    ) as mock_apply_interceptors:
+        transport = transports.ChatServiceGrpcTransport(
+            channel=mock_custom_channel,
+            interceptors=[mock_interceptor],
+        )
+
+        mock_apply_interceptors.assert_called_once_with(
+            mock_custom_channel, [mock_interceptor]
+        )
+        assert transport.grpc_channel == mock_custom_channel
+
+
+def test_chat_service_grpc_asyncio_transport_channel_interceptors():
+    mock_interceptor = mock.Mock()
+    mock_channel = mock.Mock()
+    mock_channel._unary_unary_interceptors = []
+
+    with mock.patch.object(
+        transports.ChatServiceGrpcAsyncIOTransport,
+        "create_channel",
+        return_value=mock_channel,
+    ) as mock_create_channel:
+        transport = transports.ChatServiceGrpcAsyncIOTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            interceptors=[mock_interceptor],
+        )
+
+        assert mock_create_channel.call_count == 1
+        assert mock_interceptor in transport.grpc_channel._unary_unary_interceptors
+        assert transport.grpc_channel == mock_channel
+
+
+@pytest.mark.skipif(
+    _observability is None
+    or not hasattr(_observability, "apply_otel_async_channel_interceptors"),
+    reason="Requires google-api-core with OpenTelemetry async channel interceptors support (>= v2.43.0)",
+)
+def test_chat_service_grpc_asyncio_transport_otel_channel_interceptor():
+    mock_channel = mock.Mock()
+    mock_channel._unary_unary_interceptors = []
+
+    with (
+        mock.patch.object(
+            _observability,
+            "apply_otel_async_channel_interceptors",
+            return_value=mock_channel,
+        ) as mock_apply_async_interceptors,
+        mock.patch.object(
+            transports.ChatServiceGrpcAsyncIOTransport,
+            "create_channel",
+            return_value=mock_channel,
+        ) as mock_create_channel,
+    ):
+        options = client_options.ClientOptions()
+        transport = transports.ChatServiceGrpcAsyncIOTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            client_options=options,
+        )
+
+        expected_kwargs = (
+            {"default_host": transport._default_host}
+            if transports.grpc_asyncio._SUPPORTS_DEFAULT_HOST
+            else {}
+        )
+        mock_apply_async_interceptors.assert_called_once_with(
+            mock_channel, transport._client_options, **expected_kwargs
+        )
+        assert mock_create_channel.call_count == 1
+        assert transport.grpc_channel == mock_channel
+
+
+def test_chat_service_grpc_asyncio_transport_custom_channel():
+    mock_custom_channel = mock.Mock(spec=aio.Channel)
+
+    with mock.patch.object(
+        transports.ChatServiceGrpcAsyncIOTransport,
+        "create_channel",
+    ) as mock_create_channel:
+        transport = transports.ChatServiceGrpcAsyncIOTransport(
+            channel=mock_custom_channel,
+        )
+
+        assert mock_create_channel.call_count == 0
+        assert transport.grpc_channel == mock_custom_channel
+
+
 @pytest.mark.parametrize(
     "client_class,transport_class,transport_name,grpc_helpers",
     [
@@ -1308,6 +1295,9 @@ def test_chat_service_client_create_channel_credentials_file(
                 "https://www.googleapis.com/auth/chat.admin.memberships.readonly",
                 "https://www.googleapis.com/auth/chat.admin.spaces",
                 "https://www.googleapis.com/auth/chat.admin.spaces.readonly",
+                "https://www.googleapis.com/auth/chat.app.all.memberships.readonly",
+                "https://www.googleapis.com/auth/chat.app.all.messages.readonly",
+                "https://www.googleapis.com/auth/chat.app.all.spaces.readonly",
                 "https://www.googleapis.com/auth/chat.app.delete",
                 "https://www.googleapis.com/auth/chat.app.memberships",
                 "https://www.googleapis.com/auth/chat.app.memberships.readonly",
@@ -1331,7 +1321,11 @@ def test_chat_service_client_create_channel_credentials_file(
                 "https://www.googleapis.com/auth/chat.messages.readonly",
                 "https://www.googleapis.com/auth/chat.spaces",
                 "https://www.googleapis.com/auth/chat.spaces.create",
+                "https://www.googleapis.com/auth/chat.spaces.pins",
+                "https://www.googleapis.com/auth/chat.spaces.pins.readonly",
                 "https://www.googleapis.com/auth/chat.spaces.readonly",
+                "https://www.googleapis.com/auth/chat.users.availability",
+                "https://www.googleapis.com/auth/chat.users.availability.readonly",
                 "https://www.googleapis.com/auth/chat.users.readstate",
                 "https://www.googleapis.com/auth/chat.users.readstate.readonly",
                 "https://www.googleapis.com/auth/chat.users.sections",
@@ -1351,8 +1345,8 @@ def test_chat_service_client_create_channel_credentials_file(
 @pytest.mark.parametrize(
     "request_type",
     [
-        gc_message.CreateMessageRequest,
-        dict,
+        gc_message.CreateMessageRequest(),
+        {},
     ],
 )
 def test_create_message(request_type, transport: str = "grpc"):
@@ -1363,7 +1357,7 @@ def test_create_message(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_message), "__call__") as call:
@@ -1375,7 +1369,9 @@ def test_create_message(request_type, transport: str = "grpc"):
             fallback_text="fallback_text_value",
             argument_text="argument_text_value",
             thread_reply=True,
+            silent=True,
             client_assigned_message_id="client_assigned_message_id_value",
+            markup_syntax=markup_syntax.MarkupSyntax.MARKUP_SYNTAX_CHAT,
         )
         response = client.create_message(request)
 
@@ -1393,7 +1389,9 @@ def test_create_message(request_type, transport: str = "grpc"):
     assert response.fallback_text == "fallback_text_value"
     assert response.argument_text == "argument_text_value"
     assert response.thread_reply is True
+    assert response.silent is True
     assert response.client_assigned_message_id == "client_assigned_message_id_value"
+    assert response.markup_syntax == markup_syntax.MarkupSyntax.MARKUP_SYNTAX_CHAT
 
 
 def test_create_message_non_empty_request_with_auto_populated_field():
@@ -1422,12 +1420,13 @@ def test_create_message_non_empty_request_with_auto_populated_field():
         client.create_message(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gc_message.CreateMessageRequest(
+        request_msg = gc_message.CreateMessageRequest(
             parent="parent_value",
             thread_key="thread_key_value",
             request_id="request_id_value",
             message_id="message_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_message_use_cached_wrapped_rpc():
@@ -1508,9 +1507,14 @@ async def test_create_message_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_message_async(
-    transport: str = "grpc_asyncio", request_type=gc_message.CreateMessageRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gc_message.CreateMessageRequest(),
+        {},
+    ],
+)
+async def test_create_message_async(request_type, transport: str = "grpc_asyncio"):
     client = ChatServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1518,7 +1522,7 @@ async def test_create_message_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_message), "__call__") as call:
@@ -1531,7 +1535,9 @@ async def test_create_message_async(
                 fallback_text="fallback_text_value",
                 argument_text="argument_text_value",
                 thread_reply=True,
+                silent=True,
                 client_assigned_message_id="client_assigned_message_id_value",
+                markup_syntax=markup_syntax.MarkupSyntax.MARKUP_SYNTAX_CHAT,
             )
         )
         response = await client.create_message(request)
@@ -1550,12 +1556,9 @@ async def test_create_message_async(
     assert response.fallback_text == "fallback_text_value"
     assert response.argument_text == "argument_text_value"
     assert response.thread_reply is True
+    assert response.silent is True
     assert response.client_assigned_message_id == "client_assigned_message_id_value"
-
-
-@pytest.mark.asyncio
-async def test_create_message_async_from_dict():
-    await test_create_message_async(request_type=dict)
+    assert response.markup_syntax == markup_syntax.MarkupSyntax.MARKUP_SYNTAX_CHAT
 
 
 def test_create_message_field_headers():
@@ -1720,8 +1723,8 @@ async def test_create_message_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        message.ListMessagesRequest,
-        dict,
+        message.ListMessagesRequest(),
+        {},
     ],
 )
 def test_list_messages(request_type, transport: str = "grpc"):
@@ -1732,7 +1735,7 @@ def test_list_messages(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_messages), "__call__") as call:
@@ -1779,12 +1782,13 @@ def test_list_messages_non_empty_request_with_auto_populated_field():
         client.list_messages(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == message.ListMessagesRequest(
+        request_msg = message.ListMessagesRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_messages_use_cached_wrapped_rpc():
@@ -1865,9 +1869,14 @@ async def test_list_messages_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_messages_async(
-    transport: str = "grpc_asyncio", request_type=message.ListMessagesRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        message.ListMessagesRequest(),
+        {},
+    ],
+)
+async def test_list_messages_async(request_type, transport: str = "grpc_asyncio"):
     client = ChatServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1875,7 +1884,7 @@ async def test_list_messages_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_messages), "__call__") as call:
@@ -1896,11 +1905,6 @@ async def test_list_messages_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListMessagesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_messages_async_from_dict():
-    await test_list_messages_async(request_type=dict)
 
 
 def test_list_messages_field_headers():
@@ -2095,6 +2099,9 @@ def test_list_messages_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, message.Message) for i in results)
@@ -2183,6 +2190,8 @@ async def test_list_messages_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -2230,11 +2239,7 @@ async def test_list_messages_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_messages(request={})
-        ).pages:
+        async for page_ in (await client.list_messages(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -2243,8 +2248,8 @@ async def test_list_messages_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        membership.ListMembershipsRequest,
-        dict,
+        membership.ListMembershipsRequest(),
+        {},
     ],
 )
 def test_list_memberships(request_type, transport: str = "grpc"):
@@ -2255,7 +2260,7 @@ def test_list_memberships(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_memberships), "__call__") as call:
@@ -2301,11 +2306,12 @@ def test_list_memberships_non_empty_request_with_auto_populated_field():
         client.list_memberships(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == membership.ListMembershipsRequest(
+        request_msg = membership.ListMembershipsRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_memberships_use_cached_wrapped_rpc():
@@ -2388,9 +2394,14 @@ async def test_list_memberships_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_memberships_async(
-    transport: str = "grpc_asyncio", request_type=membership.ListMembershipsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        membership.ListMembershipsRequest(),
+        {},
+    ],
+)
+async def test_list_memberships_async(request_type, transport: str = "grpc_asyncio"):
     client = ChatServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2398,7 +2409,7 @@ async def test_list_memberships_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_memberships), "__call__") as call:
@@ -2419,11 +2430,6 @@ async def test_list_memberships_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListMembershipsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_memberships_async_from_dict():
-    await test_list_memberships_async(request_type=dict)
 
 
 def test_list_memberships_field_headers():
@@ -2618,6 +2624,9 @@ def test_list_memberships_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, membership.Membership) for i in results)
@@ -2706,6 +2715,8 @@ async def test_list_memberships_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -2753,11 +2764,7 @@ async def test_list_memberships_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_memberships(request={})
-        ).pages:
+        async for page_ in (await client.list_memberships(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -2766,8 +2773,8 @@ async def test_list_memberships_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        membership.GetMembershipRequest,
-        dict,
+        membership.GetMembershipRequest(),
+        {},
     ],
 )
 def test_get_membership(request_type, transport: str = "grpc"):
@@ -2778,7 +2785,7 @@ def test_get_membership(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_membership), "__call__") as call:
@@ -2787,6 +2794,7 @@ def test_get_membership(request_type, transport: str = "grpc"):
             name="name_value",
             state=membership.Membership.MembershipState.JOINED,
             role=membership.Membership.MembershipRole.ROLE_MEMBER,
+            affiliation=membership.Membership.Affiliation.INTERNAL,
         )
         response = client.get_membership(request)
 
@@ -2801,6 +2809,7 @@ def test_get_membership(request_type, transport: str = "grpc"):
     assert response.name == "name_value"
     assert response.state == membership.Membership.MembershipState.JOINED
     assert response.role == membership.Membership.MembershipRole.ROLE_MEMBER
+    assert response.affiliation == membership.Membership.Affiliation.INTERNAL
 
 
 def test_get_membership_non_empty_request_with_auto_populated_field():
@@ -2826,9 +2835,10 @@ def test_get_membership_non_empty_request_with_auto_populated_field():
         client.get_membership(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == membership.GetMembershipRequest(
+        request_msg = membership.GetMembershipRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_membership_use_cached_wrapped_rpc():
@@ -2909,9 +2919,14 @@ async def test_get_membership_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_membership_async(
-    transport: str = "grpc_asyncio", request_type=membership.GetMembershipRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        membership.GetMembershipRequest(),
+        {},
+    ],
+)
+async def test_get_membership_async(request_type, transport: str = "grpc_asyncio"):
     client = ChatServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2919,7 +2934,7 @@ async def test_get_membership_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_membership), "__call__") as call:
@@ -2929,6 +2944,7 @@ async def test_get_membership_async(
                 name="name_value",
                 state=membership.Membership.MembershipState.JOINED,
                 role=membership.Membership.MembershipRole.ROLE_MEMBER,
+                affiliation=membership.Membership.Affiliation.INTERNAL,
             )
         )
         response = await client.get_membership(request)
@@ -2944,11 +2960,7 @@ async def test_get_membership_async(
     assert response.name == "name_value"
     assert response.state == membership.Membership.MembershipState.JOINED
     assert response.role == membership.Membership.MembershipRole.ROLE_MEMBER
-
-
-@pytest.mark.asyncio
-async def test_get_membership_async_from_dict():
-    await test_get_membership_async(request_type=dict)
+    assert response.affiliation == membership.Membership.Affiliation.INTERNAL
 
 
 def test_get_membership_field_headers():
@@ -3097,8 +3109,8 @@ async def test_get_membership_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        message.GetMessageRequest,
-        dict,
+        message.GetMessageRequest(),
+        {},
     ],
 )
 def test_get_message(request_type, transport: str = "grpc"):
@@ -3109,7 +3121,7 @@ def test_get_message(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_message), "__call__") as call:
@@ -3121,7 +3133,9 @@ def test_get_message(request_type, transport: str = "grpc"):
             fallback_text="fallback_text_value",
             argument_text="argument_text_value",
             thread_reply=True,
+            silent=True,
             client_assigned_message_id="client_assigned_message_id_value",
+            markup_syntax=markup_syntax.MarkupSyntax.MARKUP_SYNTAX_CHAT,
         )
         response = client.get_message(request)
 
@@ -3139,7 +3153,9 @@ def test_get_message(request_type, transport: str = "grpc"):
     assert response.fallback_text == "fallback_text_value"
     assert response.argument_text == "argument_text_value"
     assert response.thread_reply is True
+    assert response.silent is True
     assert response.client_assigned_message_id == "client_assigned_message_id_value"
+    assert response.markup_syntax == markup_syntax.MarkupSyntax.MARKUP_SYNTAX_CHAT
 
 
 def test_get_message_non_empty_request_with_auto_populated_field():
@@ -3165,9 +3181,10 @@ def test_get_message_non_empty_request_with_auto_populated_field():
         client.get_message(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == message.GetMessageRequest(
+        request_msg = message.GetMessageRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_message_use_cached_wrapped_rpc():
@@ -3248,9 +3265,14 @@ async def test_get_message_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_message_async(
-    transport: str = "grpc_asyncio", request_type=message.GetMessageRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        message.GetMessageRequest(),
+        {},
+    ],
+)
+async def test_get_message_async(request_type, transport: str = "grpc_asyncio"):
     client = ChatServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3258,7 +3280,7 @@ async def test_get_message_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_message), "__call__") as call:
@@ -3271,7 +3293,9 @@ async def test_get_message_async(
                 fallback_text="fallback_text_value",
                 argument_text="argument_text_value",
                 thread_reply=True,
+                silent=True,
                 client_assigned_message_id="client_assigned_message_id_value",
+                markup_syntax=markup_syntax.MarkupSyntax.MARKUP_SYNTAX_CHAT,
             )
         )
         response = await client.get_message(request)
@@ -3290,12 +3314,9 @@ async def test_get_message_async(
     assert response.fallback_text == "fallback_text_value"
     assert response.argument_text == "argument_text_value"
     assert response.thread_reply is True
+    assert response.silent is True
     assert response.client_assigned_message_id == "client_assigned_message_id_value"
-
-
-@pytest.mark.asyncio
-async def test_get_message_async_from_dict():
-    await test_get_message_async(request_type=dict)
+    assert response.markup_syntax == markup_syntax.MarkupSyntax.MARKUP_SYNTAX_CHAT
 
 
 def test_get_message_field_headers():
@@ -3440,8 +3461,8 @@ async def test_get_message_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gc_message.UpdateMessageRequest,
-        dict,
+        gc_message.UpdateMessageRequest(),
+        {},
     ],
 )
 def test_update_message(request_type, transport: str = "grpc"):
@@ -3452,7 +3473,7 @@ def test_update_message(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_message), "__call__") as call:
@@ -3464,7 +3485,9 @@ def test_update_message(request_type, transport: str = "grpc"):
             fallback_text="fallback_text_value",
             argument_text="argument_text_value",
             thread_reply=True,
+            silent=True,
             client_assigned_message_id="client_assigned_message_id_value",
+            markup_syntax=markup_syntax.MarkupSyntax.MARKUP_SYNTAX_CHAT,
         )
         response = client.update_message(request)
 
@@ -3482,7 +3505,9 @@ def test_update_message(request_type, transport: str = "grpc"):
     assert response.fallback_text == "fallback_text_value"
     assert response.argument_text == "argument_text_value"
     assert response.thread_reply is True
+    assert response.silent is True
     assert response.client_assigned_message_id == "client_assigned_message_id_value"
+    assert response.markup_syntax == markup_syntax.MarkupSyntax.MARKUP_SYNTAX_CHAT
 
 
 def test_update_message_non_empty_request_with_auto_populated_field():
@@ -3506,7 +3531,8 @@ def test_update_message_non_empty_request_with_auto_populated_field():
         client.update_message(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gc_message.UpdateMessageRequest()
+        request_msg = gc_message.UpdateMessageRequest()
+        assert args[0] == request_msg
 
 
 def test_update_message_use_cached_wrapped_rpc():
@@ -3587,9 +3613,14 @@ async def test_update_message_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_message_async(
-    transport: str = "grpc_asyncio", request_type=gc_message.UpdateMessageRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gc_message.UpdateMessageRequest(),
+        {},
+    ],
+)
+async def test_update_message_async(request_type, transport: str = "grpc_asyncio"):
     client = ChatServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3597,7 +3628,7 @@ async def test_update_message_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_message), "__call__") as call:
@@ -3610,7 +3641,9 @@ async def test_update_message_async(
                 fallback_text="fallback_text_value",
                 argument_text="argument_text_value",
                 thread_reply=True,
+                silent=True,
                 client_assigned_message_id="client_assigned_message_id_value",
+                markup_syntax=markup_syntax.MarkupSyntax.MARKUP_SYNTAX_CHAT,
             )
         )
         response = await client.update_message(request)
@@ -3629,12 +3662,9 @@ async def test_update_message_async(
     assert response.fallback_text == "fallback_text_value"
     assert response.argument_text == "argument_text_value"
     assert response.thread_reply is True
+    assert response.silent is True
     assert response.client_assigned_message_id == "client_assigned_message_id_value"
-
-
-@pytest.mark.asyncio
-async def test_update_message_async_from_dict():
-    await test_update_message_async(request_type=dict)
+    assert response.markup_syntax == markup_syntax.MarkupSyntax.MARKUP_SYNTAX_CHAT
 
 
 def test_update_message_field_headers():
@@ -3789,8 +3819,8 @@ async def test_update_message_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        message.DeleteMessageRequest,
-        dict,
+        message.DeleteMessageRequest(),
+        {},
     ],
 )
 def test_delete_message(request_type, transport: str = "grpc"):
@@ -3801,7 +3831,7 @@ def test_delete_message(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_message), "__call__") as call:
@@ -3842,9 +3872,10 @@ def test_delete_message_non_empty_request_with_auto_populated_field():
         client.delete_message(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == message.DeleteMessageRequest(
+        request_msg = message.DeleteMessageRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_message_use_cached_wrapped_rpc():
@@ -3925,9 +3956,14 @@ async def test_delete_message_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_message_async(
-    transport: str = "grpc_asyncio", request_type=message.DeleteMessageRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        message.DeleteMessageRequest(),
+        {},
+    ],
+)
+async def test_delete_message_async(request_type, transport: str = "grpc_asyncio"):
     client = ChatServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3935,7 +3971,7 @@ async def test_delete_message_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_message), "__call__") as call:
@@ -3951,11 +3987,6 @@ async def test_delete_message_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_message_async_from_dict():
-    await test_delete_message_async(request_type=dict)
 
 
 def test_delete_message_field_headers():
@@ -4100,8 +4131,2139 @@ async def test_delete_message_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        attachment.GetAttachmentRequest,
-        dict,
+        message.SearchMessagesRequest(),
+        {},
+    ],
+)
+def test_search_messages(request_type, transport: str = "grpc"):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.search_messages), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = message.SearchMessagesResponse(
+            next_page_token="next_page_token_value",
+        )
+        response = client.search_messages(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = message.SearchMessagesRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.SearchMessagesPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+def test_search_messages_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = message.SearchMessagesRequest(
+        parent="parent_value",
+        filter="filter_value",
+        page_token="page_token_value",
+        order_by="order_by_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.search_messages), "__call__") as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.search_messages(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = message.SearchMessagesRequest(
+            parent="parent_value",
+            filter="filter_value",
+            page_token="page_token_value",
+            order_by="order_by_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_search_messages_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = ChatServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert client._transport.search_messages in client._transport._wrapped_methods
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.search_messages] = mock_rpc
+        request = {}
+        client.search_messages(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.search_messages(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_search_messages_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = ChatServiceAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.search_messages
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.search_messages
+        ] = mock_rpc
+
+        request = {}
+        await client.search_messages(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.search_messages(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        message.SearchMessagesRequest(),
+        {},
+    ],
+)
+async def test_search_messages_async(request_type, transport: str = "grpc_asyncio"):
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.search_messages), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            message.SearchMessagesResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        response = await client.search_messages(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = message.SearchMessagesRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.SearchMessagesAsyncPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+def test_search_messages_field_headers():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = message.SearchMessagesRequest()
+
+    request.parent = "parent_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.search_messages), "__call__") as call:
+        call.return_value = message.SearchMessagesResponse()
+        client.search_messages(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "parent=parent_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_search_messages_field_headers_async():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = message.SearchMessagesRequest()
+
+    request.parent = "parent_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.search_messages), "__call__") as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            message.SearchMessagesResponse()
+        )
+        await client.search_messages(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "parent=parent_value",
+    ) in kw["metadata"]
+
+
+def test_search_messages_flattened():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.search_messages), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = message.SearchMessagesResponse()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.search_messages(
+            parent="parent_value",
+            filter="filter_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].filter
+        mock_val = "filter_value"
+        assert arg == mock_val
+
+
+def test_search_messages_flattened_error():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.search_messages(
+            message.SearchMessagesRequest(),
+            parent="parent_value",
+            filter="filter_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_search_messages_flattened_async():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.search_messages), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = message.SearchMessagesResponse()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            message.SearchMessagesResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.search_messages(
+            parent="parent_value",
+            filter="filter_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].filter
+        mock_val = "filter_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_search_messages_flattened_error_async():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.search_messages(
+            message.SearchMessagesRequest(),
+            parent="parent_value",
+            filter="filter_value",
+        )
+
+
+def test_search_messages_pager(transport_name: str = "grpc"):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.search_messages), "__call__") as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            message.SearchMessagesResponse(
+                results=[
+                    message.SearchMessageResult(),
+                    message.SearchMessageResult(),
+                    message.SearchMessageResult(),
+                ],
+                next_page_token="abc",
+            ),
+            message.SearchMessagesResponse(
+                results=[],
+                next_page_token="def",
+            ),
+            message.SearchMessagesResponse(
+                results=[
+                    message.SearchMessageResult(),
+                ],
+                next_page_token="ghi",
+            ),
+            message.SearchMessagesResponse(
+                results=[
+                    message.SearchMessageResult(),
+                    message.SearchMessageResult(),
+                ],
+            ),
+            RuntimeError,
+        )
+
+        expected_metadata = ()
+        retry = retries.Retry()
+        timeout = 5
+        expected_metadata = tuple(expected_metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("parent", ""),)),
+        )
+        pager = client.search_messages(request={}, retry=retry, timeout=timeout)
+
+        assert pager._metadata == expected_metadata
+        assert pager._retry == retry
+        assert pager._timeout == timeout
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, message.SearchMessageResult) for i in results)
+
+
+def test_search_messages_pages(transport_name: str = "grpc"):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.search_messages), "__call__") as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            message.SearchMessagesResponse(
+                results=[
+                    message.SearchMessageResult(),
+                    message.SearchMessageResult(),
+                    message.SearchMessageResult(),
+                ],
+                next_page_token="abc",
+            ),
+            message.SearchMessagesResponse(
+                results=[],
+                next_page_token="def",
+            ),
+            message.SearchMessagesResponse(
+                results=[
+                    message.SearchMessageResult(),
+                ],
+                next_page_token="ghi",
+            ),
+            message.SearchMessagesResponse(
+                results=[
+                    message.SearchMessageResult(),
+                    message.SearchMessageResult(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = list(client.search_messages(request={}).pages)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.asyncio
+async def test_search_messages_async_pager():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_messages), "__call__", new_callable=mock.AsyncMock
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            message.SearchMessagesResponse(
+                results=[
+                    message.SearchMessageResult(),
+                    message.SearchMessageResult(),
+                    message.SearchMessageResult(),
+                ],
+                next_page_token="abc",
+            ),
+            message.SearchMessagesResponse(
+                results=[],
+                next_page_token="def",
+            ),
+            message.SearchMessagesResponse(
+                results=[
+                    message.SearchMessageResult(),
+                ],
+                next_page_token="ghi",
+            ),
+            message.SearchMessagesResponse(
+                results=[
+                    message.SearchMessageResult(),
+                    message.SearchMessageResult(),
+                ],
+            ),
+            RuntimeError,
+        )
+        async_pager = await client.search_messages(
+            request={},
+        )
+        assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
+        responses = []
+        async for response in async_pager:  # pragma: no branch
+            responses.append(response)
+
+        assert len(responses) == 6
+        assert all(isinstance(i, message.SearchMessageResult) for i in responses)
+
+
+@pytest.mark.asyncio
+async def test_search_messages_async_pages():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_messages), "__call__", new_callable=mock.AsyncMock
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            message.SearchMessagesResponse(
+                results=[
+                    message.SearchMessageResult(),
+                    message.SearchMessageResult(),
+                    message.SearchMessageResult(),
+                ],
+                next_page_token="abc",
+            ),
+            message.SearchMessagesResponse(
+                results=[],
+                next_page_token="def",
+            ),
+            message.SearchMessagesResponse(
+                results=[
+                    message.SearchMessageResult(),
+                ],
+                next_page_token="ghi",
+            ),
+            message.SearchMessagesResponse(
+                results=[
+                    message.SearchMessageResult(),
+                    message.SearchMessageResult(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = []
+        async for page_ in (await client.search_messages(request={})).pages:
+            pages.append(page_)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gc_stream_message.CreateStreamMessageRequest(),
+        {},
+    ],
+)
+def test_create_stream_message(request_type, transport: str = "grpc"):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_stream_message), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = gc_stream_message.StreamMessage(
+            name="name_value",
+            progress_text="progress_text_value",
+            markup_syntax=markup_syntax.MarkupSyntax.MARKUP_SYNTAX_CHAT,
+            next_chunk_token="next_chunk_token_value",
+            referenced_message="referenced_message_value",
+        )
+        response = client.create_stream_message(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = gc_stream_message.CreateStreamMessageRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, gc_stream_message.StreamMessage)
+    assert response.name == "name_value"
+    assert response.progress_text == "progress_text_value"
+    assert response.markup_syntax == markup_syntax.MarkupSyntax.MARKUP_SYNTAX_CHAT
+    assert response.next_chunk_token == "next_chunk_token_value"
+
+
+def test_create_stream_message_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = gc_stream_message.CreateStreamMessageRequest(
+        parent="parent_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_stream_message), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.create_stream_message(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = gc_stream_message.CreateStreamMessageRequest(
+            parent="parent_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_create_stream_message_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = ChatServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.create_stream_message
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.create_stream_message] = (
+            mock_rpc
+        )
+        request = {}
+        client.create_stream_message(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.create_stream_message(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_create_stream_message_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = ChatServiceAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.create_stream_message
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.create_stream_message
+        ] = mock_rpc
+
+        request = {}
+        await client.create_stream_message(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.create_stream_message(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gc_stream_message.CreateStreamMessageRequest(),
+        {},
+    ],
+)
+async def test_create_stream_message_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_stream_message), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            gc_stream_message.StreamMessage(
+                name="name_value",
+                progress_text="progress_text_value",
+                markup_syntax=markup_syntax.MarkupSyntax.MARKUP_SYNTAX_CHAT,
+                next_chunk_token="next_chunk_token_value",
+            )
+        )
+        response = await client.create_stream_message(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = gc_stream_message.CreateStreamMessageRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, gc_stream_message.StreamMessage)
+    assert response.name == "name_value"
+    assert response.progress_text == "progress_text_value"
+    assert response.markup_syntax == markup_syntax.MarkupSyntax.MARKUP_SYNTAX_CHAT
+    assert response.next_chunk_token == "next_chunk_token_value"
+
+
+def test_create_stream_message_field_headers():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = gc_stream_message.CreateStreamMessageRequest()
+
+    request.parent = "parent_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_stream_message), "__call__"
+    ) as call:
+        call.return_value = gc_stream_message.StreamMessage()
+        client.create_stream_message(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "parent=parent_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_create_stream_message_field_headers_async():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = gc_stream_message.CreateStreamMessageRequest()
+
+    request.parent = "parent_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_stream_message), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            gc_stream_message.StreamMessage()
+        )
+        await client.create_stream_message(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "parent=parent_value",
+    ) in kw["metadata"]
+
+
+def test_create_stream_message_flattened():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_stream_message), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = gc_stream_message.StreamMessage()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.create_stream_message(
+            parent="parent_value",
+            stream_message=gc_stream_message.StreamMessage(name="name_value"),
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].stream_message
+        mock_val = gc_stream_message.StreamMessage(name="name_value")
+        assert arg == mock_val
+
+
+def test_create_stream_message_flattened_error():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.create_stream_message(
+            gc_stream_message.CreateStreamMessageRequest(),
+            parent="parent_value",
+            stream_message=gc_stream_message.StreamMessage(name="name_value"),
+        )
+
+
+@pytest.mark.asyncio
+async def test_create_stream_message_flattened_async():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_stream_message), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = gc_stream_message.StreamMessage()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            gc_stream_message.StreamMessage()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.create_stream_message(
+            parent="parent_value",
+            stream_message=gc_stream_message.StreamMessage(name="name_value"),
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].stream_message
+        mock_val = gc_stream_message.StreamMessage(name="name_value")
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_create_stream_message_flattened_error_async():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.create_stream_message(
+            gc_stream_message.CreateStreamMessageRequest(),
+            parent="parent_value",
+            stream_message=gc_stream_message.StreamMessage(name="name_value"),
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        stream_message.AppendStreamMessageContentRequest(),
+        {},
+    ],
+)
+def test_append_stream_message_content(request_type, transport: str = "grpc"):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.append_stream_message_content), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = stream_message.StreamMessage(
+            name="name_value",
+            progress_text="progress_text_value",
+            markup_syntax=markup_syntax.MarkupSyntax.MARKUP_SYNTAX_CHAT,
+            next_chunk_token="next_chunk_token_value",
+            referenced_message="referenced_message_value",
+        )
+        response = client.append_stream_message_content(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = stream_message.AppendStreamMessageContentRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, stream_message.StreamMessage)
+    assert response.name == "name_value"
+    assert response.progress_text == "progress_text_value"
+    assert response.markup_syntax == markup_syntax.MarkupSyntax.MARKUP_SYNTAX_CHAT
+    assert response.next_chunk_token == "next_chunk_token_value"
+
+
+def test_append_stream_message_content_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = stream_message.AppendStreamMessageContentRequest(
+        name="name_value",
+        chunk_token="chunk_token_value",
+        progress_text="progress_text_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.append_stream_message_content), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.append_stream_message_content(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = stream_message.AppendStreamMessageContentRequest(
+            name="name_value",
+            chunk_token="chunk_token_value",
+            progress_text="progress_text_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_append_stream_message_content_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = ChatServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.append_stream_message_content
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.append_stream_message_content
+        ] = mock_rpc
+        request = {}
+        client.append_stream_message_content(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.append_stream_message_content(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_append_stream_message_content_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = ChatServiceAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.append_stream_message_content
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.append_stream_message_content
+        ] = mock_rpc
+
+        request = {}
+        await client.append_stream_message_content(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.append_stream_message_content(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        stream_message.AppendStreamMessageContentRequest(),
+        {},
+    ],
+)
+async def test_append_stream_message_content_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.append_stream_message_content), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            stream_message.StreamMessage(
+                name="name_value",
+                progress_text="progress_text_value",
+                markup_syntax=markup_syntax.MarkupSyntax.MARKUP_SYNTAX_CHAT,
+                next_chunk_token="next_chunk_token_value",
+            )
+        )
+        response = await client.append_stream_message_content(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = stream_message.AppendStreamMessageContentRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, stream_message.StreamMessage)
+    assert response.name == "name_value"
+    assert response.progress_text == "progress_text_value"
+    assert response.markup_syntax == markup_syntax.MarkupSyntax.MARKUP_SYNTAX_CHAT
+    assert response.next_chunk_token == "next_chunk_token_value"
+
+
+def test_append_stream_message_content_field_headers():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = stream_message.AppendStreamMessageContentRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.append_stream_message_content), "__call__"
+    ) as call:
+        call.return_value = stream_message.StreamMessage()
+        client.append_stream_message_content(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_append_stream_message_content_field_headers_async():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = stream_message.AppendStreamMessageContentRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.append_stream_message_content), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            stream_message.StreamMessage()
+        )
+        await client.append_stream_message_content(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gc_stream_message.UpdateStreamMessageRequest(),
+        {},
+    ],
+)
+def test_update_stream_message(request_type, transport: str = "grpc"):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_stream_message), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = gc_stream_message.StreamMessage(
+            name="name_value",
+            progress_text="progress_text_value",
+            markup_syntax=markup_syntax.MarkupSyntax.MARKUP_SYNTAX_CHAT,
+            next_chunk_token="next_chunk_token_value",
+            referenced_message="referenced_message_value",
+        )
+        response = client.update_stream_message(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = gc_stream_message.UpdateStreamMessageRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, gc_stream_message.StreamMessage)
+    assert response.name == "name_value"
+    assert response.progress_text == "progress_text_value"
+    assert response.markup_syntax == markup_syntax.MarkupSyntax.MARKUP_SYNTAX_CHAT
+    assert response.next_chunk_token == "next_chunk_token_value"
+
+
+def test_update_stream_message_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = gc_stream_message.UpdateStreamMessageRequest()
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_stream_message), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.update_stream_message(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = gc_stream_message.UpdateStreamMessageRequest()
+        assert args[0] == request_msg
+
+
+def test_update_stream_message_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = ChatServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.update_stream_message
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.update_stream_message] = (
+            mock_rpc
+        )
+        request = {}
+        client.update_stream_message(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.update_stream_message(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_update_stream_message_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = ChatServiceAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.update_stream_message
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.update_stream_message
+        ] = mock_rpc
+
+        request = {}
+        await client.update_stream_message(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.update_stream_message(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gc_stream_message.UpdateStreamMessageRequest(),
+        {},
+    ],
+)
+async def test_update_stream_message_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_stream_message), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            gc_stream_message.StreamMessage(
+                name="name_value",
+                progress_text="progress_text_value",
+                markup_syntax=markup_syntax.MarkupSyntax.MARKUP_SYNTAX_CHAT,
+                next_chunk_token="next_chunk_token_value",
+            )
+        )
+        response = await client.update_stream_message(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = gc_stream_message.UpdateStreamMessageRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, gc_stream_message.StreamMessage)
+    assert response.name == "name_value"
+    assert response.progress_text == "progress_text_value"
+    assert response.markup_syntax == markup_syntax.MarkupSyntax.MARKUP_SYNTAX_CHAT
+    assert response.next_chunk_token == "next_chunk_token_value"
+
+
+def test_update_stream_message_field_headers():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = gc_stream_message.UpdateStreamMessageRequest()
+
+    request.stream_message.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_stream_message), "__call__"
+    ) as call:
+        call.return_value = gc_stream_message.StreamMessage()
+        client.update_stream_message(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "stream_message.name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_update_stream_message_field_headers_async():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = gc_stream_message.UpdateStreamMessageRequest()
+
+    request.stream_message.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_stream_message), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            gc_stream_message.StreamMessage()
+        )
+        await client.update_stream_message(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "stream_message.name=name_value",
+    ) in kw["metadata"]
+
+
+def test_update_stream_message_flattened():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_stream_message), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = gc_stream_message.StreamMessage()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.update_stream_message(
+            stream_message=gc_stream_message.StreamMessage(name="name_value"),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].stream_message
+        mock_val = gc_stream_message.StreamMessage(name="name_value")
+        assert arg == mock_val
+        arg = args[0].update_mask
+        mock_val = field_mask_pb2.FieldMask(paths=["paths_value"])
+        assert arg == mock_val
+
+
+def test_update_stream_message_flattened_error():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.update_stream_message(
+            gc_stream_message.UpdateStreamMessageRequest(),
+            stream_message=gc_stream_message.StreamMessage(name="name_value"),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+
+
+@pytest.mark.asyncio
+async def test_update_stream_message_flattened_async():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_stream_message), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = gc_stream_message.StreamMessage()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            gc_stream_message.StreamMessage()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.update_stream_message(
+            stream_message=gc_stream_message.StreamMessage(name="name_value"),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].stream_message
+        mock_val = gc_stream_message.StreamMessage(name="name_value")
+        assert arg == mock_val
+        arg = args[0].update_mask
+        mock_val = field_mask_pb2.FieldMask(paths=["paths_value"])
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_update_stream_message_flattened_error_async():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.update_stream_message(
+            gc_stream_message.UpdateStreamMessageRequest(),
+            stream_message=gc_stream_message.StreamMessage(name="name_value"),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        stream_message.CommitStreamMessageRequest(),
+        {},
+    ],
+)
+def test_commit_stream_message(request_type, transport: str = "grpc"):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.commit_stream_message), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = stream_message.CommitStreamMessageResponse()
+        response = client.commit_stream_message(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = stream_message.CommitStreamMessageRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, stream_message.CommitStreamMessageResponse)
+
+
+def test_commit_stream_message_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = stream_message.CommitStreamMessageRequest(
+        name="name_value",
+        chunk_token="chunk_token_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.commit_stream_message), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.commit_stream_message(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = stream_message.CommitStreamMessageRequest(
+            name="name_value",
+            chunk_token="chunk_token_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_commit_stream_message_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = ChatServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.commit_stream_message
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.commit_stream_message] = (
+            mock_rpc
+        )
+        request = {}
+        client.commit_stream_message(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.commit_stream_message(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_commit_stream_message_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = ChatServiceAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.commit_stream_message
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.commit_stream_message
+        ] = mock_rpc
+
+        request = {}
+        await client.commit_stream_message(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.commit_stream_message(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        stream_message.CommitStreamMessageRequest(),
+        {},
+    ],
+)
+async def test_commit_stream_message_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.commit_stream_message), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            stream_message.CommitStreamMessageResponse()
+        )
+        response = await client.commit_stream_message(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = stream_message.CommitStreamMessageRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, stream_message.CommitStreamMessageResponse)
+
+
+def test_commit_stream_message_field_headers():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = stream_message.CommitStreamMessageRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.commit_stream_message), "__call__"
+    ) as call:
+        call.return_value = stream_message.CommitStreamMessageResponse()
+        client.commit_stream_message(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_commit_stream_message_field_headers_async():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = stream_message.CommitStreamMessageRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.commit_stream_message), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            stream_message.CommitStreamMessageResponse()
+        )
+        await client.commit_stream_message(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        stream_message.DeleteStreamMessageRequest(),
+        {},
+    ],
+)
+def test_delete_stream_message(request_type, transport: str = "grpc"):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_stream_message), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = None
+        response = client.delete_stream_message(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = stream_message.DeleteStreamMessageRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert response is None
+
+
+def test_delete_stream_message_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = stream_message.DeleteStreamMessageRequest(
+        name="name_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_stream_message), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.delete_stream_message(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = stream_message.DeleteStreamMessageRequest(
+            name="name_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_delete_stream_message_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = ChatServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.delete_stream_message
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.delete_stream_message] = (
+            mock_rpc
+        )
+        request = {}
+        client.delete_stream_message(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.delete_stream_message(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_delete_stream_message_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = ChatServiceAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.delete_stream_message
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.delete_stream_message
+        ] = mock_rpc
+
+        request = {}
+        await client.delete_stream_message(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.delete_stream_message(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        stream_message.DeleteStreamMessageRequest(),
+        {},
+    ],
+)
+async def test_delete_stream_message_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_stream_message), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(None)
+        response = await client.delete_stream_message(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = stream_message.DeleteStreamMessageRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert response is None
+
+
+def test_delete_stream_message_field_headers():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = stream_message.DeleteStreamMessageRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_stream_message), "__call__"
+    ) as call:
+        call.return_value = None
+        client.delete_stream_message(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_delete_stream_message_field_headers_async():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = stream_message.DeleteStreamMessageRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_stream_message), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(None)
+        await client.delete_stream_message(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_delete_stream_message_flattened():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_stream_message), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = None
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.delete_stream_message(
+            name="name_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+
+
+def test_delete_stream_message_flattened_error():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.delete_stream_message(
+            stream_message.DeleteStreamMessageRequest(),
+            name="name_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_delete_stream_message_flattened_async():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_stream_message), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = None
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(None)
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.delete_stream_message(
+            name="name_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_delete_stream_message_flattened_error_async():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.delete_stream_message(
+            stream_message.DeleteStreamMessageRequest(),
+            name="name_value",
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        attachment.GetAttachmentRequest(),
+        {},
     ],
 )
 def test_get_attachment(request_type, transport: str = "grpc"):
@@ -4112,7 +6274,7 @@ def test_get_attachment(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_attachment), "__call__") as call:
@@ -4166,9 +6328,10 @@ def test_get_attachment_non_empty_request_with_auto_populated_field():
         client.get_attachment(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == attachment.GetAttachmentRequest(
+        request_msg = attachment.GetAttachmentRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_attachment_use_cached_wrapped_rpc():
@@ -4249,9 +6412,14 @@ async def test_get_attachment_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_attachment_async(
-    transport: str = "grpc_asyncio", request_type=attachment.GetAttachmentRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        attachment.GetAttachmentRequest(),
+        {},
+    ],
+)
+async def test_get_attachment_async(request_type, transport: str = "grpc_asyncio"):
     client = ChatServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4259,7 +6427,7 @@ async def test_get_attachment_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_attachment), "__call__") as call:
@@ -4290,11 +6458,6 @@ async def test_get_attachment_async(
     assert response.thumbnail_uri == "thumbnail_uri_value"
     assert response.download_uri == "download_uri_value"
     assert response.source == attachment.Attachment.Source.DRIVE_FILE
-
-
-@pytest.mark.asyncio
-async def test_get_attachment_async_from_dict():
-    await test_get_attachment_async(request_type=dict)
 
 
 def test_get_attachment_field_headers():
@@ -4443,8 +6606,8 @@ async def test_get_attachment_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        attachment.UploadAttachmentRequest,
-        dict,
+        attachment.UploadAttachmentRequest(),
+        {},
     ],
 )
 def test_upload_attachment(request_type, transport: str = "grpc"):
@@ -4455,7 +6618,7 @@ def test_upload_attachment(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4501,10 +6664,11 @@ def test_upload_attachment_non_empty_request_with_auto_populated_field():
         client.upload_attachment(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == attachment.UploadAttachmentRequest(
+        request_msg = attachment.UploadAttachmentRequest(
             parent="parent_value",
             filename="filename_value",
         )
+        assert args[0] == request_msg
 
 
 def test_upload_attachment_use_cached_wrapped_rpc():
@@ -4587,9 +6751,14 @@ async def test_upload_attachment_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_upload_attachment_async(
-    transport: str = "grpc_asyncio", request_type=attachment.UploadAttachmentRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        attachment.UploadAttachmentRequest(),
+        {},
+    ],
+)
+async def test_upload_attachment_async(request_type, transport: str = "grpc_asyncio"):
     client = ChatServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4597,7 +6766,7 @@ async def test_upload_attachment_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4617,11 +6786,6 @@ async def test_upload_attachment_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, attachment.UploadAttachmentResponse)
-
-
-@pytest.mark.asyncio
-async def test_upload_attachment_async_from_dict():
-    await test_upload_attachment_async(request_type=dict)
 
 
 def test_upload_attachment_field_headers():
@@ -4692,8 +6856,8 @@ async def test_upload_attachment_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        space.ListSpacesRequest,
-        dict,
+        space.ListSpacesRequest(),
+        {},
     ],
 )
 def test_list_spaces(request_type, transport: str = "grpc"):
@@ -4704,7 +6868,7 @@ def test_list_spaces(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_spaces), "__call__") as call:
@@ -4749,10 +6913,11 @@ def test_list_spaces_non_empty_request_with_auto_populated_field():
         client.list_spaces(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == space.ListSpacesRequest(
+        request_msg = space.ListSpacesRequest(
             page_token="page_token_value",
             filter="filter_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_spaces_use_cached_wrapped_rpc():
@@ -4833,9 +6998,14 @@ async def test_list_spaces_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_spaces_async(
-    transport: str = "grpc_asyncio", request_type=space.ListSpacesRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        space.ListSpacesRequest(),
+        {},
+    ],
+)
+async def test_list_spaces_async(request_type, transport: str = "grpc_asyncio"):
     client = ChatServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4843,7 +7013,7 @@ async def test_list_spaces_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_spaces), "__call__") as call:
@@ -4864,11 +7034,6 @@ async def test_list_spaces_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListSpacesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_spaces_async_from_dict():
-    await test_list_spaces_async(request_type=dict)
 
 
 def test_list_spaces_pager(transport_name: str = "grpc"):
@@ -4916,6 +7081,9 @@ def test_list_spaces_pager(transport_name: str = "grpc"):
         assert pager._metadata == expected_metadata
         assert pager._retry == retry
         assert pager._timeout == timeout
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
 
         results = list(pager)
         assert len(results) == 6
@@ -5005,6 +7173,8 @@ async def test_list_spaces_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -5052,11 +7222,7 @@ async def test_list_spaces_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_spaces(request={})
-        ).pages:
+        async for page_ in (await client.list_spaces(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -5065,8 +7231,8 @@ async def test_list_spaces_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        space.SearchSpacesRequest,
-        dict,
+        space.SearchSpacesRequest(),
+        {},
     ],
 )
 def test_search_spaces(request_type, transport: str = "grpc"):
@@ -5077,7 +7243,7 @@ def test_search_spaces(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.search_spaces), "__call__") as call:
@@ -5125,11 +7291,12 @@ def test_search_spaces_non_empty_request_with_auto_populated_field():
         client.search_spaces(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == space.SearchSpacesRequest(
+        request_msg = space.SearchSpacesRequest(
             page_token="page_token_value",
             query="query_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_search_spaces_use_cached_wrapped_rpc():
@@ -5210,9 +7377,14 @@ async def test_search_spaces_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_search_spaces_async(
-    transport: str = "grpc_asyncio", request_type=space.SearchSpacesRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        space.SearchSpacesRequest(),
+        {},
+    ],
+)
+async def test_search_spaces_async(request_type, transport: str = "grpc_asyncio"):
     client = ChatServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -5220,7 +7392,7 @@ async def test_search_spaces_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.search_spaces), "__call__") as call:
@@ -5243,11 +7415,6 @@ async def test_search_spaces_async(
     assert isinstance(response, pagers.SearchSpacesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.total_size == 1086
-
-
-@pytest.mark.asyncio
-async def test_search_spaces_async_from_dict():
-    await test_search_spaces_async(request_type=dict)
 
 
 def test_search_spaces_pager(transport_name: str = "grpc"):
@@ -5295,6 +7462,9 @@ def test_search_spaces_pager(transport_name: str = "grpc"):
         assert pager._metadata == expected_metadata
         assert pager._retry == retry
         assert pager._timeout == timeout
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
 
         results = list(pager)
         assert len(results) == 6
@@ -5384,6 +7554,8 @@ async def test_search_spaces_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -5431,11 +7603,7 @@ async def test_search_spaces_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.search_spaces(request={})
-        ).pages:
+        async for page_ in (await client.search_spaces(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -5444,8 +7612,8 @@ async def test_search_spaces_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        space.GetSpaceRequest,
-        dict,
+        space.GetSpaceRequest(),
+        {},
     ],
 )
 def test_get_space(request_type, transport: str = "grpc"):
@@ -5456,7 +7624,7 @@ def test_get_space(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_space), "__call__") as call:
@@ -5475,6 +7643,7 @@ def test_get_space(request_type, transport: str = "grpc"):
             admin_installed=True,
             customer="customer_value",
             space_uri="space_uri_value",
+            session_state=space.Space.SpaceSessionState.NOT_SUPPORTED,
             predefined_permission_settings=space.Space.PredefinedPermissionSettings.COLLABORATION_SPACE,
         )
         response = client.get_space(request)
@@ -5503,6 +7672,7 @@ def test_get_space(request_type, transport: str = "grpc"):
     assert response.admin_installed is True
     assert response.customer == "customer_value"
     assert response.space_uri == "space_uri_value"
+    assert response.session_state == space.Space.SpaceSessionState.NOT_SUPPORTED
 
 
 def test_get_space_non_empty_request_with_auto_populated_field():
@@ -5528,9 +7698,10 @@ def test_get_space_non_empty_request_with_auto_populated_field():
         client.get_space(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == space.GetSpaceRequest(
+        request_msg = space.GetSpaceRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_space_use_cached_wrapped_rpc():
@@ -5609,9 +7780,14 @@ async def test_get_space_async_use_cached_wrapped_rpc(transport: str = "grpc_asy
 
 
 @pytest.mark.asyncio
-async def test_get_space_async(
-    transport: str = "grpc_asyncio", request_type=space.GetSpaceRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        space.GetSpaceRequest(),
+        {},
+    ],
+)
+async def test_get_space_async(request_type, transport: str = "grpc_asyncio"):
     client = ChatServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -5619,7 +7795,7 @@ async def test_get_space_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_space), "__call__") as call:
@@ -5639,6 +7815,7 @@ async def test_get_space_async(
                 admin_installed=True,
                 customer="customer_value",
                 space_uri="space_uri_value",
+                session_state=space.Space.SpaceSessionState.NOT_SUPPORTED,
             )
         )
         response = await client.get_space(request)
@@ -5667,11 +7844,7 @@ async def test_get_space_async(
     assert response.admin_installed is True
     assert response.customer == "customer_value"
     assert response.space_uri == "space_uri_value"
-
-
-@pytest.mark.asyncio
-async def test_get_space_async_from_dict():
-    await test_get_space_async(request_type=dict)
+    assert response.session_state == space.Space.SpaceSessionState.NOT_SUPPORTED
 
 
 def test_get_space_field_headers():
@@ -5816,8 +7989,8 @@ async def test_get_space_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gc_space.CreateSpaceRequest,
-        dict,
+        gc_space.CreateSpaceRequest(),
+        {},
     ],
 )
 def test_create_space(request_type, transport: str = "grpc"):
@@ -5828,7 +8001,7 @@ def test_create_space(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_space), "__call__") as call:
@@ -5847,6 +8020,7 @@ def test_create_space(request_type, transport: str = "grpc"):
             admin_installed=True,
             customer="customer_value",
             space_uri="space_uri_value",
+            session_state=gc_space.Space.SpaceSessionState.NOT_SUPPORTED,
             predefined_permission_settings=gc_space.Space.PredefinedPermissionSettings.COLLABORATION_SPACE,
         )
         response = client.create_space(request)
@@ -5875,6 +8049,7 @@ def test_create_space(request_type, transport: str = "grpc"):
     assert response.admin_installed is True
     assert response.customer == "customer_value"
     assert response.space_uri == "space_uri_value"
+    assert response.session_state == gc_space.Space.SpaceSessionState.NOT_SUPPORTED
 
 
 def test_create_space_non_empty_request_with_auto_populated_field():
@@ -5900,9 +8075,10 @@ def test_create_space_non_empty_request_with_auto_populated_field():
         client.create_space(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gc_space.CreateSpaceRequest(
+        request_msg = gc_space.CreateSpaceRequest(
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_space_use_cached_wrapped_rpc():
@@ -5983,9 +8159,14 @@ async def test_create_space_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_space_async(
-    transport: str = "grpc_asyncio", request_type=gc_space.CreateSpaceRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gc_space.CreateSpaceRequest(),
+        {},
+    ],
+)
+async def test_create_space_async(request_type, transport: str = "grpc_asyncio"):
     client = ChatServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -5993,7 +8174,7 @@ async def test_create_space_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_space), "__call__") as call:
@@ -6013,6 +8194,7 @@ async def test_create_space_async(
                 admin_installed=True,
                 customer="customer_value",
                 space_uri="space_uri_value",
+                session_state=gc_space.Space.SpaceSessionState.NOT_SUPPORTED,
             )
         )
         response = await client.create_space(request)
@@ -6041,11 +8223,7 @@ async def test_create_space_async(
     assert response.admin_installed is True
     assert response.customer == "customer_value"
     assert response.space_uri == "space_uri_value"
-
-
-@pytest.mark.asyncio
-async def test_create_space_async_from_dict():
-    await test_create_space_async(request_type=dict)
+    assert response.session_state == gc_space.Space.SpaceSessionState.NOT_SUPPORTED
 
 
 def test_create_space_flattened():
@@ -6131,8 +8309,8 @@ async def test_create_space_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        space_setup.SetUpSpaceRequest,
-        dict,
+        space_setup.SetUpSpaceRequest(),
+        {},
     ],
 )
 def test_set_up_space(request_type, transport: str = "grpc"):
@@ -6143,7 +8321,7 @@ def test_set_up_space(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.set_up_space), "__call__") as call:
@@ -6162,6 +8340,7 @@ def test_set_up_space(request_type, transport: str = "grpc"):
             admin_installed=True,
             customer="customer_value",
             space_uri="space_uri_value",
+            session_state=space.Space.SpaceSessionState.NOT_SUPPORTED,
             predefined_permission_settings=space.Space.PredefinedPermissionSettings.COLLABORATION_SPACE,
         )
         response = client.set_up_space(request)
@@ -6190,6 +8369,7 @@ def test_set_up_space(request_type, transport: str = "grpc"):
     assert response.admin_installed is True
     assert response.customer == "customer_value"
     assert response.space_uri == "space_uri_value"
+    assert response.session_state == space.Space.SpaceSessionState.NOT_SUPPORTED
 
 
 def test_set_up_space_non_empty_request_with_auto_populated_field():
@@ -6215,9 +8395,10 @@ def test_set_up_space_non_empty_request_with_auto_populated_field():
         client.set_up_space(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == space_setup.SetUpSpaceRequest(
+        request_msg = space_setup.SetUpSpaceRequest(
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_set_up_space_use_cached_wrapped_rpc():
@@ -6298,9 +8479,14 @@ async def test_set_up_space_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_set_up_space_async(
-    transport: str = "grpc_asyncio", request_type=space_setup.SetUpSpaceRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        space_setup.SetUpSpaceRequest(),
+        {},
+    ],
+)
+async def test_set_up_space_async(request_type, transport: str = "grpc_asyncio"):
     client = ChatServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -6308,7 +8494,7 @@ async def test_set_up_space_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.set_up_space), "__call__") as call:
@@ -6328,6 +8514,7 @@ async def test_set_up_space_async(
                 admin_installed=True,
                 customer="customer_value",
                 space_uri="space_uri_value",
+                session_state=space.Space.SpaceSessionState.NOT_SUPPORTED,
             )
         )
         response = await client.set_up_space(request)
@@ -6356,18 +8543,14 @@ async def test_set_up_space_async(
     assert response.admin_installed is True
     assert response.customer == "customer_value"
     assert response.space_uri == "space_uri_value"
-
-
-@pytest.mark.asyncio
-async def test_set_up_space_async_from_dict():
-    await test_set_up_space_async(request_type=dict)
+    assert response.session_state == space.Space.SpaceSessionState.NOT_SUPPORTED
 
 
 @pytest.mark.parametrize(
     "request_type",
     [
-        gc_space.UpdateSpaceRequest,
-        dict,
+        gc_space.UpdateSpaceRequest(),
+        {},
     ],
 )
 def test_update_space(request_type, transport: str = "grpc"):
@@ -6378,7 +8561,7 @@ def test_update_space(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_space), "__call__") as call:
@@ -6397,6 +8580,7 @@ def test_update_space(request_type, transport: str = "grpc"):
             admin_installed=True,
             customer="customer_value",
             space_uri="space_uri_value",
+            session_state=gc_space.Space.SpaceSessionState.NOT_SUPPORTED,
             predefined_permission_settings=gc_space.Space.PredefinedPermissionSettings.COLLABORATION_SPACE,
         )
         response = client.update_space(request)
@@ -6425,6 +8609,7 @@ def test_update_space(request_type, transport: str = "grpc"):
     assert response.admin_installed is True
     assert response.customer == "customer_value"
     assert response.space_uri == "space_uri_value"
+    assert response.session_state == gc_space.Space.SpaceSessionState.NOT_SUPPORTED
 
 
 def test_update_space_non_empty_request_with_auto_populated_field():
@@ -6448,7 +8633,8 @@ def test_update_space_non_empty_request_with_auto_populated_field():
         client.update_space(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gc_space.UpdateSpaceRequest()
+        request_msg = gc_space.UpdateSpaceRequest()
+        assert args[0] == request_msg
 
 
 def test_update_space_use_cached_wrapped_rpc():
@@ -6529,9 +8715,14 @@ async def test_update_space_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_space_async(
-    transport: str = "grpc_asyncio", request_type=gc_space.UpdateSpaceRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gc_space.UpdateSpaceRequest(),
+        {},
+    ],
+)
+async def test_update_space_async(request_type, transport: str = "grpc_asyncio"):
     client = ChatServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -6539,7 +8730,7 @@ async def test_update_space_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_space), "__call__") as call:
@@ -6559,6 +8750,7 @@ async def test_update_space_async(
                 admin_installed=True,
                 customer="customer_value",
                 space_uri="space_uri_value",
+                session_state=gc_space.Space.SpaceSessionState.NOT_SUPPORTED,
             )
         )
         response = await client.update_space(request)
@@ -6587,11 +8779,7 @@ async def test_update_space_async(
     assert response.admin_installed is True
     assert response.customer == "customer_value"
     assert response.space_uri == "space_uri_value"
-
-
-@pytest.mark.asyncio
-async def test_update_space_async_from_dict():
-    await test_update_space_async(request_type=dict)
+    assert response.session_state == gc_space.Space.SpaceSessionState.NOT_SUPPORTED
 
 
 def test_update_space_field_headers():
@@ -6746,8 +8934,8 @@ async def test_update_space_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        space.DeleteSpaceRequest,
-        dict,
+        space.DeleteSpaceRequest(),
+        {},
     ],
 )
 def test_delete_space(request_type, transport: str = "grpc"):
@@ -6758,7 +8946,7 @@ def test_delete_space(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_space), "__call__") as call:
@@ -6799,9 +8987,10 @@ def test_delete_space_non_empty_request_with_auto_populated_field():
         client.delete_space(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == space.DeleteSpaceRequest(
+        request_msg = space.DeleteSpaceRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_space_use_cached_wrapped_rpc():
@@ -6882,9 +9071,14 @@ async def test_delete_space_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_space_async(
-    transport: str = "grpc_asyncio", request_type=space.DeleteSpaceRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        space.DeleteSpaceRequest(),
+        {},
+    ],
+)
+async def test_delete_space_async(request_type, transport: str = "grpc_asyncio"):
     client = ChatServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -6892,7 +9086,7 @@ async def test_delete_space_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_space), "__call__") as call:
@@ -6908,11 +9102,6 @@ async def test_delete_space_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_space_async_from_dict():
-    await test_delete_space_async(request_type=dict)
 
 
 def test_delete_space_field_headers():
@@ -7057,8 +9246,8 @@ async def test_delete_space_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        space.CompleteImportSpaceRequest,
-        dict,
+        space.CompleteImportSpaceRequest(),
+        {},
     ],
 )
 def test_complete_import_space(request_type, transport: str = "grpc"):
@@ -7069,7 +9258,7 @@ def test_complete_import_space(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7114,9 +9303,10 @@ def test_complete_import_space_non_empty_request_with_auto_populated_field():
         client.complete_import_space(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == space.CompleteImportSpaceRequest(
+        request_msg = space.CompleteImportSpaceRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_complete_import_space_use_cached_wrapped_rpc():
@@ -7202,8 +9392,15 @@ async def test_complete_import_space_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        space.CompleteImportSpaceRequest(),
+        {},
+    ],
+)
 async def test_complete_import_space_async(
-    transport: str = "grpc_asyncio", request_type=space.CompleteImportSpaceRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = ChatServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -7212,7 +9409,7 @@ async def test_complete_import_space_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7232,11 +9429,6 @@ async def test_complete_import_space_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, space.CompleteImportSpaceResponse)
-
-
-@pytest.mark.asyncio
-async def test_complete_import_space_async_from_dict():
-    await test_complete_import_space_async(request_type=dict)
 
 
 def test_complete_import_space_field_headers():
@@ -7307,8 +9499,8 @@ async def test_complete_import_space_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        space.FindDirectMessageRequest,
-        dict,
+        space.FindDirectMessageRequest(),
+        {},
     ],
 )
 def test_find_direct_message(request_type, transport: str = "grpc"):
@@ -7319,7 +9511,7 @@ def test_find_direct_message(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7340,6 +9532,7 @@ def test_find_direct_message(request_type, transport: str = "grpc"):
             admin_installed=True,
             customer="customer_value",
             space_uri="space_uri_value",
+            session_state=space.Space.SpaceSessionState.NOT_SUPPORTED,
             predefined_permission_settings=space.Space.PredefinedPermissionSettings.COLLABORATION_SPACE,
         )
         response = client.find_direct_message(request)
@@ -7368,6 +9561,7 @@ def test_find_direct_message(request_type, transport: str = "grpc"):
     assert response.admin_installed is True
     assert response.customer == "customer_value"
     assert response.space_uri == "space_uri_value"
+    assert response.session_state == space.Space.SpaceSessionState.NOT_SUPPORTED
 
 
 def test_find_direct_message_non_empty_request_with_auto_populated_field():
@@ -7395,9 +9589,10 @@ def test_find_direct_message_non_empty_request_with_auto_populated_field():
         client.find_direct_message(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == space.FindDirectMessageRequest(
+        request_msg = space.FindDirectMessageRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_find_direct_message_use_cached_wrapped_rpc():
@@ -7482,9 +9677,14 @@ async def test_find_direct_message_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_find_direct_message_async(
-    transport: str = "grpc_asyncio", request_type=space.FindDirectMessageRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        space.FindDirectMessageRequest(),
+        {},
+    ],
+)
+async def test_find_direct_message_async(request_type, transport: str = "grpc_asyncio"):
     client = ChatServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -7492,7 +9692,7 @@ async def test_find_direct_message_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7514,6 +9714,7 @@ async def test_find_direct_message_async(
                 admin_installed=True,
                 customer="customer_value",
                 space_uri="space_uri_value",
+                session_state=space.Space.SpaceSessionState.NOT_SUPPORTED,
             )
         )
         response = await client.find_direct_message(request)
@@ -7542,18 +9743,389 @@ async def test_find_direct_message_async(
     assert response.admin_installed is True
     assert response.customer == "customer_value"
     assert response.space_uri == "space_uri_value"
-
-
-@pytest.mark.asyncio
-async def test_find_direct_message_async_from_dict():
-    await test_find_direct_message_async(request_type=dict)
+    assert response.session_state == space.Space.SpaceSessionState.NOT_SUPPORTED
 
 
 @pytest.mark.parametrize(
     "request_type",
     [
-        gc_membership.CreateMembershipRequest,
-        dict,
+        space.FindGroupChatsRequest(),
+        {},
+    ],
+)
+def test_find_group_chats(request_type, transport: str = "grpc"):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.find_group_chats), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = space.FindGroupChatsResponse(
+            next_page_token="next_page_token_value",
+        )
+        response = client.find_group_chats(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = space.FindGroupChatsRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.FindGroupChatsPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+def test_find_group_chats_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = space.FindGroupChatsRequest(
+        page_token="page_token_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.find_group_chats), "__call__") as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.find_group_chats(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = space.FindGroupChatsRequest(
+            page_token="page_token_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_find_group_chats_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = ChatServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert client._transport.find_group_chats in client._transport._wrapped_methods
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.find_group_chats] = (
+            mock_rpc
+        )
+        request = {}
+        client.find_group_chats(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.find_group_chats(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_find_group_chats_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = ChatServiceAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.find_group_chats
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.find_group_chats
+        ] = mock_rpc
+
+        request = {}
+        await client.find_group_chats(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.find_group_chats(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        space.FindGroupChatsRequest(),
+        {},
+    ],
+)
+async def test_find_group_chats_async(request_type, transport: str = "grpc_asyncio"):
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.find_group_chats), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            space.FindGroupChatsResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        response = await client.find_group_chats(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = space.FindGroupChatsRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.FindGroupChatsAsyncPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+def test_find_group_chats_pager(transport_name: str = "grpc"):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.find_group_chats), "__call__") as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            space.FindGroupChatsResponse(
+                spaces=[
+                    space.Space(),
+                    space.Space(),
+                    space.Space(),
+                ],
+                next_page_token="abc",
+            ),
+            space.FindGroupChatsResponse(
+                spaces=[],
+                next_page_token="def",
+            ),
+            space.FindGroupChatsResponse(
+                spaces=[
+                    space.Space(),
+                ],
+                next_page_token="ghi",
+            ),
+            space.FindGroupChatsResponse(
+                spaces=[
+                    space.Space(),
+                    space.Space(),
+                ],
+            ),
+            RuntimeError,
+        )
+
+        expected_metadata = ()
+        retry = retries.Retry()
+        timeout = 5
+        pager = client.find_group_chats(request={}, retry=retry, timeout=timeout)
+
+        assert pager._metadata == expected_metadata
+        assert pager._retry == retry
+        assert pager._timeout == timeout
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, space.Space) for i in results)
+
+
+def test_find_group_chats_pages(transport_name: str = "grpc"):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.find_group_chats), "__call__") as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            space.FindGroupChatsResponse(
+                spaces=[
+                    space.Space(),
+                    space.Space(),
+                    space.Space(),
+                ],
+                next_page_token="abc",
+            ),
+            space.FindGroupChatsResponse(
+                spaces=[],
+                next_page_token="def",
+            ),
+            space.FindGroupChatsResponse(
+                spaces=[
+                    space.Space(),
+                ],
+                next_page_token="ghi",
+            ),
+            space.FindGroupChatsResponse(
+                spaces=[
+                    space.Space(),
+                    space.Space(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = list(client.find_group_chats(request={}).pages)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.asyncio
+async def test_find_group_chats_async_pager():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.find_group_chats), "__call__", new_callable=mock.AsyncMock
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            space.FindGroupChatsResponse(
+                spaces=[
+                    space.Space(),
+                    space.Space(),
+                    space.Space(),
+                ],
+                next_page_token="abc",
+            ),
+            space.FindGroupChatsResponse(
+                spaces=[],
+                next_page_token="def",
+            ),
+            space.FindGroupChatsResponse(
+                spaces=[
+                    space.Space(),
+                ],
+                next_page_token="ghi",
+            ),
+            space.FindGroupChatsResponse(
+                spaces=[
+                    space.Space(),
+                    space.Space(),
+                ],
+            ),
+            RuntimeError,
+        )
+        async_pager = await client.find_group_chats(
+            request={},
+        )
+        assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
+        responses = []
+        async for response in async_pager:  # pragma: no branch
+            responses.append(response)
+
+        assert len(responses) == 6
+        assert all(isinstance(i, space.Space) for i in responses)
+
+
+@pytest.mark.asyncio
+async def test_find_group_chats_async_pages():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.find_group_chats), "__call__", new_callable=mock.AsyncMock
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            space.FindGroupChatsResponse(
+                spaces=[
+                    space.Space(),
+                    space.Space(),
+                    space.Space(),
+                ],
+                next_page_token="abc",
+            ),
+            space.FindGroupChatsResponse(
+                spaces=[],
+                next_page_token="def",
+            ),
+            space.FindGroupChatsResponse(
+                spaces=[
+                    space.Space(),
+                ],
+                next_page_token="ghi",
+            ),
+            space.FindGroupChatsResponse(
+                spaces=[
+                    space.Space(),
+                    space.Space(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = []
+        async for page_ in (await client.find_group_chats(request={})).pages:
+            pages.append(page_)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gc_membership.CreateMembershipRequest(),
+        {},
     ],
 )
 def test_create_membership(request_type, transport: str = "grpc"):
@@ -7564,7 +10136,7 @@ def test_create_membership(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7575,6 +10147,7 @@ def test_create_membership(request_type, transport: str = "grpc"):
             name="name_value",
             state=gc_membership.Membership.MembershipState.JOINED,
             role=gc_membership.Membership.MembershipRole.ROLE_MEMBER,
+            affiliation=gc_membership.Membership.Affiliation.INTERNAL,
         )
         response = client.create_membership(request)
 
@@ -7589,6 +10162,7 @@ def test_create_membership(request_type, transport: str = "grpc"):
     assert response.name == "name_value"
     assert response.state == gc_membership.Membership.MembershipState.JOINED
     assert response.role == gc_membership.Membership.MembershipRole.ROLE_MEMBER
+    assert response.affiliation == gc_membership.Membership.Affiliation.INTERNAL
 
 
 def test_create_membership_non_empty_request_with_auto_populated_field():
@@ -7616,9 +10190,10 @@ def test_create_membership_non_empty_request_with_auto_populated_field():
         client.create_membership(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gc_membership.CreateMembershipRequest(
+        request_msg = gc_membership.CreateMembershipRequest(
             parent="parent_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_membership_use_cached_wrapped_rpc():
@@ -7701,9 +10276,14 @@ async def test_create_membership_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_membership_async(
-    transport: str = "grpc_asyncio", request_type=gc_membership.CreateMembershipRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gc_membership.CreateMembershipRequest(),
+        {},
+    ],
+)
+async def test_create_membership_async(request_type, transport: str = "grpc_asyncio"):
     client = ChatServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -7711,7 +10291,7 @@ async def test_create_membership_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7723,6 +10303,7 @@ async def test_create_membership_async(
                 name="name_value",
                 state=gc_membership.Membership.MembershipState.JOINED,
                 role=gc_membership.Membership.MembershipRole.ROLE_MEMBER,
+                affiliation=gc_membership.Membership.Affiliation.INTERNAL,
             )
         )
         response = await client.create_membership(request)
@@ -7738,11 +10319,7 @@ async def test_create_membership_async(
     assert response.name == "name_value"
     assert response.state == gc_membership.Membership.MembershipState.JOINED
     assert response.role == gc_membership.Membership.MembershipRole.ROLE_MEMBER
-
-
-@pytest.mark.asyncio
-async def test_create_membership_async_from_dict():
-    await test_create_membership_async(request_type=dict)
+    assert response.affiliation == gc_membership.Membership.Affiliation.INTERNAL
 
 
 def test_create_membership_field_headers():
@@ -7909,8 +10486,8 @@ async def test_create_membership_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gc_membership.UpdateMembershipRequest,
-        dict,
+        gc_membership.UpdateMembershipRequest(),
+        {},
     ],
 )
 def test_update_membership(request_type, transport: str = "grpc"):
@@ -7921,7 +10498,7 @@ def test_update_membership(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7932,6 +10509,7 @@ def test_update_membership(request_type, transport: str = "grpc"):
             name="name_value",
             state=gc_membership.Membership.MembershipState.JOINED,
             role=gc_membership.Membership.MembershipRole.ROLE_MEMBER,
+            affiliation=gc_membership.Membership.Affiliation.INTERNAL,
         )
         response = client.update_membership(request)
 
@@ -7946,6 +10524,7 @@ def test_update_membership(request_type, transport: str = "grpc"):
     assert response.name == "name_value"
     assert response.state == gc_membership.Membership.MembershipState.JOINED
     assert response.role == gc_membership.Membership.MembershipRole.ROLE_MEMBER
+    assert response.affiliation == gc_membership.Membership.Affiliation.INTERNAL
 
 
 def test_update_membership_non_empty_request_with_auto_populated_field():
@@ -7971,7 +10550,8 @@ def test_update_membership_non_empty_request_with_auto_populated_field():
         client.update_membership(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gc_membership.UpdateMembershipRequest()
+        request_msg = gc_membership.UpdateMembershipRequest()
+        assert args[0] == request_msg
 
 
 def test_update_membership_use_cached_wrapped_rpc():
@@ -8054,9 +10634,14 @@ async def test_update_membership_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_membership_async(
-    transport: str = "grpc_asyncio", request_type=gc_membership.UpdateMembershipRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gc_membership.UpdateMembershipRequest(),
+        {},
+    ],
+)
+async def test_update_membership_async(request_type, transport: str = "grpc_asyncio"):
     client = ChatServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -8064,7 +10649,7 @@ async def test_update_membership_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -8076,6 +10661,7 @@ async def test_update_membership_async(
                 name="name_value",
                 state=gc_membership.Membership.MembershipState.JOINED,
                 role=gc_membership.Membership.MembershipRole.ROLE_MEMBER,
+                affiliation=gc_membership.Membership.Affiliation.INTERNAL,
             )
         )
         response = await client.update_membership(request)
@@ -8091,11 +10677,7 @@ async def test_update_membership_async(
     assert response.name == "name_value"
     assert response.state == gc_membership.Membership.MembershipState.JOINED
     assert response.role == gc_membership.Membership.MembershipRole.ROLE_MEMBER
-
-
-@pytest.mark.asyncio
-async def test_update_membership_async_from_dict():
-    await test_update_membership_async(request_type=dict)
+    assert response.affiliation == gc_membership.Membership.Affiliation.INTERNAL
 
 
 def test_update_membership_field_headers():
@@ -8262,8 +10844,8 @@ async def test_update_membership_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        membership.DeleteMembershipRequest,
-        dict,
+        membership.DeleteMembershipRequest(),
+        {},
     ],
 )
 def test_delete_membership(request_type, transport: str = "grpc"):
@@ -8274,7 +10856,7 @@ def test_delete_membership(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -8285,6 +10867,7 @@ def test_delete_membership(request_type, transport: str = "grpc"):
             name="name_value",
             state=membership.Membership.MembershipState.JOINED,
             role=membership.Membership.MembershipRole.ROLE_MEMBER,
+            affiliation=membership.Membership.Affiliation.INTERNAL,
         )
         response = client.delete_membership(request)
 
@@ -8299,6 +10882,7 @@ def test_delete_membership(request_type, transport: str = "grpc"):
     assert response.name == "name_value"
     assert response.state == membership.Membership.MembershipState.JOINED
     assert response.role == membership.Membership.MembershipRole.ROLE_MEMBER
+    assert response.affiliation == membership.Membership.Affiliation.INTERNAL
 
 
 def test_delete_membership_non_empty_request_with_auto_populated_field():
@@ -8326,9 +10910,10 @@ def test_delete_membership_non_empty_request_with_auto_populated_field():
         client.delete_membership(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == membership.DeleteMembershipRequest(
+        request_msg = membership.DeleteMembershipRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_membership_use_cached_wrapped_rpc():
@@ -8411,9 +10996,14 @@ async def test_delete_membership_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_membership_async(
-    transport: str = "grpc_asyncio", request_type=membership.DeleteMembershipRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        membership.DeleteMembershipRequest(),
+        {},
+    ],
+)
+async def test_delete_membership_async(request_type, transport: str = "grpc_asyncio"):
     client = ChatServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -8421,7 +11011,7 @@ async def test_delete_membership_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -8433,6 +11023,7 @@ async def test_delete_membership_async(
                 name="name_value",
                 state=membership.Membership.MembershipState.JOINED,
                 role=membership.Membership.MembershipRole.ROLE_MEMBER,
+                affiliation=membership.Membership.Affiliation.INTERNAL,
             )
         )
         response = await client.delete_membership(request)
@@ -8448,11 +11039,7 @@ async def test_delete_membership_async(
     assert response.name == "name_value"
     assert response.state == membership.Membership.MembershipState.JOINED
     assert response.role == membership.Membership.MembershipRole.ROLE_MEMBER
-
-
-@pytest.mark.asyncio
-async def test_delete_membership_async_from_dict():
-    await test_delete_membership_async(request_type=dict)
+    assert response.affiliation == membership.Membership.Affiliation.INTERNAL
 
 
 def test_delete_membership_field_headers():
@@ -8609,8 +11196,8 @@ async def test_delete_membership_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gc_reaction.CreateReactionRequest,
-        dict,
+        gc_reaction.CreateReactionRequest(),
+        {},
     ],
 )
 def test_create_reaction(request_type, transport: str = "grpc"):
@@ -8621,7 +11208,7 @@ def test_create_reaction(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_reaction), "__call__") as call:
@@ -8665,9 +11252,10 @@ def test_create_reaction_non_empty_request_with_auto_populated_field():
         client.create_reaction(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gc_reaction.CreateReactionRequest(
+        request_msg = gc_reaction.CreateReactionRequest(
             parent="parent_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_reaction_use_cached_wrapped_rpc():
@@ -8748,9 +11336,14 @@ async def test_create_reaction_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_reaction_async(
-    transport: str = "grpc_asyncio", request_type=gc_reaction.CreateReactionRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gc_reaction.CreateReactionRequest(),
+        {},
+    ],
+)
+async def test_create_reaction_async(request_type, transport: str = "grpc_asyncio"):
     client = ChatServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -8758,7 +11351,7 @@ async def test_create_reaction_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_reaction), "__call__") as call:
@@ -8779,11 +11372,6 @@ async def test_create_reaction_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, gc_reaction.Reaction)
     assert response.name == "name_value"
-
-
-@pytest.mark.asyncio
-async def test_create_reaction_async_from_dict():
-    await test_create_reaction_async(request_type=dict)
 
 
 def test_create_reaction_field_headers():
@@ -8942,8 +11530,8 @@ async def test_create_reaction_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        reaction.ListReactionsRequest,
-        dict,
+        reaction.ListReactionsRequest(),
+        {},
     ],
 )
 def test_list_reactions(request_type, transport: str = "grpc"):
@@ -8954,7 +11542,7 @@ def test_list_reactions(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_reactions), "__call__") as call:
@@ -9000,11 +11588,12 @@ def test_list_reactions_non_empty_request_with_auto_populated_field():
         client.list_reactions(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == reaction.ListReactionsRequest(
+        request_msg = reaction.ListReactionsRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_reactions_use_cached_wrapped_rpc():
@@ -9085,9 +11674,14 @@ async def test_list_reactions_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_reactions_async(
-    transport: str = "grpc_asyncio", request_type=reaction.ListReactionsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        reaction.ListReactionsRequest(),
+        {},
+    ],
+)
+async def test_list_reactions_async(request_type, transport: str = "grpc_asyncio"):
     client = ChatServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -9095,7 +11689,7 @@ async def test_list_reactions_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_reactions), "__call__") as call:
@@ -9116,11 +11710,6 @@ async def test_list_reactions_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListReactionsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_reactions_async_from_dict():
-    await test_list_reactions_async(request_type=dict)
 
 
 def test_list_reactions_field_headers():
@@ -9315,6 +11904,9 @@ def test_list_reactions_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, reaction.Reaction) for i in results)
@@ -9403,6 +11995,8 @@ async def test_list_reactions_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -9450,11 +12044,7 @@ async def test_list_reactions_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_reactions(request={})
-        ).pages:
+        async for page_ in (await client.list_reactions(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -9463,8 +12053,8 @@ async def test_list_reactions_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        reaction.DeleteReactionRequest,
-        dict,
+        reaction.DeleteReactionRequest(),
+        {},
     ],
 )
 def test_delete_reaction(request_type, transport: str = "grpc"):
@@ -9475,7 +12065,7 @@ def test_delete_reaction(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_reaction), "__call__") as call:
@@ -9516,9 +12106,10 @@ def test_delete_reaction_non_empty_request_with_auto_populated_field():
         client.delete_reaction(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == reaction.DeleteReactionRequest(
+        request_msg = reaction.DeleteReactionRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_reaction_use_cached_wrapped_rpc():
@@ -9599,9 +12190,14 @@ async def test_delete_reaction_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_reaction_async(
-    transport: str = "grpc_asyncio", request_type=reaction.DeleteReactionRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        reaction.DeleteReactionRequest(),
+        {},
+    ],
+)
+async def test_delete_reaction_async(request_type, transport: str = "grpc_asyncio"):
     client = ChatServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -9609,7 +12205,7 @@ async def test_delete_reaction_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_reaction), "__call__") as call:
@@ -9625,11 +12221,6 @@ async def test_delete_reaction_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_reaction_async_from_dict():
-    await test_delete_reaction_async(request_type=dict)
 
 
 def test_delete_reaction_field_headers():
@@ -9774,8 +12365,1239 @@ async def test_delete_reaction_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        reaction.CreateCustomEmojiRequest,
-        dict,
+        message_pin.ListMessagePinsRequest(),
+        {},
+    ],
+)
+def test_list_message_pins(request_type, transport: str = "grpc"):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_message_pins), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = message_pin.ListMessagePinsResponse(
+            next_page_token="next_page_token_value",
+        )
+        response = client.list_message_pins(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = message_pin.ListMessagePinsRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.ListMessagePinsPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+def test_list_message_pins_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = message_pin.ListMessagePinsRequest(
+        parent="parent_value",
+        page_token="page_token_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_message_pins), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.list_message_pins(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = message_pin.ListMessagePinsRequest(
+            parent="parent_value",
+            page_token="page_token_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_list_message_pins_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = ChatServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert client._transport.list_message_pins in client._transport._wrapped_methods
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.list_message_pins] = (
+            mock_rpc
+        )
+        request = {}
+        client.list_message_pins(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.list_message_pins(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_list_message_pins_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = ChatServiceAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.list_message_pins
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.list_message_pins
+        ] = mock_rpc
+
+        request = {}
+        await client.list_message_pins(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.list_message_pins(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        message_pin.ListMessagePinsRequest(),
+        {},
+    ],
+)
+async def test_list_message_pins_async(request_type, transport: str = "grpc_asyncio"):
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_message_pins), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            message_pin.ListMessagePinsResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        response = await client.list_message_pins(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = message_pin.ListMessagePinsRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.ListMessagePinsAsyncPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+def test_list_message_pins_field_headers():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = message_pin.ListMessagePinsRequest()
+
+    request.parent = "parent_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_message_pins), "__call__"
+    ) as call:
+        call.return_value = message_pin.ListMessagePinsResponse()
+        client.list_message_pins(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "parent=parent_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_list_message_pins_field_headers_async():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = message_pin.ListMessagePinsRequest()
+
+    request.parent = "parent_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_message_pins), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            message_pin.ListMessagePinsResponse()
+        )
+        await client.list_message_pins(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "parent=parent_value",
+    ) in kw["metadata"]
+
+
+def test_list_message_pins_flattened():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_message_pins), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = message_pin.ListMessagePinsResponse()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.list_message_pins(
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+def test_list_message_pins_flattened_error():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.list_message_pins(
+            message_pin.ListMessagePinsRequest(),
+            parent="parent_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_list_message_pins_flattened_async():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_message_pins), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = message_pin.ListMessagePinsResponse()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            message_pin.ListMessagePinsResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.list_message_pins(
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_list_message_pins_flattened_error_async():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.list_message_pins(
+            message_pin.ListMessagePinsRequest(),
+            parent="parent_value",
+        )
+
+
+def test_list_message_pins_pager(transport_name: str = "grpc"):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_message_pins), "__call__"
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            message_pin.ListMessagePinsResponse(
+                message_pins=[
+                    message_pin.MessagePin(),
+                    message_pin.MessagePin(),
+                    message_pin.MessagePin(),
+                ],
+                next_page_token="abc",
+            ),
+            message_pin.ListMessagePinsResponse(
+                message_pins=[],
+                next_page_token="def",
+            ),
+            message_pin.ListMessagePinsResponse(
+                message_pins=[
+                    message_pin.MessagePin(),
+                ],
+                next_page_token="ghi",
+            ),
+            message_pin.ListMessagePinsResponse(
+                message_pins=[
+                    message_pin.MessagePin(),
+                    message_pin.MessagePin(),
+                ],
+            ),
+            RuntimeError,
+        )
+
+        expected_metadata = ()
+        retry = retries.Retry()
+        timeout = 5
+        expected_metadata = tuple(expected_metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("parent", ""),)),
+        )
+        pager = client.list_message_pins(request={}, retry=retry, timeout=timeout)
+
+        assert pager._metadata == expected_metadata
+        assert pager._retry == retry
+        assert pager._timeout == timeout
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, message_pin.MessagePin) for i in results)
+
+
+def test_list_message_pins_pages(transport_name: str = "grpc"):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_message_pins), "__call__"
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            message_pin.ListMessagePinsResponse(
+                message_pins=[
+                    message_pin.MessagePin(),
+                    message_pin.MessagePin(),
+                    message_pin.MessagePin(),
+                ],
+                next_page_token="abc",
+            ),
+            message_pin.ListMessagePinsResponse(
+                message_pins=[],
+                next_page_token="def",
+            ),
+            message_pin.ListMessagePinsResponse(
+                message_pins=[
+                    message_pin.MessagePin(),
+                ],
+                next_page_token="ghi",
+            ),
+            message_pin.ListMessagePinsResponse(
+                message_pins=[
+                    message_pin.MessagePin(),
+                    message_pin.MessagePin(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = list(client.list_message_pins(request={}).pages)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.asyncio
+async def test_list_message_pins_async_pager():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_message_pins),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            message_pin.ListMessagePinsResponse(
+                message_pins=[
+                    message_pin.MessagePin(),
+                    message_pin.MessagePin(),
+                    message_pin.MessagePin(),
+                ],
+                next_page_token="abc",
+            ),
+            message_pin.ListMessagePinsResponse(
+                message_pins=[],
+                next_page_token="def",
+            ),
+            message_pin.ListMessagePinsResponse(
+                message_pins=[
+                    message_pin.MessagePin(),
+                ],
+                next_page_token="ghi",
+            ),
+            message_pin.ListMessagePinsResponse(
+                message_pins=[
+                    message_pin.MessagePin(),
+                    message_pin.MessagePin(),
+                ],
+            ),
+            RuntimeError,
+        )
+        async_pager = await client.list_message_pins(
+            request={},
+        )
+        assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
+        responses = []
+        async for response in async_pager:  # pragma: no branch
+            responses.append(response)
+
+        assert len(responses) == 6
+        assert all(isinstance(i, message_pin.MessagePin) for i in responses)
+
+
+@pytest.mark.asyncio
+async def test_list_message_pins_async_pages():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_message_pins),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            message_pin.ListMessagePinsResponse(
+                message_pins=[
+                    message_pin.MessagePin(),
+                    message_pin.MessagePin(),
+                    message_pin.MessagePin(),
+                ],
+                next_page_token="abc",
+            ),
+            message_pin.ListMessagePinsResponse(
+                message_pins=[],
+                next_page_token="def",
+            ),
+            message_pin.ListMessagePinsResponse(
+                message_pins=[
+                    message_pin.MessagePin(),
+                ],
+                next_page_token="ghi",
+            ),
+            message_pin.ListMessagePinsResponse(
+                message_pins=[
+                    message_pin.MessagePin(),
+                    message_pin.MessagePin(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = []
+        async for page_ in (await client.list_message_pins(request={})).pages:
+            pages.append(page_)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gc_message_pin.CreateMessagePinRequest(),
+        {},
+    ],
+)
+def test_create_message_pin(request_type, transport: str = "grpc"):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_message_pin), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = gc_message_pin.MessagePin(
+            name="name_value",
+            message="message_value",
+        )
+        response = client.create_message_pin(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = gc_message_pin.CreateMessagePinRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, gc_message_pin.MessagePin)
+    assert response.name == "name_value"
+    assert response.message == "message_value"
+
+
+def test_create_message_pin_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = gc_message_pin.CreateMessagePinRequest(
+        parent="parent_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_message_pin), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.create_message_pin(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = gc_message_pin.CreateMessagePinRequest(
+            parent="parent_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_create_message_pin_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = ChatServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.create_message_pin in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.create_message_pin] = (
+            mock_rpc
+        )
+        request = {}
+        client.create_message_pin(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.create_message_pin(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_create_message_pin_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = ChatServiceAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.create_message_pin
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.create_message_pin
+        ] = mock_rpc
+
+        request = {}
+        await client.create_message_pin(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.create_message_pin(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gc_message_pin.CreateMessagePinRequest(),
+        {},
+    ],
+)
+async def test_create_message_pin_async(request_type, transport: str = "grpc_asyncio"):
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_message_pin), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            gc_message_pin.MessagePin(
+                name="name_value",
+                message="message_value",
+            )
+        )
+        response = await client.create_message_pin(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = gc_message_pin.CreateMessagePinRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, gc_message_pin.MessagePin)
+    assert response.name == "name_value"
+    assert response.message == "message_value"
+
+
+def test_create_message_pin_field_headers():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = gc_message_pin.CreateMessagePinRequest()
+
+    request.parent = "parent_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_message_pin), "__call__"
+    ) as call:
+        call.return_value = gc_message_pin.MessagePin()
+        client.create_message_pin(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "parent=parent_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_create_message_pin_field_headers_async():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = gc_message_pin.CreateMessagePinRequest()
+
+    request.parent = "parent_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_message_pin), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            gc_message_pin.MessagePin()
+        )
+        await client.create_message_pin(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "parent=parent_value",
+    ) in kw["metadata"]
+
+
+def test_create_message_pin_flattened():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_message_pin), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = gc_message_pin.MessagePin()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.create_message_pin(
+            parent="parent_value",
+            message_pin=gc_message_pin.MessagePin(name="name_value"),
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].message_pin
+        mock_val = gc_message_pin.MessagePin(name="name_value")
+        assert arg == mock_val
+
+
+def test_create_message_pin_flattened_error():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.create_message_pin(
+            gc_message_pin.CreateMessagePinRequest(),
+            parent="parent_value",
+            message_pin=gc_message_pin.MessagePin(name="name_value"),
+        )
+
+
+@pytest.mark.asyncio
+async def test_create_message_pin_flattened_async():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_message_pin), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = gc_message_pin.MessagePin()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            gc_message_pin.MessagePin()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.create_message_pin(
+            parent="parent_value",
+            message_pin=gc_message_pin.MessagePin(name="name_value"),
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].message_pin
+        mock_val = gc_message_pin.MessagePin(name="name_value")
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_create_message_pin_flattened_error_async():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.create_message_pin(
+            gc_message_pin.CreateMessagePinRequest(),
+            parent="parent_value",
+            message_pin=gc_message_pin.MessagePin(name="name_value"),
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        message_pin.DeleteMessagePinRequest(),
+        {},
+    ],
+)
+def test_delete_message_pin(request_type, transport: str = "grpc"):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_message_pin), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = None
+        response = client.delete_message_pin(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = message_pin.DeleteMessagePinRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert response is None
+
+
+def test_delete_message_pin_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = message_pin.DeleteMessagePinRequest(
+        name="name_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_message_pin), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.delete_message_pin(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = message_pin.DeleteMessagePinRequest(
+            name="name_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_delete_message_pin_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = ChatServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.delete_message_pin in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.delete_message_pin] = (
+            mock_rpc
+        )
+        request = {}
+        client.delete_message_pin(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.delete_message_pin(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_delete_message_pin_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = ChatServiceAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.delete_message_pin
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.delete_message_pin
+        ] = mock_rpc
+
+        request = {}
+        await client.delete_message_pin(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.delete_message_pin(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        message_pin.DeleteMessagePinRequest(),
+        {},
+    ],
+)
+async def test_delete_message_pin_async(request_type, transport: str = "grpc_asyncio"):
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_message_pin), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(None)
+        response = await client.delete_message_pin(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = message_pin.DeleteMessagePinRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert response is None
+
+
+def test_delete_message_pin_field_headers():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = message_pin.DeleteMessagePinRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_message_pin), "__call__"
+    ) as call:
+        call.return_value = None
+        client.delete_message_pin(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_delete_message_pin_field_headers_async():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = message_pin.DeleteMessagePinRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_message_pin), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(None)
+        await client.delete_message_pin(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_delete_message_pin_flattened():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_message_pin), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = None
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.delete_message_pin(
+            name="name_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+
+
+def test_delete_message_pin_flattened_error():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.delete_message_pin(
+            message_pin.DeleteMessagePinRequest(),
+            name="name_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_delete_message_pin_flattened_async():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_message_pin), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = None
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(None)
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.delete_message_pin(
+            name="name_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_delete_message_pin_flattened_error_async():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.delete_message_pin(
+            message_pin.DeleteMessagePinRequest(),
+            name="name_value",
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        reaction.CreateCustomEmojiRequest(),
+        {},
     ],
 )
 def test_create_custom_emoji(request_type, transport: str = "grpc"):
@@ -9786,7 +13608,7 @@ def test_create_custom_emoji(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9838,7 +13660,8 @@ def test_create_custom_emoji_non_empty_request_with_auto_populated_field():
         client.create_custom_emoji(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == reaction.CreateCustomEmojiRequest()
+        request_msg = reaction.CreateCustomEmojiRequest()
+        assert args[0] == request_msg
 
 
 def test_create_custom_emoji_use_cached_wrapped_rpc():
@@ -9923,9 +13746,14 @@ async def test_create_custom_emoji_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_custom_emoji_async(
-    transport: str = "grpc_asyncio", request_type=reaction.CreateCustomEmojiRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        reaction.CreateCustomEmojiRequest(),
+        {},
+    ],
+)
+async def test_create_custom_emoji_async(request_type, transport: str = "grpc_asyncio"):
     client = ChatServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -9933,7 +13761,7 @@ async def test_create_custom_emoji_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9962,11 +13790,6 @@ async def test_create_custom_emoji_async(
     assert response.uid == "uid_value"
     assert response.emoji_name == "emoji_name_value"
     assert response.temporary_image_uri == "temporary_image_uri_value"
-
-
-@pytest.mark.asyncio
-async def test_create_custom_emoji_async_from_dict():
-    await test_create_custom_emoji_async(request_type=dict)
 
 
 def test_create_custom_emoji_flattened():
@@ -10058,8 +13881,8 @@ async def test_create_custom_emoji_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        reaction.GetCustomEmojiRequest,
-        dict,
+        reaction.GetCustomEmojiRequest(),
+        {},
     ],
 )
 def test_get_custom_emoji(request_type, transport: str = "grpc"):
@@ -10070,7 +13893,7 @@ def test_get_custom_emoji(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_custom_emoji), "__call__") as call:
@@ -10120,9 +13943,10 @@ def test_get_custom_emoji_non_empty_request_with_auto_populated_field():
         client.get_custom_emoji(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == reaction.GetCustomEmojiRequest(
+        request_msg = reaction.GetCustomEmojiRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_custom_emoji_use_cached_wrapped_rpc():
@@ -10205,9 +14029,14 @@ async def test_get_custom_emoji_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_custom_emoji_async(
-    transport: str = "grpc_asyncio", request_type=reaction.GetCustomEmojiRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        reaction.GetCustomEmojiRequest(),
+        {},
+    ],
+)
+async def test_get_custom_emoji_async(request_type, transport: str = "grpc_asyncio"):
     client = ChatServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -10215,7 +14044,7 @@ async def test_get_custom_emoji_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_custom_emoji), "__call__") as call:
@@ -10242,11 +14071,6 @@ async def test_get_custom_emoji_async(
     assert response.uid == "uid_value"
     assert response.emoji_name == "emoji_name_value"
     assert response.temporary_image_uri == "temporary_image_uri_value"
-
-
-@pytest.mark.asyncio
-async def test_get_custom_emoji_async_from_dict():
-    await test_get_custom_emoji_async(request_type=dict)
 
 
 def test_get_custom_emoji_field_headers():
@@ -10395,8 +14219,8 @@ async def test_get_custom_emoji_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        reaction.ListCustomEmojisRequest,
-        dict,
+        reaction.ListCustomEmojisRequest(),
+        {},
     ],
 )
 def test_list_custom_emojis(request_type, transport: str = "grpc"):
@@ -10407,7 +14231,7 @@ def test_list_custom_emojis(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -10456,10 +14280,11 @@ def test_list_custom_emojis_non_empty_request_with_auto_populated_field():
         client.list_custom_emojis(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == reaction.ListCustomEmojisRequest(
+        request_msg = reaction.ListCustomEmojisRequest(
             page_token="page_token_value",
             filter="filter_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_custom_emojis_use_cached_wrapped_rpc():
@@ -10544,9 +14369,14 @@ async def test_list_custom_emojis_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_custom_emojis_async(
-    transport: str = "grpc_asyncio", request_type=reaction.ListCustomEmojisRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        reaction.ListCustomEmojisRequest(),
+        {},
+    ],
+)
+async def test_list_custom_emojis_async(request_type, transport: str = "grpc_asyncio"):
     client = ChatServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -10554,7 +14384,7 @@ async def test_list_custom_emojis_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -10577,11 +14407,6 @@ async def test_list_custom_emojis_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListCustomEmojisAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_custom_emojis_async_from_dict():
-    await test_list_custom_emojis_async(request_type=dict)
 
 
 def test_list_custom_emojis_pager(transport_name: str = "grpc"):
@@ -10631,6 +14456,9 @@ def test_list_custom_emojis_pager(transport_name: str = "grpc"):
         assert pager._metadata == expected_metadata
         assert pager._retry == retry
         assert pager._timeout == timeout
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
 
         results = list(pager)
         assert len(results) == 6
@@ -10724,6 +14552,8 @@ async def test_list_custom_emojis_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -10773,11 +14603,7 @@ async def test_list_custom_emojis_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_custom_emojis(request={})
-        ).pages:
+        async for page_ in (await client.list_custom_emojis(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -10786,8 +14612,8 @@ async def test_list_custom_emojis_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        reaction.DeleteCustomEmojiRequest,
-        dict,
+        reaction.DeleteCustomEmojiRequest(),
+        {},
     ],
 )
 def test_delete_custom_emoji(request_type, transport: str = "grpc"):
@@ -10798,7 +14624,7 @@ def test_delete_custom_emoji(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -10843,9 +14669,10 @@ def test_delete_custom_emoji_non_empty_request_with_auto_populated_field():
         client.delete_custom_emoji(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == reaction.DeleteCustomEmojiRequest(
+        request_msg = reaction.DeleteCustomEmojiRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_custom_emoji_use_cached_wrapped_rpc():
@@ -10930,9 +14757,14 @@ async def test_delete_custom_emoji_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_custom_emoji_async(
-    transport: str = "grpc_asyncio", request_type=reaction.DeleteCustomEmojiRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        reaction.DeleteCustomEmojiRequest(),
+        {},
+    ],
+)
+async def test_delete_custom_emoji_async(request_type, transport: str = "grpc_asyncio"):
     client = ChatServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -10940,7 +14772,7 @@ async def test_delete_custom_emoji_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -10958,11 +14790,6 @@ async def test_delete_custom_emoji_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_custom_emoji_async_from_dict():
-    await test_delete_custom_emoji_async(request_type=dict)
 
 
 def test_delete_custom_emoji_field_headers():
@@ -11115,8 +14942,8 @@ async def test_delete_custom_emoji_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        space_read_state.GetSpaceReadStateRequest,
-        dict,
+        space_read_state.GetSpaceReadStateRequest(),
+        {},
     ],
 )
 def test_get_space_read_state(request_type, transport: str = "grpc"):
@@ -11127,7 +14954,7 @@ def test_get_space_read_state(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -11175,9 +15002,10 @@ def test_get_space_read_state_non_empty_request_with_auto_populated_field():
         client.get_space_read_state(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == space_read_state.GetSpaceReadStateRequest(
+        request_msg = space_read_state.GetSpaceReadStateRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_space_read_state_use_cached_wrapped_rpc():
@@ -11262,9 +15090,15 @@ async def test_get_space_read_state_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        space_read_state.GetSpaceReadStateRequest(),
+        {},
+    ],
+)
 async def test_get_space_read_state_async(
-    transport: str = "grpc_asyncio",
-    request_type=space_read_state.GetSpaceReadStateRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = ChatServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -11273,7 +15107,7 @@ async def test_get_space_read_state_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -11296,11 +15130,6 @@ async def test_get_space_read_state_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, space_read_state.SpaceReadState)
     assert response.name == "name_value"
-
-
-@pytest.mark.asyncio
-async def test_get_space_read_state_async_from_dict():
-    await test_get_space_read_state_async(request_type=dict)
 
 
 def test_get_space_read_state_field_headers():
@@ -11457,8 +15286,8 @@ async def test_get_space_read_state_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gc_space_read_state.UpdateSpaceReadStateRequest,
-        dict,
+        gc_space_read_state.UpdateSpaceReadStateRequest(),
+        {},
     ],
 )
 def test_update_space_read_state(request_type, transport: str = "grpc"):
@@ -11469,7 +15298,7 @@ def test_update_space_read_state(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -11515,7 +15344,8 @@ def test_update_space_read_state_non_empty_request_with_auto_populated_field():
         client.update_space_read_state(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gc_space_read_state.UpdateSpaceReadStateRequest()
+        request_msg = gc_space_read_state.UpdateSpaceReadStateRequest()
+        assert args[0] == request_msg
 
 
 def test_update_space_read_state_use_cached_wrapped_rpc():
@@ -11601,9 +15431,15 @@ async def test_update_space_read_state_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gc_space_read_state.UpdateSpaceReadStateRequest(),
+        {},
+    ],
+)
 async def test_update_space_read_state_async(
-    transport: str = "grpc_asyncio",
-    request_type=gc_space_read_state.UpdateSpaceReadStateRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = ChatServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -11612,7 +15448,7 @@ async def test_update_space_read_state_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -11635,11 +15471,6 @@ async def test_update_space_read_state_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, gc_space_read_state.SpaceReadState)
     assert response.name == "name_value"
-
-
-@pytest.mark.asyncio
-async def test_update_space_read_state_async_from_dict():
-    await test_update_space_read_state_async(request_type=dict)
 
 
 def test_update_space_read_state_field_headers():
@@ -11806,8 +15637,359 @@ async def test_update_space_read_state_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        thread_read_state.GetThreadReadStateRequest,
-        dict,
+        gc_thread_read_state.UpdateThreadReadStateRequest(),
+        {},
+    ],
+)
+def test_update_thread_read_state(request_type, transport: str = "grpc"):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_thread_read_state), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = gc_thread_read_state.ThreadReadState(
+            name="name_value",
+        )
+        response = client.update_thread_read_state(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = gc_thread_read_state.UpdateThreadReadStateRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, gc_thread_read_state.ThreadReadState)
+    assert response.name == "name_value"
+
+
+def test_update_thread_read_state_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = gc_thread_read_state.UpdateThreadReadStateRequest()
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_thread_read_state), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.update_thread_read_state(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = gc_thread_read_state.UpdateThreadReadStateRequest()
+        assert args[0] == request_msg
+
+
+def test_update_thread_read_state_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = ChatServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.update_thread_read_state
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.update_thread_read_state
+        ] = mock_rpc
+        request = {}
+        client.update_thread_read_state(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.update_thread_read_state(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_update_thread_read_state_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = ChatServiceAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.update_thread_read_state
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.update_thread_read_state
+        ] = mock_rpc
+
+        request = {}
+        await client.update_thread_read_state(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.update_thread_read_state(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gc_thread_read_state.UpdateThreadReadStateRequest(),
+        {},
+    ],
+)
+async def test_update_thread_read_state_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_thread_read_state), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            gc_thread_read_state.ThreadReadState(
+                name="name_value",
+            )
+        )
+        response = await client.update_thread_read_state(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = gc_thread_read_state.UpdateThreadReadStateRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, gc_thread_read_state.ThreadReadState)
+    assert response.name == "name_value"
+
+
+def test_update_thread_read_state_field_headers():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = gc_thread_read_state.UpdateThreadReadStateRequest()
+
+    request.thread_read_state.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_thread_read_state), "__call__"
+    ) as call:
+        call.return_value = gc_thread_read_state.ThreadReadState()
+        client.update_thread_read_state(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "thread_read_state.name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_update_thread_read_state_field_headers_async():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = gc_thread_read_state.UpdateThreadReadStateRequest()
+
+    request.thread_read_state.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_thread_read_state), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            gc_thread_read_state.ThreadReadState()
+        )
+        await client.update_thread_read_state(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "thread_read_state.name=name_value",
+    ) in kw["metadata"]
+
+
+def test_update_thread_read_state_flattened():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_thread_read_state), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = gc_thread_read_state.ThreadReadState()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.update_thread_read_state(
+            thread_read_state=gc_thread_read_state.ThreadReadState(name="name_value"),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].thread_read_state
+        mock_val = gc_thread_read_state.ThreadReadState(name="name_value")
+        assert arg == mock_val
+        arg = args[0].update_mask
+        mock_val = field_mask_pb2.FieldMask(paths=["paths_value"])
+        assert arg == mock_val
+
+
+def test_update_thread_read_state_flattened_error():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.update_thread_read_state(
+            gc_thread_read_state.UpdateThreadReadStateRequest(),
+            thread_read_state=gc_thread_read_state.ThreadReadState(name="name_value"),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+
+
+@pytest.mark.asyncio
+async def test_update_thread_read_state_flattened_async():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_thread_read_state), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = gc_thread_read_state.ThreadReadState()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            gc_thread_read_state.ThreadReadState()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.update_thread_read_state(
+            thread_read_state=gc_thread_read_state.ThreadReadState(name="name_value"),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].thread_read_state
+        mock_val = gc_thread_read_state.ThreadReadState(name="name_value")
+        assert arg == mock_val
+        arg = args[0].update_mask
+        mock_val = field_mask_pb2.FieldMask(paths=["paths_value"])
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_update_thread_read_state_flattened_error_async():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.update_thread_read_state(
+            gc_thread_read_state.UpdateThreadReadStateRequest(),
+            thread_read_state=gc_thread_read_state.ThreadReadState(name="name_value"),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        thread_read_state.GetThreadReadStateRequest(),
+        {},
     ],
 )
 def test_get_thread_read_state(request_type, transport: str = "grpc"):
@@ -11818,7 +16000,7 @@ def test_get_thread_read_state(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -11866,9 +16048,10 @@ def test_get_thread_read_state_non_empty_request_with_auto_populated_field():
         client.get_thread_read_state(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == thread_read_state.GetThreadReadStateRequest(
+        request_msg = thread_read_state.GetThreadReadStateRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_thread_read_state_use_cached_wrapped_rpc():
@@ -11954,9 +16137,15 @@ async def test_get_thread_read_state_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        thread_read_state.GetThreadReadStateRequest(),
+        {},
+    ],
+)
 async def test_get_thread_read_state_async(
-    transport: str = "grpc_asyncio",
-    request_type=thread_read_state.GetThreadReadStateRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = ChatServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -11965,7 +16154,7 @@ async def test_get_thread_read_state_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -11988,11 +16177,6 @@ async def test_get_thread_read_state_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, thread_read_state.ThreadReadState)
     assert response.name == "name_value"
-
-
-@pytest.mark.asyncio
-async def test_get_thread_read_state_async_from_dict():
-    await test_get_thread_read_state_async(request_type=dict)
 
 
 def test_get_thread_read_state_field_headers():
@@ -12149,8 +16333,2618 @@ async def test_get_thread_read_state_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        space_event.GetSpaceEventRequest,
-        dict,
+        thread.GetThreadRequest(),
+        {},
+    ],
+)
+def test_get_thread(request_type, transport: str = "grpc"):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.get_thread), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = message.Thread(
+            name="name_value",
+            thread_key="thread_key_value",
+        )
+        response = client.get_thread(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = thread.GetThreadRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, message.Thread)
+    assert response.name == "name_value"
+    assert response.thread_key == "thread_key_value"
+
+
+def test_get_thread_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = thread.GetThreadRequest(
+        name="name_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.get_thread), "__call__") as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.get_thread(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = thread.GetThreadRequest(
+            name="name_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_get_thread_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = ChatServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert client._transport.get_thread in client._transport._wrapped_methods
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.get_thread] = mock_rpc
+        request = {}
+        client.get_thread(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.get_thread(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_get_thread_async_use_cached_wrapped_rpc(transport: str = "grpc_asyncio"):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = ChatServiceAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.get_thread
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.get_thread
+        ] = mock_rpc
+
+        request = {}
+        await client.get_thread(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.get_thread(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        thread.GetThreadRequest(),
+        {},
+    ],
+)
+async def test_get_thread_async(request_type, transport: str = "grpc_asyncio"):
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.get_thread), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            message.Thread(
+                name="name_value",
+                thread_key="thread_key_value",
+            )
+        )
+        response = await client.get_thread(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = thread.GetThreadRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, message.Thread)
+    assert response.name == "name_value"
+    assert response.thread_key == "thread_key_value"
+
+
+def test_get_thread_field_headers():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = thread.GetThreadRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.get_thread), "__call__") as call:
+        call.return_value = message.Thread()
+        client.get_thread(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_get_thread_field_headers_async():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = thread.GetThreadRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.get_thread), "__call__") as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(message.Thread())
+        await client.get_thread(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_get_thread_flattened():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.get_thread), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = message.Thread()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.get_thread(
+            name="name_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+
+
+def test_get_thread_flattened_error():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.get_thread(
+            thread.GetThreadRequest(),
+            name="name_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_get_thread_flattened_async():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.get_thread), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = message.Thread()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(message.Thread())
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.get_thread(
+            name="name_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_get_thread_flattened_error_async():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.get_thread(
+            thread.GetThreadRequest(),
+            name="name_value",
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gc_thread.UpdateThreadRequest(),
+        {},
+    ],
+)
+def test_update_thread(request_type, transport: str = "grpc"):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.update_thread), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = message.Thread(
+            name="name_value",
+            thread_key="thread_key_value",
+        )
+        response = client.update_thread(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = gc_thread.UpdateThreadRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, message.Thread)
+    assert response.name == "name_value"
+    assert response.thread_key == "thread_key_value"
+
+
+def test_update_thread_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = gc_thread.UpdateThreadRequest()
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.update_thread), "__call__") as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.update_thread(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = gc_thread.UpdateThreadRequest()
+        assert args[0] == request_msg
+
+
+def test_update_thread_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = ChatServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert client._transport.update_thread in client._transport._wrapped_methods
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.update_thread] = mock_rpc
+        request = {}
+        client.update_thread(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.update_thread(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_update_thread_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = ChatServiceAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.update_thread
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.update_thread
+        ] = mock_rpc
+
+        request = {}
+        await client.update_thread(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.update_thread(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gc_thread.UpdateThreadRequest(),
+        {},
+    ],
+)
+async def test_update_thread_async(request_type, transport: str = "grpc_asyncio"):
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.update_thread), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            message.Thread(
+                name="name_value",
+                thread_key="thread_key_value",
+            )
+        )
+        response = await client.update_thread(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = gc_thread.UpdateThreadRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, message.Thread)
+    assert response.name == "name_value"
+    assert response.thread_key == "thread_key_value"
+
+
+def test_update_thread_field_headers():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = gc_thread.UpdateThreadRequest()
+
+    request.thread.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.update_thread), "__call__") as call:
+        call.return_value = message.Thread()
+        client.update_thread(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "thread.name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_update_thread_field_headers_async():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = gc_thread.UpdateThreadRequest()
+
+    request.thread.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.update_thread), "__call__") as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(message.Thread())
+        await client.update_thread(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "thread.name=name_value",
+    ) in kw["metadata"]
+
+
+def test_update_thread_flattened():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.update_thread), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = message.Thread()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.update_thread(
+            thread=message.Thread(name="name_value"),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].thread
+        mock_val = message.Thread(name="name_value")
+        assert arg == mock_val
+        arg = args[0].update_mask
+        mock_val = field_mask_pb2.FieldMask(paths=["paths_value"])
+        assert arg == mock_val
+
+
+def test_update_thread_flattened_error():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.update_thread(
+            gc_thread.UpdateThreadRequest(),
+            thread=message.Thread(name="name_value"),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+
+
+@pytest.mark.asyncio
+async def test_update_thread_flattened_async():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.update_thread), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = message.Thread()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(message.Thread())
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.update_thread(
+            thread=message.Thread(name="name_value"),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].thread
+        mock_val = message.Thread(name="name_value")
+        assert arg == mock_val
+        arg = args[0].update_mask
+        mock_val = field_mask_pb2.FieldMask(paths=["paths_value"])
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_update_thread_flattened_error_async():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.update_thread(
+            gc_thread.UpdateThreadRequest(),
+            thread=message.Thread(name="name_value"),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        thread.ListThreadsRequest(),
+        {},
+    ],
+)
+def test_list_threads(request_type, transport: str = "grpc"):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.list_threads), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = thread.ListThreadsResponse(
+            next_page_token="next_page_token_value",
+        )
+        response = client.list_threads(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = thread.ListThreadsRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.ListThreadsPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+def test_list_threads_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = thread.ListThreadsRequest(
+        parent="parent_value",
+        page_token="page_token_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.list_threads), "__call__") as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.list_threads(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = thread.ListThreadsRequest(
+            parent="parent_value",
+            page_token="page_token_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_list_threads_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = ChatServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert client._transport.list_threads in client._transport._wrapped_methods
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.list_threads] = mock_rpc
+        request = {}
+        client.list_threads(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.list_threads(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_list_threads_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = ChatServiceAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.list_threads
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.list_threads
+        ] = mock_rpc
+
+        request = {}
+        await client.list_threads(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.list_threads(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        thread.ListThreadsRequest(),
+        {},
+    ],
+)
+async def test_list_threads_async(request_type, transport: str = "grpc_asyncio"):
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.list_threads), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            thread.ListThreadsResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        response = await client.list_threads(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = thread.ListThreadsRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.ListThreadsAsyncPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+def test_list_threads_field_headers():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = thread.ListThreadsRequest()
+
+    request.parent = "parent_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.list_threads), "__call__") as call:
+        call.return_value = thread.ListThreadsResponse()
+        client.list_threads(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "parent=parent_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_list_threads_field_headers_async():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = thread.ListThreadsRequest()
+
+    request.parent = "parent_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.list_threads), "__call__") as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            thread.ListThreadsResponse()
+        )
+        await client.list_threads(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "parent=parent_value",
+    ) in kw["metadata"]
+
+
+def test_list_threads_flattened():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.list_threads), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = thread.ListThreadsResponse()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.list_threads(
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+def test_list_threads_flattened_error():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.list_threads(
+            thread.ListThreadsRequest(),
+            parent="parent_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_list_threads_flattened_async():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.list_threads), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = thread.ListThreadsResponse()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            thread.ListThreadsResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.list_threads(
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_list_threads_flattened_error_async():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.list_threads(
+            thread.ListThreadsRequest(),
+            parent="parent_value",
+        )
+
+
+def test_list_threads_pager(transport_name: str = "grpc"):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.list_threads), "__call__") as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            thread.ListThreadsResponse(
+                threads=[
+                    message.Thread(),
+                    message.Thread(),
+                    message.Thread(),
+                ],
+                next_page_token="abc",
+            ),
+            thread.ListThreadsResponse(
+                threads=[],
+                next_page_token="def",
+            ),
+            thread.ListThreadsResponse(
+                threads=[
+                    message.Thread(),
+                ],
+                next_page_token="ghi",
+            ),
+            thread.ListThreadsResponse(
+                threads=[
+                    message.Thread(),
+                    message.Thread(),
+                ],
+            ),
+            RuntimeError,
+        )
+
+        expected_metadata = ()
+        retry = retries.Retry()
+        timeout = 5
+        expected_metadata = tuple(expected_metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("parent", ""),)),
+        )
+        pager = client.list_threads(request={}, retry=retry, timeout=timeout)
+
+        assert pager._metadata == expected_metadata
+        assert pager._retry == retry
+        assert pager._timeout == timeout
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, message.Thread) for i in results)
+
+
+def test_list_threads_pages(transport_name: str = "grpc"):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.list_threads), "__call__") as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            thread.ListThreadsResponse(
+                threads=[
+                    message.Thread(),
+                    message.Thread(),
+                    message.Thread(),
+                ],
+                next_page_token="abc",
+            ),
+            thread.ListThreadsResponse(
+                threads=[],
+                next_page_token="def",
+            ),
+            thread.ListThreadsResponse(
+                threads=[
+                    message.Thread(),
+                ],
+                next_page_token="ghi",
+            ),
+            thread.ListThreadsResponse(
+                threads=[
+                    message.Thread(),
+                    message.Thread(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = list(client.list_threads(request={}).pages)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.asyncio
+async def test_list_threads_async_pager():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_threads), "__call__", new_callable=mock.AsyncMock
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            thread.ListThreadsResponse(
+                threads=[
+                    message.Thread(),
+                    message.Thread(),
+                    message.Thread(),
+                ],
+                next_page_token="abc",
+            ),
+            thread.ListThreadsResponse(
+                threads=[],
+                next_page_token="def",
+            ),
+            thread.ListThreadsResponse(
+                threads=[
+                    message.Thread(),
+                ],
+                next_page_token="ghi",
+            ),
+            thread.ListThreadsResponse(
+                threads=[
+                    message.Thread(),
+                    message.Thread(),
+                ],
+            ),
+            RuntimeError,
+        )
+        async_pager = await client.list_threads(
+            request={},
+        )
+        assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
+        responses = []
+        async for response in async_pager:  # pragma: no branch
+            responses.append(response)
+
+        assert len(responses) == 6
+        assert all(isinstance(i, message.Thread) for i in responses)
+
+
+@pytest.mark.asyncio
+async def test_list_threads_async_pages():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_threads), "__call__", new_callable=mock.AsyncMock
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            thread.ListThreadsResponse(
+                threads=[
+                    message.Thread(),
+                    message.Thread(),
+                    message.Thread(),
+                ],
+                next_page_token="abc",
+            ),
+            thread.ListThreadsResponse(
+                threads=[],
+                next_page_token="def",
+            ),
+            thread.ListThreadsResponse(
+                threads=[
+                    message.Thread(),
+                ],
+                next_page_token="ghi",
+            ),
+            thread.ListThreadsResponse(
+                threads=[
+                    message.Thread(),
+                    message.Thread(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = []
+        async for page_ in (await client.list_threads(request={})).pages:
+            pages.append(page_)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        availability.GetAvailabilityRequest(),
+        {},
+    ],
+)
+def test_get_availability(request_type, transport: str = "grpc"):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.get_availability), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = availability.Availability(
+            name="name_value",
+            state=availability.Availability.State.ACTIVE,
+        )
+        response = client.get_availability(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = availability.GetAvailabilityRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, availability.Availability)
+    assert response.name == "name_value"
+    assert response.state == availability.Availability.State.ACTIVE
+
+
+def test_get_availability_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = availability.GetAvailabilityRequest(
+        name="name_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.get_availability), "__call__") as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.get_availability(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = availability.GetAvailabilityRequest(
+            name="name_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_get_availability_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = ChatServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert client._transport.get_availability in client._transport._wrapped_methods
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.get_availability] = (
+            mock_rpc
+        )
+        request = {}
+        client.get_availability(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.get_availability(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_get_availability_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = ChatServiceAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.get_availability
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.get_availability
+        ] = mock_rpc
+
+        request = {}
+        await client.get_availability(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.get_availability(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        availability.GetAvailabilityRequest(),
+        {},
+    ],
+)
+async def test_get_availability_async(request_type, transport: str = "grpc_asyncio"):
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.get_availability), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            availability.Availability(
+                name="name_value",
+                state=availability.Availability.State.ACTIVE,
+            )
+        )
+        response = await client.get_availability(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = availability.GetAvailabilityRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, availability.Availability)
+    assert response.name == "name_value"
+    assert response.state == availability.Availability.State.ACTIVE
+
+
+def test_get_availability_field_headers():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = availability.GetAvailabilityRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.get_availability), "__call__") as call:
+        call.return_value = availability.Availability()
+        client.get_availability(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_get_availability_field_headers_async():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = availability.GetAvailabilityRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.get_availability), "__call__") as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            availability.Availability()
+        )
+        await client.get_availability(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_get_availability_flattened():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.get_availability), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = availability.Availability()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.get_availability(
+            name="name_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+
+
+def test_get_availability_flattened_error():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.get_availability(
+            availability.GetAvailabilityRequest(),
+            name="name_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_get_availability_flattened_async():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.get_availability), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = availability.Availability()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            availability.Availability()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.get_availability(
+            name="name_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_get_availability_flattened_error_async():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.get_availability(
+            availability.GetAvailabilityRequest(),
+            name="name_value",
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        availability.MarkAsActiveRequest(),
+        {},
+    ],
+)
+def test_mark_as_active(request_type, transport: str = "grpc"):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.mark_as_active), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = availability.Availability(
+            name="name_value",
+            state=availability.Availability.State.ACTIVE,
+        )
+        response = client.mark_as_active(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = availability.MarkAsActiveRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, availability.Availability)
+    assert response.name == "name_value"
+    assert response.state == availability.Availability.State.ACTIVE
+
+
+def test_mark_as_active_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = availability.MarkAsActiveRequest(
+        name="name_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.mark_as_active), "__call__") as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.mark_as_active(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = availability.MarkAsActiveRequest(
+            name="name_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_mark_as_active_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = ChatServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert client._transport.mark_as_active in client._transport._wrapped_methods
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.mark_as_active] = mock_rpc
+        request = {}
+        client.mark_as_active(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.mark_as_active(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_mark_as_active_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = ChatServiceAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.mark_as_active
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.mark_as_active
+        ] = mock_rpc
+
+        request = {}
+        await client.mark_as_active(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.mark_as_active(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        availability.MarkAsActiveRequest(),
+        {},
+    ],
+)
+async def test_mark_as_active_async(request_type, transport: str = "grpc_asyncio"):
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.mark_as_active), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            availability.Availability(
+                name="name_value",
+                state=availability.Availability.State.ACTIVE,
+            )
+        )
+        response = await client.mark_as_active(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = availability.MarkAsActiveRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, availability.Availability)
+    assert response.name == "name_value"
+    assert response.state == availability.Availability.State.ACTIVE
+
+
+def test_mark_as_active_field_headers():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = availability.MarkAsActiveRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.mark_as_active), "__call__") as call:
+        call.return_value = availability.Availability()
+        client.mark_as_active(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_mark_as_active_field_headers_async():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = availability.MarkAsActiveRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.mark_as_active), "__call__") as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            availability.Availability()
+        )
+        await client.mark_as_active(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        availability.MarkAsAwayRequest(),
+        {},
+    ],
+)
+def test_mark_as_away(request_type, transport: str = "grpc"):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.mark_as_away), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = availability.Availability(
+            name="name_value",
+            state=availability.Availability.State.ACTIVE,
+        )
+        response = client.mark_as_away(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = availability.MarkAsAwayRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, availability.Availability)
+    assert response.name == "name_value"
+    assert response.state == availability.Availability.State.ACTIVE
+
+
+def test_mark_as_away_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = availability.MarkAsAwayRequest(
+        name="name_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.mark_as_away), "__call__") as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.mark_as_away(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = availability.MarkAsAwayRequest(
+            name="name_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_mark_as_away_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = ChatServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert client._transport.mark_as_away in client._transport._wrapped_methods
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.mark_as_away] = mock_rpc
+        request = {}
+        client.mark_as_away(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.mark_as_away(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_mark_as_away_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = ChatServiceAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.mark_as_away
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.mark_as_away
+        ] = mock_rpc
+
+        request = {}
+        await client.mark_as_away(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.mark_as_away(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        availability.MarkAsAwayRequest(),
+        {},
+    ],
+)
+async def test_mark_as_away_async(request_type, transport: str = "grpc_asyncio"):
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.mark_as_away), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            availability.Availability(
+                name="name_value",
+                state=availability.Availability.State.ACTIVE,
+            )
+        )
+        response = await client.mark_as_away(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = availability.MarkAsAwayRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, availability.Availability)
+    assert response.name == "name_value"
+    assert response.state == availability.Availability.State.ACTIVE
+
+
+def test_mark_as_away_field_headers():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = availability.MarkAsAwayRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.mark_as_away), "__call__") as call:
+        call.return_value = availability.Availability()
+        client.mark_as_away(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_mark_as_away_field_headers_async():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = availability.MarkAsAwayRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.mark_as_away), "__call__") as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            availability.Availability()
+        )
+        await client.mark_as_away(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        availability.MarkAsDoNotDisturbRequest(),
+        {},
+    ],
+)
+def test_mark_as_do_not_disturb(request_type, transport: str = "grpc"):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.mark_as_do_not_disturb), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = availability.Availability(
+            name="name_value",
+            state=availability.Availability.State.ACTIVE,
+        )
+        response = client.mark_as_do_not_disturb(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = availability.MarkAsDoNotDisturbRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, availability.Availability)
+    assert response.name == "name_value"
+    assert response.state == availability.Availability.State.ACTIVE
+
+
+def test_mark_as_do_not_disturb_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = availability.MarkAsDoNotDisturbRequest(
+        name="name_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.mark_as_do_not_disturb), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.mark_as_do_not_disturb(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = availability.MarkAsDoNotDisturbRequest(
+            name="name_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_mark_as_do_not_disturb_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = ChatServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.mark_as_do_not_disturb
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.mark_as_do_not_disturb] = (
+            mock_rpc
+        )
+        request = {}
+        client.mark_as_do_not_disturb(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.mark_as_do_not_disturb(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_mark_as_do_not_disturb_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = ChatServiceAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.mark_as_do_not_disturb
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.mark_as_do_not_disturb
+        ] = mock_rpc
+
+        request = {}
+        await client.mark_as_do_not_disturb(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.mark_as_do_not_disturb(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        availability.MarkAsDoNotDisturbRequest(),
+        {},
+    ],
+)
+async def test_mark_as_do_not_disturb_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.mark_as_do_not_disturb), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            availability.Availability(
+                name="name_value",
+                state=availability.Availability.State.ACTIVE,
+            )
+        )
+        response = await client.mark_as_do_not_disturb(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = availability.MarkAsDoNotDisturbRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, availability.Availability)
+    assert response.name == "name_value"
+    assert response.state == availability.Availability.State.ACTIVE
+
+
+def test_mark_as_do_not_disturb_field_headers():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = availability.MarkAsDoNotDisturbRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.mark_as_do_not_disturb), "__call__"
+    ) as call:
+        call.return_value = availability.Availability()
+        client.mark_as_do_not_disturb(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_mark_as_do_not_disturb_field_headers_async():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = availability.MarkAsDoNotDisturbRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.mark_as_do_not_disturb), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            availability.Availability()
+        )
+        await client.mark_as_do_not_disturb(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gc_availability.UpdateAvailabilityRequest(),
+        {},
+    ],
+)
+def test_update_availability(request_type, transport: str = "grpc"):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_availability), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = gc_availability.Availability(
+            name="name_value",
+            state=gc_availability.Availability.State.ACTIVE,
+        )
+        response = client.update_availability(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = gc_availability.UpdateAvailabilityRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, gc_availability.Availability)
+    assert response.name == "name_value"
+    assert response.state == gc_availability.Availability.State.ACTIVE
+
+
+def test_update_availability_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = gc_availability.UpdateAvailabilityRequest()
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_availability), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.update_availability(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = gc_availability.UpdateAvailabilityRequest()
+        assert args[0] == request_msg
+
+
+def test_update_availability_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = ChatServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.update_availability in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.update_availability] = (
+            mock_rpc
+        )
+        request = {}
+        client.update_availability(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.update_availability(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_update_availability_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = ChatServiceAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.update_availability
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.update_availability
+        ] = mock_rpc
+
+        request = {}
+        await client.update_availability(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.update_availability(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gc_availability.UpdateAvailabilityRequest(),
+        {},
+    ],
+)
+async def test_update_availability_async(request_type, transport: str = "grpc_asyncio"):
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_availability), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            gc_availability.Availability(
+                name="name_value",
+                state=gc_availability.Availability.State.ACTIVE,
+            )
+        )
+        response = await client.update_availability(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = gc_availability.UpdateAvailabilityRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, gc_availability.Availability)
+    assert response.name == "name_value"
+    assert response.state == gc_availability.Availability.State.ACTIVE
+
+
+def test_update_availability_field_headers():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = gc_availability.UpdateAvailabilityRequest()
+
+    request.availability.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_availability), "__call__"
+    ) as call:
+        call.return_value = gc_availability.Availability()
+        client.update_availability(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "availability.name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_update_availability_field_headers_async():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = gc_availability.UpdateAvailabilityRequest()
+
+    request.availability.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_availability), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            gc_availability.Availability()
+        )
+        await client.update_availability(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "availability.name=name_value",
+    ) in kw["metadata"]
+
+
+def test_update_availability_flattened():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_availability), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = gc_availability.Availability()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.update_availability(
+            availability=gc_availability.Availability(name="name_value"),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].availability
+        mock_val = gc_availability.Availability(name="name_value")
+        assert arg == mock_val
+        arg = args[0].update_mask
+        mock_val = field_mask_pb2.FieldMask(paths=["paths_value"])
+        assert arg == mock_val
+
+
+def test_update_availability_flattened_error():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.update_availability(
+            gc_availability.UpdateAvailabilityRequest(),
+            availability=gc_availability.Availability(name="name_value"),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+
+
+@pytest.mark.asyncio
+async def test_update_availability_flattened_async():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_availability), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = gc_availability.Availability()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            gc_availability.Availability()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.update_availability(
+            availability=gc_availability.Availability(name="name_value"),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].availability
+        mock_val = gc_availability.Availability(name="name_value")
+        assert arg == mock_val
+        arg = args[0].update_mask
+        mock_val = field_mask_pb2.FieldMask(paths=["paths_value"])
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_update_availability_flattened_error_async():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.update_availability(
+            gc_availability.UpdateAvailabilityRequest(),
+            availability=gc_availability.Availability(name="name_value"),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        space_event.GetSpaceEventRequest(),
+        {},
     ],
 )
 def test_get_space_event(request_type, transport: str = "grpc"):
@@ -12161,7 +18955,7 @@ def test_get_space_event(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_space_event), "__call__") as call:
@@ -12207,9 +19001,10 @@ def test_get_space_event_non_empty_request_with_auto_populated_field():
         client.get_space_event(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == space_event.GetSpaceEventRequest(
+        request_msg = space_event.GetSpaceEventRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_space_event_use_cached_wrapped_rpc():
@@ -12290,9 +19085,14 @@ async def test_get_space_event_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_space_event_async(
-    transport: str = "grpc_asyncio", request_type=space_event.GetSpaceEventRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        space_event.GetSpaceEventRequest(),
+        {},
+    ],
+)
+async def test_get_space_event_async(request_type, transport: str = "grpc_asyncio"):
     client = ChatServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -12300,7 +19100,7 @@ async def test_get_space_event_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_space_event), "__call__") as call:
@@ -12323,11 +19123,6 @@ async def test_get_space_event_async(
     assert isinstance(response, space_event.SpaceEvent)
     assert response.name == "name_value"
     assert response.event_type == "event_type_value"
-
-
-@pytest.mark.asyncio
-async def test_get_space_event_async_from_dict():
-    await test_get_space_event_async(request_type=dict)
 
 
 def test_get_space_event_field_headers():
@@ -12476,8 +19271,8 @@ async def test_get_space_event_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        space_event.ListSpaceEventsRequest,
-        dict,
+        space_event.ListSpaceEventsRequest(),
+        {},
     ],
 )
 def test_list_space_events(request_type, transport: str = "grpc"):
@@ -12488,7 +19283,7 @@ def test_list_space_events(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -12538,11 +19333,12 @@ def test_list_space_events_non_empty_request_with_auto_populated_field():
         client.list_space_events(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == space_event.ListSpaceEventsRequest(
+        request_msg = space_event.ListSpaceEventsRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_space_events_use_cached_wrapped_rpc():
@@ -12625,9 +19421,14 @@ async def test_list_space_events_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_space_events_async(
-    transport: str = "grpc_asyncio", request_type=space_event.ListSpaceEventsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        space_event.ListSpaceEventsRequest(),
+        {},
+    ],
+)
+async def test_list_space_events_async(request_type, transport: str = "grpc_asyncio"):
     client = ChatServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -12635,7 +19436,7 @@ async def test_list_space_events_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -12658,11 +19459,6 @@ async def test_list_space_events_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListSpaceEventsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_space_events_async_from_dict():
-    await test_list_space_events_async(request_type=dict)
 
 
 def test_list_space_events_field_headers():
@@ -12877,6 +19673,9 @@ def test_list_space_events_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, space_event.SpaceEvent) for i in results)
@@ -12969,6 +19768,8 @@ async def test_list_space_events_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -13018,11 +19819,7 @@ async def test_list_space_events_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_space_events(request={})
-        ).pages:
+        async for page_ in (await client.list_space_events(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -13031,8 +19828,8 @@ async def test_list_space_events_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        space_notification_setting.GetSpaceNotificationSettingRequest,
-        dict,
+        space_notification_setting.GetSpaceNotificationSettingRequest(),
+        {},
     ],
 )
 def test_get_space_notification_setting(request_type, transport: str = "grpc"):
@@ -13043,7 +19840,7 @@ def test_get_space_notification_setting(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -13101,9 +19898,10 @@ def test_get_space_notification_setting_non_empty_request_with_auto_populated_fi
         client.get_space_notification_setting(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == space_notification_setting.GetSpaceNotificationSettingRequest(
+        request_msg = space_notification_setting.GetSpaceNotificationSettingRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_space_notification_setting_use_cached_wrapped_rpc():
@@ -13189,9 +19987,15 @@ async def test_get_space_notification_setting_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        space_notification_setting.GetSpaceNotificationSettingRequest(),
+        {},
+    ],
+)
 async def test_get_space_notification_setting_async(
-    transport: str = "grpc_asyncio",
-    request_type=space_notification_setting.GetSpaceNotificationSettingRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = ChatServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -13200,7 +20004,7 @@ async def test_get_space_notification_setting_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -13233,11 +20037,6 @@ async def test_get_space_notification_setting_async(
         response.mute_setting
         == space_notification_setting.SpaceNotificationSetting.MuteSetting.UNMUTED
     )
-
-
-@pytest.mark.asyncio
-async def test_get_space_notification_setting_async_from_dict():
-    await test_get_space_notification_setting_async(request_type=dict)
 
 
 def test_get_space_notification_setting_field_headers():
@@ -13394,8 +20193,8 @@ async def test_get_space_notification_setting_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gc_space_notification_setting.UpdateSpaceNotificationSettingRequest,
-        dict,
+        gc_space_notification_setting.UpdateSpaceNotificationSettingRequest(),
+        {},
     ],
 )
 def test_update_space_notification_setting(request_type, transport: str = "grpc"):
@@ -13406,7 +20205,7 @@ def test_update_space_notification_setting(request_type, transport: str = "grpc"
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -13462,10 +20261,10 @@ def test_update_space_notification_setting_non_empty_request_with_auto_populated
         client.update_space_notification_setting(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert (
-            args[0]
-            == gc_space_notification_setting.UpdateSpaceNotificationSettingRequest()
+        request_msg = (
+            gc_space_notification_setting.UpdateSpaceNotificationSettingRequest()
         )
+        assert args[0] == request_msg
 
 
 def test_update_space_notification_setting_use_cached_wrapped_rpc():
@@ -13551,9 +20350,15 @@ async def test_update_space_notification_setting_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gc_space_notification_setting.UpdateSpaceNotificationSettingRequest(),
+        {},
+    ],
+)
 async def test_update_space_notification_setting_async(
-    transport: str = "grpc_asyncio",
-    request_type=gc_space_notification_setting.UpdateSpaceNotificationSettingRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = ChatServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -13562,7 +20367,7 @@ async def test_update_space_notification_setting_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -13595,11 +20400,6 @@ async def test_update_space_notification_setting_async(
         response.mute_setting
         == gc_space_notification_setting.SpaceNotificationSetting.MuteSetting.UNMUTED
     )
-
-
-@pytest.mark.asyncio
-async def test_update_space_notification_setting_async_from_dict():
-    await test_update_space_notification_setting_async(request_type=dict)
 
 
 def test_update_space_notification_setting_field_headers():
@@ -13778,8 +20578,8 @@ async def test_update_space_notification_setting_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gc_section.CreateSectionRequest,
-        dict,
+        gc_section.CreateSectionRequest(),
+        {},
     ],
 )
 def test_create_section(request_type, transport: str = "grpc"):
@@ -13790,7 +20590,7 @@ def test_create_section(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_section), "__call__") as call:
@@ -13840,9 +20640,10 @@ def test_create_section_non_empty_request_with_auto_populated_field():
         client.create_section(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gc_section.CreateSectionRequest(
+        request_msg = gc_section.CreateSectionRequest(
             parent="parent_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_section_use_cached_wrapped_rpc():
@@ -13923,9 +20724,14 @@ async def test_create_section_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_section_async(
-    transport: str = "grpc_asyncio", request_type=gc_section.CreateSectionRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gc_section.CreateSectionRequest(),
+        {},
+    ],
+)
+async def test_create_section_async(request_type, transport: str = "grpc_asyncio"):
     client = ChatServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -13933,7 +20739,7 @@ async def test_create_section_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_section), "__call__") as call:
@@ -13960,11 +20766,6 @@ async def test_create_section_async(
     assert response.display_name == "display_name_value"
     assert response.sort_order == 1091
     assert response.type_ == gc_section.Section.SectionType.CUSTOM_SECTION
-
-
-@pytest.mark.asyncio
-async def test_create_section_async_from_dict():
-    await test_create_section_async(request_type=dict)
 
 
 def test_create_section_field_headers():
@@ -14119,8 +20920,8 @@ async def test_create_section_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        section.DeleteSectionRequest,
-        dict,
+        section.DeleteSectionRequest(),
+        {},
     ],
 )
 def test_delete_section(request_type, transport: str = "grpc"):
@@ -14131,7 +20932,7 @@ def test_delete_section(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_section), "__call__") as call:
@@ -14172,9 +20973,10 @@ def test_delete_section_non_empty_request_with_auto_populated_field():
         client.delete_section(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == section.DeleteSectionRequest(
+        request_msg = section.DeleteSectionRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_section_use_cached_wrapped_rpc():
@@ -14255,9 +21057,14 @@ async def test_delete_section_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_section_async(
-    transport: str = "grpc_asyncio", request_type=section.DeleteSectionRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        section.DeleteSectionRequest(),
+        {},
+    ],
+)
+async def test_delete_section_async(request_type, transport: str = "grpc_asyncio"):
     client = ChatServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -14265,7 +21072,7 @@ async def test_delete_section_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_section), "__call__") as call:
@@ -14281,11 +21088,6 @@ async def test_delete_section_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_section_async_from_dict():
-    await test_delete_section_async(request_type=dict)
 
 
 def test_delete_section_field_headers():
@@ -14430,8 +21232,8 @@ async def test_delete_section_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gc_section.UpdateSectionRequest,
-        dict,
+        gc_section.UpdateSectionRequest(),
+        {},
     ],
 )
 def test_update_section(request_type, transport: str = "grpc"):
@@ -14442,7 +21244,7 @@ def test_update_section(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_section), "__call__") as call:
@@ -14490,7 +21292,8 @@ def test_update_section_non_empty_request_with_auto_populated_field():
         client.update_section(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gc_section.UpdateSectionRequest()
+        request_msg = gc_section.UpdateSectionRequest()
+        assert args[0] == request_msg
 
 
 def test_update_section_use_cached_wrapped_rpc():
@@ -14571,9 +21374,14 @@ async def test_update_section_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_section_async(
-    transport: str = "grpc_asyncio", request_type=gc_section.UpdateSectionRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gc_section.UpdateSectionRequest(),
+        {},
+    ],
+)
+async def test_update_section_async(request_type, transport: str = "grpc_asyncio"):
     client = ChatServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -14581,7 +21389,7 @@ async def test_update_section_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_section), "__call__") as call:
@@ -14608,11 +21416,6 @@ async def test_update_section_async(
     assert response.display_name == "display_name_value"
     assert response.sort_order == 1091
     assert response.type_ == gc_section.Section.SectionType.CUSTOM_SECTION
-
-
-@pytest.mark.asyncio
-async def test_update_section_async_from_dict():
-    await test_update_section_async(request_type=dict)
 
 
 def test_update_section_field_headers():
@@ -14767,8 +21570,8 @@ async def test_update_section_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        section.ListSectionsRequest,
-        dict,
+        section.ListSectionsRequest(),
+        {},
     ],
 )
 def test_list_sections(request_type, transport: str = "grpc"):
@@ -14779,7 +21582,7 @@ def test_list_sections(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_sections), "__call__") as call:
@@ -14824,10 +21627,11 @@ def test_list_sections_non_empty_request_with_auto_populated_field():
         client.list_sections(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == section.ListSectionsRequest(
+        request_msg = section.ListSectionsRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_sections_use_cached_wrapped_rpc():
@@ -14908,9 +21712,14 @@ async def test_list_sections_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_sections_async(
-    transport: str = "grpc_asyncio", request_type=section.ListSectionsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        section.ListSectionsRequest(),
+        {},
+    ],
+)
+async def test_list_sections_async(request_type, transport: str = "grpc_asyncio"):
     client = ChatServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -14918,7 +21727,7 @@ async def test_list_sections_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_sections), "__call__") as call:
@@ -14939,11 +21748,6 @@ async def test_list_sections_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListSectionsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_sections_async_from_dict():
-    await test_list_sections_async(request_type=dict)
 
 
 def test_list_sections_field_headers():
@@ -15138,6 +21942,9 @@ def test_list_sections_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, section.Section) for i in results)
@@ -15226,6 +22033,8 @@ async def test_list_sections_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -15273,11 +22082,7 @@ async def test_list_sections_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_sections(request={})
-        ).pages:
+        async for page_ in (await client.list_sections(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -15286,8 +22091,8 @@ async def test_list_sections_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        section.PositionSectionRequest,
-        dict,
+        section.PositionSectionRequest(),
+        {},
     ],
 )
 def test_position_section(request_type, transport: str = "grpc"):
@@ -15298,7 +22103,7 @@ def test_position_section(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.position_section), "__call__") as call:
@@ -15339,9 +22144,10 @@ def test_position_section_non_empty_request_with_auto_populated_field():
         client.position_section(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == section.PositionSectionRequest(
+        request_msg = section.PositionSectionRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_position_section_use_cached_wrapped_rpc():
@@ -15424,9 +22230,14 @@ async def test_position_section_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_position_section_async(
-    transport: str = "grpc_asyncio", request_type=section.PositionSectionRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        section.PositionSectionRequest(),
+        {},
+    ],
+)
+async def test_position_section_async(request_type, transport: str = "grpc_asyncio"):
     client = ChatServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -15434,7 +22245,7 @@ async def test_position_section_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.position_section), "__call__") as call:
@@ -15452,11 +22263,6 @@ async def test_position_section_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, section.PositionSectionResponse)
-
-
-@pytest.mark.asyncio
-async def test_position_section_async_from_dict():
-    await test_position_section_async(request_type=dict)
 
 
 def test_position_section_field_headers():
@@ -15523,8 +22329,8 @@ async def test_position_section_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        section.ListSectionItemsRequest,
-        dict,
+        section.ListSectionItemsRequest(),
+        {},
     ],
 )
 def test_list_section_items(request_type, transport: str = "grpc"):
@@ -15535,7 +22341,7 @@ def test_list_section_items(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -15585,11 +22391,12 @@ def test_list_section_items_non_empty_request_with_auto_populated_field():
         client.list_section_items(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == section.ListSectionItemsRequest(
+        request_msg = section.ListSectionItemsRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_section_items_use_cached_wrapped_rpc():
@@ -15674,9 +22481,14 @@ async def test_list_section_items_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_section_items_async(
-    transport: str = "grpc_asyncio", request_type=section.ListSectionItemsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        section.ListSectionItemsRequest(),
+        {},
+    ],
+)
+async def test_list_section_items_async(request_type, transport: str = "grpc_asyncio"):
     client = ChatServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -15684,7 +22496,7 @@ async def test_list_section_items_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -15707,11 +22519,6 @@ async def test_list_section_items_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListSectionItemsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_section_items_async_from_dict():
-    await test_list_section_items_async(request_type=dict)
 
 
 def test_list_section_items_field_headers():
@@ -15916,6 +22723,9 @@ def test_list_section_items_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, section.SectionItem) for i in results)
@@ -16008,6 +22818,8 @@ async def test_list_section_items_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -16057,11 +22869,7 @@ async def test_list_section_items_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_section_items(request={})
-        ).pages:
+        async for page_ in (await client.list_section_items(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -16070,8 +22878,8 @@ async def test_list_section_items_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        section.MoveSectionItemRequest,
-        dict,
+        section.MoveSectionItemRequest(),
+        {},
     ],
 )
 def test_move_section_item(request_type, transport: str = "grpc"):
@@ -16082,7 +22890,7 @@ def test_move_section_item(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -16128,10 +22936,11 @@ def test_move_section_item_non_empty_request_with_auto_populated_field():
         client.move_section_item(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == section.MoveSectionItemRequest(
+        request_msg = section.MoveSectionItemRequest(
             name="name_value",
             target_section="target_section_value",
         )
+        assert args[0] == request_msg
 
 
 def test_move_section_item_use_cached_wrapped_rpc():
@@ -16214,9 +23023,14 @@ async def test_move_section_item_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_move_section_item_async(
-    transport: str = "grpc_asyncio", request_type=section.MoveSectionItemRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        section.MoveSectionItemRequest(),
+        {},
+    ],
+)
+async def test_move_section_item_async(request_type, transport: str = "grpc_asyncio"):
     client = ChatServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -16224,7 +23038,7 @@ async def test_move_section_item_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -16244,11 +23058,6 @@ async def test_move_section_item_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, section.MoveSectionItemResponse)
-
-
-@pytest.mark.asyncio
-async def test_move_section_item_async_from_dict():
-    await test_move_section_item_async(request_type=dict)
 
 
 def test_move_section_item_field_headers():
@@ -16412,6 +23221,259 @@ async def test_move_section_item_flattened_error_async():
         )
 
 
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        message.ReplaceMessageCardsRequest(),
+        {},
+    ],
+)
+def test_replace_message_cards(request_type, transport: str = "grpc"):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.replace_message_cards), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = message.ReplaceMessageCardsResponse()
+        response = client.replace_message_cards(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = message.ReplaceMessageCardsRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, message.ReplaceMessageCardsResponse)
+
+
+def test_replace_message_cards_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = message.ReplaceMessageCardsRequest(
+        name="name_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.replace_message_cards), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.replace_message_cards(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = message.ReplaceMessageCardsRequest(
+            name="name_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_replace_message_cards_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = ChatServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.replace_message_cards
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.replace_message_cards] = (
+            mock_rpc
+        )
+        request = {}
+        client.replace_message_cards(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.replace_message_cards(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_replace_message_cards_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = ChatServiceAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.replace_message_cards
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.replace_message_cards
+        ] = mock_rpc
+
+        request = {}
+        await client.replace_message_cards(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.replace_message_cards(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        message.ReplaceMessageCardsRequest(),
+        {},
+    ],
+)
+async def test_replace_message_cards_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.replace_message_cards), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            message.ReplaceMessageCardsResponse()
+        )
+        response = await client.replace_message_cards(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = message.ReplaceMessageCardsRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, message.ReplaceMessageCardsResponse)
+
+
+def test_replace_message_cards_field_headers():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = message.ReplaceMessageCardsRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.replace_message_cards), "__call__"
+    ) as call:
+        call.return_value = message.ReplaceMessageCardsResponse()
+        client.replace_message_cards(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_replace_message_cards_field_headers_async():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = message.ReplaceMessageCardsRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.replace_message_cards), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            message.ReplaceMessageCardsResponse()
+        )
+        await client.replace_message_cards(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
 def test_create_message_rest_use_cached_wrapped_rpc():
     # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
     # instead of constructing them on each call
@@ -16463,28 +23525,30 @@ def test_create_message_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_message._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateMessage,
+        "_BaseCreateMessage__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_message._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "message_id",
-            "message_reply_option",
-            "request_id",
-            "thread_key",
+            "createMessageNotificationOptions",
+            "messageId",
+            "messageReplyOption",
+            "requestId",
+            "threadKey",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -16530,31 +23594,7 @@ def test_create_message_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_create_message_rest_unset_required_fields():
-    transport = transports.ChatServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_message._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "messageId",
-                "messageReplyOption",
-                "requestId",
-                "threadKey",
-            )
-        )
-        & set(
-            (
-                "parent",
-                "message",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_create_message_rest_flattened():
@@ -16666,29 +23706,31 @@ def test_list_messages_rest_required_fields(request_type=message.ListMessagesReq
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_messages._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListMessages,
+        "_BaseListMessages__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_messages._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
-            "show_deleted",
+            "markupSyntax",
+            "orderBy",
+            "pageSize",
+            "pageToken",
+            "showDeleted",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -16733,27 +23775,7 @@ def test_list_messages_rest_required_fields(request_type=message.ListMessagesReq
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_messages_rest_unset_required_fields():
-    transport = transports.ChatServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_messages._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-                "showDeleted",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_messages_rest_flattened():
@@ -16864,6 +23886,9 @@ def test_list_messages_rest_pager(transport: str = "rest"):
 
         pager = client.list_messages(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, message.Message) for i in results)
@@ -16926,30 +23951,31 @@ def test_list_memberships_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_memberships._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListMemberships,
+        "_BaseListMemberships__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_memberships._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "page_size",
-            "page_token",
-            "show_groups",
-            "show_invited",
-            "use_admin_access",
+            "pageSize",
+            "pageToken",
+            "showGroups",
+            "showInvited",
+            "useAdminAccess",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -16994,28 +24020,7 @@ def test_list_memberships_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_memberships_rest_unset_required_fields():
-    transport = transports.ChatServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_memberships._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "pageSize",
-                "pageToken",
-                "showGroups",
-                "showInvited",
-                "useAdminAccess",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_memberships_rest_flattened():
@@ -17128,6 +24133,9 @@ def test_list_memberships_rest_pager(transport: str = "rest"):
 
         pager = client.list_memberships(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, membership.Membership) for i in results)
@@ -17188,21 +24196,22 @@ def test_get_membership_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_membership._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetMembership,
+        "_BaseGetMembership__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_membership._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("use_admin_access",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("useAdminAccess",))
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -17247,16 +24256,7 @@ def test_get_membership_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_membership_rest_unset_required_fields():
-    transport = transports.ChatServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_membership._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("useAdminAccess",)) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_membership_rest_flattened():
@@ -17364,19 +24364,22 @@ def test_get_message_rest_required_fields(request_type=message.GetMessageRequest
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_message._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetMessage,
+        "_BaseGetMessage__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_message._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(("markupSyntax",))
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -17421,16 +24424,7 @@ def test_get_message_rest_required_fields(request_type=message.GetMessageRequest
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_message_rest_unset_required_fields():
-    transport = transports.ChatServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_message._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_message_rest_flattened():
@@ -17539,24 +24533,25 @@ def test_update_message_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_message._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateMessage,
+        "_BaseUpdateMessage__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_message._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "allow_missing",
-            "update_mask",
+            "allowMissing",
+            "updateMask",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
 
@@ -17600,29 +24595,7 @@ def test_update_message_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_update_message_rest_unset_required_fields():
-    transport = transports.ChatServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_message._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "allowMissing",
-                "updateMask",
-            )
-        )
-        & set(
-            (
-                "message",
-                "updateMask",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_update_message_rest_flattened():
@@ -17732,21 +24705,22 @@ def test_delete_message_rest_required_fields(request_type=message.DeleteMessageR
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_message._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteMessage,
+        "_BaseDeleteMessage__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_message._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(("force",))
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -17788,16 +24762,7 @@ def test_delete_message_rest_required_fields(request_type=message.DeleteMessageR
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_delete_message_rest_unset_required_fields():
-    transport = transports.ChatServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_message._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("force",)) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_delete_message_rest_flattened():
@@ -17854,6 +24819,1005 @@ def test_delete_message_rest_flattened_error(transport: str = "rest"):
         )
 
 
+def test_search_messages_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = ChatServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert client._transport.search_messages in client._transport._wrapped_methods
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.search_messages] = mock_rpc
+
+        request = {}
+        client.search_messages(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.search_messages(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_search_messages_rest_required_fields(
+    request_type=message.SearchMessagesRequest,
+):
+    transport_class = transports.ChatServiceRestTransport
+
+    request_init = {}
+    request_init["parent"] = ""
+    request_init["filter"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseSearchMessages,
+        "_BaseSearchMessages__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["parent"] = "parent_value"
+    jsonified_request["filter"] = "filter_value"
+
+    # verify required fields with non-default values are left alone
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+    assert "filter" in jsonified_request
+    assert jsonified_request["filter"] == "filter_value"
+
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = message.SearchMessagesResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "post",
+                "query_params": pb_request,
+            }
+            transcode_result["body"] = pb_request
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = message.SearchMessagesResponse.pb(return_value)
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.search_messages(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_search_messages_rest_flattened():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = message.SearchMessagesResponse()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {"parent": "spaces/sample1"}
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            parent="parent_value",
+            filter="filter_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = message.SearchMessagesResponse.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.search_messages(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{parent=spaces/*}/messages:search" % client.transport._host, args[1]
+        )
+
+
+def test_search_messages_rest_flattened_error(transport: str = "rest"):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.search_messages(
+            message.SearchMessagesRequest(),
+            parent="parent_value",
+            filter="filter_value",
+        )
+
+
+def test_search_messages_rest_pager(transport: str = "rest"):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # TODO(kbandes): remove this mock unless there's a good reason for it.
+        # with mock.patch.object(path_template, 'transcode') as transcode:
+        # Set the response as a series of pages
+        response = (
+            message.SearchMessagesResponse(
+                results=[
+                    message.SearchMessageResult(),
+                    message.SearchMessageResult(),
+                    message.SearchMessageResult(),
+                ],
+                next_page_token="abc",
+            ),
+            message.SearchMessagesResponse(
+                results=[],
+                next_page_token="def",
+            ),
+            message.SearchMessagesResponse(
+                results=[
+                    message.SearchMessageResult(),
+                ],
+                next_page_token="ghi",
+            ),
+            message.SearchMessagesResponse(
+                results=[
+                    message.SearchMessageResult(),
+                    message.SearchMessageResult(),
+                ],
+            ),
+        )
+        # Two responses for two calls
+        response = response + response
+
+        # Wrap the values into proper Response objs
+        response = tuple(message.SearchMessagesResponse.to_json(x) for x in response)
+        return_values = tuple(Response() for i in response)
+        for return_val, response_val in zip(return_values, response):
+            return_val._content = response_val.encode("UTF-8")
+            return_val.status_code = 200
+        req.side_effect = return_values
+
+        sample_request = {"parent": "spaces/sample1"}
+
+        pager = client.search_messages(request=sample_request)
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, message.SearchMessageResult) for i in results)
+
+        pages = list(client.search_messages(request=sample_request).pages)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+def test_create_stream_message_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = ChatServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.create_stream_message
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.create_stream_message] = (
+            mock_rpc
+        )
+
+        request = {}
+        client.create_stream_message(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.create_stream_message(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_create_stream_message_rest_required_fields(
+    request_type=gc_stream_message.CreateStreamMessageRequest,
+):
+    transport_class = transports.ChatServiceRestTransport
+
+    request_init = {}
+    request_init["parent"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseCreateStreamMessage,
+        "_BaseCreateStreamMessage__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["parent"] = "parent_value"
+
+    # verify required fields with non-default values are left alone
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = gc_stream_message.StreamMessage()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "post",
+                "query_params": pb_request,
+            }
+            transcode_result["body"] = pb_request
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = gc_stream_message.StreamMessage.pb(return_value)
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.create_stream_message(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_create_stream_message_rest_flattened():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = gc_stream_message.StreamMessage()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {"parent": "spaces/sample1"}
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            parent="parent_value",
+            stream_message=gc_stream_message.StreamMessage(name="name_value"),
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = gc_stream_message.StreamMessage.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.create_stream_message(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{parent=spaces/*}/streamMessages" % client.transport._host, args[1]
+        )
+
+
+def test_create_stream_message_rest_flattened_error(transport: str = "rest"):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.create_stream_message(
+            gc_stream_message.CreateStreamMessageRequest(),
+            parent="parent_value",
+            stream_message=gc_stream_message.StreamMessage(name="name_value"),
+        )
+
+
+def test_append_stream_message_content_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = ChatServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.append_stream_message_content
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.append_stream_message_content
+        ] = mock_rpc
+
+        request = {}
+        client.append_stream_message_content(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.append_stream_message_content(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_append_stream_message_content_rest_required_fields(
+    request_type=stream_message.AppendStreamMessageContentRequest,
+):
+    transport_class = transports.ChatServiceRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request_init["chunk_token"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseAppendStreamMessageContent,
+        "_BaseAppendStreamMessageContent__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["name"] = "name_value"
+    jsonified_request["chunkToken"] = "chunk_token_value"
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+    assert "chunkToken" in jsonified_request
+    assert jsonified_request["chunkToken"] == "chunk_token_value"
+
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = stream_message.StreamMessage()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "post",
+                "query_params": pb_request,
+            }
+            transcode_result["body"] = pb_request
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = stream_message.StreamMessage.pb(return_value)
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.append_stream_message_content(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_update_stream_message_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = ChatServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.update_stream_message
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.update_stream_message] = (
+            mock_rpc
+        )
+
+        request = {}
+        client.update_stream_message(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.update_stream_message(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_update_stream_message_rest_required_fields(
+    request_type=gc_stream_message.UpdateStreamMessageRequest,
+):
+    transport_class = transports.ChatServiceRestTransport
+
+    request_init = {}
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseUpdateStreamMessage,
+        "_BaseUpdateStreamMessage__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(("updateMask",))
+
+    # verify required fields with non-default values are left alone
+
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = gc_stream_message.StreamMessage()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "patch",
+                "query_params": pb_request,
+            }
+            transcode_result["body"] = pb_request
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = gc_stream_message.StreamMessage.pb(return_value)
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.update_stream_message(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_update_stream_message_rest_flattened():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = gc_stream_message.StreamMessage()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "stream_message": {"name": "spaces/sample1/streamMessages/sample2"}
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            stream_message=gc_stream_message.StreamMessage(name="name_value"),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = gc_stream_message.StreamMessage.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.update_stream_message(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{stream_message.name=spaces/*/streamMessages/*}"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_update_stream_message_rest_flattened_error(transport: str = "rest"):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.update_stream_message(
+            gc_stream_message.UpdateStreamMessageRequest(),
+            stream_message=gc_stream_message.StreamMessage(name="name_value"),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+
+
+def test_commit_stream_message_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = ChatServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.commit_stream_message
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.commit_stream_message] = (
+            mock_rpc
+        )
+
+        request = {}
+        client.commit_stream_message(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.commit_stream_message(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_commit_stream_message_rest_required_fields(
+    request_type=stream_message.CommitStreamMessageRequest,
+):
+    transport_class = transports.ChatServiceRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request_init["chunk_token"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseCommitStreamMessage,
+        "_BaseCommitStreamMessage__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["name"] = "name_value"
+    jsonified_request["chunkToken"] = "chunk_token_value"
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+    assert "chunkToken" in jsonified_request
+    assert jsonified_request["chunkToken"] == "chunk_token_value"
+
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = stream_message.CommitStreamMessageResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "post",
+                "query_params": pb_request,
+            }
+            transcode_result["body"] = pb_request
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = stream_message.CommitStreamMessageResponse.pb(return_value)
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.commit_stream_message(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_delete_stream_message_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = ChatServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.delete_stream_message
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.delete_stream_message] = (
+            mock_rpc
+        )
+
+        request = {}
+        client.delete_stream_message(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.delete_stream_message(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_delete_stream_message_rest_required_fields(
+    request_type=stream_message.DeleteStreamMessageRequest,
+):
+    transport_class = transports.ChatServiceRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseDeleteStreamMessage,
+        "_BaseDeleteStreamMessage__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["name"] = "name_value"
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = None
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "delete",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+            json_return_value = ""
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.delete_stream_message(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_delete_stream_message_rest_flattened():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = None
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {"name": "spaces/sample1/streamMessages/sample2"}
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        json_return_value = ""
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.delete_stream_message(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=spaces/*/streamMessages/*}" % client.transport._host, args[1]
+        )
+
+
+def test_delete_stream_message_rest_flattened_error(transport: str = "rest"):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.delete_stream_message(
+            stream_message.DeleteStreamMessageRequest(),
+            name="name_value",
+        )
+
+
 def test_get_attachment_rest_use_cached_wrapped_rpc():
     # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
     # instead of constructing them on each call
@@ -17905,19 +25869,19 @@ def test_get_attachment_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_attachment._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetAttachment,
+        "_BaseGetAttachment__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_attachment._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -17962,16 +25926,7 @@ def test_get_attachment_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_attachment_rest_unset_required_fields():
-    transport = transports.ChatServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_attachment._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_attachment_rest_flattened():
@@ -18085,20 +26040,20 @@ def test_upload_attachment_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).upload_attachment._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUploadAttachment,
+        "_BaseUploadAttachment__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
     jsonified_request["filename"] = "filename_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).upload_attachment._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -18146,24 +26101,7 @@ def test_upload_attachment_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_upload_attachment_rest_unset_required_fields():
-    transport = transports.ChatServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.upload_attachment._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "parent",
-                "filename",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_spaces_rest_use_cached_wrapped_rpc():
@@ -18254,6 +26192,9 @@ def test_list_spaces_rest_pager(transport: str = "rest"):
 
         pager = client.list_spaces(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, space.Space) for i in results)
@@ -18313,9 +26254,14 @@ def test_search_spaces_rest_required_fields(request_type=space.SearchSpacesReque
     # verify fields with default values are dropped
     assert "query" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).search_spaces._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseSearchSpaces,
+        "_BaseSearchSpaces__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -18324,20 +26270,16 @@ def test_search_spaces_rest_required_fields(request_type=space.SearchSpacesReque
 
     jsonified_request["query"] = "query_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).search_spaces._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
             "query",
-            "use_admin_access",
+            "useAdminAccess",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "query" in jsonified_request
@@ -18388,27 +26330,7 @@ def test_search_spaces_rest_required_fields(request_type=space.SearchSpacesReque
                 ("$alt", "json;enum-encoding=int"),
             ]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_search_spaces_rest_unset_required_fields():
-    transport = transports.ChatServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.search_spaces._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "orderBy",
-                "pageSize",
-                "pageToken",
-                "query",
-                "useAdminAccess",
-            )
-        )
-        & set(("query",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_search_spaces_rest_pager(transport: str = "rest"):
@@ -18462,6 +26384,9 @@ def test_search_spaces_rest_pager(transport: str = "rest"):
         sample_request = {}
 
         pager = client.search_spaces(request=sample_request)
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
 
         results = list(pager)
         assert len(results) == 6
@@ -18521,21 +26446,22 @@ def test_get_space_rest_required_fields(request_type=space.GetSpaceRequest):
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_space._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetSpace,
+        "_BaseGetSpace__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_space._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("use_admin_access",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("useAdminAccess",))
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -18580,16 +26506,7 @@ def test_get_space_rest_required_fields(request_type=space.GetSpaceRequest):
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_space_rest_unset_required_fields():
-    transport = transports.ChatServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_space._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("useAdminAccess",)) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_space_rest_flattened():
@@ -18696,19 +26613,20 @@ def test_create_space_rest_required_fields(request_type=gc_space.CreateSpaceRequ
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_space._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateSpace,
+        "_BaseCreateSpace__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_space._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("request_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("requestId",))
 
     # verify required fields with non-default values are left alone
 
@@ -18752,16 +26670,7 @@ def test_create_space_rest_required_fields(request_type=gc_space.CreateSpaceRequ
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_create_space_rest_unset_required_fields():
-    transport = transports.ChatServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_space._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("requestId",)) & set(("space",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_create_space_rest_flattened():
@@ -18866,17 +26775,17 @@ def test_set_up_space_rest_required_fields(request_type=space_setup.SetUpSpaceRe
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).set_up_space._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseSetUpSpace,
+        "_BaseSetUpSpace__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).set_up_space._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
 
@@ -18920,16 +26829,7 @@ def test_set_up_space_rest_required_fields(request_type=space_setup.SetUpSpaceRe
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_set_up_space_rest_unset_required_fields():
-    transport = transports.ChatServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.set_up_space._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("space",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_update_space_rest_use_cached_wrapped_rpc():
@@ -18980,24 +26880,25 @@ def test_update_space_rest_required_fields(request_type=gc_space.UpdateSpaceRequ
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_space._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateSpace,
+        "_BaseUpdateSpace__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_space._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "update_mask",
-            "use_admin_access",
+            "updateMask",
+            "useAdminAccess",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
 
@@ -19041,29 +26942,7 @@ def test_update_space_rest_required_fields(request_type=gc_space.UpdateSpaceRequ
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_update_space_rest_unset_required_fields():
-    transport = transports.ChatServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_space._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "updateMask",
-                "useAdminAccess",
-            )
-        )
-        & set(
-            (
-                "space",
-                "updateMask",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_update_space_rest_flattened():
@@ -19173,21 +27052,22 @@ def test_delete_space_rest_required_fields(request_type=space.DeleteSpaceRequest
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_space._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteSpace,
+        "_BaseDeleteSpace__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_space._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("use_admin_access",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("useAdminAccess",))
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -19229,16 +27109,7 @@ def test_delete_space_rest_required_fields(request_type=space.DeleteSpaceRequest
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_delete_space_rest_unset_required_fields():
-    transport = transports.ChatServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_space._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("useAdminAccess",)) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_delete_space_rest_flattened():
@@ -19351,19 +27222,19 @@ def test_complete_import_space_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).complete_import_space._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCompleteImportSpace,
+        "_BaseCompleteImportSpace__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).complete_import_space._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -19409,16 +27280,7 @@ def test_complete_import_space_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_complete_import_space_rest_unset_required_fields():
-    transport = transports.ChatServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.complete_import_space._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_find_direct_message_rest_use_cached_wrapped_rpc():
@@ -19477,9 +27339,14 @@ def test_find_direct_message_rest_required_fields(
     # verify fields with default values are dropped
     assert "name" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).find_direct_message._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseFindDirectMessage,
+        "_BaseFindDirectMessage__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -19488,12 +27355,8 @@ def test_find_direct_message_rest_required_fields(
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).find_direct_message._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(("name",))
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -19544,16 +27407,109 @@ def test_find_direct_message_rest_required_fields(
                 ("$alt", "json;enum-encoding=int"),
             ]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
+            assert sorted(expected_params) == sorted(actual_params)
 
 
-def test_find_direct_message_rest_unset_required_fields():
-    transport = transports.ChatServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
+def test_find_group_chats_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = ChatServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert client._transport.find_group_chats in client._transport._wrapped_methods
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.find_group_chats] = (
+            mock_rpc
+        )
+
+        request = {}
+        client.find_group_chats(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.find_group_chats(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_find_group_chats_rest_pager(transport: str = "rest"):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
     )
 
-    unset_fields = transport.find_direct_message._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("name",)) & set(("name",)))
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # TODO(kbandes): remove this mock unless there's a good reason for it.
+        # with mock.patch.object(path_template, 'transcode') as transcode:
+        # Set the response as a series of pages
+        response = (
+            space.FindGroupChatsResponse(
+                spaces=[
+                    space.Space(),
+                    space.Space(),
+                    space.Space(),
+                ],
+                next_page_token="abc",
+            ),
+            space.FindGroupChatsResponse(
+                spaces=[],
+                next_page_token="def",
+            ),
+            space.FindGroupChatsResponse(
+                spaces=[
+                    space.Space(),
+                ],
+                next_page_token="ghi",
+            ),
+            space.FindGroupChatsResponse(
+                spaces=[
+                    space.Space(),
+                    space.Space(),
+                ],
+            ),
+        )
+        # Two responses for two calls
+        response = response + response
+
+        # Wrap the values into proper Response objs
+        response = tuple(space.FindGroupChatsResponse.to_json(x) for x in response)
+        return_values = tuple(Response() for i in response)
+        for return_val, response_val in zip(return_values, response):
+            return_val._content = response_val.encode("UTF-8")
+            return_val.status_code = 200
+        req.side_effect = return_values
+
+        sample_request = {}
+
+        pager = client.find_group_chats(request=sample_request)
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, space.Space) for i in results)
+
+        pages = list(client.find_group_chats(request=sample_request).pages)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
 
 
 def test_create_membership_rest_use_cached_wrapped_rpc():
@@ -19609,21 +27565,22 @@ def test_create_membership_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_membership._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateMembership,
+        "_BaseCreateMembership__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_membership._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("use_admin_access",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("useAdminAccess",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -19669,24 +27626,7 @@ def test_create_membership_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_create_membership_rest_unset_required_fields():
-    transport = transports.ChatServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_membership._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("useAdminAccess",))
-        & set(
-            (
-                "parent",
-                "membership",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_create_membership_rest_flattened():
@@ -19799,24 +27739,25 @@ def test_update_membership_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_membership._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateMembership,
+        "_BaseUpdateMembership__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_membership._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "update_mask",
-            "use_admin_access",
+            "updateMask",
+            "useAdminAccess",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
 
@@ -19860,29 +27801,7 @@ def test_update_membership_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_update_membership_rest_unset_required_fields():
-    transport = transports.ChatServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_membership._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "updateMask",
-                "useAdminAccess",
-            )
-        )
-        & set(
-            (
-                "membership",
-                "updateMask",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_update_membership_rest_flattened():
@@ -19997,21 +27916,22 @@ def test_delete_membership_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_membership._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteMembership,
+        "_BaseDeleteMembership__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_membership._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("use_admin_access",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("useAdminAccess",))
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -20056,16 +27976,7 @@ def test_delete_membership_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_delete_membership_rest_unset_required_fields():
-    transport = transports.ChatServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_membership._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("useAdminAccess",)) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_delete_membership_rest_flattened():
@@ -20175,19 +28086,19 @@ def test_create_reaction_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_reaction._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateReaction,
+        "_BaseCreateReaction__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_reaction._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -20233,24 +28144,7 @@ def test_create_reaction_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_create_reaction_rest_unset_required_fields():
-    transport = transports.ChatServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_reaction._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "parent",
-                "reaction",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_create_reaction_rest_flattened():
@@ -20363,27 +28257,28 @@ def test_list_reactions_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_reactions._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListReactions,
+        "_BaseListReactions__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_reactions._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -20428,25 +28323,7 @@ def test_list_reactions_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_reactions_rest_unset_required_fields():
-    transport = transports.ChatServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_reactions._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_reactions_rest_flattened():
@@ -20558,6 +28435,9 @@ def test_list_reactions_rest_pager(transport: str = "rest"):
 
         pager = client.list_reactions(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, reaction.Reaction) for i in results)
@@ -20618,19 +28498,19 @@ def test_delete_reaction_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_reaction._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteReaction,
+        "_BaseDeleteReaction__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_reaction._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -20672,16 +28552,7 @@ def test_delete_reaction_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_delete_reaction_rest_unset_required_fields():
-    transport = transports.ChatServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_reaction._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_delete_reaction_rest_flattened():
@@ -20735,6 +28606,589 @@ def test_delete_reaction_rest_flattened_error(transport: str = "rest"):
     with pytest.raises(ValueError):
         client.delete_reaction(
             reaction.DeleteReactionRequest(),
+            name="name_value",
+        )
+
+
+def test_list_message_pins_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = ChatServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert client._transport.list_message_pins in client._transport._wrapped_methods
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.list_message_pins] = (
+            mock_rpc
+        )
+
+        request = {}
+        client.list_message_pins(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.list_message_pins(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_list_message_pins_rest_required_fields(
+    request_type=message_pin.ListMessagePinsRequest,
+):
+    transport_class = transports.ChatServiceRestTransport
+
+    request_init = {}
+    request_init["parent"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseListMessagePins,
+        "_BaseListMessagePins__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["parent"] = "parent_value"
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(
+        (
+            "pageSize",
+            "pageToken",
+        )
+    )
+
+    # verify required fields with non-default values are left alone
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = message_pin.ListMessagePinsResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = message_pin.ListMessagePinsResponse.pb(return_value)
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.list_message_pins(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_list_message_pins_rest_flattened():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = message_pin.ListMessagePinsResponse()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {"parent": "spaces/sample1"}
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            parent="parent_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = message_pin.ListMessagePinsResponse.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.list_message_pins(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{parent=spaces/*}/messagePins" % client.transport._host, args[1]
+        )
+
+
+def test_list_message_pins_rest_flattened_error(transport: str = "rest"):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.list_message_pins(
+            message_pin.ListMessagePinsRequest(),
+            parent="parent_value",
+        )
+
+
+def test_list_message_pins_rest_pager(transport: str = "rest"):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # TODO(kbandes): remove this mock unless there's a good reason for it.
+        # with mock.patch.object(path_template, 'transcode') as transcode:
+        # Set the response as a series of pages
+        response = (
+            message_pin.ListMessagePinsResponse(
+                message_pins=[
+                    message_pin.MessagePin(),
+                    message_pin.MessagePin(),
+                    message_pin.MessagePin(),
+                ],
+                next_page_token="abc",
+            ),
+            message_pin.ListMessagePinsResponse(
+                message_pins=[],
+                next_page_token="def",
+            ),
+            message_pin.ListMessagePinsResponse(
+                message_pins=[
+                    message_pin.MessagePin(),
+                ],
+                next_page_token="ghi",
+            ),
+            message_pin.ListMessagePinsResponse(
+                message_pins=[
+                    message_pin.MessagePin(),
+                    message_pin.MessagePin(),
+                ],
+            ),
+        )
+        # Two responses for two calls
+        response = response + response
+
+        # Wrap the values into proper Response objs
+        response = tuple(
+            message_pin.ListMessagePinsResponse.to_json(x) for x in response
+        )
+        return_values = tuple(Response() for i in response)
+        for return_val, response_val in zip(return_values, response):
+            return_val._content = response_val.encode("UTF-8")
+            return_val.status_code = 200
+        req.side_effect = return_values
+
+        sample_request = {"parent": "spaces/sample1"}
+
+        pager = client.list_message_pins(request=sample_request)
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, message_pin.MessagePin) for i in results)
+
+        pages = list(client.list_message_pins(request=sample_request).pages)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+def test_create_message_pin_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = ChatServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.create_message_pin in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.create_message_pin] = (
+            mock_rpc
+        )
+
+        request = {}
+        client.create_message_pin(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.create_message_pin(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_create_message_pin_rest_required_fields(
+    request_type=gc_message_pin.CreateMessagePinRequest,
+):
+    transport_class = transports.ChatServiceRestTransport
+
+    request_init = {}
+    request_init["parent"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseCreateMessagePin,
+        "_BaseCreateMessagePin__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["parent"] = "parent_value"
+
+    # verify required fields with non-default values are left alone
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = gc_message_pin.MessagePin()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "post",
+                "query_params": pb_request,
+            }
+            transcode_result["body"] = pb_request
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = gc_message_pin.MessagePin.pb(return_value)
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.create_message_pin(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_create_message_pin_rest_flattened():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = gc_message_pin.MessagePin()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {"parent": "spaces/sample1"}
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            parent="parent_value",
+            message_pin=gc_message_pin.MessagePin(name="name_value"),
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = gc_message_pin.MessagePin.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.create_message_pin(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{parent=spaces/*}/messagePins" % client.transport._host, args[1]
+        )
+
+
+def test_create_message_pin_rest_flattened_error(transport: str = "rest"):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.create_message_pin(
+            gc_message_pin.CreateMessagePinRequest(),
+            parent="parent_value",
+            message_pin=gc_message_pin.MessagePin(name="name_value"),
+        )
+
+
+def test_delete_message_pin_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = ChatServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.delete_message_pin in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.delete_message_pin] = (
+            mock_rpc
+        )
+
+        request = {}
+        client.delete_message_pin(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.delete_message_pin(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_delete_message_pin_rest_required_fields(
+    request_type=message_pin.DeleteMessagePinRequest,
+):
+    transport_class = transports.ChatServiceRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseDeleteMessagePin,
+        "_BaseDeleteMessagePin__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["name"] = "name_value"
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = None
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "delete",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+            json_return_value = ""
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.delete_message_pin(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_delete_message_pin_rest_flattened():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = None
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {"name": "spaces/sample1/messagePins/sample2"}
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        json_return_value = ""
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.delete_message_pin(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=spaces/*/messagePins/*}" % client.transport._host, args[1]
+        )
+
+
+def test_delete_message_pin_rest_flattened_error(transport: str = "rest"):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.delete_message_pin(
+            message_pin.DeleteMessagePinRequest(),
             name="name_value",
         )
 
@@ -20793,17 +29247,17 @@ def test_create_custom_emoji_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_custom_emoji._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateCustomEmoji,
+        "_BaseCreateCustomEmoji__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_custom_emoji._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
 
@@ -20847,16 +29301,7 @@ def test_create_custom_emoji_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_create_custom_emoji_rest_unset_required_fields():
-    transport = transports.ChatServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_custom_emoji._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("customEmoji",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_create_custom_emoji_rest_flattened():
@@ -20968,19 +29413,19 @@ def test_get_custom_emoji_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_custom_emoji._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetCustomEmoji,
+        "_BaseGetCustomEmoji__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_custom_emoji._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -21025,16 +29470,7 @@ def test_get_custom_emoji_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_custom_emoji_rest_unset_required_fields():
-    transport = transports.ChatServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_custom_emoji._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_custom_emoji_rest_flattened():
@@ -21185,6 +29621,9 @@ def test_list_custom_emojis_rest_pager(transport: str = "rest"):
 
         pager = client.list_custom_emojis(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, reaction.CustomEmoji) for i in results)
@@ -21249,19 +29688,19 @@ def test_delete_custom_emoji_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_custom_emoji._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteCustomEmoji,
+        "_BaseDeleteCustomEmoji__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_custom_emoji._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -21303,16 +29742,7 @@ def test_delete_custom_emoji_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_delete_custom_emoji_rest_unset_required_fields():
-    transport = transports.ChatServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_custom_emoji._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_delete_custom_emoji_rest_flattened():
@@ -21424,19 +29854,19 @@ def test_get_space_read_state_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_space_read_state._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetSpaceReadState,
+        "_BaseGetSpaceReadState__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_space_read_state._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -21481,16 +29911,7 @@ def test_get_space_read_state_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_space_read_state_rest_unset_required_fields():
-    transport = transports.ChatServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_space_read_state._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_space_read_state_rest_flattened():
@@ -21605,19 +30026,20 @@ def test_update_space_read_state_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_space_read_state._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateSpaceReadState,
+        "_BaseUpdateSpaceReadState__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_space_read_state._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -21661,24 +30083,7 @@ def test_update_space_read_state_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_update_space_read_state_rest_unset_required_fields():
-    transport = transports.ChatServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_space_read_state._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("updateMask",))
-        & set(
-            (
-                "spaceReadState",
-                "updateMask",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_update_space_read_state_rest_flattened():
@@ -21743,6 +30148,185 @@ def test_update_space_read_state_rest_flattened_error(transport: str = "rest"):
         )
 
 
+def test_update_thread_read_state_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = ChatServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.update_thread_read_state
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.update_thread_read_state
+        ] = mock_rpc
+
+        request = {}
+        client.update_thread_read_state(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.update_thread_read_state(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_update_thread_read_state_rest_required_fields(
+    request_type=gc_thread_read_state.UpdateThreadReadStateRequest,
+):
+    transport_class = transports.ChatServiceRestTransport
+
+    request_init = {}
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseUpdateThreadReadState,
+        "_BaseUpdateThreadReadState__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(("updateMask",))
+
+    # verify required fields with non-default values are left alone
+
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = gc_thread_read_state.ThreadReadState()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "patch",
+                "query_params": pb_request,
+            }
+            transcode_result["body"] = pb_request
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = gc_thread_read_state.ThreadReadState.pb(return_value)
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.update_thread_read_state(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_update_thread_read_state_rest_flattened():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = gc_thread_read_state.ThreadReadState()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "thread_read_state": {
+                "name": "users/sample1/spaces/sample2/threads/sample3/threadReadState"
+            }
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            thread_read_state=gc_thread_read_state.ThreadReadState(name="name_value"),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = gc_thread_read_state.ThreadReadState.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.update_thread_read_state(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{thread_read_state.name=users/*/spaces/*/threads/*/threadReadState}"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_update_thread_read_state_rest_flattened_error(transport: str = "rest"):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.update_thread_read_state(
+            gc_thread_read_state.UpdateThreadReadStateRequest(),
+            thread_read_state=gc_thread_read_state.ThreadReadState(name="name_value"),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+
+
 def test_get_thread_read_state_rest_use_cached_wrapped_rpc():
     # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
     # instead of constructing them on each call
@@ -21799,19 +30383,19 @@ def test_get_thread_read_state_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_thread_read_state._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetThreadReadState,
+        "_BaseGetThreadReadState__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_thread_read_state._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -21856,16 +30440,7 @@ def test_get_thread_read_state_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_thread_read_state_rest_unset_required_fields():
-    transport = transports.ChatServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_thread_read_state._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_thread_read_state_rest_flattened():
@@ -21928,6 +30503,1255 @@ def test_get_thread_read_state_rest_flattened_error(transport: str = "rest"):
         )
 
 
+def test_get_thread_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = ChatServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert client._transport.get_thread in client._transport._wrapped_methods
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.get_thread] = mock_rpc
+
+        request = {}
+        client.get_thread(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.get_thread(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_get_thread_rest_required_fields(request_type=thread.GetThreadRequest):
+    transport_class = transports.ChatServiceRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseGetThread,
+        "_BaseGetThread__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["name"] = "name_value"
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = message.Thread()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = message.Thread.pb(return_value)
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.get_thread(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_get_thread_rest_flattened():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = message.Thread()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {"name": "spaces/sample1/threads/sample2"}
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = message.Thread.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.get_thread(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=spaces/*/threads/*}" % client.transport._host, args[1]
+        )
+
+
+def test_get_thread_rest_flattened_error(transport: str = "rest"):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.get_thread(
+            thread.GetThreadRequest(),
+            name="name_value",
+        )
+
+
+def test_update_thread_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = ChatServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert client._transport.update_thread in client._transport._wrapped_methods
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.update_thread] = mock_rpc
+
+        request = {}
+        client.update_thread(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.update_thread(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_update_thread_rest_required_fields(request_type=gc_thread.UpdateThreadRequest):
+    transport_class = transports.ChatServiceRestTransport
+
+    request_init = {}
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseUpdateThread,
+        "_BaseUpdateThread__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(("updateMask",))
+
+    # verify required fields with non-default values are left alone
+
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = message.Thread()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "patch",
+                "query_params": pb_request,
+            }
+            transcode_result["body"] = pb_request
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = message.Thread.pb(return_value)
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.update_thread(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_update_thread_rest_flattened():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = message.Thread()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {"thread": {"name": "spaces/sample1/threads/sample2"}}
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            thread=message.Thread(name="name_value"),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = message.Thread.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.update_thread(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{thread.name=spaces/*/threads/*}" % client.transport._host, args[1]
+        )
+
+
+def test_update_thread_rest_flattened_error(transport: str = "rest"):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.update_thread(
+            gc_thread.UpdateThreadRequest(),
+            thread=message.Thread(name="name_value"),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+
+
+def test_list_threads_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = ChatServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert client._transport.list_threads in client._transport._wrapped_methods
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.list_threads] = mock_rpc
+
+        request = {}
+        client.list_threads(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.list_threads(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_list_threads_rest_required_fields(request_type=thread.ListThreadsRequest):
+    transport_class = transports.ChatServiceRestTransport
+
+    request_init = {}
+    request_init["parent"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseListThreads,
+        "_BaseListThreads__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["parent"] = "parent_value"
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(
+        (
+            "pageSize",
+            "pageToken",
+        )
+    )
+
+    # verify required fields with non-default values are left alone
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = thread.ListThreadsResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = thread.ListThreadsResponse.pb(return_value)
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.list_threads(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_list_threads_rest_flattened():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = thread.ListThreadsResponse()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {"parent": "spaces/sample1"}
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            parent="parent_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = thread.ListThreadsResponse.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.list_threads(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{parent=spaces/*}/threads" % client.transport._host, args[1]
+        )
+
+
+def test_list_threads_rest_flattened_error(transport: str = "rest"):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.list_threads(
+            thread.ListThreadsRequest(),
+            parent="parent_value",
+        )
+
+
+def test_list_threads_rest_pager(transport: str = "rest"):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # TODO(kbandes): remove this mock unless there's a good reason for it.
+        # with mock.patch.object(path_template, 'transcode') as transcode:
+        # Set the response as a series of pages
+        response = (
+            thread.ListThreadsResponse(
+                threads=[
+                    message.Thread(),
+                    message.Thread(),
+                    message.Thread(),
+                ],
+                next_page_token="abc",
+            ),
+            thread.ListThreadsResponse(
+                threads=[],
+                next_page_token="def",
+            ),
+            thread.ListThreadsResponse(
+                threads=[
+                    message.Thread(),
+                ],
+                next_page_token="ghi",
+            ),
+            thread.ListThreadsResponse(
+                threads=[
+                    message.Thread(),
+                    message.Thread(),
+                ],
+            ),
+        )
+        # Two responses for two calls
+        response = response + response
+
+        # Wrap the values into proper Response objs
+        response = tuple(thread.ListThreadsResponse.to_json(x) for x in response)
+        return_values = tuple(Response() for i in response)
+        for return_val, response_val in zip(return_values, response):
+            return_val._content = response_val.encode("UTF-8")
+            return_val.status_code = 200
+        req.side_effect = return_values
+
+        sample_request = {"parent": "spaces/sample1"}
+
+        pager = client.list_threads(request=sample_request)
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, message.Thread) for i in results)
+
+        pages = list(client.list_threads(request=sample_request).pages)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+def test_get_availability_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = ChatServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert client._transport.get_availability in client._transport._wrapped_methods
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.get_availability] = (
+            mock_rpc
+        )
+
+        request = {}
+        client.get_availability(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.get_availability(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_get_availability_rest_required_fields(
+    request_type=availability.GetAvailabilityRequest,
+):
+    transport_class = transports.ChatServiceRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseGetAvailability,
+        "_BaseGetAvailability__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["name"] = "name_value"
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = availability.Availability()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = availability.Availability.pb(return_value)
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.get_availability(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_get_availability_rest_flattened():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = availability.Availability()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {"name": "users/sample1/availability"}
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = availability.Availability.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.get_availability(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=users/*/availability}" % client.transport._host, args[1]
+        )
+
+
+def test_get_availability_rest_flattened_error(transport: str = "rest"):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.get_availability(
+            availability.GetAvailabilityRequest(),
+            name="name_value",
+        )
+
+
+def test_mark_as_active_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = ChatServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert client._transport.mark_as_active in client._transport._wrapped_methods
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.mark_as_active] = mock_rpc
+
+        request = {}
+        client.mark_as_active(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.mark_as_active(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_mark_as_active_rest_required_fields(
+    request_type=availability.MarkAsActiveRequest,
+):
+    transport_class = transports.ChatServiceRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseMarkAsActive,
+        "_BaseMarkAsActive__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["name"] = "name_value"
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = availability.Availability()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "post",
+                "query_params": pb_request,
+            }
+            transcode_result["body"] = pb_request
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = availability.Availability.pb(return_value)
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.mark_as_active(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_mark_as_away_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = ChatServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert client._transport.mark_as_away in client._transport._wrapped_methods
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.mark_as_away] = mock_rpc
+
+        request = {}
+        client.mark_as_away(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.mark_as_away(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_mark_as_away_rest_required_fields(request_type=availability.MarkAsAwayRequest):
+    transport_class = transports.ChatServiceRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseMarkAsAway,
+        "_BaseMarkAsAway__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["name"] = "name_value"
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = availability.Availability()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "post",
+                "query_params": pb_request,
+            }
+            transcode_result["body"] = pb_request
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = availability.Availability.pb(return_value)
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.mark_as_away(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_mark_as_do_not_disturb_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = ChatServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.mark_as_do_not_disturb
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.mark_as_do_not_disturb] = (
+            mock_rpc
+        )
+
+        request = {}
+        client.mark_as_do_not_disturb(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.mark_as_do_not_disturb(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_mark_as_do_not_disturb_rest_required_fields(
+    request_type=availability.MarkAsDoNotDisturbRequest,
+):
+    transport_class = transports.ChatServiceRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseMarkAsDoNotDisturb,
+        "_BaseMarkAsDoNotDisturb__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["name"] = "name_value"
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = availability.Availability()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "post",
+                "query_params": pb_request,
+            }
+            transcode_result["body"] = pb_request
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = availability.Availability.pb(return_value)
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.mark_as_do_not_disturb(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_update_availability_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = ChatServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.update_availability in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.update_availability] = (
+            mock_rpc
+        )
+
+        request = {}
+        client.update_availability(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.update_availability(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_update_availability_rest_required_fields(
+    request_type=gc_availability.UpdateAvailabilityRequest,
+):
+    transport_class = transports.ChatServiceRestTransport
+
+    request_init = {}
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseUpdateAvailability,
+        "_BaseUpdateAvailability__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(("updateMask",))
+
+    # verify required fields with non-default values are left alone
+
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = gc_availability.Availability()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "patch",
+                "query_params": pb_request,
+            }
+            transcode_result["body"] = pb_request
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = gc_availability.Availability.pb(return_value)
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.update_availability(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_update_availability_rest_flattened():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = gc_availability.Availability()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {"availability": {"name": "users/sample1/availability"}}
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            availability=gc_availability.Availability(name="name_value"),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = gc_availability.Availability.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.update_availability(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{availability.name=users/*/availability}" % client.transport._host,
+            args[1],
+        )
+
+
+def test_update_availability_rest_flattened_error(transport: str = "rest"):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.update_availability(
+            gc_availability.UpdateAvailabilityRequest(),
+            availability=gc_availability.Availability(name="name_value"),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+
+
 def test_get_space_event_rest_use_cached_wrapped_rpc():
     # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
     # instead of constructing them on each call
@@ -21979,19 +31803,19 @@ def test_get_space_event_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_space_event._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetSpaceEvent,
+        "_BaseGetSpaceEvent__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_space_event._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -22036,16 +31860,7 @@ def test_get_space_event_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_space_event_rest_unset_required_fields():
-    transport = transports.ChatServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_space_event._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_space_event_rest_flattened():
@@ -22159,9 +31974,14 @@ def test_list_space_events_rest_required_fields(
     # verify fields with default values are dropped
     assert "filter" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_space_events._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListSpaceEvents,
+        "_BaseListSpaceEvents__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -22171,18 +31991,14 @@ def test_list_space_events_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["filter"] = "filter_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_space_events._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -22235,30 +32051,7 @@ def test_list_space_events_rest_required_fields(
                 ("$alt", "json;enum-encoding=int"),
             ]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_space_events_rest_unset_required_fields():
-    transport = transports.ChatServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_space_events._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(
-            (
-                "parent",
-                "filter",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_space_events_rest_flattened():
@@ -22373,6 +32166,9 @@ def test_list_space_events_rest_pager(transport: str = "rest"):
 
         pager = client.list_space_events(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, space_event.SpaceEvent) for i in results)
@@ -22438,19 +32234,19 @@ def test_get_space_notification_setting_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_space_notification_setting._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetSpaceNotificationSetting,
+        "_BaseGetSpaceNotificationSetting__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_space_notification_setting._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -22497,18 +32293,7 @@ def test_get_space_notification_setting_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_space_notification_setting_rest_unset_required_fields():
-    transport = transports.ChatServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_space_notification_setting._get_unset_required_fields(
-        {}
-    )
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_space_notification_setting_rest_flattened():
@@ -22628,19 +32413,20 @@ def test_update_space_notification_setting_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_space_notification_setting._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateSpaceNotificationSetting,
+        "_BaseUpdateSpaceNotificationSetting__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_space_notification_setting._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -22686,26 +32472,7 @@ def test_update_space_notification_setting_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_update_space_notification_setting_rest_unset_required_fields():
-    transport = transports.ChatServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = (
-        transport.update_space_notification_setting._get_unset_required_fields({})
-    )
-    assert set(unset_fields) == (
-        set(("updateMask",))
-        & set(
-            (
-                "spaceNotificationSetting",
-                "updateMask",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_update_space_notification_setting_rest_flattened():
@@ -22831,19 +32598,19 @@ def test_create_section_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_section._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateSection,
+        "_BaseCreateSection__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_section._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -22889,24 +32656,7 @@ def test_create_section_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_create_section_rest_unset_required_fields():
-    transport = transports.ChatServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_section._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "parent",
-                "section",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_create_section_rest_flattened():
@@ -23016,19 +32766,19 @@ def test_delete_section_rest_required_fields(request_type=section.DeleteSectionR
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_section._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteSection,
+        "_BaseDeleteSection__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_section._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -23070,16 +32820,7 @@ def test_delete_section_rest_required_fields(request_type=section.DeleteSectionR
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_delete_section_rest_unset_required_fields():
-    transport = transports.ChatServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_section._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_delete_section_rest_flattened():
@@ -23186,19 +32927,20 @@ def test_update_section_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_section._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateSection,
+        "_BaseUpdateSection__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_section._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -23242,24 +32984,7 @@ def test_update_section_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_update_section_rest_unset_required_fields():
-    transport = transports.ChatServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_section._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("updateMask",))
-        & set(
-            (
-                "section",
-                "updateMask",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_update_section_rest_flattened():
@@ -23369,26 +33094,27 @@ def test_list_sections_rest_required_fields(request_type=section.ListSectionsReq
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_sections._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListSections,
+        "_BaseListSections__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_sections._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -23433,24 +33159,7 @@ def test_list_sections_rest_required_fields(request_type=section.ListSectionsReq
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_sections_rest_unset_required_fields():
-    transport = transports.ChatServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_sections._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_sections_rest_flattened():
@@ -23561,6 +33270,9 @@ def test_list_sections_rest_pager(transport: str = "rest"):
 
         pager = client.list_sections(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, section.Section) for i in results)
@@ -23623,19 +33335,19 @@ def test_position_section_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).position_section._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BasePositionSection,
+        "_BasePositionSection__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).position_section._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -23681,16 +33393,7 @@ def test_position_section_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_position_section_rest_unset_required_fields():
-    transport = transports.ChatServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.position_section._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_section_items_rest_use_cached_wrapped_rpc():
@@ -23748,27 +33451,28 @@ def test_list_section_items_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_section_items._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListSectionItems,
+        "_BaseListSectionItems__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_section_items._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -23813,25 +33517,7 @@ def test_list_section_items_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_section_items_rest_unset_required_fields():
-    transport = transports.ChatServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_section_items._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_section_items_rest_flattened():
@@ -23942,6 +33628,9 @@ def test_list_section_items_rest_pager(transport: str = "rest"):
 
         pager = client.list_section_items(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, section.SectionItem) for i in results)
@@ -24005,20 +33694,20 @@ def test_move_section_item_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).move_section_item._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseMoveSectionItem,
+        "_BaseMoveSectionItem__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
     jsonified_request["targetSection"] = "target_section_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).move_section_item._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -24066,24 +33755,7 @@ def test_move_section_item_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_move_section_item_rest_unset_required_fields():
-    transport = transports.ChatServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.move_section_item._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "name",
-                "targetSection",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_move_section_item_rest_flattened():
@@ -24143,6 +33815,123 @@ def test_move_section_item_rest_flattened_error(transport: str = "rest"):
             name="name_value",
             target_section="target_section_value",
         )
+
+
+def test_replace_message_cards_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = ChatServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.replace_message_cards
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.replace_message_cards] = (
+            mock_rpc
+        )
+
+        request = {}
+        client.replace_message_cards(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.replace_message_cards(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_replace_message_cards_rest_required_fields(
+    request_type=message.ReplaceMessageCardsRequest,
+):
+    transport_class = transports.ChatServiceRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseReplaceMessageCards,
+        "_BaseReplaceMessageCards__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["name"] = "name_value"
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = message.ReplaceMessageCardsResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "post",
+                "query_params": pb_request,
+            }
+            transcode_result["body"] = pb_request
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = message.ReplaceMessageCardsResponse.pb(return_value)
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.replace_message_cards(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_credentials_transport_error():
@@ -24268,7 +34057,6 @@ def test_create_message_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gc_message.CreateMessageRequest()
-
         assert args[0] == request_msg
 
 
@@ -24289,7 +34077,6 @@ def test_list_messages_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = message.ListMessagesRequest()
-
         assert args[0] == request_msg
 
 
@@ -24310,7 +34097,6 @@ def test_list_memberships_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = membership.ListMembershipsRequest()
-
         assert args[0] == request_msg
 
 
@@ -24331,7 +34117,6 @@ def test_get_membership_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = membership.GetMembershipRequest()
-
         assert args[0] == request_msg
 
 
@@ -24352,7 +34137,6 @@ def test_get_message_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = message.GetMessageRequest()
-
         assert args[0] == request_msg
 
 
@@ -24373,7 +34157,6 @@ def test_update_message_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gc_message.UpdateMessageRequest()
-
         assert args[0] == request_msg
 
 
@@ -24394,7 +34177,136 @@ def test_delete_message_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = message.DeleteMessageRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_search_messages_empty_call_grpc():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(type(client.transport.search_messages), "__call__") as call:
+        call.return_value = message.SearchMessagesResponse()
+        client.search_messages(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = message.SearchMessagesRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_create_stream_message_empty_call_grpc():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_stream_message), "__call__"
+    ) as call:
+        call.return_value = gc_stream_message.StreamMessage()
+        client.create_stream_message(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = gc_stream_message.CreateStreamMessageRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_append_stream_message_content_empty_call_grpc():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.append_stream_message_content), "__call__"
+    ) as call:
+        call.return_value = stream_message.StreamMessage()
+        client.append_stream_message_content(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = stream_message.AppendStreamMessageContentRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_update_stream_message_empty_call_grpc():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_stream_message), "__call__"
+    ) as call:
+        call.return_value = gc_stream_message.StreamMessage()
+        client.update_stream_message(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = gc_stream_message.UpdateStreamMessageRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_commit_stream_message_empty_call_grpc():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.commit_stream_message), "__call__"
+    ) as call:
+        call.return_value = stream_message.CommitStreamMessageResponse()
+        client.commit_stream_message(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = stream_message.CommitStreamMessageRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_delete_stream_message_empty_call_grpc():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_stream_message), "__call__"
+    ) as call:
+        call.return_value = None
+        client.delete_stream_message(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = stream_message.DeleteStreamMessageRequest()
         assert args[0] == request_msg
 
 
@@ -24415,7 +34327,6 @@ def test_get_attachment_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = attachment.GetAttachmentRequest()
-
         assert args[0] == request_msg
 
 
@@ -24438,7 +34349,6 @@ def test_upload_attachment_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = attachment.UploadAttachmentRequest()
-
         assert args[0] == request_msg
 
 
@@ -24459,7 +34369,6 @@ def test_list_spaces_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = space.ListSpacesRequest()
-
         assert args[0] == request_msg
 
 
@@ -24480,7 +34389,6 @@ def test_search_spaces_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = space.SearchSpacesRequest()
-
         assert args[0] == request_msg
 
 
@@ -24501,7 +34409,6 @@ def test_get_space_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = space.GetSpaceRequest()
-
         assert args[0] == request_msg
 
 
@@ -24522,7 +34429,6 @@ def test_create_space_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gc_space.CreateSpaceRequest()
-
         assert args[0] == request_msg
 
 
@@ -24543,7 +34449,6 @@ def test_set_up_space_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = space_setup.SetUpSpaceRequest()
-
         assert args[0] == request_msg
 
 
@@ -24564,7 +34469,6 @@ def test_update_space_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gc_space.UpdateSpaceRequest()
-
         assert args[0] == request_msg
 
 
@@ -24585,7 +34489,6 @@ def test_delete_space_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = space.DeleteSpaceRequest()
-
         assert args[0] == request_msg
 
 
@@ -24608,7 +34511,6 @@ def test_complete_import_space_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = space.CompleteImportSpaceRequest()
-
         assert args[0] == request_msg
 
 
@@ -24631,7 +34533,26 @@ def test_find_direct_message_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = space.FindDirectMessageRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_find_group_chats_empty_call_grpc():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(type(client.transport.find_group_chats), "__call__") as call:
+        call.return_value = space.FindGroupChatsResponse()
+        client.find_group_chats(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = space.FindGroupChatsRequest()
         assert args[0] == request_msg
 
 
@@ -24654,7 +34575,6 @@ def test_create_membership_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gc_membership.CreateMembershipRequest()
-
         assert args[0] == request_msg
 
 
@@ -24677,7 +34597,6 @@ def test_update_membership_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gc_membership.UpdateMembershipRequest()
-
         assert args[0] == request_msg
 
 
@@ -24700,7 +34619,6 @@ def test_delete_membership_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = membership.DeleteMembershipRequest()
-
         assert args[0] == request_msg
 
 
@@ -24721,7 +34639,6 @@ def test_create_reaction_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gc_reaction.CreateReactionRequest()
-
         assert args[0] == request_msg
 
 
@@ -24742,7 +34659,6 @@ def test_list_reactions_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reaction.ListReactionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -24763,7 +34679,72 @@ def test_delete_reaction_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reaction.DeleteReactionRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_list_message_pins_empty_call_grpc():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_message_pins), "__call__"
+    ) as call:
+        call.return_value = message_pin.ListMessagePinsResponse()
+        client.list_message_pins(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = message_pin.ListMessagePinsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_create_message_pin_empty_call_grpc():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_message_pin), "__call__"
+    ) as call:
+        call.return_value = gc_message_pin.MessagePin()
+        client.create_message_pin(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = gc_message_pin.CreateMessagePinRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_delete_message_pin_empty_call_grpc():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_message_pin), "__call__"
+    ) as call:
+        call.return_value = None
+        client.delete_message_pin(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = message_pin.DeleteMessagePinRequest()
         assert args[0] == request_msg
 
 
@@ -24786,7 +34767,6 @@ def test_create_custom_emoji_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reaction.CreateCustomEmojiRequest()
-
         assert args[0] == request_msg
 
 
@@ -24807,7 +34787,6 @@ def test_get_custom_emoji_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reaction.GetCustomEmojiRequest()
-
         assert args[0] == request_msg
 
 
@@ -24830,7 +34809,6 @@ def test_list_custom_emojis_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reaction.ListCustomEmojisRequest()
-
         assert args[0] == request_msg
 
 
@@ -24853,7 +34831,6 @@ def test_delete_custom_emoji_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reaction.DeleteCustomEmojiRequest()
-
         assert args[0] == request_msg
 
 
@@ -24876,7 +34853,6 @@ def test_get_space_read_state_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = space_read_state.GetSpaceReadStateRequest()
-
         assert args[0] == request_msg
 
 
@@ -24899,7 +34875,28 @@ def test_update_space_read_state_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gc_space_read_state.UpdateSpaceReadStateRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_update_thread_read_state_empty_call_grpc():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_thread_read_state), "__call__"
+    ) as call:
+        call.return_value = gc_thread_read_state.ThreadReadState()
+        client.update_thread_read_state(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = gc_thread_read_state.UpdateThreadReadStateRequest()
         assert args[0] == request_msg
 
 
@@ -24922,7 +34919,170 @@ def test_get_thread_read_state_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = thread_read_state.GetThreadReadStateRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_get_thread_empty_call_grpc():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(type(client.transport.get_thread), "__call__") as call:
+        call.return_value = message.Thread()
+        client.get_thread(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = thread.GetThreadRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_update_thread_empty_call_grpc():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(type(client.transport.update_thread), "__call__") as call:
+        call.return_value = message.Thread()
+        client.update_thread(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = gc_thread.UpdateThreadRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_list_threads_empty_call_grpc():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(type(client.transport.list_threads), "__call__") as call:
+        call.return_value = thread.ListThreadsResponse()
+        client.list_threads(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = thread.ListThreadsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_get_availability_empty_call_grpc():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(type(client.transport.get_availability), "__call__") as call:
+        call.return_value = availability.Availability()
+        client.get_availability(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = availability.GetAvailabilityRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_mark_as_active_empty_call_grpc():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(type(client.transport.mark_as_active), "__call__") as call:
+        call.return_value = availability.Availability()
+        client.mark_as_active(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = availability.MarkAsActiveRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_mark_as_away_empty_call_grpc():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(type(client.transport.mark_as_away), "__call__") as call:
+        call.return_value = availability.Availability()
+        client.mark_as_away(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = availability.MarkAsAwayRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_mark_as_do_not_disturb_empty_call_grpc():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.mark_as_do_not_disturb), "__call__"
+    ) as call:
+        call.return_value = availability.Availability()
+        client.mark_as_do_not_disturb(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = availability.MarkAsDoNotDisturbRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_update_availability_empty_call_grpc():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_availability), "__call__"
+    ) as call:
+        call.return_value = gc_availability.Availability()
+        client.update_availability(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = gc_availability.UpdateAvailabilityRequest()
         assert args[0] == request_msg
 
 
@@ -24943,7 +35103,6 @@ def test_get_space_event_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = space_event.GetSpaceEventRequest()
-
         assert args[0] == request_msg
 
 
@@ -24966,7 +35125,6 @@ def test_list_space_events_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = space_event.ListSpaceEventsRequest()
-
         assert args[0] == request_msg
 
 
@@ -24989,7 +35147,6 @@ def test_get_space_notification_setting_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = space_notification_setting.GetSpaceNotificationSettingRequest()
-
         assert args[0] == request_msg
 
 
@@ -25014,7 +35171,6 @@ def test_update_space_notification_setting_empty_call_grpc():
         request_msg = (
             gc_space_notification_setting.UpdateSpaceNotificationSettingRequest()
         )
-
         assert args[0] == request_msg
 
 
@@ -25035,7 +35191,6 @@ def test_create_section_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gc_section.CreateSectionRequest()
-
         assert args[0] == request_msg
 
 
@@ -25056,7 +35211,6 @@ def test_delete_section_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = section.DeleteSectionRequest()
-
         assert args[0] == request_msg
 
 
@@ -25077,7 +35231,6 @@ def test_update_section_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gc_section.UpdateSectionRequest()
-
         assert args[0] == request_msg
 
 
@@ -25098,7 +35251,6 @@ def test_list_sections_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = section.ListSectionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -25119,7 +35271,6 @@ def test_position_section_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = section.PositionSectionRequest()
-
         assert args[0] == request_msg
 
 
@@ -25142,7 +35293,6 @@ def test_list_section_items_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = section.ListSectionItemsRequest()
-
         assert args[0] == request_msg
 
 
@@ -25165,7 +35315,28 @@ def test_move_section_item_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = section.MoveSectionItemRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_replace_message_cards_empty_call_grpc():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.replace_message_cards), "__call__"
+    ) as call:
+        call.return_value = message.ReplaceMessageCardsResponse()
+        client.replace_message_cards(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = message.ReplaceMessageCardsRequest()
         assert args[0] == request_msg
 
 
@@ -25203,7 +35374,9 @@ async def test_create_message_empty_call_grpc_asyncio():
                 fallback_text="fallback_text_value",
                 argument_text="argument_text_value",
                 thread_reply=True,
+                silent=True,
                 client_assigned_message_id="client_assigned_message_id_value",
+                markup_syntax=markup_syntax.MarkupSyntax.MARKUP_SYNTAX_CHAT,
             )
         )
         await client.create_message(request=None)
@@ -25212,7 +35385,6 @@ async def test_create_message_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gc_message.CreateMessageRequest()
-
         assert args[0] == request_msg
 
 
@@ -25239,7 +35411,6 @@ async def test_list_messages_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = message.ListMessagesRequest()
-
         assert args[0] == request_msg
 
 
@@ -25266,7 +35437,6 @@ async def test_list_memberships_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = membership.ListMembershipsRequest()
-
         assert args[0] == request_msg
 
 
@@ -25287,6 +35457,7 @@ async def test_get_membership_empty_call_grpc_asyncio():
                 name="name_value",
                 state=membership.Membership.MembershipState.JOINED,
                 role=membership.Membership.MembershipRole.ROLE_MEMBER,
+                affiliation=membership.Membership.Affiliation.INTERNAL,
             )
         )
         await client.get_membership(request=None)
@@ -25295,7 +35466,6 @@ async def test_get_membership_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = membership.GetMembershipRequest()
-
         assert args[0] == request_msg
 
 
@@ -25319,7 +35489,9 @@ async def test_get_message_empty_call_grpc_asyncio():
                 fallback_text="fallback_text_value",
                 argument_text="argument_text_value",
                 thread_reply=True,
+                silent=True,
                 client_assigned_message_id="client_assigned_message_id_value",
+                markup_syntax=markup_syntax.MarkupSyntax.MARKUP_SYNTAX_CHAT,
             )
         )
         await client.get_message(request=None)
@@ -25328,7 +35500,6 @@ async def test_get_message_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = message.GetMessageRequest()
-
         assert args[0] == request_msg
 
 
@@ -25352,7 +35523,9 @@ async def test_update_message_empty_call_grpc_asyncio():
                 fallback_text="fallback_text_value",
                 argument_text="argument_text_value",
                 thread_reply=True,
+                silent=True,
                 client_assigned_message_id="client_assigned_message_id_value",
+                markup_syntax=markup_syntax.MarkupSyntax.MARKUP_SYNTAX_CHAT,
             )
         )
         await client.update_message(request=None)
@@ -25361,7 +35534,6 @@ async def test_update_message_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gc_message.UpdateMessageRequest()
-
         assert args[0] == request_msg
 
 
@@ -25384,7 +35556,175 @@ async def test_delete_message_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = message.DeleteMessageRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_search_messages_empty_call_grpc_asyncio():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(type(client.transport.search_messages), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            message.SearchMessagesResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        await client.search_messages(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = message.SearchMessagesRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_create_stream_message_empty_call_grpc_asyncio():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_stream_message), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            gc_stream_message.StreamMessage(
+                name="name_value",
+                progress_text="progress_text_value",
+                markup_syntax=markup_syntax.MarkupSyntax.MARKUP_SYNTAX_CHAT,
+                next_chunk_token="next_chunk_token_value",
+            )
+        )
+        await client.create_stream_message(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = gc_stream_message.CreateStreamMessageRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_append_stream_message_content_empty_call_grpc_asyncio():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.append_stream_message_content), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            stream_message.StreamMessage(
+                name="name_value",
+                progress_text="progress_text_value",
+                markup_syntax=markup_syntax.MarkupSyntax.MARKUP_SYNTAX_CHAT,
+                next_chunk_token="next_chunk_token_value",
+            )
+        )
+        await client.append_stream_message_content(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = stream_message.AppendStreamMessageContentRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_update_stream_message_empty_call_grpc_asyncio():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_stream_message), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            gc_stream_message.StreamMessage(
+                name="name_value",
+                progress_text="progress_text_value",
+                markup_syntax=markup_syntax.MarkupSyntax.MARKUP_SYNTAX_CHAT,
+                next_chunk_token="next_chunk_token_value",
+            )
+        )
+        await client.update_stream_message(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = gc_stream_message.UpdateStreamMessageRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_commit_stream_message_empty_call_grpc_asyncio():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.commit_stream_message), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            stream_message.CommitStreamMessageResponse()
+        )
+        await client.commit_stream_message(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = stream_message.CommitStreamMessageRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_delete_stream_message_empty_call_grpc_asyncio():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_stream_message), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(None)
+        await client.delete_stream_message(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = stream_message.DeleteStreamMessageRequest()
         assert args[0] == request_msg
 
 
@@ -25416,7 +35756,6 @@ async def test_get_attachment_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = attachment.GetAttachmentRequest()
-
         assert args[0] == request_msg
 
 
@@ -25443,7 +35782,6 @@ async def test_upload_attachment_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = attachment.UploadAttachmentRequest()
-
         assert args[0] == request_msg
 
 
@@ -25470,7 +35808,6 @@ async def test_list_spaces_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = space.ListSpacesRequest()
-
         assert args[0] == request_msg
 
 
@@ -25498,7 +35835,6 @@ async def test_search_spaces_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = space.SearchSpacesRequest()
-
         assert args[0] == request_msg
 
 
@@ -25529,6 +35865,7 @@ async def test_get_space_empty_call_grpc_asyncio():
                 admin_installed=True,
                 customer="customer_value",
                 space_uri="space_uri_value",
+                session_state=space.Space.SpaceSessionState.NOT_SUPPORTED,
             )
         )
         await client.get_space(request=None)
@@ -25537,7 +35874,6 @@ async def test_get_space_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = space.GetSpaceRequest()
-
         assert args[0] == request_msg
 
 
@@ -25568,6 +35904,7 @@ async def test_create_space_empty_call_grpc_asyncio():
                 admin_installed=True,
                 customer="customer_value",
                 space_uri="space_uri_value",
+                session_state=gc_space.Space.SpaceSessionState.NOT_SUPPORTED,
             )
         )
         await client.create_space(request=None)
@@ -25576,7 +35913,6 @@ async def test_create_space_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gc_space.CreateSpaceRequest()
-
         assert args[0] == request_msg
 
 
@@ -25607,6 +35943,7 @@ async def test_set_up_space_empty_call_grpc_asyncio():
                 admin_installed=True,
                 customer="customer_value",
                 space_uri="space_uri_value",
+                session_state=space.Space.SpaceSessionState.NOT_SUPPORTED,
             )
         )
         await client.set_up_space(request=None)
@@ -25615,7 +35952,6 @@ async def test_set_up_space_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = space_setup.SetUpSpaceRequest()
-
         assert args[0] == request_msg
 
 
@@ -25646,6 +35982,7 @@ async def test_update_space_empty_call_grpc_asyncio():
                 admin_installed=True,
                 customer="customer_value",
                 space_uri="space_uri_value",
+                session_state=gc_space.Space.SpaceSessionState.NOT_SUPPORTED,
             )
         )
         await client.update_space(request=None)
@@ -25654,7 +35991,6 @@ async def test_update_space_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gc_space.UpdateSpaceRequest()
-
         assert args[0] == request_msg
 
 
@@ -25677,7 +36013,6 @@ async def test_delete_space_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = space.DeleteSpaceRequest()
-
         assert args[0] == request_msg
 
 
@@ -25704,7 +36039,6 @@ async def test_complete_import_space_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = space.CompleteImportSpaceRequest()
-
         assert args[0] == request_msg
 
 
@@ -25737,6 +36071,7 @@ async def test_find_direct_message_empty_call_grpc_asyncio():
                 admin_installed=True,
                 customer="customer_value",
                 space_uri="space_uri_value",
+                session_state=space.Space.SpaceSessionState.NOT_SUPPORTED,
             )
         )
         await client.find_direct_message(request=None)
@@ -25745,7 +36080,32 @@ async def test_find_direct_message_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = space.FindDirectMessageRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_find_group_chats_empty_call_grpc_asyncio():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(type(client.transport.find_group_chats), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            space.FindGroupChatsResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        await client.find_group_chats(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = space.FindGroupChatsRequest()
         assert args[0] == request_msg
 
 
@@ -25768,6 +36128,7 @@ async def test_create_membership_empty_call_grpc_asyncio():
                 name="name_value",
                 state=gc_membership.Membership.MembershipState.JOINED,
                 role=gc_membership.Membership.MembershipRole.ROLE_MEMBER,
+                affiliation=gc_membership.Membership.Affiliation.INTERNAL,
             )
         )
         await client.create_membership(request=None)
@@ -25776,7 +36137,6 @@ async def test_create_membership_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gc_membership.CreateMembershipRequest()
-
         assert args[0] == request_msg
 
 
@@ -25799,6 +36159,7 @@ async def test_update_membership_empty_call_grpc_asyncio():
                 name="name_value",
                 state=gc_membership.Membership.MembershipState.JOINED,
                 role=gc_membership.Membership.MembershipRole.ROLE_MEMBER,
+                affiliation=gc_membership.Membership.Affiliation.INTERNAL,
             )
         )
         await client.update_membership(request=None)
@@ -25807,7 +36168,6 @@ async def test_update_membership_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gc_membership.UpdateMembershipRequest()
-
         assert args[0] == request_msg
 
 
@@ -25830,6 +36190,7 @@ async def test_delete_membership_empty_call_grpc_asyncio():
                 name="name_value",
                 state=membership.Membership.MembershipState.JOINED,
                 role=membership.Membership.MembershipRole.ROLE_MEMBER,
+                affiliation=membership.Membership.Affiliation.INTERNAL,
             )
         )
         await client.delete_membership(request=None)
@@ -25838,7 +36199,6 @@ async def test_delete_membership_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = membership.DeleteMembershipRequest()
-
         assert args[0] == request_msg
 
 
@@ -25865,7 +36225,6 @@ async def test_create_reaction_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gc_reaction.CreateReactionRequest()
-
         assert args[0] == request_msg
 
 
@@ -25892,7 +36251,6 @@ async def test_list_reactions_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reaction.ListReactionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -25915,7 +36273,87 @@ async def test_delete_reaction_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reaction.DeleteReactionRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_list_message_pins_empty_call_grpc_asyncio():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_message_pins), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            message_pin.ListMessagePinsResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        await client.list_message_pins(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = message_pin.ListMessagePinsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_create_message_pin_empty_call_grpc_asyncio():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_message_pin), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            gc_message_pin.MessagePin(
+                name="name_value",
+                message="message_value",
+            )
+        )
+        await client.create_message_pin(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = gc_message_pin.CreateMessagePinRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_delete_message_pin_empty_call_grpc_asyncio():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_message_pin), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(None)
+        await client.delete_message_pin(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = message_pin.DeleteMessagePinRequest()
         assert args[0] == request_msg
 
 
@@ -25947,7 +36385,6 @@ async def test_create_custom_emoji_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reaction.CreateCustomEmojiRequest()
-
         assert args[0] == request_msg
 
 
@@ -25977,7 +36414,6 @@ async def test_get_custom_emoji_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reaction.GetCustomEmojiRequest()
-
         assert args[0] == request_msg
 
 
@@ -26006,7 +36442,6 @@ async def test_list_custom_emojis_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reaction.ListCustomEmojisRequest()
-
         assert args[0] == request_msg
 
 
@@ -26031,7 +36466,6 @@ async def test_delete_custom_emoji_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reaction.DeleteCustomEmojiRequest()
-
         assert args[0] == request_msg
 
 
@@ -26060,7 +36494,6 @@ async def test_get_space_read_state_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = space_read_state.GetSpaceReadStateRequest()
-
         assert args[0] == request_msg
 
 
@@ -26089,7 +36522,34 @@ async def test_update_space_read_state_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gc_space_read_state.UpdateSpaceReadStateRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_update_thread_read_state_empty_call_grpc_asyncio():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_thread_read_state), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            gc_thread_read_state.ThreadReadState(
+                name="name_value",
+            )
+        )
+        await client.update_thread_read_state(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = gc_thread_read_state.UpdateThreadReadStateRequest()
         assert args[0] == request_msg
 
 
@@ -26118,7 +36578,225 @@ async def test_get_thread_read_state_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = thread_read_state.GetThreadReadStateRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_get_thread_empty_call_grpc_asyncio():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(type(client.transport.get_thread), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            message.Thread(
+                name="name_value",
+                thread_key="thread_key_value",
+            )
+        )
+        await client.get_thread(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = thread.GetThreadRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_update_thread_empty_call_grpc_asyncio():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(type(client.transport.update_thread), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            message.Thread(
+                name="name_value",
+                thread_key="thread_key_value",
+            )
+        )
+        await client.update_thread(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = gc_thread.UpdateThreadRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_list_threads_empty_call_grpc_asyncio():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(type(client.transport.list_threads), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            thread.ListThreadsResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        await client.list_threads(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = thread.ListThreadsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_get_availability_empty_call_grpc_asyncio():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(type(client.transport.get_availability), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            availability.Availability(
+                name="name_value",
+                state=availability.Availability.State.ACTIVE,
+            )
+        )
+        await client.get_availability(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = availability.GetAvailabilityRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_mark_as_active_empty_call_grpc_asyncio():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(type(client.transport.mark_as_active), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            availability.Availability(
+                name="name_value",
+                state=availability.Availability.State.ACTIVE,
+            )
+        )
+        await client.mark_as_active(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = availability.MarkAsActiveRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_mark_as_away_empty_call_grpc_asyncio():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(type(client.transport.mark_as_away), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            availability.Availability(
+                name="name_value",
+                state=availability.Availability.State.ACTIVE,
+            )
+        )
+        await client.mark_as_away(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = availability.MarkAsAwayRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_mark_as_do_not_disturb_empty_call_grpc_asyncio():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.mark_as_do_not_disturb), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            availability.Availability(
+                name="name_value",
+                state=availability.Availability.State.ACTIVE,
+            )
+        )
+        await client.mark_as_do_not_disturb(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = availability.MarkAsDoNotDisturbRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_update_availability_empty_call_grpc_asyncio():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_availability), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            gc_availability.Availability(
+                name="name_value",
+                state=gc_availability.Availability.State.ACTIVE,
+            )
+        )
+        await client.update_availability(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = gc_availability.UpdateAvailabilityRequest()
         assert args[0] == request_msg
 
 
@@ -26146,7 +36824,6 @@ async def test_get_space_event_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = space_event.GetSpaceEventRequest()
-
         assert args[0] == request_msg
 
 
@@ -26175,7 +36852,6 @@ async def test_list_space_events_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = space_event.ListSpaceEventsRequest()
-
         assert args[0] == request_msg
 
 
@@ -26206,7 +36882,6 @@ async def test_get_space_notification_setting_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = space_notification_setting.GetSpaceNotificationSettingRequest()
-
         assert args[0] == request_msg
 
 
@@ -26239,7 +36914,6 @@ async def test_update_space_notification_setting_empty_call_grpc_asyncio():
         request_msg = (
             gc_space_notification_setting.UpdateSpaceNotificationSettingRequest()
         )
-
         assert args[0] == request_msg
 
 
@@ -26269,7 +36943,6 @@ async def test_create_section_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gc_section.CreateSectionRequest()
-
         assert args[0] == request_msg
 
 
@@ -26292,7 +36965,6 @@ async def test_delete_section_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = section.DeleteSectionRequest()
-
         assert args[0] == request_msg
 
 
@@ -26322,7 +36994,6 @@ async def test_update_section_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gc_section.UpdateSectionRequest()
-
         assert args[0] == request_msg
 
 
@@ -26349,7 +37020,6 @@ async def test_list_sections_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = section.ListSectionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -26374,7 +37044,6 @@ async def test_position_section_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = section.PositionSectionRequest()
-
         assert args[0] == request_msg
 
 
@@ -26403,7 +37072,6 @@ async def test_list_section_items_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = section.ListSectionItemsRequest()
-
         assert args[0] == request_msg
 
 
@@ -26430,7 +37098,32 @@ async def test_move_section_item_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = section.MoveSectionItemRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_replace_message_cards_empty_call_grpc_asyncio():
+    client = ChatServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.replace_message_cards), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            message.ReplaceMessageCardsResponse()
+        )
+        await client.replace_message_cards(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = message.ReplaceMessageCardsRequest()
         assert args[0] == request_msg
 
 
@@ -26484,6 +37177,8 @@ def test_create_message_rest_call_success(request_type):
         "sender": {
             "name": "name_value",
             "display_name": "display_name_value",
+            "avatar_url": "avatar_url_value",
+            "email": "email_value",
             "domain_id": "domain_id_value",
             "type_": 1,
             "is_anonymous": True,
@@ -26806,6 +37501,7 @@ def test_create_message_rest_call_success(request_type):
                     "display_style": 1,
                     "peek_card_header": {},
                 },
+                "owner_user": {},
             }
         ],
         "annotations": [
@@ -26857,7 +37553,14 @@ def test_create_message_rest_call_success(request_type):
                 },
             }
         ],
-        "thread": {"name": "name_value", "thread_key": "thread_key_value"},
+        "thread": {
+            "name": "name_value",
+            "thread_key": "thread_key_value",
+            "thread_metadata": {
+                "title": "title_value",
+                "icon": {"alt_text": "alt_text_value", "material_icon": {}},
+            },
+        },
         "space": {
             "name": "name_value",
             "type_": 1,
@@ -26880,7 +37583,17 @@ def test_create_message_rest_call_success(request_type):
                 "joined_direct_human_user_count": 3185,
                 "joined_group_count": 1933,
             },
-            "access_settings": {"access_state": 1, "audience": "audience_value"},
+            "access_settings": {
+                "access_state": 1,
+                "audience": "audience_value",
+                "access_permission_settings": {
+                    "discover_space_setting": {
+                        "principals": [{"audience": {"name": "name_value"}}]
+                    },
+                    "join_space_setting": {},
+                    "view_space_membership_setting": {},
+                },
+            },
             "customer": "customer_value",
             "space_uri": "space_uri_value",
             "predefined_permission_settings": 1,
@@ -26897,7 +37610,10 @@ def test_create_message_rest_call_success(request_type):
                 "manage_webhooks": {},
                 "post_messages": {},
                 "reply_messages": {},
+                "view_space_membership": {},
             },
+            "session_state": 1,
+            "session_enable_time": {},
             "import_mode_expire_time": {},
         },
         "fallback_text": "fallback_text_value",
@@ -26932,6 +37648,7 @@ def test_create_message_rest_call_success(request_type):
         ],
         "matched_url": {"url": "url_value"},
         "thread_reply": True,
+        "silent": True,
         "client_assigned_message_id": "client_assigned_message_id_value",
         "emoji_reaction_summaries": [
             {
@@ -26959,6 +37676,24 @@ def test_create_message_rest_call_success(request_type):
         },
         "attached_gifs": [{"uri": "uri_value"}],
         "accessory_widgets": [{"button_list": {}}],
+        "elements": {
+            "cited_sources": [
+                {
+                    "title": "title_value",
+                    "uri": "uri_value",
+                    "snippet": {
+                        "text": "text_value",
+                        "image_preview": {"image_uri": "image_uri_value"},
+                    },
+                    "footer": {"text": "text_value"},
+                }
+            ],
+            "citations": [{"id": "id_value", "cited_sources": {}}],
+            "steps": {
+                "steps": [{"title": "title_value", "description": "description_value"}]
+            },
+        },
+        "markup_syntax": 1,
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -27039,7 +37774,9 @@ def test_create_message_rest_call_success(request_type):
             fallback_text="fallback_text_value",
             argument_text="argument_text_value",
             thread_reply=True,
+            silent=True,
             client_assigned_message_id="client_assigned_message_id_value",
+            markup_syntax=markup_syntax.MarkupSyntax.MARKUP_SYNTAX_CHAT,
         )
 
         # Wrap the value into a proper Response obj
@@ -27062,7 +37799,9 @@ def test_create_message_rest_call_success(request_type):
     assert response.fallback_text == "fallback_text_value"
     assert response.argument_text == "argument_text_value"
     assert response.thread_reply is True
+    assert response.silent is True
     assert response.client_assigned_message_id == "client_assigned_message_id_value"
+    assert response.markup_syntax == markup_syntax.MarkupSyntax.MARKUP_SYNTAX_CHAT
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -27436,6 +38175,7 @@ def test_get_membership_rest_call_success(request_type):
             name="name_value",
             state=membership.Membership.MembershipState.JOINED,
             role=membership.Membership.MembershipRole.ROLE_MEMBER,
+            affiliation=membership.Membership.Affiliation.INTERNAL,
         )
 
         # Wrap the value into a proper Response obj
@@ -27455,6 +38195,7 @@ def test_get_membership_rest_call_success(request_type):
     assert response.name == "name_value"
     assert response.state == membership.Membership.MembershipState.JOINED
     assert response.role == membership.Membership.MembershipRole.ROLE_MEMBER
+    assert response.affiliation == membership.Membership.Affiliation.INTERNAL
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -27571,7 +38312,9 @@ def test_get_message_rest_call_success(request_type):
             fallback_text="fallback_text_value",
             argument_text="argument_text_value",
             thread_reply=True,
+            silent=True,
             client_assigned_message_id="client_assigned_message_id_value",
+            markup_syntax=markup_syntax.MarkupSyntax.MARKUP_SYNTAX_CHAT,
         )
 
         # Wrap the value into a proper Response obj
@@ -27594,7 +38337,9 @@ def test_get_message_rest_call_success(request_type):
     assert response.fallback_text == "fallback_text_value"
     assert response.argument_text == "argument_text_value"
     assert response.thread_reply is True
+    assert response.silent is True
     assert response.client_assigned_message_id == "client_assigned_message_id_value"
+    assert response.markup_syntax == markup_syntax.MarkupSyntax.MARKUP_SYNTAX_CHAT
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -27702,6 +38447,8 @@ def test_update_message_rest_call_success(request_type):
         "sender": {
             "name": "name_value",
             "display_name": "display_name_value",
+            "avatar_url": "avatar_url_value",
+            "email": "email_value",
             "domain_id": "domain_id_value",
             "type_": 1,
             "is_anonymous": True,
@@ -28024,6 +38771,7 @@ def test_update_message_rest_call_success(request_type):
                     "display_style": 1,
                     "peek_card_header": {},
                 },
+                "owner_user": {},
             }
         ],
         "annotations": [
@@ -28075,7 +38823,14 @@ def test_update_message_rest_call_success(request_type):
                 },
             }
         ],
-        "thread": {"name": "name_value", "thread_key": "thread_key_value"},
+        "thread": {
+            "name": "name_value",
+            "thread_key": "thread_key_value",
+            "thread_metadata": {
+                "title": "title_value",
+                "icon": {"alt_text": "alt_text_value", "material_icon": {}},
+            },
+        },
         "space": {
             "name": "name_value",
             "type_": 1,
@@ -28098,7 +38853,17 @@ def test_update_message_rest_call_success(request_type):
                 "joined_direct_human_user_count": 3185,
                 "joined_group_count": 1933,
             },
-            "access_settings": {"access_state": 1, "audience": "audience_value"},
+            "access_settings": {
+                "access_state": 1,
+                "audience": "audience_value",
+                "access_permission_settings": {
+                    "discover_space_setting": {
+                        "principals": [{"audience": {"name": "name_value"}}]
+                    },
+                    "join_space_setting": {},
+                    "view_space_membership_setting": {},
+                },
+            },
             "customer": "customer_value",
             "space_uri": "space_uri_value",
             "predefined_permission_settings": 1,
@@ -28115,7 +38880,10 @@ def test_update_message_rest_call_success(request_type):
                 "manage_webhooks": {},
                 "post_messages": {},
                 "reply_messages": {},
+                "view_space_membership": {},
             },
+            "session_state": 1,
+            "session_enable_time": {},
             "import_mode_expire_time": {},
         },
         "fallback_text": "fallback_text_value",
@@ -28150,6 +38918,7 @@ def test_update_message_rest_call_success(request_type):
         ],
         "matched_url": {"url": "url_value"},
         "thread_reply": True,
+        "silent": True,
         "client_assigned_message_id": "client_assigned_message_id_value",
         "emoji_reaction_summaries": [
             {
@@ -28177,6 +38946,24 @@ def test_update_message_rest_call_success(request_type):
         },
         "attached_gifs": [{"uri": "uri_value"}],
         "accessory_widgets": [{"button_list": {}}],
+        "elements": {
+            "cited_sources": [
+                {
+                    "title": "title_value",
+                    "uri": "uri_value",
+                    "snippet": {
+                        "text": "text_value",
+                        "image_preview": {"image_uri": "image_uri_value"},
+                    },
+                    "footer": {"text": "text_value"},
+                }
+            ],
+            "citations": [{"id": "id_value", "cited_sources": {}}],
+            "steps": {
+                "steps": [{"title": "title_value", "description": "description_value"}]
+            },
+        },
+        "markup_syntax": 1,
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -28257,7 +39044,9 @@ def test_update_message_rest_call_success(request_type):
             fallback_text="fallback_text_value",
             argument_text="argument_text_value",
             thread_reply=True,
+            silent=True,
             client_assigned_message_id="client_assigned_message_id_value",
+            markup_syntax=markup_syntax.MarkupSyntax.MARKUP_SYNTAX_CHAT,
         )
 
         # Wrap the value into a proper Response obj
@@ -28280,7 +39069,9 @@ def test_update_message_rest_call_success(request_type):
     assert response.fallback_text == "fallback_text_value"
     assert response.argument_text == "argument_text_value"
     assert response.thread_reply is True
+    assert response.silent is True
     assert response.client_assigned_message_id == "client_assigned_message_id_value"
+    assert response.markup_syntax == markup_syntax.MarkupSyntax.MARKUP_SYNTAX_CHAT
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -28443,6 +39234,1513 @@ def test_delete_message_rest_interceptors(null_interceptor):
         pre.return_value = request, metadata
 
         client.delete_message(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+
+
+def test_search_messages_rest_bad_request(request_type=message.SearchMessagesRequest):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {"parent": "spaces/sample1"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.search_messages(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        message.SearchMessagesRequest,
+        dict,
+    ],
+)
+def test_search_messages_rest_call_success(request_type):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {"parent": "spaces/sample1"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = message.SearchMessagesResponse(
+            next_page_token="next_page_token_value",
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = message.SearchMessagesResponse.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.search_messages(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.SearchMessagesPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_search_messages_rest_interceptors(null_interceptor):
+    transport = transports.ChatServiceRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.ChatServiceRestInterceptor(),
+    )
+    client = ChatServiceClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.ChatServiceRestInterceptor, "post_search_messages"
+        ) as post,
+        mock.patch.object(
+            transports.ChatServiceRestInterceptor, "post_search_messages_with_metadata"
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.ChatServiceRestInterceptor, "pre_search_messages"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = message.SearchMessagesRequest.pb(message.SearchMessagesRequest())
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = message.SearchMessagesResponse.to_json(
+            message.SearchMessagesResponse()
+        )
+        req.return_value.content = return_value
+
+        request = message.SearchMessagesRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = message.SearchMessagesResponse()
+        post_with_metadata.return_value = message.SearchMessagesResponse(), metadata
+
+        client.search_messages(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_create_stream_message_rest_bad_request(
+    request_type=gc_stream_message.CreateStreamMessageRequest,
+):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {"parent": "spaces/sample1"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.create_stream_message(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gc_stream_message.CreateStreamMessageRequest,
+        dict,
+    ],
+)
+def test_create_stream_message_rest_call_success(request_type):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {"parent": "spaces/sample1"}
+    request_init["stream_message"] = {
+        "name": "name_value",
+        "referenced_message": "referenced_message_value",
+        "progress_text": "progress_text_value",
+        "stream_content_chunks": [
+            {
+                "text": "text_value",
+                "step": {"title": "title_value", "description": "description_value"},
+                "card": {
+                    "card_id": "card_id_value",
+                    "card": {
+                        "header": {
+                            "title": "title_value",
+                            "subtitle": "subtitle_value",
+                            "image_type": 1,
+                            "image_url": "image_url_value",
+                            "image_alt_text": "image_alt_text_value",
+                        },
+                        "sections": [
+                            {
+                                "header": "header_value",
+                                "widgets": [
+                                    {
+                                        "text_paragraph": {
+                                            "text": "text_value",
+                                            "max_lines": 960,
+                                            "text_syntax": 1,
+                                        },
+                                        "image": {
+                                            "image_url": "image_url_value",
+                                            "on_click": {
+                                                "action": {
+                                                    "function": "function_value",
+                                                    "parameters": [
+                                                        {
+                                                            "key": "key_value",
+                                                            "value": "value_value",
+                                                        }
+                                                    ],
+                                                    "load_indicator": 1,
+                                                    "persist_values": True,
+                                                    "interaction": 1,
+                                                    "required_widgets": [
+                                                        "required_widgets_value1",
+                                                        "required_widgets_value2",
+                                                    ],
+                                                    "all_widgets_are_required": True,
+                                                },
+                                                "open_link": {
+                                                    "url": "url_value",
+                                                    "open_as": 1,
+                                                    "on_close": 1,
+                                                },
+                                                "open_dynamic_link_action": {},
+                                                "card": {},
+                                                "overflow_menu": {
+                                                    "items": [
+                                                        {
+                                                            "start_icon": {
+                                                                "known_icon": "known_icon_value",
+                                                                "icon_url": "icon_url_value",
+                                                                "material_icon": {
+                                                                    "name": "name_value",
+                                                                    "fill": True,
+                                                                    "weight": 648,
+                                                                    "grade": 515,
+                                                                },
+                                                                "alt_text": "alt_text_value",
+                                                                "image_type": 1,
+                                                            },
+                                                            "text": "text_value",
+                                                            "on_click": {},
+                                                            "disabled": True,
+                                                        }
+                                                    ]
+                                                },
+                                            },
+                                            "alt_text": "alt_text_value",
+                                        },
+                                        "decorated_text": {
+                                            "icon": {},
+                                            "start_icon": {},
+                                            "start_icon_vertical_alignment": 1,
+                                            "top_label": "top_label_value",
+                                            "top_label_text": {},
+                                            "text": "text_value",
+                                            "content_text": {},
+                                            "wrap_text": True,
+                                            "bottom_label": "bottom_label_value",
+                                            "bottom_label_text": {},
+                                            "on_click": {},
+                                            "button": {
+                                                "text": "text_value",
+                                                "icon": {},
+                                                "color": {
+                                                    "red": 0.315,
+                                                    "green": 0.529,
+                                                    "blue": 0.424,
+                                                    "alpha": {"value": 0.541},
+                                                },
+                                                "on_click": {},
+                                                "disabled": True,
+                                                "alt_text": "alt_text_value",
+                                                "type_": 1,
+                                            },
+                                            "switch_control": {
+                                                "name": "name_value",
+                                                "value": "value_value",
+                                                "selected": True,
+                                                "on_change_action": {},
+                                                "control_type": 1,
+                                            },
+                                            "end_icon": {},
+                                        },
+                                        "button_list": {"buttons": {}},
+                                        "text_input": {
+                                            "name": "name_value",
+                                            "label": "label_value",
+                                            "hint_text": "hint_text_value",
+                                            "value": "value_value",
+                                            "type_": 1,
+                                            "on_change_action": {},
+                                            "initial_suggestions": {
+                                                "items": [{"text": "text_value"}]
+                                            },
+                                            "auto_complete_action": {},
+                                            "validation": {
+                                                "character_limit": 1579,
+                                                "input_type": 1,
+                                            },
+                                            "placeholder_text": "placeholder_text_value",
+                                        },
+                                        "selection_input": {
+                                            "name": "name_value",
+                                            "label": "label_value",
+                                            "type_": 1,
+                                            "items": [
+                                                {
+                                                    "text": "text_value",
+                                                    "value": "value_value",
+                                                    "selected": True,
+                                                    "start_icon_uri": "start_icon_uri_value",
+                                                    "bottom_text": "bottom_text_value",
+                                                }
+                                            ],
+                                            "on_change_action": {},
+                                            "multi_select_max_selected_items": 3288,
+                                            "multi_select_min_query_length": 3107,
+                                            "external_data_source": {},
+                                            "platform_data_source": {
+                                                "common_data_source": 1
+                                            },
+                                        },
+                                        "date_time_picker": {
+                                            "name": "name_value",
+                                            "label": "label_value",
+                                            "type_": 1,
+                                            "value_ms_epoch": 1482,
+                                            "timezone_offset_date": 2126,
+                                            "on_change_action": {},
+                                        },
+                                        "divider": {},
+                                        "grid": {
+                                            "title": "title_value",
+                                            "items": [
+                                                {
+                                                    "id": "id_value",
+                                                    "image": {
+                                                        "image_uri": "image_uri_value",
+                                                        "alt_text": "alt_text_value",
+                                                        "crop_style": {
+                                                            "type_": 1,
+                                                            "aspect_ratio": 0.1278,
+                                                        },
+                                                        "border_style": {
+                                                            "type_": 1,
+                                                            "stroke_color": {},
+                                                            "corner_radius": 1392,
+                                                        },
+                                                    },
+                                                    "title": "title_value",
+                                                    "subtitle": "subtitle_value",
+                                                    "layout": 1,
+                                                }
+                                            ],
+                                            "border_style": {},
+                                            "column_count": 1302,
+                                            "on_click": {},
+                                        },
+                                        "columns": {
+                                            "column_items": [
+                                                {
+                                                    "horizontal_size_style": 1,
+                                                    "horizontal_alignment": 1,
+                                                    "vertical_alignment": 1,
+                                                    "widgets": [
+                                                        {
+                                                            "text_paragraph": {},
+                                                            "image": {},
+                                                            "decorated_text": {},
+                                                            "button_list": {},
+                                                            "text_input": {},
+                                                            "selection_input": {},
+                                                            "date_time_picker": {},
+                                                            "chip_list": {
+                                                                "layout": 1,
+                                                                "chips": [
+                                                                    {
+                                                                        "icon": {},
+                                                                        "label": "label_value",
+                                                                        "on_click": {},
+                                                                        "enabled": True,
+                                                                        "disabled": True,
+                                                                        "alt_text": "alt_text_value",
+                                                                    }
+                                                                ],
+                                                            },
+                                                        }
+                                                    ],
+                                                }
+                                            ]
+                                        },
+                                        "carousel": {
+                                            "carousel_cards": [
+                                                {
+                                                    "widgets": [
+                                                        {
+                                                            "text_paragraph": {},
+                                                            "button_list": {},
+                                                            "image": {},
+                                                        }
+                                                    ],
+                                                    "footer_widgets": {},
+                                                }
+                                            ]
+                                        },
+                                        "chip_list": {},
+                                        "horizontal_alignment": 1,
+                                    }
+                                ],
+                                "collapsible": True,
+                                "uncollapsible_widgets_count": 2891,
+                                "collapse_control": {
+                                    "horizontal_alignment": 1,
+                                    "expand_button": {},
+                                    "collapse_button": {},
+                                },
+                            }
+                        ],
+                        "section_divider_style": 1,
+                        "card_actions": [
+                            {"action_label": "action_label_value", "on_click": {}}
+                        ],
+                        "name": "name_value",
+                        "fixed_footer": {"primary_button": {}, "secondary_button": {}},
+                        "display_style": 1,
+                        "peek_card_header": {},
+                    },
+                    "owner_user": {
+                        "name": "name_value",
+                        "display_name": "display_name_value",
+                        "avatar_url": "avatar_url_value",
+                        "email": "email_value",
+                        "domain_id": "domain_id_value",
+                        "type_": 1,
+                        "is_anonymous": True,
+                    },
+                },
+                "accessory_widget": {"button_list": {}},
+                "citation": {
+                    "id": "id_value",
+                    "cited_sources": [
+                        {
+                            "title": "title_value",
+                            "uri": "uri_value",
+                            "snippet": {
+                                "text": "text_value",
+                                "image_preview": {"image_uri": "image_uri_value"},
+                            },
+                            "footer": {"text": "text_value"},
+                        }
+                    ],
+                },
+                "cited_source": {},
+            }
+        ],
+        "markup_syntax": 1,
+        "next_chunk_token": "next_chunk_token_value",
+    }
+    # The version of a generated dependency at test runtime may differ from the version used during generation.
+    # Delete any fields which are not present in the current runtime dependency
+    # See https://github.com/googleapis/gapic-generator-python/issues/1748
+
+    # Determine if the message type is proto-plus or protobuf
+    test_field = gc_stream_message.CreateStreamMessageRequest.meta.fields[
+        "stream_message"
+    ]
+
+    def get_message_fields(field):
+        # Given a field which is a message (composite type), return a list with
+        # all the fields of the message.
+        # If the field is not a composite type, return an empty list.
+        message_fields = []
+
+        if hasattr(field, "message") and field.message:
+            is_field_type_proto_plus_type = not hasattr(field.message, "DESCRIPTOR")
+
+            if is_field_type_proto_plus_type:
+                message_fields = field.message.meta.fields.values()
+            # Add `# pragma: NO COVER` because there may not be any `*_pb2` field types
+            else:  # pragma: NO COVER
+                message_fields = field.message.DESCRIPTOR.fields
+        return message_fields
+
+    runtime_nested_fields = [
+        (field.name, nested_field.name)
+        for field in get_message_fields(test_field)
+        for nested_field in get_message_fields(field)
+    ]
+
+    subfields_not_in_runtime = []
+
+    # For each item in the sample request, create a list of sub fields which are not present at runtime
+    # Add `# pragma: NO COVER` because this test code will not run if all subfields are present at runtime
+    for field, value in request_init["stream_message"].items():  # pragma: NO COVER
+        result = None
+        is_repeated = False
+        # For repeated fields
+        if isinstance(value, list) and len(value):
+            is_repeated = True
+            result = value[0]
+        # For fields where the type is another message
+        if isinstance(value, dict):
+            result = value
+
+        if result and hasattr(result, "keys"):
+            for subfield in result.keys():
+                if (field, subfield) not in runtime_nested_fields:
+                    subfields_not_in_runtime.append(
+                        {
+                            "field": field,
+                            "subfield": subfield,
+                            "is_repeated": is_repeated,
+                        }
+                    )
+
+    # Remove fields from the sample request which are not present in the runtime version of the dependency
+    # Add `# pragma: NO COVER` because this test code will not run if all subfields are present at runtime
+    for subfield_to_delete in subfields_not_in_runtime:  # pragma: NO COVER
+        field = subfield_to_delete.get("field")
+        field_repeated = subfield_to_delete.get("is_repeated")
+        subfield = subfield_to_delete.get("subfield")
+        if subfield:
+            if field_repeated:
+                for i in range(0, len(request_init["stream_message"][field])):
+                    del request_init["stream_message"][field][i][subfield]
+            else:
+                del request_init["stream_message"][field][subfield]
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = gc_stream_message.StreamMessage(
+            name="name_value",
+            progress_text="progress_text_value",
+            markup_syntax=markup_syntax.MarkupSyntax.MARKUP_SYNTAX_CHAT,
+            next_chunk_token="next_chunk_token_value",
+            referenced_message="referenced_message_value",
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = gc_stream_message.StreamMessage.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.create_stream_message(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, gc_stream_message.StreamMessage)
+    assert response.name == "name_value"
+    assert response.progress_text == "progress_text_value"
+    assert response.markup_syntax == markup_syntax.MarkupSyntax.MARKUP_SYNTAX_CHAT
+    assert response.next_chunk_token == "next_chunk_token_value"
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_create_stream_message_rest_interceptors(null_interceptor):
+    transport = transports.ChatServiceRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.ChatServiceRestInterceptor(),
+    )
+    client = ChatServiceClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.ChatServiceRestInterceptor, "post_create_stream_message"
+        ) as post,
+        mock.patch.object(
+            transports.ChatServiceRestInterceptor,
+            "post_create_stream_message_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.ChatServiceRestInterceptor, "pre_create_stream_message"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = gc_stream_message.CreateStreamMessageRequest.pb(
+            gc_stream_message.CreateStreamMessageRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = gc_stream_message.StreamMessage.to_json(
+            gc_stream_message.StreamMessage()
+        )
+        req.return_value.content = return_value
+
+        request = gc_stream_message.CreateStreamMessageRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = gc_stream_message.StreamMessage()
+        post_with_metadata.return_value = gc_stream_message.StreamMessage(), metadata
+
+        client.create_stream_message(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_append_stream_message_content_rest_bad_request(
+    request_type=stream_message.AppendStreamMessageContentRequest,
+):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {"name": "spaces/sample1/streamMessages/sample2"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.append_stream_message_content(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        stream_message.AppendStreamMessageContentRequest,
+        dict,
+    ],
+)
+def test_append_stream_message_content_rest_call_success(request_type):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {"name": "spaces/sample1/streamMessages/sample2"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = stream_message.StreamMessage(
+            name="name_value",
+            progress_text="progress_text_value",
+            markup_syntax=markup_syntax.MarkupSyntax.MARKUP_SYNTAX_CHAT,
+            next_chunk_token="next_chunk_token_value",
+            referenced_message="referenced_message_value",
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = stream_message.StreamMessage.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.append_stream_message_content(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, stream_message.StreamMessage)
+    assert response.name == "name_value"
+    assert response.progress_text == "progress_text_value"
+    assert response.markup_syntax == markup_syntax.MarkupSyntax.MARKUP_SYNTAX_CHAT
+    assert response.next_chunk_token == "next_chunk_token_value"
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_append_stream_message_content_rest_interceptors(null_interceptor):
+    transport = transports.ChatServiceRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.ChatServiceRestInterceptor(),
+    )
+    client = ChatServiceClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.ChatServiceRestInterceptor, "post_append_stream_message_content"
+        ) as post,
+        mock.patch.object(
+            transports.ChatServiceRestInterceptor,
+            "post_append_stream_message_content_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.ChatServiceRestInterceptor, "pre_append_stream_message_content"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = stream_message.AppendStreamMessageContentRequest.pb(
+            stream_message.AppendStreamMessageContentRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = stream_message.StreamMessage.to_json(
+            stream_message.StreamMessage()
+        )
+        req.return_value.content = return_value
+
+        request = stream_message.AppendStreamMessageContentRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = stream_message.StreamMessage()
+        post_with_metadata.return_value = stream_message.StreamMessage(), metadata
+
+        client.append_stream_message_content(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_update_stream_message_rest_bad_request(
+    request_type=gc_stream_message.UpdateStreamMessageRequest,
+):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {"stream_message": {"name": "spaces/sample1/streamMessages/sample2"}}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.update_stream_message(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gc_stream_message.UpdateStreamMessageRequest,
+        dict,
+    ],
+)
+def test_update_stream_message_rest_call_success(request_type):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {"stream_message": {"name": "spaces/sample1/streamMessages/sample2"}}
+    request_init["stream_message"] = {
+        "name": "spaces/sample1/streamMessages/sample2",
+        "referenced_message": "referenced_message_value",
+        "progress_text": "progress_text_value",
+        "stream_content_chunks": [
+            {
+                "text": "text_value",
+                "step": {"title": "title_value", "description": "description_value"},
+                "card": {
+                    "card_id": "card_id_value",
+                    "card": {
+                        "header": {
+                            "title": "title_value",
+                            "subtitle": "subtitle_value",
+                            "image_type": 1,
+                            "image_url": "image_url_value",
+                            "image_alt_text": "image_alt_text_value",
+                        },
+                        "sections": [
+                            {
+                                "header": "header_value",
+                                "widgets": [
+                                    {
+                                        "text_paragraph": {
+                                            "text": "text_value",
+                                            "max_lines": 960,
+                                            "text_syntax": 1,
+                                        },
+                                        "image": {
+                                            "image_url": "image_url_value",
+                                            "on_click": {
+                                                "action": {
+                                                    "function": "function_value",
+                                                    "parameters": [
+                                                        {
+                                                            "key": "key_value",
+                                                            "value": "value_value",
+                                                        }
+                                                    ],
+                                                    "load_indicator": 1,
+                                                    "persist_values": True,
+                                                    "interaction": 1,
+                                                    "required_widgets": [
+                                                        "required_widgets_value1",
+                                                        "required_widgets_value2",
+                                                    ],
+                                                    "all_widgets_are_required": True,
+                                                },
+                                                "open_link": {
+                                                    "url": "url_value",
+                                                    "open_as": 1,
+                                                    "on_close": 1,
+                                                },
+                                                "open_dynamic_link_action": {},
+                                                "card": {},
+                                                "overflow_menu": {
+                                                    "items": [
+                                                        {
+                                                            "start_icon": {
+                                                                "known_icon": "known_icon_value",
+                                                                "icon_url": "icon_url_value",
+                                                                "material_icon": {
+                                                                    "name": "name_value",
+                                                                    "fill": True,
+                                                                    "weight": 648,
+                                                                    "grade": 515,
+                                                                },
+                                                                "alt_text": "alt_text_value",
+                                                                "image_type": 1,
+                                                            },
+                                                            "text": "text_value",
+                                                            "on_click": {},
+                                                            "disabled": True,
+                                                        }
+                                                    ]
+                                                },
+                                            },
+                                            "alt_text": "alt_text_value",
+                                        },
+                                        "decorated_text": {
+                                            "icon": {},
+                                            "start_icon": {},
+                                            "start_icon_vertical_alignment": 1,
+                                            "top_label": "top_label_value",
+                                            "top_label_text": {},
+                                            "text": "text_value",
+                                            "content_text": {},
+                                            "wrap_text": True,
+                                            "bottom_label": "bottom_label_value",
+                                            "bottom_label_text": {},
+                                            "on_click": {},
+                                            "button": {
+                                                "text": "text_value",
+                                                "icon": {},
+                                                "color": {
+                                                    "red": 0.315,
+                                                    "green": 0.529,
+                                                    "blue": 0.424,
+                                                    "alpha": {"value": 0.541},
+                                                },
+                                                "on_click": {},
+                                                "disabled": True,
+                                                "alt_text": "alt_text_value",
+                                                "type_": 1,
+                                            },
+                                            "switch_control": {
+                                                "name": "name_value",
+                                                "value": "value_value",
+                                                "selected": True,
+                                                "on_change_action": {},
+                                                "control_type": 1,
+                                            },
+                                            "end_icon": {},
+                                        },
+                                        "button_list": {"buttons": {}},
+                                        "text_input": {
+                                            "name": "name_value",
+                                            "label": "label_value",
+                                            "hint_text": "hint_text_value",
+                                            "value": "value_value",
+                                            "type_": 1,
+                                            "on_change_action": {},
+                                            "initial_suggestions": {
+                                                "items": [{"text": "text_value"}]
+                                            },
+                                            "auto_complete_action": {},
+                                            "validation": {
+                                                "character_limit": 1579,
+                                                "input_type": 1,
+                                            },
+                                            "placeholder_text": "placeholder_text_value",
+                                        },
+                                        "selection_input": {
+                                            "name": "name_value",
+                                            "label": "label_value",
+                                            "type_": 1,
+                                            "items": [
+                                                {
+                                                    "text": "text_value",
+                                                    "value": "value_value",
+                                                    "selected": True,
+                                                    "start_icon_uri": "start_icon_uri_value",
+                                                    "bottom_text": "bottom_text_value",
+                                                }
+                                            ],
+                                            "on_change_action": {},
+                                            "multi_select_max_selected_items": 3288,
+                                            "multi_select_min_query_length": 3107,
+                                            "external_data_source": {},
+                                            "platform_data_source": {
+                                                "common_data_source": 1
+                                            },
+                                        },
+                                        "date_time_picker": {
+                                            "name": "name_value",
+                                            "label": "label_value",
+                                            "type_": 1,
+                                            "value_ms_epoch": 1482,
+                                            "timezone_offset_date": 2126,
+                                            "on_change_action": {},
+                                        },
+                                        "divider": {},
+                                        "grid": {
+                                            "title": "title_value",
+                                            "items": [
+                                                {
+                                                    "id": "id_value",
+                                                    "image": {
+                                                        "image_uri": "image_uri_value",
+                                                        "alt_text": "alt_text_value",
+                                                        "crop_style": {
+                                                            "type_": 1,
+                                                            "aspect_ratio": 0.1278,
+                                                        },
+                                                        "border_style": {
+                                                            "type_": 1,
+                                                            "stroke_color": {},
+                                                            "corner_radius": 1392,
+                                                        },
+                                                    },
+                                                    "title": "title_value",
+                                                    "subtitle": "subtitle_value",
+                                                    "layout": 1,
+                                                }
+                                            ],
+                                            "border_style": {},
+                                            "column_count": 1302,
+                                            "on_click": {},
+                                        },
+                                        "columns": {
+                                            "column_items": [
+                                                {
+                                                    "horizontal_size_style": 1,
+                                                    "horizontal_alignment": 1,
+                                                    "vertical_alignment": 1,
+                                                    "widgets": [
+                                                        {
+                                                            "text_paragraph": {},
+                                                            "image": {},
+                                                            "decorated_text": {},
+                                                            "button_list": {},
+                                                            "text_input": {},
+                                                            "selection_input": {},
+                                                            "date_time_picker": {},
+                                                            "chip_list": {
+                                                                "layout": 1,
+                                                                "chips": [
+                                                                    {
+                                                                        "icon": {},
+                                                                        "label": "label_value",
+                                                                        "on_click": {},
+                                                                        "enabled": True,
+                                                                        "disabled": True,
+                                                                        "alt_text": "alt_text_value",
+                                                                    }
+                                                                ],
+                                                            },
+                                                        }
+                                                    ],
+                                                }
+                                            ]
+                                        },
+                                        "carousel": {
+                                            "carousel_cards": [
+                                                {
+                                                    "widgets": [
+                                                        {
+                                                            "text_paragraph": {},
+                                                            "button_list": {},
+                                                            "image": {},
+                                                        }
+                                                    ],
+                                                    "footer_widgets": {},
+                                                }
+                                            ]
+                                        },
+                                        "chip_list": {},
+                                        "horizontal_alignment": 1,
+                                    }
+                                ],
+                                "collapsible": True,
+                                "uncollapsible_widgets_count": 2891,
+                                "collapse_control": {
+                                    "horizontal_alignment": 1,
+                                    "expand_button": {},
+                                    "collapse_button": {},
+                                },
+                            }
+                        ],
+                        "section_divider_style": 1,
+                        "card_actions": [
+                            {"action_label": "action_label_value", "on_click": {}}
+                        ],
+                        "name": "name_value",
+                        "fixed_footer": {"primary_button": {}, "secondary_button": {}},
+                        "display_style": 1,
+                        "peek_card_header": {},
+                    },
+                    "owner_user": {
+                        "name": "name_value",
+                        "display_name": "display_name_value",
+                        "avatar_url": "avatar_url_value",
+                        "email": "email_value",
+                        "domain_id": "domain_id_value",
+                        "type_": 1,
+                        "is_anonymous": True,
+                    },
+                },
+                "accessory_widget": {"button_list": {}},
+                "citation": {
+                    "id": "id_value",
+                    "cited_sources": [
+                        {
+                            "title": "title_value",
+                            "uri": "uri_value",
+                            "snippet": {
+                                "text": "text_value",
+                                "image_preview": {"image_uri": "image_uri_value"},
+                            },
+                            "footer": {"text": "text_value"},
+                        }
+                    ],
+                },
+                "cited_source": {},
+            }
+        ],
+        "markup_syntax": 1,
+        "next_chunk_token": "next_chunk_token_value",
+    }
+    # The version of a generated dependency at test runtime may differ from the version used during generation.
+    # Delete any fields which are not present in the current runtime dependency
+    # See https://github.com/googleapis/gapic-generator-python/issues/1748
+
+    # Determine if the message type is proto-plus or protobuf
+    test_field = gc_stream_message.UpdateStreamMessageRequest.meta.fields[
+        "stream_message"
+    ]
+
+    def get_message_fields(field):
+        # Given a field which is a message (composite type), return a list with
+        # all the fields of the message.
+        # If the field is not a composite type, return an empty list.
+        message_fields = []
+
+        if hasattr(field, "message") and field.message:
+            is_field_type_proto_plus_type = not hasattr(field.message, "DESCRIPTOR")
+
+            if is_field_type_proto_plus_type:
+                message_fields = field.message.meta.fields.values()
+            # Add `# pragma: NO COVER` because there may not be any `*_pb2` field types
+            else:  # pragma: NO COVER
+                message_fields = field.message.DESCRIPTOR.fields
+        return message_fields
+
+    runtime_nested_fields = [
+        (field.name, nested_field.name)
+        for field in get_message_fields(test_field)
+        for nested_field in get_message_fields(field)
+    ]
+
+    subfields_not_in_runtime = []
+
+    # For each item in the sample request, create a list of sub fields which are not present at runtime
+    # Add `# pragma: NO COVER` because this test code will not run if all subfields are present at runtime
+    for field, value in request_init["stream_message"].items():  # pragma: NO COVER
+        result = None
+        is_repeated = False
+        # For repeated fields
+        if isinstance(value, list) and len(value):
+            is_repeated = True
+            result = value[0]
+        # For fields where the type is another message
+        if isinstance(value, dict):
+            result = value
+
+        if result and hasattr(result, "keys"):
+            for subfield in result.keys():
+                if (field, subfield) not in runtime_nested_fields:
+                    subfields_not_in_runtime.append(
+                        {
+                            "field": field,
+                            "subfield": subfield,
+                            "is_repeated": is_repeated,
+                        }
+                    )
+
+    # Remove fields from the sample request which are not present in the runtime version of the dependency
+    # Add `# pragma: NO COVER` because this test code will not run if all subfields are present at runtime
+    for subfield_to_delete in subfields_not_in_runtime:  # pragma: NO COVER
+        field = subfield_to_delete.get("field")
+        field_repeated = subfield_to_delete.get("is_repeated")
+        subfield = subfield_to_delete.get("subfield")
+        if subfield:
+            if field_repeated:
+                for i in range(0, len(request_init["stream_message"][field])):
+                    del request_init["stream_message"][field][i][subfield]
+            else:
+                del request_init["stream_message"][field][subfield]
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = gc_stream_message.StreamMessage(
+            name="name_value",
+            progress_text="progress_text_value",
+            markup_syntax=markup_syntax.MarkupSyntax.MARKUP_SYNTAX_CHAT,
+            next_chunk_token="next_chunk_token_value",
+            referenced_message="referenced_message_value",
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = gc_stream_message.StreamMessage.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.update_stream_message(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, gc_stream_message.StreamMessage)
+    assert response.name == "name_value"
+    assert response.progress_text == "progress_text_value"
+    assert response.markup_syntax == markup_syntax.MarkupSyntax.MARKUP_SYNTAX_CHAT
+    assert response.next_chunk_token == "next_chunk_token_value"
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_update_stream_message_rest_interceptors(null_interceptor):
+    transport = transports.ChatServiceRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.ChatServiceRestInterceptor(),
+    )
+    client = ChatServiceClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.ChatServiceRestInterceptor, "post_update_stream_message"
+        ) as post,
+        mock.patch.object(
+            transports.ChatServiceRestInterceptor,
+            "post_update_stream_message_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.ChatServiceRestInterceptor, "pre_update_stream_message"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = gc_stream_message.UpdateStreamMessageRequest.pb(
+            gc_stream_message.UpdateStreamMessageRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = gc_stream_message.StreamMessage.to_json(
+            gc_stream_message.StreamMessage()
+        )
+        req.return_value.content = return_value
+
+        request = gc_stream_message.UpdateStreamMessageRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = gc_stream_message.StreamMessage()
+        post_with_metadata.return_value = gc_stream_message.StreamMessage(), metadata
+
+        client.update_stream_message(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_commit_stream_message_rest_bad_request(
+    request_type=stream_message.CommitStreamMessageRequest,
+):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {"name": "spaces/sample1/streamMessages/sample2"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.commit_stream_message(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        stream_message.CommitStreamMessageRequest,
+        dict,
+    ],
+)
+def test_commit_stream_message_rest_call_success(request_type):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {"name": "spaces/sample1/streamMessages/sample2"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = stream_message.CommitStreamMessageResponse()
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = stream_message.CommitStreamMessageResponse.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.commit_stream_message(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, stream_message.CommitStreamMessageResponse)
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_commit_stream_message_rest_interceptors(null_interceptor):
+    transport = transports.ChatServiceRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.ChatServiceRestInterceptor(),
+    )
+    client = ChatServiceClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.ChatServiceRestInterceptor, "post_commit_stream_message"
+        ) as post,
+        mock.patch.object(
+            transports.ChatServiceRestInterceptor,
+            "post_commit_stream_message_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.ChatServiceRestInterceptor, "pre_commit_stream_message"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = stream_message.CommitStreamMessageRequest.pb(
+            stream_message.CommitStreamMessageRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = stream_message.CommitStreamMessageResponse.to_json(
+            stream_message.CommitStreamMessageResponse()
+        )
+        req.return_value.content = return_value
+
+        request = stream_message.CommitStreamMessageRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = stream_message.CommitStreamMessageResponse()
+        post_with_metadata.return_value = (
+            stream_message.CommitStreamMessageResponse(),
+            metadata,
+        )
+
+        client.commit_stream_message(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_delete_stream_message_rest_bad_request(
+    request_type=stream_message.DeleteStreamMessageRequest,
+):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {"name": "spaces/sample1/streamMessages/sample2"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.delete_stream_message(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        stream_message.DeleteStreamMessageRequest,
+        dict,
+    ],
+)
+def test_delete_stream_message_rest_call_success(request_type):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {"name": "spaces/sample1/streamMessages/sample2"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = None
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+        json_return_value = ""
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.delete_stream_message(request)
+
+    # Establish that the response is the type that we expect.
+    assert response is None
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_delete_stream_message_rest_interceptors(null_interceptor):
+    transport = transports.ChatServiceRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.ChatServiceRestInterceptor(),
+    )
+    client = ChatServiceClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.ChatServiceRestInterceptor, "pre_delete_stream_message"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        pb_message = stream_message.DeleteStreamMessageRequest.pb(
+            stream_message.DeleteStreamMessageRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        request = stream_message.DeleteStreamMessageRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+
+        client.delete_stream_message(
             request,
             metadata=[
                 ("key", "val"),
@@ -29035,6 +41333,7 @@ def test_get_space_rest_call_success(request_type):
             admin_installed=True,
             customer="customer_value",
             space_uri="space_uri_value",
+            session_state=space.Space.SpaceSessionState.NOT_SUPPORTED,
             predefined_permission_settings=space.Space.PredefinedPermissionSettings.COLLABORATION_SPACE,
         )
 
@@ -29068,6 +41367,7 @@ def test_get_space_rest_call_success(request_type):
     assert response.admin_installed is True
     assert response.customer == "customer_value"
     assert response.space_uri == "space_uri_value"
+    assert response.session_state == space.Space.SpaceSessionState.NOT_SUPPORTED
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -29192,7 +41492,17 @@ def test_create_space_rest_call_success(request_type):
             "joined_direct_human_user_count": 3185,
             "joined_group_count": 1933,
         },
-        "access_settings": {"access_state": 1, "audience": "audience_value"},
+        "access_settings": {
+            "access_state": 1,
+            "audience": "audience_value",
+            "access_permission_settings": {
+                "discover_space_setting": {
+                    "principals": [{"audience": {"name": "name_value"}}]
+                },
+                "join_space_setting": {},
+                "view_space_membership_setting": {},
+            },
+        },
         "customer": "customer_value",
         "space_uri": "space_uri_value",
         "predefined_permission_settings": 1,
@@ -29209,7 +41519,10 @@ def test_create_space_rest_call_success(request_type):
             "manage_webhooks": {},
             "post_messages": {},
             "reply_messages": {},
+            "view_space_membership": {},
         },
+        "session_state": 1,
+        "session_enable_time": {},
         "import_mode_expire_time": {},
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
@@ -29298,6 +41611,7 @@ def test_create_space_rest_call_success(request_type):
             admin_installed=True,
             customer="customer_value",
             space_uri="space_uri_value",
+            session_state=gc_space.Space.SpaceSessionState.NOT_SUPPORTED,
             predefined_permission_settings=gc_space.Space.PredefinedPermissionSettings.COLLABORATION_SPACE,
         )
 
@@ -29331,6 +41645,7 @@ def test_create_space_rest_call_success(request_type):
     assert response.admin_installed is True
     assert response.customer == "customer_value"
     assert response.space_uri == "space_uri_value"
+    assert response.session_state == gc_space.Space.SpaceSessionState.NOT_SUPPORTED
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -29452,6 +41767,7 @@ def test_set_up_space_rest_call_success(request_type):
             admin_installed=True,
             customer="customer_value",
             space_uri="space_uri_value",
+            session_state=space.Space.SpaceSessionState.NOT_SUPPORTED,
             predefined_permission_settings=space.Space.PredefinedPermissionSettings.COLLABORATION_SPACE,
         )
 
@@ -29485,6 +41801,7 @@ def test_set_up_space_rest_call_success(request_type):
     assert response.admin_installed is True
     assert response.customer == "customer_value"
     assert response.space_uri == "space_uri_value"
+    assert response.session_state == space.Space.SpaceSessionState.NOT_SUPPORTED
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -29609,7 +41926,17 @@ def test_update_space_rest_call_success(request_type):
             "joined_direct_human_user_count": 3185,
             "joined_group_count": 1933,
         },
-        "access_settings": {"access_state": 1, "audience": "audience_value"},
+        "access_settings": {
+            "access_state": 1,
+            "audience": "audience_value",
+            "access_permission_settings": {
+                "discover_space_setting": {
+                    "principals": [{"audience": {"name": "name_value"}}]
+                },
+                "join_space_setting": {},
+                "view_space_membership_setting": {},
+            },
+        },
         "customer": "customer_value",
         "space_uri": "space_uri_value",
         "predefined_permission_settings": 1,
@@ -29626,7 +41953,10 @@ def test_update_space_rest_call_success(request_type):
             "manage_webhooks": {},
             "post_messages": {},
             "reply_messages": {},
+            "view_space_membership": {},
         },
+        "session_state": 1,
+        "session_enable_time": {},
         "import_mode_expire_time": {},
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
@@ -29715,6 +42045,7 @@ def test_update_space_rest_call_success(request_type):
             admin_installed=True,
             customer="customer_value",
             space_uri="space_uri_value",
+            session_state=gc_space.Space.SpaceSessionState.NOT_SUPPORTED,
             predefined_permission_settings=gc_space.Space.PredefinedPermissionSettings.COLLABORATION_SPACE,
         )
 
@@ -29748,6 +42079,7 @@ def test_update_space_rest_call_success(request_type):
     assert response.admin_installed is True
     assert response.customer == "customer_value"
     assert response.space_uri == "space_uri_value"
+    assert response.session_state == gc_space.Space.SpaceSessionState.NOT_SUPPORTED
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -30107,6 +42439,7 @@ def test_find_direct_message_rest_call_success(request_type):
             admin_installed=True,
             customer="customer_value",
             space_uri="space_uri_value",
+            session_state=space.Space.SpaceSessionState.NOT_SUPPORTED,
             predefined_permission_settings=space.Space.PredefinedPermissionSettings.COLLABORATION_SPACE,
         )
 
@@ -30140,6 +42473,7 @@ def test_find_direct_message_rest_call_success(request_type):
     assert response.admin_installed is True
     assert response.customer == "customer_value"
     assert response.space_uri == "space_uri_value"
+    assert response.session_state == space.Space.SpaceSessionState.NOT_SUPPORTED
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -30205,6 +42539,134 @@ def test_find_direct_message_rest_interceptors(null_interceptor):
         post_with_metadata.assert_called_once()
 
 
+def test_find_group_chats_rest_bad_request(request_type=space.FindGroupChatsRequest):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.find_group_chats(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        space.FindGroupChatsRequest,
+        dict,
+    ],
+)
+def test_find_group_chats_rest_call_success(request_type):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = space.FindGroupChatsResponse(
+            next_page_token="next_page_token_value",
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = space.FindGroupChatsResponse.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.find_group_chats(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.FindGroupChatsPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_find_group_chats_rest_interceptors(null_interceptor):
+    transport = transports.ChatServiceRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.ChatServiceRestInterceptor(),
+    )
+    client = ChatServiceClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.ChatServiceRestInterceptor, "post_find_group_chats"
+        ) as post,
+        mock.patch.object(
+            transports.ChatServiceRestInterceptor, "post_find_group_chats_with_metadata"
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.ChatServiceRestInterceptor, "pre_find_group_chats"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = space.FindGroupChatsRequest.pb(space.FindGroupChatsRequest())
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = space.FindGroupChatsResponse.to_json(
+            space.FindGroupChatsResponse()
+        )
+        req.return_value.content = return_value
+
+        request = space.FindGroupChatsRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = space.FindGroupChatsResponse()
+        post_with_metadata.return_value = space.FindGroupChatsResponse(), metadata
+
+        client.find_group_chats(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
 def test_create_membership_rest_bad_request(
     request_type=gc_membership.CreateMembershipRequest,
 ):
@@ -30252,6 +42714,8 @@ def test_create_membership_rest_call_success(request_type):
         "member": {
             "name": "name_value",
             "display_name": "display_name_value",
+            "avatar_url": "avatar_url_value",
+            "email": "email_value",
             "domain_id": "domain_id_value",
             "type_": 1,
             "is_anonymous": True,
@@ -30259,6 +42723,7 @@ def test_create_membership_rest_call_success(request_type):
         "group_member": {"name": "name_value"},
         "create_time": {"seconds": 751, "nanos": 543},
         "delete_time": {},
+        "affiliation": 1,
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -30336,6 +42801,7 @@ def test_create_membership_rest_call_success(request_type):
             name="name_value",
             state=gc_membership.Membership.MembershipState.JOINED,
             role=gc_membership.Membership.MembershipRole.ROLE_MEMBER,
+            affiliation=gc_membership.Membership.Affiliation.INTERNAL,
         )
 
         # Wrap the value into a proper Response obj
@@ -30355,6 +42821,7 @@ def test_create_membership_rest_call_success(request_type):
     assert response.name == "name_value"
     assert response.state == gc_membership.Membership.MembershipState.JOINED
     assert response.role == gc_membership.Membership.MembershipRole.ROLE_MEMBER
+    assert response.affiliation == gc_membership.Membership.Affiliation.INTERNAL
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -30469,6 +42936,8 @@ def test_update_membership_rest_call_success(request_type):
         "member": {
             "name": "name_value",
             "display_name": "display_name_value",
+            "avatar_url": "avatar_url_value",
+            "email": "email_value",
             "domain_id": "domain_id_value",
             "type_": 1,
             "is_anonymous": True,
@@ -30476,6 +42945,7 @@ def test_update_membership_rest_call_success(request_type):
         "group_member": {"name": "name_value"},
         "create_time": {"seconds": 751, "nanos": 543},
         "delete_time": {},
+        "affiliation": 1,
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -30553,6 +43023,7 @@ def test_update_membership_rest_call_success(request_type):
             name="name_value",
             state=gc_membership.Membership.MembershipState.JOINED,
             role=gc_membership.Membership.MembershipRole.ROLE_MEMBER,
+            affiliation=gc_membership.Membership.Affiliation.INTERNAL,
         )
 
         # Wrap the value into a proper Response obj
@@ -30572,6 +43043,7 @@ def test_update_membership_rest_call_success(request_type):
     assert response.name == "name_value"
     assert response.state == gc_membership.Membership.MembershipState.JOINED
     assert response.role == gc_membership.Membership.MembershipRole.ROLE_MEMBER
+    assert response.affiliation == gc_membership.Membership.Affiliation.INTERNAL
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -30688,6 +43160,7 @@ def test_delete_membership_rest_call_success(request_type):
             name="name_value",
             state=membership.Membership.MembershipState.JOINED,
             role=membership.Membership.MembershipRole.ROLE_MEMBER,
+            affiliation=membership.Membership.Affiliation.INTERNAL,
         )
 
         # Wrap the value into a proper Response obj
@@ -30707,6 +43180,7 @@ def test_delete_membership_rest_call_success(request_type):
     assert response.name == "name_value"
     assert response.state == membership.Membership.MembershipState.JOINED
     assert response.role == membership.Membership.MembershipRole.ROLE_MEMBER
+    assert response.affiliation == membership.Membership.Affiliation.INTERNAL
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -30819,6 +43293,8 @@ def test_create_reaction_rest_call_success(request_type):
         "user": {
             "name": "name_value",
             "display_name": "display_name_value",
+            "avatar_url": "avatar_url_value",
+            "email": "email_value",
             "domain_id": "domain_id_value",
             "type_": 1,
             "is_anonymous": True,
@@ -31218,6 +43694,453 @@ def test_delete_reaction_rest_interceptors(null_interceptor):
         pre.return_value = request, metadata
 
         client.delete_reaction(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+
+
+def test_list_message_pins_rest_bad_request(
+    request_type=message_pin.ListMessagePinsRequest,
+):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {"parent": "spaces/sample1"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.list_message_pins(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        message_pin.ListMessagePinsRequest,
+        dict,
+    ],
+)
+def test_list_message_pins_rest_call_success(request_type):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {"parent": "spaces/sample1"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = message_pin.ListMessagePinsResponse(
+            next_page_token="next_page_token_value",
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = message_pin.ListMessagePinsResponse.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.list_message_pins(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.ListMessagePinsPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_list_message_pins_rest_interceptors(null_interceptor):
+    transport = transports.ChatServiceRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.ChatServiceRestInterceptor(),
+    )
+    client = ChatServiceClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.ChatServiceRestInterceptor, "post_list_message_pins"
+        ) as post,
+        mock.patch.object(
+            transports.ChatServiceRestInterceptor,
+            "post_list_message_pins_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.ChatServiceRestInterceptor, "pre_list_message_pins"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = message_pin.ListMessagePinsRequest.pb(
+            message_pin.ListMessagePinsRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = message_pin.ListMessagePinsResponse.to_json(
+            message_pin.ListMessagePinsResponse()
+        )
+        req.return_value.content = return_value
+
+        request = message_pin.ListMessagePinsRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = message_pin.ListMessagePinsResponse()
+        post_with_metadata.return_value = (
+            message_pin.ListMessagePinsResponse(),
+            metadata,
+        )
+
+        client.list_message_pins(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_create_message_pin_rest_bad_request(
+    request_type=gc_message_pin.CreateMessagePinRequest,
+):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {"parent": "spaces/sample1"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.create_message_pin(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gc_message_pin.CreateMessagePinRequest,
+        dict,
+    ],
+)
+def test_create_message_pin_rest_call_success(request_type):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {"parent": "spaces/sample1"}
+    request_init["message_pin"] = {"name": "name_value", "message": "message_value"}
+    # The version of a generated dependency at test runtime may differ from the version used during generation.
+    # Delete any fields which are not present in the current runtime dependency
+    # See https://github.com/googleapis/gapic-generator-python/issues/1748
+
+    # Determine if the message type is proto-plus or protobuf
+    test_field = gc_message_pin.CreateMessagePinRequest.meta.fields["message_pin"]
+
+    def get_message_fields(field):
+        # Given a field which is a message (composite type), return a list with
+        # all the fields of the message.
+        # If the field is not a composite type, return an empty list.
+        message_fields = []
+
+        if hasattr(field, "message") and field.message:
+            is_field_type_proto_plus_type = not hasattr(field.message, "DESCRIPTOR")
+
+            if is_field_type_proto_plus_type:
+                message_fields = field.message.meta.fields.values()
+            # Add `# pragma: NO COVER` because there may not be any `*_pb2` field types
+            else:  # pragma: NO COVER
+                message_fields = field.message.DESCRIPTOR.fields
+        return message_fields
+
+    runtime_nested_fields = [
+        (field.name, nested_field.name)
+        for field in get_message_fields(test_field)
+        for nested_field in get_message_fields(field)
+    ]
+
+    subfields_not_in_runtime = []
+
+    # For each item in the sample request, create a list of sub fields which are not present at runtime
+    # Add `# pragma: NO COVER` because this test code will not run if all subfields are present at runtime
+    for field, value in request_init["message_pin"].items():  # pragma: NO COVER
+        result = None
+        is_repeated = False
+        # For repeated fields
+        if isinstance(value, list) and len(value):
+            is_repeated = True
+            result = value[0]
+        # For fields where the type is another message
+        if isinstance(value, dict):
+            result = value
+
+        if result and hasattr(result, "keys"):
+            for subfield in result.keys():
+                if (field, subfield) not in runtime_nested_fields:
+                    subfields_not_in_runtime.append(
+                        {
+                            "field": field,
+                            "subfield": subfield,
+                            "is_repeated": is_repeated,
+                        }
+                    )
+
+    # Remove fields from the sample request which are not present in the runtime version of the dependency
+    # Add `# pragma: NO COVER` because this test code will not run if all subfields are present at runtime
+    for subfield_to_delete in subfields_not_in_runtime:  # pragma: NO COVER
+        field = subfield_to_delete.get("field")
+        field_repeated = subfield_to_delete.get("is_repeated")
+        subfield = subfield_to_delete.get("subfield")
+        if subfield:
+            if field_repeated:
+                for i in range(0, len(request_init["message_pin"][field])):
+                    del request_init["message_pin"][field][i][subfield]
+            else:
+                del request_init["message_pin"][field][subfield]
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = gc_message_pin.MessagePin(
+            name="name_value",
+            message="message_value",
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = gc_message_pin.MessagePin.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.create_message_pin(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, gc_message_pin.MessagePin)
+    assert response.name == "name_value"
+    assert response.message == "message_value"
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_create_message_pin_rest_interceptors(null_interceptor):
+    transport = transports.ChatServiceRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.ChatServiceRestInterceptor(),
+    )
+    client = ChatServiceClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.ChatServiceRestInterceptor, "post_create_message_pin"
+        ) as post,
+        mock.patch.object(
+            transports.ChatServiceRestInterceptor,
+            "post_create_message_pin_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.ChatServiceRestInterceptor, "pre_create_message_pin"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = gc_message_pin.CreateMessagePinRequest.pb(
+            gc_message_pin.CreateMessagePinRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = gc_message_pin.MessagePin.to_json(gc_message_pin.MessagePin())
+        req.return_value.content = return_value
+
+        request = gc_message_pin.CreateMessagePinRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = gc_message_pin.MessagePin()
+        post_with_metadata.return_value = gc_message_pin.MessagePin(), metadata
+
+        client.create_message_pin(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_delete_message_pin_rest_bad_request(
+    request_type=message_pin.DeleteMessagePinRequest,
+):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {"name": "spaces/sample1/messagePins/sample2"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.delete_message_pin(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        message_pin.DeleteMessagePinRequest,
+        dict,
+    ],
+)
+def test_delete_message_pin_rest_call_success(request_type):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {"name": "spaces/sample1/messagePins/sample2"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = None
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+        json_return_value = ""
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.delete_message_pin(request)
+
+    # Establish that the response is the type that we expect.
+    assert response is None
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_delete_message_pin_rest_interceptors(null_interceptor):
+    transport = transports.ChatServiceRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.ChatServiceRestInterceptor(),
+    )
+    client = ChatServiceClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.ChatServiceRestInterceptor, "pre_delete_message_pin"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        pb_message = message_pin.DeleteMessagePinRequest.pb(
+            message_pin.DeleteMessagePinRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        request = message_pin.DeleteMessagePinRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+
+        client.delete_message_pin(
             request,
             metadata=[
                 ("key", "val"),
@@ -32157,6 +45080,223 @@ def test_update_space_read_state_rest_interceptors(null_interceptor):
         post_with_metadata.assert_called_once()
 
 
+def test_update_thread_read_state_rest_bad_request(
+    request_type=gc_thread_read_state.UpdateThreadReadStateRequest,
+):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "thread_read_state": {
+            "name": "users/sample1/spaces/sample2/threads/sample3/threadReadState"
+        }
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.update_thread_read_state(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gc_thread_read_state.UpdateThreadReadStateRequest,
+        dict,
+    ],
+)
+def test_update_thread_read_state_rest_call_success(request_type):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "thread_read_state": {
+            "name": "users/sample1/spaces/sample2/threads/sample3/threadReadState"
+        }
+    }
+    request_init["thread_read_state"] = {
+        "name": "users/sample1/spaces/sample2/threads/sample3/threadReadState",
+        "last_read_time": {"seconds": 751, "nanos": 543},
+    }
+    # The version of a generated dependency at test runtime may differ from the version used during generation.
+    # Delete any fields which are not present in the current runtime dependency
+    # See https://github.com/googleapis/gapic-generator-python/issues/1748
+
+    # Determine if the message type is proto-plus or protobuf
+    test_field = gc_thread_read_state.UpdateThreadReadStateRequest.meta.fields[
+        "thread_read_state"
+    ]
+
+    def get_message_fields(field):
+        # Given a field which is a message (composite type), return a list with
+        # all the fields of the message.
+        # If the field is not a composite type, return an empty list.
+        message_fields = []
+
+        if hasattr(field, "message") and field.message:
+            is_field_type_proto_plus_type = not hasattr(field.message, "DESCRIPTOR")
+
+            if is_field_type_proto_plus_type:
+                message_fields = field.message.meta.fields.values()
+            # Add `# pragma: NO COVER` because there may not be any `*_pb2` field types
+            else:  # pragma: NO COVER
+                message_fields = field.message.DESCRIPTOR.fields
+        return message_fields
+
+    runtime_nested_fields = [
+        (field.name, nested_field.name)
+        for field in get_message_fields(test_field)
+        for nested_field in get_message_fields(field)
+    ]
+
+    subfields_not_in_runtime = []
+
+    # For each item in the sample request, create a list of sub fields which are not present at runtime
+    # Add `# pragma: NO COVER` because this test code will not run if all subfields are present at runtime
+    for field, value in request_init["thread_read_state"].items():  # pragma: NO COVER
+        result = None
+        is_repeated = False
+        # For repeated fields
+        if isinstance(value, list) and len(value):
+            is_repeated = True
+            result = value[0]
+        # For fields where the type is another message
+        if isinstance(value, dict):
+            result = value
+
+        if result and hasattr(result, "keys"):
+            for subfield in result.keys():
+                if (field, subfield) not in runtime_nested_fields:
+                    subfields_not_in_runtime.append(
+                        {
+                            "field": field,
+                            "subfield": subfield,
+                            "is_repeated": is_repeated,
+                        }
+                    )
+
+    # Remove fields from the sample request which are not present in the runtime version of the dependency
+    # Add `# pragma: NO COVER` because this test code will not run if all subfields are present at runtime
+    for subfield_to_delete in subfields_not_in_runtime:  # pragma: NO COVER
+        field = subfield_to_delete.get("field")
+        field_repeated = subfield_to_delete.get("is_repeated")
+        subfield = subfield_to_delete.get("subfield")
+        if subfield:
+            if field_repeated:
+                for i in range(0, len(request_init["thread_read_state"][field])):
+                    del request_init["thread_read_state"][field][i][subfield]
+            else:
+                del request_init["thread_read_state"][field][subfield]
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = gc_thread_read_state.ThreadReadState(
+            name="name_value",
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = gc_thread_read_state.ThreadReadState.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.update_thread_read_state(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, gc_thread_read_state.ThreadReadState)
+    assert response.name == "name_value"
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_update_thread_read_state_rest_interceptors(null_interceptor):
+    transport = transports.ChatServiceRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.ChatServiceRestInterceptor(),
+    )
+    client = ChatServiceClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.ChatServiceRestInterceptor, "post_update_thread_read_state"
+        ) as post,
+        mock.patch.object(
+            transports.ChatServiceRestInterceptor,
+            "post_update_thread_read_state_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.ChatServiceRestInterceptor, "pre_update_thread_read_state"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = gc_thread_read_state.UpdateThreadReadStateRequest.pb(
+            gc_thread_read_state.UpdateThreadReadStateRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = gc_thread_read_state.ThreadReadState.to_json(
+            gc_thread_read_state.ThreadReadState()
+        )
+        req.return_value.content = return_value
+
+        request = gc_thread_read_state.UpdateThreadReadStateRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = gc_thread_read_state.ThreadReadState()
+        post_with_metadata.return_value = (
+            gc_thread_read_state.ThreadReadState(),
+            metadata,
+        )
+
+        client.update_thread_read_state(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
 def test_get_thread_read_state_rest_bad_request(
     request_type=thread_read_state.GetThreadReadStateRequest,
 ):
@@ -32282,6 +45422,1219 @@ def test_get_thread_read_state_rest_interceptors(null_interceptor):
         post_with_metadata.return_value = thread_read_state.ThreadReadState(), metadata
 
         client.get_thread_read_state(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_get_thread_rest_bad_request(request_type=thread.GetThreadRequest):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {"name": "spaces/sample1/threads/sample2"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.get_thread(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        thread.GetThreadRequest,
+        dict,
+    ],
+)
+def test_get_thread_rest_call_success(request_type):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {"name": "spaces/sample1/threads/sample2"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = message.Thread(
+            name="name_value",
+            thread_key="thread_key_value",
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = message.Thread.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.get_thread(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, message.Thread)
+    assert response.name == "name_value"
+    assert response.thread_key == "thread_key_value"
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_get_thread_rest_interceptors(null_interceptor):
+    transport = transports.ChatServiceRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.ChatServiceRestInterceptor(),
+    )
+    client = ChatServiceClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.ChatServiceRestInterceptor, "post_get_thread"
+        ) as post,
+        mock.patch.object(
+            transports.ChatServiceRestInterceptor, "post_get_thread_with_metadata"
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.ChatServiceRestInterceptor, "pre_get_thread"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = thread.GetThreadRequest.pb(thread.GetThreadRequest())
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = message.Thread.to_json(message.Thread())
+        req.return_value.content = return_value
+
+        request = thread.GetThreadRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = message.Thread()
+        post_with_metadata.return_value = message.Thread(), metadata
+
+        client.get_thread(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_update_thread_rest_bad_request(request_type=gc_thread.UpdateThreadRequest):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {"thread": {"name": "spaces/sample1/threads/sample2"}}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.update_thread(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gc_thread.UpdateThreadRequest,
+        dict,
+    ],
+)
+def test_update_thread_rest_call_success(request_type):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {"thread": {"name": "spaces/sample1/threads/sample2"}}
+    request_init["thread"] = {
+        "name": "spaces/sample1/threads/sample2",
+        "thread_key": "thread_key_value",
+        "thread_metadata": {
+            "title": "title_value",
+            "icon": {
+                "alt_text": "alt_text_value",
+                "material_icon": {
+                    "name": "name_value",
+                    "fill": True,
+                    "weight": 648,
+                    "grade": 515,
+                },
+            },
+        },
+    }
+    # The version of a generated dependency at test runtime may differ from the version used during generation.
+    # Delete any fields which are not present in the current runtime dependency
+    # See https://github.com/googleapis/gapic-generator-python/issues/1748
+
+    # Determine if the message type is proto-plus or protobuf
+    test_field = gc_thread.UpdateThreadRequest.meta.fields["thread"]
+
+    def get_message_fields(field):
+        # Given a field which is a message (composite type), return a list with
+        # all the fields of the message.
+        # If the field is not a composite type, return an empty list.
+        message_fields = []
+
+        if hasattr(field, "message") and field.message:
+            is_field_type_proto_plus_type = not hasattr(field.message, "DESCRIPTOR")
+
+            if is_field_type_proto_plus_type:
+                message_fields = field.message.meta.fields.values()
+            # Add `# pragma: NO COVER` because there may not be any `*_pb2` field types
+            else:  # pragma: NO COVER
+                message_fields = field.message.DESCRIPTOR.fields
+        return message_fields
+
+    runtime_nested_fields = [
+        (field.name, nested_field.name)
+        for field in get_message_fields(test_field)
+        for nested_field in get_message_fields(field)
+    ]
+
+    subfields_not_in_runtime = []
+
+    # For each item in the sample request, create a list of sub fields which are not present at runtime
+    # Add `# pragma: NO COVER` because this test code will not run if all subfields are present at runtime
+    for field, value in request_init["thread"].items():  # pragma: NO COVER
+        result = None
+        is_repeated = False
+        # For repeated fields
+        if isinstance(value, list) and len(value):
+            is_repeated = True
+            result = value[0]
+        # For fields where the type is another message
+        if isinstance(value, dict):
+            result = value
+
+        if result and hasattr(result, "keys"):
+            for subfield in result.keys():
+                if (field, subfield) not in runtime_nested_fields:
+                    subfields_not_in_runtime.append(
+                        {
+                            "field": field,
+                            "subfield": subfield,
+                            "is_repeated": is_repeated,
+                        }
+                    )
+
+    # Remove fields from the sample request which are not present in the runtime version of the dependency
+    # Add `# pragma: NO COVER` because this test code will not run if all subfields are present at runtime
+    for subfield_to_delete in subfields_not_in_runtime:  # pragma: NO COVER
+        field = subfield_to_delete.get("field")
+        field_repeated = subfield_to_delete.get("is_repeated")
+        subfield = subfield_to_delete.get("subfield")
+        if subfield:
+            if field_repeated:
+                for i in range(0, len(request_init["thread"][field])):
+                    del request_init["thread"][field][i][subfield]
+            else:
+                del request_init["thread"][field][subfield]
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = message.Thread(
+            name="name_value",
+            thread_key="thread_key_value",
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = message.Thread.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.update_thread(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, message.Thread)
+    assert response.name == "name_value"
+    assert response.thread_key == "thread_key_value"
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_update_thread_rest_interceptors(null_interceptor):
+    transport = transports.ChatServiceRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.ChatServiceRestInterceptor(),
+    )
+    client = ChatServiceClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.ChatServiceRestInterceptor, "post_update_thread"
+        ) as post,
+        mock.patch.object(
+            transports.ChatServiceRestInterceptor, "post_update_thread_with_metadata"
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.ChatServiceRestInterceptor, "pre_update_thread"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = gc_thread.UpdateThreadRequest.pb(gc_thread.UpdateThreadRequest())
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = message.Thread.to_json(message.Thread())
+        req.return_value.content = return_value
+
+        request = gc_thread.UpdateThreadRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = message.Thread()
+        post_with_metadata.return_value = message.Thread(), metadata
+
+        client.update_thread(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_list_threads_rest_bad_request(request_type=thread.ListThreadsRequest):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {"parent": "spaces/sample1"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.list_threads(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        thread.ListThreadsRequest,
+        dict,
+    ],
+)
+def test_list_threads_rest_call_success(request_type):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {"parent": "spaces/sample1"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = thread.ListThreadsResponse(
+            next_page_token="next_page_token_value",
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = thread.ListThreadsResponse.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.list_threads(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.ListThreadsPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_list_threads_rest_interceptors(null_interceptor):
+    transport = transports.ChatServiceRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.ChatServiceRestInterceptor(),
+    )
+    client = ChatServiceClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.ChatServiceRestInterceptor, "post_list_threads"
+        ) as post,
+        mock.patch.object(
+            transports.ChatServiceRestInterceptor, "post_list_threads_with_metadata"
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.ChatServiceRestInterceptor, "pre_list_threads"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = thread.ListThreadsRequest.pb(thread.ListThreadsRequest())
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = thread.ListThreadsResponse.to_json(thread.ListThreadsResponse())
+        req.return_value.content = return_value
+
+        request = thread.ListThreadsRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = thread.ListThreadsResponse()
+        post_with_metadata.return_value = thread.ListThreadsResponse(), metadata
+
+        client.list_threads(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_get_availability_rest_bad_request(
+    request_type=availability.GetAvailabilityRequest,
+):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {"name": "users/sample1/availability"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.get_availability(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        availability.GetAvailabilityRequest,
+        dict,
+    ],
+)
+def test_get_availability_rest_call_success(request_type):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {"name": "users/sample1/availability"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = availability.Availability(
+            name="name_value",
+            state=availability.Availability.State.ACTIVE,
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = availability.Availability.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.get_availability(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, availability.Availability)
+    assert response.name == "name_value"
+    assert response.state == availability.Availability.State.ACTIVE
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_get_availability_rest_interceptors(null_interceptor):
+    transport = transports.ChatServiceRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.ChatServiceRestInterceptor(),
+    )
+    client = ChatServiceClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.ChatServiceRestInterceptor, "post_get_availability"
+        ) as post,
+        mock.patch.object(
+            transports.ChatServiceRestInterceptor, "post_get_availability_with_metadata"
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.ChatServiceRestInterceptor, "pre_get_availability"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = availability.GetAvailabilityRequest.pb(
+            availability.GetAvailabilityRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = availability.Availability.to_json(availability.Availability())
+        req.return_value.content = return_value
+
+        request = availability.GetAvailabilityRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = availability.Availability()
+        post_with_metadata.return_value = availability.Availability(), metadata
+
+        client.get_availability(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_mark_as_active_rest_bad_request(request_type=availability.MarkAsActiveRequest):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {"name": "users/sample1/availability"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.mark_as_active(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        availability.MarkAsActiveRequest,
+        dict,
+    ],
+)
+def test_mark_as_active_rest_call_success(request_type):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {"name": "users/sample1/availability"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = availability.Availability(
+            name="name_value",
+            state=availability.Availability.State.ACTIVE,
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = availability.Availability.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.mark_as_active(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, availability.Availability)
+    assert response.name == "name_value"
+    assert response.state == availability.Availability.State.ACTIVE
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_mark_as_active_rest_interceptors(null_interceptor):
+    transport = transports.ChatServiceRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.ChatServiceRestInterceptor(),
+    )
+    client = ChatServiceClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.ChatServiceRestInterceptor, "post_mark_as_active"
+        ) as post,
+        mock.patch.object(
+            transports.ChatServiceRestInterceptor, "post_mark_as_active_with_metadata"
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.ChatServiceRestInterceptor, "pre_mark_as_active"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = availability.MarkAsActiveRequest.pb(
+            availability.MarkAsActiveRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = availability.Availability.to_json(availability.Availability())
+        req.return_value.content = return_value
+
+        request = availability.MarkAsActiveRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = availability.Availability()
+        post_with_metadata.return_value = availability.Availability(), metadata
+
+        client.mark_as_active(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_mark_as_away_rest_bad_request(request_type=availability.MarkAsAwayRequest):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {"name": "users/sample1/availability"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.mark_as_away(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        availability.MarkAsAwayRequest,
+        dict,
+    ],
+)
+def test_mark_as_away_rest_call_success(request_type):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {"name": "users/sample1/availability"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = availability.Availability(
+            name="name_value",
+            state=availability.Availability.State.ACTIVE,
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = availability.Availability.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.mark_as_away(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, availability.Availability)
+    assert response.name == "name_value"
+    assert response.state == availability.Availability.State.ACTIVE
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_mark_as_away_rest_interceptors(null_interceptor):
+    transport = transports.ChatServiceRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.ChatServiceRestInterceptor(),
+    )
+    client = ChatServiceClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.ChatServiceRestInterceptor, "post_mark_as_away"
+        ) as post,
+        mock.patch.object(
+            transports.ChatServiceRestInterceptor, "post_mark_as_away_with_metadata"
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.ChatServiceRestInterceptor, "pre_mark_as_away"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = availability.MarkAsAwayRequest.pb(availability.MarkAsAwayRequest())
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = availability.Availability.to_json(availability.Availability())
+        req.return_value.content = return_value
+
+        request = availability.MarkAsAwayRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = availability.Availability()
+        post_with_metadata.return_value = availability.Availability(), metadata
+
+        client.mark_as_away(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_mark_as_do_not_disturb_rest_bad_request(
+    request_type=availability.MarkAsDoNotDisturbRequest,
+):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {"name": "users/sample1/availability"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.mark_as_do_not_disturb(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        availability.MarkAsDoNotDisturbRequest,
+        dict,
+    ],
+)
+def test_mark_as_do_not_disturb_rest_call_success(request_type):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {"name": "users/sample1/availability"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = availability.Availability(
+            name="name_value",
+            state=availability.Availability.State.ACTIVE,
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = availability.Availability.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.mark_as_do_not_disturb(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, availability.Availability)
+    assert response.name == "name_value"
+    assert response.state == availability.Availability.State.ACTIVE
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_mark_as_do_not_disturb_rest_interceptors(null_interceptor):
+    transport = transports.ChatServiceRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.ChatServiceRestInterceptor(),
+    )
+    client = ChatServiceClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.ChatServiceRestInterceptor, "post_mark_as_do_not_disturb"
+        ) as post,
+        mock.patch.object(
+            transports.ChatServiceRestInterceptor,
+            "post_mark_as_do_not_disturb_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.ChatServiceRestInterceptor, "pre_mark_as_do_not_disturb"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = availability.MarkAsDoNotDisturbRequest.pb(
+            availability.MarkAsDoNotDisturbRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = availability.Availability.to_json(availability.Availability())
+        req.return_value.content = return_value
+
+        request = availability.MarkAsDoNotDisturbRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = availability.Availability()
+        post_with_metadata.return_value = availability.Availability(), metadata
+
+        client.mark_as_do_not_disturb(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_update_availability_rest_bad_request(
+    request_type=gc_availability.UpdateAvailabilityRequest,
+):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {"availability": {"name": "users/sample1/availability"}}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.update_availability(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gc_availability.UpdateAvailabilityRequest,
+        dict,
+    ],
+)
+def test_update_availability_rest_call_success(request_type):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {"availability": {"name": "users/sample1/availability"}}
+    request_init["availability"] = {
+        "name": "users/sample1/availability",
+        "state": 1,
+        "do_not_disturb_metadata": {"expiration_time": {"seconds": 751, "nanos": 543}},
+        "custom_status": {
+            "text": "text_value",
+            "emoji": {
+                "unicode": "unicode_value",
+                "custom_emoji": {
+                    "name": "name_value",
+                    "uid": "uid_value",
+                    "emoji_name": "emoji_name_value",
+                    "temporary_image_uri": "temporary_image_uri_value",
+                    "payload": {
+                        "file_content": b"file_content_blob",
+                        "filename": "filename_value",
+                    },
+                },
+            },
+            "expire_time": {},
+            "ttl": {"seconds": 751, "nanos": 543},
+        },
+    }
+    # The version of a generated dependency at test runtime may differ from the version used during generation.
+    # Delete any fields which are not present in the current runtime dependency
+    # See https://github.com/googleapis/gapic-generator-python/issues/1748
+
+    # Determine if the message type is proto-plus or protobuf
+    test_field = gc_availability.UpdateAvailabilityRequest.meta.fields["availability"]
+
+    def get_message_fields(field):
+        # Given a field which is a message (composite type), return a list with
+        # all the fields of the message.
+        # If the field is not a composite type, return an empty list.
+        message_fields = []
+
+        if hasattr(field, "message") and field.message:
+            is_field_type_proto_plus_type = not hasattr(field.message, "DESCRIPTOR")
+
+            if is_field_type_proto_plus_type:
+                message_fields = field.message.meta.fields.values()
+            # Add `# pragma: NO COVER` because there may not be any `*_pb2` field types
+            else:  # pragma: NO COVER
+                message_fields = field.message.DESCRIPTOR.fields
+        return message_fields
+
+    runtime_nested_fields = [
+        (field.name, nested_field.name)
+        for field in get_message_fields(test_field)
+        for nested_field in get_message_fields(field)
+    ]
+
+    subfields_not_in_runtime = []
+
+    # For each item in the sample request, create a list of sub fields which are not present at runtime
+    # Add `# pragma: NO COVER` because this test code will not run if all subfields are present at runtime
+    for field, value in request_init["availability"].items():  # pragma: NO COVER
+        result = None
+        is_repeated = False
+        # For repeated fields
+        if isinstance(value, list) and len(value):
+            is_repeated = True
+            result = value[0]
+        # For fields where the type is another message
+        if isinstance(value, dict):
+            result = value
+
+        if result and hasattr(result, "keys"):
+            for subfield in result.keys():
+                if (field, subfield) not in runtime_nested_fields:
+                    subfields_not_in_runtime.append(
+                        {
+                            "field": field,
+                            "subfield": subfield,
+                            "is_repeated": is_repeated,
+                        }
+                    )
+
+    # Remove fields from the sample request which are not present in the runtime version of the dependency
+    # Add `# pragma: NO COVER` because this test code will not run if all subfields are present at runtime
+    for subfield_to_delete in subfields_not_in_runtime:  # pragma: NO COVER
+        field = subfield_to_delete.get("field")
+        field_repeated = subfield_to_delete.get("is_repeated")
+        subfield = subfield_to_delete.get("subfield")
+        if subfield:
+            if field_repeated:
+                for i in range(0, len(request_init["availability"][field])):
+                    del request_init["availability"][field][i][subfield]
+            else:
+                del request_init["availability"][field][subfield]
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = gc_availability.Availability(
+            name="name_value",
+            state=gc_availability.Availability.State.ACTIVE,
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = gc_availability.Availability.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.update_availability(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, gc_availability.Availability)
+    assert response.name == "name_value"
+    assert response.state == gc_availability.Availability.State.ACTIVE
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_update_availability_rest_interceptors(null_interceptor):
+    transport = transports.ChatServiceRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.ChatServiceRestInterceptor(),
+    )
+    client = ChatServiceClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.ChatServiceRestInterceptor, "post_update_availability"
+        ) as post,
+        mock.patch.object(
+            transports.ChatServiceRestInterceptor,
+            "post_update_availability_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.ChatServiceRestInterceptor, "pre_update_availability"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = gc_availability.UpdateAvailabilityRequest.pb(
+            gc_availability.UpdateAvailabilityRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = gc_availability.Availability.to_json(
+            gc_availability.Availability()
+        )
+        req.return_value.content = return_value
+
+        request = gc_availability.UpdateAvailabilityRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = gc_availability.Availability()
+        post_with_metadata.return_value = gc_availability.Availability(), metadata
+
+        client.update_availability(
             request,
             metadata=[
                 ("key", "val"),
@@ -33984,6 +48337,139 @@ def test_move_section_item_rest_interceptors(null_interceptor):
         post_with_metadata.assert_called_once()
 
 
+def test_replace_message_cards_rest_bad_request(
+    request_type=message.ReplaceMessageCardsRequest,
+):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {"name": "spaces/sample1/messages/sample2"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.replace_message_cards(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        message.ReplaceMessageCardsRequest,
+        dict,
+    ],
+)
+def test_replace_message_cards_rest_call_success(request_type):
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {"name": "spaces/sample1/messages/sample2"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = message.ReplaceMessageCardsResponse()
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = message.ReplaceMessageCardsResponse.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.replace_message_cards(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, message.ReplaceMessageCardsResponse)
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_replace_message_cards_rest_interceptors(null_interceptor):
+    transport = transports.ChatServiceRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.ChatServiceRestInterceptor(),
+    )
+    client = ChatServiceClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.ChatServiceRestInterceptor, "post_replace_message_cards"
+        ) as post,
+        mock.patch.object(
+            transports.ChatServiceRestInterceptor,
+            "post_replace_message_cards_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.ChatServiceRestInterceptor, "pre_replace_message_cards"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = message.ReplaceMessageCardsRequest.pb(
+            message.ReplaceMessageCardsRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = message.ReplaceMessageCardsResponse.to_json(
+            message.ReplaceMessageCardsResponse()
+        )
+        req.return_value.content = return_value
+
+        request = message.ReplaceMessageCardsRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = message.ReplaceMessageCardsResponse()
+        post_with_metadata.return_value = (
+            message.ReplaceMessageCardsResponse(),
+            metadata,
+        )
+
+        client.replace_message_cards(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
 def test_initialize_client_w_rest():
     client = ChatServiceClient(
         credentials=ga_credentials.AnonymousCredentials(), transport="rest"
@@ -34007,7 +48493,6 @@ def test_create_message_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gc_message.CreateMessageRequest()
-
         assert args[0] == request_msg
 
 
@@ -34027,7 +48512,6 @@ def test_list_messages_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = message.ListMessagesRequest()
-
         assert args[0] == request_msg
 
 
@@ -34047,7 +48531,6 @@ def test_list_memberships_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = membership.ListMembershipsRequest()
-
         assert args[0] == request_msg
 
 
@@ -34067,7 +48550,6 @@ def test_get_membership_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = membership.GetMembershipRequest()
-
         assert args[0] == request_msg
 
 
@@ -34087,7 +48569,6 @@ def test_get_message_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = message.GetMessageRequest()
-
         assert args[0] == request_msg
 
 
@@ -34107,7 +48588,6 @@ def test_update_message_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gc_message.UpdateMessageRequest()
-
         assert args[0] == request_msg
 
 
@@ -34127,7 +48607,130 @@ def test_delete_message_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = message.DeleteMessageRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_search_messages_empty_call_rest():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(type(client.transport.search_messages), "__call__") as call:
+        client.search_messages(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = message.SearchMessagesRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_create_stream_message_empty_call_rest():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_stream_message), "__call__"
+    ) as call:
+        client.create_stream_message(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = gc_stream_message.CreateStreamMessageRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_append_stream_message_content_empty_call_rest():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.append_stream_message_content), "__call__"
+    ) as call:
+        client.append_stream_message_content(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = stream_message.AppendStreamMessageContentRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_update_stream_message_empty_call_rest():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_stream_message), "__call__"
+    ) as call:
+        client.update_stream_message(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = gc_stream_message.UpdateStreamMessageRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_commit_stream_message_empty_call_rest():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.commit_stream_message), "__call__"
+    ) as call:
+        client.commit_stream_message(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = stream_message.CommitStreamMessageRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_delete_stream_message_empty_call_rest():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_stream_message), "__call__"
+    ) as call:
+        client.delete_stream_message(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = stream_message.DeleteStreamMessageRequest()
         assert args[0] == request_msg
 
 
@@ -34147,7 +48750,6 @@ def test_get_attachment_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = attachment.GetAttachmentRequest()
-
         assert args[0] == request_msg
 
 
@@ -34169,7 +48771,6 @@ def test_upload_attachment_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = attachment.UploadAttachmentRequest()
-
         assert args[0] == request_msg
 
 
@@ -34189,7 +48790,6 @@ def test_list_spaces_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = space.ListSpacesRequest()
-
         assert args[0] == request_msg
 
 
@@ -34209,7 +48809,6 @@ def test_search_spaces_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = space.SearchSpacesRequest()
-
         assert args[0] == request_msg
 
 
@@ -34229,7 +48828,6 @@ def test_get_space_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = space.GetSpaceRequest()
-
         assert args[0] == request_msg
 
 
@@ -34249,7 +48847,6 @@ def test_create_space_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gc_space.CreateSpaceRequest()
-
         assert args[0] == request_msg
 
 
@@ -34269,7 +48866,6 @@ def test_set_up_space_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = space_setup.SetUpSpaceRequest()
-
         assert args[0] == request_msg
 
 
@@ -34289,7 +48885,6 @@ def test_update_space_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gc_space.UpdateSpaceRequest()
-
         assert args[0] == request_msg
 
 
@@ -34309,7 +48904,6 @@ def test_delete_space_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = space.DeleteSpaceRequest()
-
         assert args[0] == request_msg
 
 
@@ -34331,7 +48925,6 @@ def test_complete_import_space_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = space.CompleteImportSpaceRequest()
-
         assert args[0] == request_msg
 
 
@@ -34353,7 +48946,25 @@ def test_find_direct_message_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = space.FindDirectMessageRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_find_group_chats_empty_call_rest():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(type(client.transport.find_group_chats), "__call__") as call:
+        client.find_group_chats(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = space.FindGroupChatsRequest()
         assert args[0] == request_msg
 
 
@@ -34375,7 +48986,6 @@ def test_create_membership_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gc_membership.CreateMembershipRequest()
-
         assert args[0] == request_msg
 
 
@@ -34397,7 +49007,6 @@ def test_update_membership_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gc_membership.UpdateMembershipRequest()
-
         assert args[0] == request_msg
 
 
@@ -34419,7 +49028,6 @@ def test_delete_membership_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = membership.DeleteMembershipRequest()
-
         assert args[0] == request_msg
 
 
@@ -34439,7 +49047,6 @@ def test_create_reaction_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gc_reaction.CreateReactionRequest()
-
         assert args[0] == request_msg
 
 
@@ -34459,7 +49066,6 @@ def test_list_reactions_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reaction.ListReactionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -34479,7 +49085,69 @@ def test_delete_reaction_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reaction.DeleteReactionRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_list_message_pins_empty_call_rest():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_message_pins), "__call__"
+    ) as call:
+        client.list_message_pins(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = message_pin.ListMessagePinsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_create_message_pin_empty_call_rest():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_message_pin), "__call__"
+    ) as call:
+        client.create_message_pin(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = gc_message_pin.CreateMessagePinRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_delete_message_pin_empty_call_rest():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_message_pin), "__call__"
+    ) as call:
+        client.delete_message_pin(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = message_pin.DeleteMessagePinRequest()
         assert args[0] == request_msg
 
 
@@ -34501,7 +49169,6 @@ def test_create_custom_emoji_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reaction.CreateCustomEmojiRequest()
-
         assert args[0] == request_msg
 
 
@@ -34521,7 +49188,6 @@ def test_get_custom_emoji_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reaction.GetCustomEmojiRequest()
-
         assert args[0] == request_msg
 
 
@@ -34543,7 +49209,6 @@ def test_list_custom_emojis_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reaction.ListCustomEmojisRequest()
-
         assert args[0] == request_msg
 
 
@@ -34565,7 +49230,6 @@ def test_delete_custom_emoji_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reaction.DeleteCustomEmojiRequest()
-
         assert args[0] == request_msg
 
 
@@ -34587,7 +49251,6 @@ def test_get_space_read_state_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = space_read_state.GetSpaceReadStateRequest()
-
         assert args[0] == request_msg
 
 
@@ -34609,7 +49272,27 @@ def test_update_space_read_state_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gc_space_read_state.UpdateSpaceReadStateRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_update_thread_read_state_empty_call_rest():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_thread_read_state), "__call__"
+    ) as call:
+        client.update_thread_read_state(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = gc_thread_read_state.UpdateThreadReadStateRequest()
         assert args[0] == request_msg
 
 
@@ -34631,7 +49314,162 @@ def test_get_thread_read_state_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = thread_read_state.GetThreadReadStateRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_get_thread_empty_call_rest():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(type(client.transport.get_thread), "__call__") as call:
+        client.get_thread(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = thread.GetThreadRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_update_thread_empty_call_rest():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(type(client.transport.update_thread), "__call__") as call:
+        client.update_thread(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = gc_thread.UpdateThreadRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_list_threads_empty_call_rest():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(type(client.transport.list_threads), "__call__") as call:
+        client.list_threads(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = thread.ListThreadsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_get_availability_empty_call_rest():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(type(client.transport.get_availability), "__call__") as call:
+        client.get_availability(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = availability.GetAvailabilityRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_mark_as_active_empty_call_rest():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(type(client.transport.mark_as_active), "__call__") as call:
+        client.mark_as_active(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = availability.MarkAsActiveRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_mark_as_away_empty_call_rest():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(type(client.transport.mark_as_away), "__call__") as call:
+        client.mark_as_away(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = availability.MarkAsAwayRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_mark_as_do_not_disturb_empty_call_rest():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.mark_as_do_not_disturb), "__call__"
+    ) as call:
+        client.mark_as_do_not_disturb(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = availability.MarkAsDoNotDisturbRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_update_availability_empty_call_rest():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_availability), "__call__"
+    ) as call:
+        client.update_availability(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = gc_availability.UpdateAvailabilityRequest()
         assert args[0] == request_msg
 
 
@@ -34651,7 +49489,6 @@ def test_get_space_event_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = space_event.GetSpaceEventRequest()
-
         assert args[0] == request_msg
 
 
@@ -34673,7 +49510,6 @@ def test_list_space_events_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = space_event.ListSpaceEventsRequest()
-
         assert args[0] == request_msg
 
 
@@ -34695,7 +49531,6 @@ def test_get_space_notification_setting_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = space_notification_setting.GetSpaceNotificationSettingRequest()
-
         assert args[0] == request_msg
 
 
@@ -34719,7 +49554,6 @@ def test_update_space_notification_setting_empty_call_rest():
         request_msg = (
             gc_space_notification_setting.UpdateSpaceNotificationSettingRequest()
         )
-
         assert args[0] == request_msg
 
 
@@ -34739,7 +49573,6 @@ def test_create_section_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gc_section.CreateSectionRequest()
-
         assert args[0] == request_msg
 
 
@@ -34759,7 +49592,6 @@ def test_delete_section_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = section.DeleteSectionRequest()
-
         assert args[0] == request_msg
 
 
@@ -34779,7 +49611,6 @@ def test_update_section_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gc_section.UpdateSectionRequest()
-
         assert args[0] == request_msg
 
 
@@ -34799,7 +49630,6 @@ def test_list_sections_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = section.ListSectionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -34819,7 +49649,6 @@ def test_position_section_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = section.PositionSectionRequest()
-
         assert args[0] == request_msg
 
 
@@ -34841,7 +49670,6 @@ def test_list_section_items_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = section.ListSectionItemsRequest()
-
         assert args[0] == request_msg
 
 
@@ -34863,7 +49691,27 @@ def test_move_section_item_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = section.MoveSectionItemRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_replace_message_cards_empty_call_rest():
+    client = ChatServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.replace_message_cards), "__call__"
+    ) as call:
+        client.replace_message_cards(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = message.ReplaceMessageCardsRequest()
         assert args[0] == request_msg
 
 
@@ -34907,6 +49755,12 @@ def test_chat_service_base_transport():
         "get_message",
         "update_message",
         "delete_message",
+        "search_messages",
+        "create_stream_message",
+        "append_stream_message_content",
+        "update_stream_message",
+        "commit_stream_message",
+        "delete_stream_message",
         "get_attachment",
         "upload_attachment",
         "list_spaces",
@@ -34918,19 +49772,32 @@ def test_chat_service_base_transport():
         "delete_space",
         "complete_import_space",
         "find_direct_message",
+        "find_group_chats",
         "create_membership",
         "update_membership",
         "delete_membership",
         "create_reaction",
         "list_reactions",
         "delete_reaction",
+        "list_message_pins",
+        "create_message_pin",
+        "delete_message_pin",
         "create_custom_emoji",
         "get_custom_emoji",
         "list_custom_emojis",
         "delete_custom_emoji",
         "get_space_read_state",
         "update_space_read_state",
+        "update_thread_read_state",
         "get_thread_read_state",
+        "get_thread",
+        "update_thread",
+        "list_threads",
+        "get_availability",
+        "mark_as_active",
+        "mark_as_away",
+        "mark_as_do_not_disturb",
+        "update_availability",
         "get_space_event",
         "list_space_events",
         "get_space_notification_setting",
@@ -34942,6 +49809,7 @@ def test_chat_service_base_transport():
         "position_section",
         "list_section_items",
         "move_section_item",
+        "replace_message_cards",
     )
     for method in methods:
         with pytest.raises(NotImplementedError):
@@ -34984,6 +49852,9 @@ def test_chat_service_base_transport_with_credentials_file():
                 "https://www.googleapis.com/auth/chat.admin.memberships.readonly",
                 "https://www.googleapis.com/auth/chat.admin.spaces",
                 "https://www.googleapis.com/auth/chat.admin.spaces.readonly",
+                "https://www.googleapis.com/auth/chat.app.all.memberships.readonly",
+                "https://www.googleapis.com/auth/chat.app.all.messages.readonly",
+                "https://www.googleapis.com/auth/chat.app.all.spaces.readonly",
                 "https://www.googleapis.com/auth/chat.app.delete",
                 "https://www.googleapis.com/auth/chat.app.memberships",
                 "https://www.googleapis.com/auth/chat.app.memberships.readonly",
@@ -35007,7 +49878,11 @@ def test_chat_service_base_transport_with_credentials_file():
                 "https://www.googleapis.com/auth/chat.messages.readonly",
                 "https://www.googleapis.com/auth/chat.spaces",
                 "https://www.googleapis.com/auth/chat.spaces.create",
+                "https://www.googleapis.com/auth/chat.spaces.pins",
+                "https://www.googleapis.com/auth/chat.spaces.pins.readonly",
                 "https://www.googleapis.com/auth/chat.spaces.readonly",
+                "https://www.googleapis.com/auth/chat.users.availability",
+                "https://www.googleapis.com/auth/chat.users.availability.readonly",
                 "https://www.googleapis.com/auth/chat.users.readstate",
                 "https://www.googleapis.com/auth/chat.users.readstate.readonly",
                 "https://www.googleapis.com/auth/chat.users.sections",
@@ -35032,6 +49907,36 @@ def test_chat_service_base_transport_with_adc():
         adc.assert_called_once()
 
 
+# Test _ignore_credentials=True skips Application Default Credentials (ADC)
+# and a host without a port defaults to :443.
+
+
+@pytest.mark.parametrize(
+    "host,expected_host",
+    [
+        pytest.param(
+            "squid.clam.whelk",
+            "squid.clam.whelk:443",
+            id="host_without_port_defaults_to_443",
+        ),
+        pytest.param(
+            "squid.clam.whelk:8080",
+            "squid.clam.whelk:8080",
+            id="host_with_port_preserved",
+        ),
+    ],
+)
+def test_chat_service_base_transport_ignore_credentials(host, expected_host):
+    class IgnoreCredsTransport(transports.ChatServiceTransport):
+        _ignore_credentials = True
+
+    with mock.patch.object(google.auth, "default", autospec=True, spec_set=True) as adc:
+        transport = IgnoreCredsTransport(host=host)
+        adc.assert_not_called()
+        assert transport._credentials is None
+        assert transport.host == expected_host
+
+
 def test_chat_service_auth_adc():
     # If no credentials are provided, we should use ADC credentials.
     with mock.patch.object(google.auth, "default", autospec=True) as adc:
@@ -35045,6 +49950,9 @@ def test_chat_service_auth_adc():
                 "https://www.googleapis.com/auth/chat.admin.memberships.readonly",
                 "https://www.googleapis.com/auth/chat.admin.spaces",
                 "https://www.googleapis.com/auth/chat.admin.spaces.readonly",
+                "https://www.googleapis.com/auth/chat.app.all.memberships.readonly",
+                "https://www.googleapis.com/auth/chat.app.all.messages.readonly",
+                "https://www.googleapis.com/auth/chat.app.all.spaces.readonly",
                 "https://www.googleapis.com/auth/chat.app.delete",
                 "https://www.googleapis.com/auth/chat.app.memberships",
                 "https://www.googleapis.com/auth/chat.app.memberships.readonly",
@@ -35068,7 +49976,11 @@ def test_chat_service_auth_adc():
                 "https://www.googleapis.com/auth/chat.messages.readonly",
                 "https://www.googleapis.com/auth/chat.spaces",
                 "https://www.googleapis.com/auth/chat.spaces.create",
+                "https://www.googleapis.com/auth/chat.spaces.pins",
+                "https://www.googleapis.com/auth/chat.spaces.pins.readonly",
                 "https://www.googleapis.com/auth/chat.spaces.readonly",
+                "https://www.googleapis.com/auth/chat.users.availability",
+                "https://www.googleapis.com/auth/chat.users.availability.readonly",
                 "https://www.googleapis.com/auth/chat.users.readstate",
                 "https://www.googleapis.com/auth/chat.users.readstate.readonly",
                 "https://www.googleapis.com/auth/chat.users.sections",
@@ -35100,6 +50012,9 @@ def test_chat_service_transport_auth_adc(transport_class):
                 "https://www.googleapis.com/auth/chat.admin.memberships.readonly",
                 "https://www.googleapis.com/auth/chat.admin.spaces",
                 "https://www.googleapis.com/auth/chat.admin.spaces.readonly",
+                "https://www.googleapis.com/auth/chat.app.all.memberships.readonly",
+                "https://www.googleapis.com/auth/chat.app.all.messages.readonly",
+                "https://www.googleapis.com/auth/chat.app.all.spaces.readonly",
                 "https://www.googleapis.com/auth/chat.app.delete",
                 "https://www.googleapis.com/auth/chat.app.memberships",
                 "https://www.googleapis.com/auth/chat.app.memberships.readonly",
@@ -35123,7 +50038,11 @@ def test_chat_service_transport_auth_adc(transport_class):
                 "https://www.googleapis.com/auth/chat.messages.readonly",
                 "https://www.googleapis.com/auth/chat.spaces",
                 "https://www.googleapis.com/auth/chat.spaces.create",
+                "https://www.googleapis.com/auth/chat.spaces.pins",
+                "https://www.googleapis.com/auth/chat.spaces.pins.readonly",
                 "https://www.googleapis.com/auth/chat.spaces.readonly",
+                "https://www.googleapis.com/auth/chat.users.availability",
+                "https://www.googleapis.com/auth/chat.users.availability.readonly",
                 "https://www.googleapis.com/auth/chat.users.readstate",
                 "https://www.googleapis.com/auth/chat.users.readstate.readonly",
                 "https://www.googleapis.com/auth/chat.users.sections",
@@ -35188,6 +50107,9 @@ def test_chat_service_transport_create_channel(transport_class, grpc_helpers):
                 "https://www.googleapis.com/auth/chat.admin.memberships.readonly",
                 "https://www.googleapis.com/auth/chat.admin.spaces",
                 "https://www.googleapis.com/auth/chat.admin.spaces.readonly",
+                "https://www.googleapis.com/auth/chat.app.all.memberships.readonly",
+                "https://www.googleapis.com/auth/chat.app.all.messages.readonly",
+                "https://www.googleapis.com/auth/chat.app.all.spaces.readonly",
                 "https://www.googleapis.com/auth/chat.app.delete",
                 "https://www.googleapis.com/auth/chat.app.memberships",
                 "https://www.googleapis.com/auth/chat.app.memberships.readonly",
@@ -35211,7 +50133,11 @@ def test_chat_service_transport_create_channel(transport_class, grpc_helpers):
                 "https://www.googleapis.com/auth/chat.messages.readonly",
                 "https://www.googleapis.com/auth/chat.spaces",
                 "https://www.googleapis.com/auth/chat.spaces.create",
+                "https://www.googleapis.com/auth/chat.spaces.pins",
+                "https://www.googleapis.com/auth/chat.spaces.pins.readonly",
                 "https://www.googleapis.com/auth/chat.spaces.readonly",
+                "https://www.googleapis.com/auth/chat.users.availability",
+                "https://www.googleapis.com/auth/chat.users.availability.readonly",
                 "https://www.googleapis.com/auth/chat.users.readstate",
                 "https://www.googleapis.com/auth/chat.users.readstate.readonly",
                 "https://www.googleapis.com/auth/chat.users.sections",
@@ -35363,6 +50289,24 @@ def test_chat_service_client_transport_session_collision(transport_name):
     session1 = client1.transport.delete_message._session
     session2 = client2.transport.delete_message._session
     assert session1 != session2
+    session1 = client1.transport.search_messages._session
+    session2 = client2.transport.search_messages._session
+    assert session1 != session2
+    session1 = client1.transport.create_stream_message._session
+    session2 = client2.transport.create_stream_message._session
+    assert session1 != session2
+    session1 = client1.transport.append_stream_message_content._session
+    session2 = client2.transport.append_stream_message_content._session
+    assert session1 != session2
+    session1 = client1.transport.update_stream_message._session
+    session2 = client2.transport.update_stream_message._session
+    assert session1 != session2
+    session1 = client1.transport.commit_stream_message._session
+    session2 = client2.transport.commit_stream_message._session
+    assert session1 != session2
+    session1 = client1.transport.delete_stream_message._session
+    session2 = client2.transport.delete_stream_message._session
+    assert session1 != session2
     session1 = client1.transport.get_attachment._session
     session2 = client2.transport.get_attachment._session
     assert session1 != session2
@@ -35396,6 +50340,9 @@ def test_chat_service_client_transport_session_collision(transport_name):
     session1 = client1.transport.find_direct_message._session
     session2 = client2.transport.find_direct_message._session
     assert session1 != session2
+    session1 = client1.transport.find_group_chats._session
+    session2 = client2.transport.find_group_chats._session
+    assert session1 != session2
     session1 = client1.transport.create_membership._session
     session2 = client2.transport.create_membership._session
     assert session1 != session2
@@ -35413,6 +50360,15 @@ def test_chat_service_client_transport_session_collision(transport_name):
     assert session1 != session2
     session1 = client1.transport.delete_reaction._session
     session2 = client2.transport.delete_reaction._session
+    assert session1 != session2
+    session1 = client1.transport.list_message_pins._session
+    session2 = client2.transport.list_message_pins._session
+    assert session1 != session2
+    session1 = client1.transport.create_message_pin._session
+    session2 = client2.transport.create_message_pin._session
+    assert session1 != session2
+    session1 = client1.transport.delete_message_pin._session
+    session2 = client2.transport.delete_message_pin._session
     assert session1 != session2
     session1 = client1.transport.create_custom_emoji._session
     session2 = client2.transport.create_custom_emoji._session
@@ -35432,8 +50388,35 @@ def test_chat_service_client_transport_session_collision(transport_name):
     session1 = client1.transport.update_space_read_state._session
     session2 = client2.transport.update_space_read_state._session
     assert session1 != session2
+    session1 = client1.transport.update_thread_read_state._session
+    session2 = client2.transport.update_thread_read_state._session
+    assert session1 != session2
     session1 = client1.transport.get_thread_read_state._session
     session2 = client2.transport.get_thread_read_state._session
+    assert session1 != session2
+    session1 = client1.transport.get_thread._session
+    session2 = client2.transport.get_thread._session
+    assert session1 != session2
+    session1 = client1.transport.update_thread._session
+    session2 = client2.transport.update_thread._session
+    assert session1 != session2
+    session1 = client1.transport.list_threads._session
+    session2 = client2.transport.list_threads._session
+    assert session1 != session2
+    session1 = client1.transport.get_availability._session
+    session2 = client2.transport.get_availability._session
+    assert session1 != session2
+    session1 = client1.transport.mark_as_active._session
+    session2 = client2.transport.mark_as_active._session
+    assert session1 != session2
+    session1 = client1.transport.mark_as_away._session
+    session2 = client2.transport.mark_as_away._session
+    assert session1 != session2
+    session1 = client1.transport.mark_as_do_not_disturb._session
+    session2 = client2.transport.mark_as_do_not_disturb._session
+    assert session1 != session2
+    session1 = client1.transport.update_availability._session
+    session2 = client2.transport.update_availability._session
     assert session1 != session2
     session1 = client1.transport.get_space_event._session
     session2 = client2.transport.get_space_event._session
@@ -35468,6 +50451,9 @@ def test_chat_service_client_transport_session_collision(transport_name):
     session1 = client1.transport.move_section_item._session
     session2 = client2.transport.move_section_item._session
     assert session1 != session2
+    session1 = client1.transport.replace_message_cards._session
+    session2 = client2.transport.replace_message_cards._session
+    assert session1 != session2
 
 
 def test_chat_service_grpc_transport_channel():
@@ -35481,6 +50467,8 @@ def test_chat_service_grpc_transport_channel():
     assert transport.grpc_channel == channel
     assert transport._host == "squid.clam.whelk:443"
     assert transport._ssl_channel_credentials == None
+    assert transport._user_provided_channel is True
+    assert transport._default_host is None
 
 
 def test_chat_service_grpc_asyncio_transport_channel():
@@ -35494,6 +50482,8 @@ def test_chat_service_grpc_asyncio_transport_channel():
     assert transport.grpc_channel == channel
     assert transport._host == "squid.clam.whelk:443"
     assert transport._ssl_channel_credentials == None
+    assert transport._user_provided_channel is True
+    assert transport._default_host is None
 
 
 # Remove this test when deprecated arguments (api_mtls_endpoint, client_cert_source) are
@@ -35615,8 +50605,28 @@ def test_parse_attachment_path():
     assert expected == actual
 
 
+def test_availability_path():
+    user = "cuttlefish"
+    expected = "users/{user}/availability".format(
+        user=user,
+    )
+    actual = ChatServiceClient.availability_path(user)
+    assert expected == actual
+
+
+def test_parse_availability_path():
+    expected = {
+        "user": "mussel",
+    }
+    path = ChatServiceClient.availability_path(**expected)
+
+    # Check that the path construction is reversible.
+    actual = ChatServiceClient.parse_availability_path(path)
+    assert expected == actual
+
+
 def test_custom_emoji_path():
-    custom_emoji = "cuttlefish"
+    custom_emoji = "winkle"
     expected = "customEmojis/{custom_emoji}".format(
         custom_emoji=custom_emoji,
     )
@@ -35626,7 +50636,7 @@ def test_custom_emoji_path():
 
 def test_parse_custom_emoji_path():
     expected = {
-        "custom_emoji": "mussel",
+        "custom_emoji": "nautilus",
     }
     path = ChatServiceClient.custom_emoji_path(**expected)
 
@@ -35636,8 +50646,8 @@ def test_parse_custom_emoji_path():
 
 
 def test_membership_path():
-    space = "winkle"
-    member = "nautilus"
+    space = "scallop"
+    member = "abalone"
     expected = "spaces/{space}/members/{member}".format(
         space=space,
         member=member,
@@ -35648,8 +50658,8 @@ def test_membership_path():
 
 def test_parse_membership_path():
     expected = {
-        "space": "scallop",
-        "member": "abalone",
+        "space": "squid",
+        "member": "clam",
     }
     path = ChatServiceClient.membership_path(**expected)
 
@@ -35659,8 +50669,8 @@ def test_parse_membership_path():
 
 
 def test_message_path():
-    space = "squid"
-    message = "clam"
+    space = "whelk"
+    message = "octopus"
     expected = "spaces/{space}/messages/{message}".format(
         space=space,
         message=message,
@@ -35671,8 +50681,8 @@ def test_message_path():
 
 def test_parse_message_path():
     expected = {
-        "space": "whelk",
-        "message": "octopus",
+        "space": "oyster",
+        "message": "nudibranch",
     }
     path = ChatServiceClient.message_path(**expected)
 
@@ -35681,10 +50691,33 @@ def test_parse_message_path():
     assert expected == actual
 
 
+def test_message_pin_path():
+    space = "cuttlefish"
+    message_pin = "mussel"
+    expected = "spaces/{space}/messagePins/{message_pin}".format(
+        space=space,
+        message_pin=message_pin,
+    )
+    actual = ChatServiceClient.message_pin_path(space, message_pin)
+    assert expected == actual
+
+
+def test_parse_message_pin_path():
+    expected = {
+        "space": "winkle",
+        "message_pin": "nautilus",
+    }
+    path = ChatServiceClient.message_pin_path(**expected)
+
+    # Check that the path construction is reversible.
+    actual = ChatServiceClient.parse_message_pin_path(path)
+    assert expected == actual
+
+
 def test_quoted_message_metadata_path():
-    space = "oyster"
-    message = "nudibranch"
-    quoted_message_metadata = "cuttlefish"
+    space = "scallop"
+    message = "abalone"
+    quoted_message_metadata = "squid"
     expected = "spaces/{space}/messages/{message}/quotedMessageMetadata/{quoted_message_metadata}".format(
         space=space,
         message=message,
@@ -35698,9 +50731,9 @@ def test_quoted_message_metadata_path():
 
 def test_parse_quoted_message_metadata_path():
     expected = {
-        "space": "mussel",
-        "message": "winkle",
-        "quoted_message_metadata": "nautilus",
+        "space": "clam",
+        "message": "whelk",
+        "quoted_message_metadata": "octopus",
     }
     path = ChatServiceClient.quoted_message_metadata_path(**expected)
 
@@ -35710,9 +50743,9 @@ def test_parse_quoted_message_metadata_path():
 
 
 def test_reaction_path():
-    space = "scallop"
-    message = "abalone"
-    reaction = "squid"
+    space = "oyster"
+    message = "nudibranch"
+    reaction = "cuttlefish"
     expected = "spaces/{space}/messages/{message}/reactions/{reaction}".format(
         space=space,
         message=message,
@@ -35724,9 +50757,9 @@ def test_reaction_path():
 
 def test_parse_reaction_path():
     expected = {
-        "space": "clam",
-        "message": "whelk",
-        "reaction": "octopus",
+        "space": "mussel",
+        "message": "winkle",
+        "reaction": "nautilus",
     }
     path = ChatServiceClient.reaction_path(**expected)
 
@@ -35736,8 +50769,8 @@ def test_parse_reaction_path():
 
 
 def test_section_path():
-    user = "oyster"
-    section = "nudibranch"
+    user = "scallop"
+    section = "abalone"
     expected = "users/{user}/sections/{section}".format(
         user=user,
         section=section,
@@ -35748,8 +50781,8 @@ def test_section_path():
 
 def test_parse_section_path():
     expected = {
-        "user": "cuttlefish",
-        "section": "mussel",
+        "user": "squid",
+        "section": "clam",
     }
     path = ChatServiceClient.section_path(**expected)
 
@@ -35759,9 +50792,9 @@ def test_parse_section_path():
 
 
 def test_section_item_path():
-    user = "winkle"
-    section = "nautilus"
-    item = "scallop"
+    user = "whelk"
+    section = "octopus"
+    item = "oyster"
     expected = "users/{user}/sections/{section}/items/{item}".format(
         user=user,
         section=section,
@@ -35773,9 +50806,9 @@ def test_section_item_path():
 
 def test_parse_section_item_path():
     expected = {
-        "user": "abalone",
-        "section": "squid",
-        "item": "clam",
+        "user": "nudibranch",
+        "section": "cuttlefish",
+        "item": "mussel",
     }
     path = ChatServiceClient.section_item_path(**expected)
 
@@ -35785,7 +50818,7 @@ def test_parse_section_item_path():
 
 
 def test_space_path():
-    space = "whelk"
+    space = "winkle"
     expected = "spaces/{space}".format(
         space=space,
     )
@@ -35795,7 +50828,7 @@ def test_space_path():
 
 def test_parse_space_path():
     expected = {
-        "space": "octopus",
+        "space": "nautilus",
     }
     path = ChatServiceClient.space_path(**expected)
 
@@ -35805,8 +50838,8 @@ def test_parse_space_path():
 
 
 def test_space_event_path():
-    space = "oyster"
-    space_event = "nudibranch"
+    space = "scallop"
+    space_event = "abalone"
     expected = "spaces/{space}/spaceEvents/{space_event}".format(
         space=space,
         space_event=space_event,
@@ -35817,8 +50850,8 @@ def test_space_event_path():
 
 def test_parse_space_event_path():
     expected = {
-        "space": "cuttlefish",
-        "space_event": "mussel",
+        "space": "squid",
+        "space_event": "clam",
     }
     path = ChatServiceClient.space_event_path(**expected)
 
@@ -35828,8 +50861,8 @@ def test_parse_space_event_path():
 
 
 def test_space_notification_setting_path():
-    user = "winkle"
-    space = "nautilus"
+    user = "whelk"
+    space = "octopus"
     expected = "users/{user}/spaces/{space}/spaceNotificationSetting".format(
         user=user,
         space=space,
@@ -35840,8 +50873,8 @@ def test_space_notification_setting_path():
 
 def test_parse_space_notification_setting_path():
     expected = {
-        "user": "scallop",
-        "space": "abalone",
+        "user": "oyster",
+        "space": "nudibranch",
     }
     path = ChatServiceClient.space_notification_setting_path(**expected)
 
@@ -35851,8 +50884,8 @@ def test_parse_space_notification_setting_path():
 
 
 def test_space_read_state_path():
-    user = "squid"
-    space = "clam"
+    user = "cuttlefish"
+    space = "mussel"
     expected = "users/{user}/spaces/{space}/spaceReadState".format(
         user=user,
         space=space,
@@ -35863,8 +50896,8 @@ def test_space_read_state_path():
 
 def test_parse_space_read_state_path():
     expected = {
-        "user": "whelk",
-        "space": "octopus",
+        "user": "winkle",
+        "space": "nautilus",
     }
     path = ChatServiceClient.space_read_state_path(**expected)
 
@@ -35873,9 +50906,32 @@ def test_parse_space_read_state_path():
     assert expected == actual
 
 
+def test_stream_message_path():
+    space = "scallop"
+    stream_message = "abalone"
+    expected = "spaces/{space}/streamMessages/{stream_message}".format(
+        space=space,
+        stream_message=stream_message,
+    )
+    actual = ChatServiceClient.stream_message_path(space, stream_message)
+    assert expected == actual
+
+
+def test_parse_stream_message_path():
+    expected = {
+        "space": "squid",
+        "stream_message": "clam",
+    }
+    path = ChatServiceClient.stream_message_path(**expected)
+
+    # Check that the path construction is reversible.
+    actual = ChatServiceClient.parse_stream_message_path(path)
+    assert expected == actual
+
+
 def test_thread_path():
-    space = "oyster"
-    thread = "nudibranch"
+    space = "whelk"
+    thread = "octopus"
     expected = "spaces/{space}/threads/{thread}".format(
         space=space,
         thread=thread,
@@ -35886,8 +50942,8 @@ def test_thread_path():
 
 def test_parse_thread_path():
     expected = {
-        "space": "cuttlefish",
-        "thread": "mussel",
+        "space": "oyster",
+        "thread": "nudibranch",
     }
     path = ChatServiceClient.thread_path(**expected)
 
@@ -35897,9 +50953,9 @@ def test_parse_thread_path():
 
 
 def test_thread_read_state_path():
-    user = "winkle"
-    space = "nautilus"
-    thread = "scallop"
+    user = "cuttlefish"
+    space = "mussel"
+    thread = "winkle"
     expected = "users/{user}/spaces/{space}/threads/{thread}/threadReadState".format(
         user=user,
         space=space,
@@ -35911,9 +50967,9 @@ def test_thread_read_state_path():
 
 def test_parse_thread_read_state_path():
     expected = {
-        "user": "abalone",
-        "space": "squid",
-        "thread": "clam",
+        "user": "nautilus",
+        "space": "scallop",
+        "thread": "abalone",
     }
     path = ChatServiceClient.thread_read_state_path(**expected)
 
@@ -35923,7 +50979,7 @@ def test_parse_thread_read_state_path():
 
 
 def test_user_path():
-    user = "whelk"
+    user = "squid"
     expected = "users/{user}".format(
         user=user,
     )
@@ -35933,7 +50989,7 @@ def test_user_path():
 
 def test_parse_user_path():
     expected = {
-        "user": "octopus",
+        "user": "clam",
     }
     path = ChatServiceClient.user_path(**expected)
 
@@ -35943,7 +50999,7 @@ def test_parse_user_path():
 
 
 def test_common_billing_account_path():
-    billing_account = "oyster"
+    billing_account = "whelk"
     expected = "billingAccounts/{billing_account}".format(
         billing_account=billing_account,
     )
@@ -35953,7 +51009,7 @@ def test_common_billing_account_path():
 
 def test_parse_common_billing_account_path():
     expected = {
-        "billing_account": "nudibranch",
+        "billing_account": "octopus",
     }
     path = ChatServiceClient.common_billing_account_path(**expected)
 
@@ -35963,7 +51019,7 @@ def test_parse_common_billing_account_path():
 
 
 def test_common_folder_path():
-    folder = "cuttlefish"
+    folder = "oyster"
     expected = "folders/{folder}".format(
         folder=folder,
     )
@@ -35973,7 +51029,7 @@ def test_common_folder_path():
 
 def test_parse_common_folder_path():
     expected = {
-        "folder": "mussel",
+        "folder": "nudibranch",
     }
     path = ChatServiceClient.common_folder_path(**expected)
 
@@ -35983,7 +51039,7 @@ def test_parse_common_folder_path():
 
 
 def test_common_organization_path():
-    organization = "winkle"
+    organization = "cuttlefish"
     expected = "organizations/{organization}".format(
         organization=organization,
     )
@@ -35993,7 +51049,7 @@ def test_common_organization_path():
 
 def test_parse_common_organization_path():
     expected = {
-        "organization": "nautilus",
+        "organization": "mussel",
     }
     path = ChatServiceClient.common_organization_path(**expected)
 
@@ -36003,7 +51059,7 @@ def test_parse_common_organization_path():
 
 
 def test_common_project_path():
-    project = "scallop"
+    project = "winkle"
     expected = "projects/{project}".format(
         project=project,
     )
@@ -36013,7 +51069,7 @@ def test_common_project_path():
 
 def test_parse_common_project_path():
     expected = {
-        "project": "abalone",
+        "project": "nautilus",
     }
     path = ChatServiceClient.common_project_path(**expected)
 
@@ -36023,8 +51079,8 @@ def test_parse_common_project_path():
 
 
 def test_common_location_path():
-    project = "squid"
-    location = "clam"
+    project = "scallop"
+    location = "abalone"
     expected = "projects/{project}/locations/{location}".format(
         project=project,
         location=location,
@@ -36035,8 +51091,8 @@ def test_common_location_path():
 
 def test_parse_common_location_path():
     expected = {
-        "project": "whelk",
-        "location": "octopus",
+        "project": "squid",
+        "location": "clam",
     }
     path = ChatServiceClient.common_location_path(**expected)
 
@@ -36153,3 +51209,344 @@ def test_api_key_credentials(client_class, transport_class):
                 always_use_jwt_access=True,
                 api_audience=None,
             )
+
+
+@pytest.mark.parametrize(
+    "supports_default_host,is_concrete,expected_kind,expected_has_default_host",
+    [
+        pytest.param(
+            True,
+            True,
+            "grpc",
+            True,
+            id="concrete_transport_supports_default_host",
+        ),
+        pytest.param(
+            False,
+            False,
+            None,
+            False,
+            id="base_transport_no_default_host",
+        ),
+    ],
+)
+def test_chat_service_base_transport_wrap_method_modern_api_core(
+    monkeypatch,
+    supports_default_host,
+    is_concrete,
+    expected_kind,
+    expected_has_default_host,
+):
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_TRACING", True)
+    monkeypatch.setattr(
+        transports.base, "_SUPPORTS_DEFAULT_HOST", supports_default_host
+    )
+    transport_cls = (
+        transports.ChatServiceGrpcTransport
+        if is_concrete
+        else transports.ChatServiceTransport
+    )
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        transport = transport_cls(credentials=ga_credentials.AnonymousCredentials())
+        func = mock.MagicMock()
+        transport._wrap_method(func)
+        if expected_kind:
+            assert mock_wrap.call_args.kwargs["kind"] == expected_kind
+        else:
+            assert "kind" not in mock_wrap.call_args.kwargs
+        assert "client_options" in mock_wrap.call_args.kwargs
+        if expected_has_default_host:
+            assert mock_wrap.call_args.kwargs["default_host"] == transport._default_host
+        else:
+            assert "default_host" not in mock_wrap.call_args.kwargs
+
+
+def test_chat_service_base_transport_client_options_none():
+    transport = transports.ChatServiceTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=None,
+    )
+    assert transport._client_options is None
+    assert transport._default_host == "default.example.com:443"
+
+
+@pytest.mark.parametrize(
+    "initial_endpoint",
+    [
+        pytest.param(None, id="unset_api_endpoint"),
+        pytest.param("custom.example.com:443", id="explicit_api_endpoint"),
+    ],
+)
+def test_chat_service_base_transport_client_options_object(
+    initial_endpoint,
+):
+    options = client_options.ClientOptions(api_endpoint=initial_endpoint)
+    transport = transports.ChatServiceTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.api_endpoint == initial_endpoint
+    assert transport._user_provided_channel is False
+    assert transport._default_host == "default.example.com:443"
+
+
+@pytest.mark.parametrize(
+    "initial_options,expected_endpoint",
+    [
+        pytest.param(
+            {},
+            None,
+            id="unset_api_endpoint",
+        ),
+        pytest.param(
+            {"api_endpoint": "custom.example.com:443"},
+            "custom.example.com:443",
+            id="explicit_api_endpoint",
+        ),
+    ],
+)
+def test_chat_service_base_transport_client_options_dict(
+    initial_options, expected_endpoint
+):
+    options = dict(initial_options)
+    transport = transports.ChatServiceTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.get("api_endpoint") == expected_endpoint
+    assert transport._user_provided_channel is False
+    assert transport._default_host == "default.example.com:443"
+    assert options == initial_options
+
+
+def test_chat_service_base_transport_default_host_ignored_when_custom_grpc_channel():
+    class _CustomChannelTransport(transports.ChatServiceTransport):
+        def __init__(self, **kwargs):
+            self._ignore_credentials = True
+            self._user_provided_channel = True
+            super().__init__(**kwargs)
+
+    options = client_options.ClientOptions()
+    transport = _CustomChannelTransport(
+        host="default.example.com:443",
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.api_endpoint is None
+    assert transport._user_provided_channel is True
+    assert transport._default_host is None
+
+
+def test_chat_service_base_transport_wrap_method_older_api_core_fallbacks(monkeypatch):
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_TRACING", False)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method"):
+        transport = transports.ChatServiceGrpcTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+
+    # Era 1: Ancient google-api-core (< 2.29.0: can be removed once google-api-core < 2.29.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_KIND", False)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        base_transport = transports.ChatServiceTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    # Era 2: Intermediate google-api-core (>= 2.29.0, < 2.36.0: can be removed once google-api-core < 2.36.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_KIND", True)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert kwargs.get("kind") == "grpc"
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        base_transport = transports.ChatServiceTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+
+@pytest.mark.parametrize(
+    "supports_default_host,is_concrete,expected_kind,expected_has_default_host",
+    [
+        pytest.param(
+            True,
+            True,
+            "grpc_asyncio",
+            True,
+            id="concrete_transport_supports_default_host",
+        ),
+        pytest.param(
+            False,
+            False,
+            None,
+            False,
+            id="base_transport_no_default_host",
+        ),
+    ],
+)
+def test_chat_service_base_transport_wrap_async_method_modern_api_core(
+    monkeypatch,
+    supports_default_host,
+    is_concrete,
+    expected_kind,
+    expected_has_default_host,
+):
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_TRACING", True)
+    monkeypatch.setattr(
+        transports.base, "_SUPPORTS_DEFAULT_HOST", supports_default_host
+    )
+    transport_cls = (
+        transports.ChatServiceGrpcAsyncIOTransport
+        if is_concrete
+        else transports.ChatServiceTransport
+    )
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        transport = transport_cls(credentials=ga_credentials.AnonymousCredentials())
+        func = mock.MagicMock()
+        transport._wrap_async_method(func)
+        if expected_kind:
+            assert mock_wrap.call_args.kwargs["kind"] == expected_kind
+        else:
+            assert "kind" not in mock_wrap.call_args.kwargs
+        assert "client_options" in mock_wrap.call_args.kwargs
+        if expected_has_default_host:
+            assert mock_wrap.call_args.kwargs["default_host"] == transport._default_host
+        else:
+            assert "default_host" not in mock_wrap.call_args.kwargs
+
+
+def test_chat_service_base_transport_wrap_async_method_older_api_core_fallbacks(
+    monkeypatch,
+):
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_TRACING", False)
+    with mock.patch.object(transports.base.gapic_v1.method_async, "wrap_method"):
+        transport = transports.ChatServiceGrpcAsyncIOTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+
+    # Era 1: Ancient google-api-core (< 2.29.0: can be removed once google-api-core < 2.29.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_KIND", False)
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        base_transport = transports.ChatServiceTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    # Era 2: Intermediate google-api-core (>= 2.29.0, < 2.36.0: can be removed once google-api-core < 2.36.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_KIND", True)
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert kwargs.get("kind") == "grpc_asyncio"
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        base_transport = transports.ChatServiceTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs

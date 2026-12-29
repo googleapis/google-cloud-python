@@ -13,13 +13,13 @@
 # limitations under the License.
 
 from __future__ import print_function
+
 import os
 import sys
 import time
 
 import google.auth.credentials  # type: ignore
 from google.auth.environment_vars import CREDENTIALS as TEST_CREDENTIALS  # type: ignore
-
 
 # From shell environ. May be None.
 CREDENTIALS = os.getenv(TEST_CREDENTIALS)
@@ -74,7 +74,15 @@ def unique_resource_id(delimiter="_"):
     testing environments and at particular times.
     """
     build_id = os.getenv("CIRCLE_BUILD_NUM", "")
+    pid = os.getpid()
     if build_id == "":
-        return "%s%d" % (delimiter, 1000 * time.time())
+        return "%s%d%s%d" % (delimiter, 1000 * time.time(), delimiter, pid)
     else:
-        return "%s%s%s%d" % (delimiter, build_id, delimiter, time.time())
+        return "%s%s%s%d%s%d" % (
+            delimiter,
+            build_id,
+            delimiter,
+            time.time(),
+            delimiter,
+            pid,
+        )

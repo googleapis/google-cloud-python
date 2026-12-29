@@ -15,23 +15,17 @@
 """User-friendly container for Google Cloud Bigtable Instance."""
 
 import re
+import warnings
+
+from google.api_core.exceptions import NotFound
+from google.iam.v1 import options_pb2  # type: ignore
+from google.protobuf import field_mask_pb2
 
 from google.cloud.bigtable.app_profile import AppProfile
 from google.cloud.bigtable.cluster import Cluster
-from google.cloud.bigtable.table import Table
-
-from google.protobuf import field_mask_pb2
-
-from google.cloud.bigtable_admin_v2.types import instance
-
-from google.iam.v1 import options_pb2  # type: ignore
-
-from google.api_core.exceptions import NotFound
-
 from google.cloud.bigtable.policy import Policy
-
-import warnings
-
+from google.cloud.bigtable.table import Table
+from google.cloud.bigtable_admin_v2.types import instance
 
 _INSTANCE_NAME_RE = re.compile(
     r"^projects/(?P<project>[^/]+)/" r"instances/(?P<instance_id>[a-z][-a-z0-9]*)$"
@@ -156,12 +150,12 @@ class Instance(object):
         match = _INSTANCE_NAME_RE.match(instance_pb.name)
         if match is None:
             raise ValueError(
-                "Instance protobuf name was not in the " "expected format.",
+                "Instance protobuf name was not in the expected format.",
                 instance_pb.name,
             )
         if match.group("project") != client.project:
             raise ValueError(
-                "Project ID on instance does not match the " "project ID on the client"
+                "Project ID on instance does not match the project ID on the client"
             )
         instance_id = match.group("instance_id")
 
@@ -234,6 +228,11 @@ class Instance(object):
         cpu_utilization_percent=None,
     ):
         """Create this instance.
+
+        .. deprecated:: 2.30.0
+            Use
+            :meth:`google.cloud.bigtable_admin_v2.BigtableInstanceAdminClient.create_instance`
+            instead.
 
         For example:
 
@@ -344,6 +343,11 @@ class Instance(object):
     def exists(self):
         """Check whether the instance already exists.
 
+        .. deprecated:: 2.30.0
+            Use
+            :meth:`google.cloud.bigtable_admin_v2.BigtableInstanceAdminClient.get_instance`
+            instead.
+
         For example:
 
         .. literalinclude:: snippets.py
@@ -364,6 +368,11 @@ class Instance(object):
     def reload(self):
         """Reload the metadata for this instance.
 
+        .. deprecated:: 2.30.0
+            Use
+            :meth:`google.cloud.bigtable_admin_v2.BigtableInstanceAdminClient.get_instance`
+            instead.
+
         For example:
 
         .. literalinclude:: snippets.py
@@ -381,6 +390,11 @@ class Instance(object):
 
     def update(self):
         """Updates an instance within a project.
+
+        .. deprecated:: 2.30.0
+            Use
+            :meth:`google.cloud.bigtable_admin_v2.BigtableInstanceAdminClient.partial_update_instance`
+            instead.
 
         For example:
 
@@ -429,6 +443,11 @@ class Instance(object):
     def delete(self):
         """Delete this instance.
 
+        .. deprecated:: 2.30.0
+            Use
+            :meth:`google.cloud.bigtable_admin_v2.BigtableInstanceAdminClient.delete_instance`
+            instead.
+
         For example:
 
         .. literalinclude:: snippets.py
@@ -459,6 +478,11 @@ class Instance(object):
 
     def get_iam_policy(self, requested_policy_version=None):
         """Gets the access control policy for an instance resource.
+
+        .. deprecated:: 2.30.0
+            Use
+            :meth:`google.cloud.bigtable_admin_v2.BigtableInstanceAdminClient.get_iam_policy`
+            instead.
 
         For example:
 
@@ -497,6 +521,11 @@ class Instance(object):
         """Sets the access control policy on an instance resource. Replaces any
         existing policy.
 
+        .. deprecated:: 2.30.0
+            Use
+            :meth:`google.cloud.bigtable_admin_v2.BigtableInstanceAdminClient.set_iam_policy`
+            instead.
+
         For more information about policy, please see documentation of
         class `google.cloud.bigtable.policy.Policy`
 
@@ -523,6 +552,11 @@ class Instance(object):
     def test_iam_permissions(self, permissions):
         """Returns permissions that the caller has on the specified instance
         resource.
+
+        .. deprecated:: 2.30.0
+            Use
+            :meth:`google.cloud.bigtable_admin_v2.BigtableInstanceAdminClient.test_iam_permissions`
+            instead.
 
         For example:
 
@@ -561,6 +595,10 @@ class Instance(object):
         cpu_utilization_percent=None,
     ):
         """Factory to create a cluster associated with this instance.
+
+        .. deprecated:: 2.30.0
+            Use :class:`google.cloud.bigtable_admin_v2.BigtableInstanceAdminClient`
+            instead.
 
         For example:
 
@@ -626,6 +664,11 @@ class Instance(object):
     def list_clusters(self):
         """List the clusters in this instance.
 
+        .. deprecated:: 2.30.0
+            Use
+            :meth:`google.cloud.bigtable_admin_v2.BigtableInstanceAdminClient.list_clusters`
+            instead.
+
         For example:
 
         .. literalinclude:: snippets.py
@@ -678,6 +721,11 @@ class Instance(object):
     def list_tables(self):
         """List the tables in this instance.
 
+        .. deprecated:: 2.30.0
+            Use
+            :meth:`google.cloud.bigtable_admin_v2.BigtableTableAdminClient.list_tables`
+            instead.
+
         For example:
 
         .. literalinclude:: snippets.py
@@ -716,6 +764,10 @@ class Instance(object):
         allow_transactional_writes=None,
     ):
         """Factory to create AppProfile associated with this instance.
+
+        .. deprecated:: 2.30.0
+            Use :class:`google.cloud.bigtable_admin_v2.BigtableInstanceAdminClient`
+            instead.
 
         For example:
 
@@ -769,6 +821,11 @@ class Instance(object):
 
     def list_app_profiles(self):
         """Lists information about AppProfiles in an instance.
+
+        .. deprecated:: 2.30.0
+            Use
+            :meth:`google.cloud.bigtable_admin_v2.BigtableInstanceAdminClient.list_app_profiles`
+            instead.
 
         For example:
 

@@ -125,6 +125,10 @@ def setup_database():
 
 
 def teardown_database():
+    from django.db import connections
+
+    connections.close_all()
+
     Config.DATABASE = Config.INSTANCE.database(DATABASE_NAME)
     if Config.DATABASE.exists():
         Config.DATABASE.drop()

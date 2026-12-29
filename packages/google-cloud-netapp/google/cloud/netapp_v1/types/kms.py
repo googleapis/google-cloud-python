@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -266,7 +266,7 @@ class KmsConfig(proto.Message):
 
     Attributes:
         name (str):
-            Identifier. Name of the KmsConfig. Format:
+            Identifier. Name of the ``KmsConfig``. Format:
             ``projects/{project}/locations/{location}/kmsConfigs/{kms_config}``
         crypto_key_name (str):
             Required. Customer-managed crypto key resource full name.

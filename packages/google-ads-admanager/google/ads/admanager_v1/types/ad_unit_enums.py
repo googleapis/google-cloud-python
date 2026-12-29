@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -25,6 +25,7 @@ __protobuf__ = proto.module(
         "AdUnitStatusEnum",
         "SmartSizeModeEnum",
         "TargetWindowEnum",
+        "RefreshRateTypeEnum",
     },
 )
 
@@ -78,12 +79,19 @@ class SmartSizeModeEnum(proto.Message):
                 width is a range.
             DYNAMIC_SIZE (3):
                 Height and width are ranges.
+            RESPONSIVE (4):
+                Automatically adjusts the ad unit size to fit
+                the space available. Called "Auto size" in the
+                Ad Manager UI. Once an ad unit is saved with
+                this mode, its smart size mode and ad unit sizes
+                can't be changed.
         """
 
         SMART_SIZE_MODE_UNSPECIFIED = 0
         NONE = 1
         SMART_BANNER = 2
         DYNAMIC_SIZE = 3
+        RESPONSIVE = 4
 
 
 class TargetWindowEnum(proto.Message):
@@ -110,6 +118,33 @@ class TargetWindowEnum(proto.Message):
         TARGET_WINDOW_UNSPECIFIED = 0
         TOP = 1
         BLANK = 2
+
+
+class RefreshRateTypeEnum(proto.Message):
+    r"""Wrapper message for
+    [RefreshRateType][google.ads.admanager.v1.RefreshRateTypeEnum.RefreshRateType]
+
+    """
+
+    class RefreshRateType(proto.Enum):
+        r"""Represents the refresh rate control type for an ad unit.
+        New values may be added in the future.
+
+        Values:
+            REFRESH_RATE_TYPE_UNSPECIFIED (0):
+                Default value. This value is unused.
+            DISABLED (1):
+                Indicates refresh is disabled.
+            OPTIMIZED (2):
+                Represents the Google optimized refresh rate.
+            FIXED_INTERVAL (3):
+                Represents a fixed interval refresh rate.
+        """
+
+        REFRESH_RATE_TYPE_UNSPECIFIED = 0
+        DISABLED = 1
+        OPTIMIZED = 2
+        FIXED_INTERVAL = 3
 
 
 __all__ = tuple(sorted(__protobuf__.manifest))

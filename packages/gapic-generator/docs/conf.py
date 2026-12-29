@@ -15,6 +15,13 @@
 import os
 import sys
 
+# Pre-import grpc before Sphinx autodoc loads google.protobuf (_upb),
+# avoiding absl::log_internal::SetTimeZone() double-initialization SIGABRT.
+try:
+    import grpc  # noqa: F401
+except ImportError:
+    pass
+
 sys.path.insert(0, os.path.abspath(".."))
 
 
@@ -68,7 +75,7 @@ root_doc = "index"
 #
 # This is also used if you do content translation via gettext catalogs.
 # Usually you set "language" from the command line for these cases.
-language = None
+language = "en"
 
 # List of patterns, relative to source directory, that match files and
 # directories to ignore when looking for source files.
@@ -183,4 +190,16 @@ texinfo_documents = [
 # -- Options for intersphinx extension ---------------------------------------
 
 # Example configuration for intersphinx: refer to the Python standard library.
-intersphinx_mapping = {"https://docs.python.org/3/": None}
+intersphinx_mapping = {}
+
+# Check reachability of the Python standard library inventory before attaching it.
+# Because Sphinx is run with `-W` (warnings as errors) in CI, an external network
+# failure or upstream outage on docs.python.org would otherwise treat the missing
+# inventory as a fatal error and fail the build.
+try:
+    import urllib.request
+
+    with urllib.request.urlopen("https://docs.python.org/3/objects.inv", timeout=2):
+        intersphinx_mapping["python"] = ("https://docs.python.org/3/", None)
+except Exception:
+    pass

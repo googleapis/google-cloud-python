@@ -18,7 +18,8 @@ import freezegun
 import google.api_core.exceptions
 from google.cloud.bigquery import job as bqjob
 from google.cloud.bigquery.retry import DEFAULT_RETRY
-from .helpers import make_connection
+
+from .helpers import make_connection, make_credentials
 
 
 PROJECT = "test-project"
@@ -29,12 +30,6 @@ PROJECT = "test-project"
 _RETRY_DEADLINE = 10.0
 
 
-def _make_credentials():
-    import google.auth.credentials
-
-    return mock.Mock(spec=google.auth.credentials.Credentials)
-
-
 def _make_client(*args, **kw):
     from google.cloud.bigquery.client import Client
 
@@ -43,7 +38,7 @@ def _make_client(*args, **kw):
 
 def test_get_service_account_email_w_custom_retry(global_time_lock):
     api_path = f"/projects/{PROJECT}/serviceAccount"
-    creds = _make_credentials()
+    creds = make_credentials()
     http = object()
     client = _make_client(project=PROJECT, credentials=creds, _http=http)
 
@@ -80,7 +75,7 @@ def test_get_service_account_email_w_custom_retry(global_time_lock):
 def test_call_api_applying_custom_retry_on_timeout(global_time_lock):
     from concurrent.futures import TimeoutError
 
-    creds = _make_credentials()
+    creds = make_credentials()
     client = _make_client(project=PROJECT, credentials=creds)
 
     api_request_patcher = mock.patch.object(
@@ -112,7 +107,7 @@ def test_query_job_rpc_fail_w_conflict_random_id_job_fetch_retries_404(
     get the job status (or timeout).
     """
     job_id = "abc123"
-    creds = _make_credentials()
+    creds = make_credentials()
     http = object()
     client = _make_client(project=PROJECT, credentials=creds, _http=http)
     conn = client._connection = make_connection(
@@ -173,7 +168,7 @@ def test_query_job_rpc_fail_w_conflict_random_id_job_fetch_retries_404_and_query
     """
     job_id_1 = "abc123"
     job_id_2 = "xyz789"
-    creds = _make_credentials()
+    creds = make_credentials()
     http = object()
     client = _make_client(project=PROJECT, credentials=creds, _http=http)
 
@@ -250,7 +245,7 @@ def test_query_job_rpc_fail_w_conflict_random_id_job_fetch_retry(global_time_loc
     """
     from google.cloud.bigquery import job
 
-    client = _make_client(project=PROJECT, credentials=_make_credentials())
+    client = _make_client(project=PROJECT, credentials=make_credentials())
     job_id = "some-random-job-id"
     query_text = "SELECT 1"
     job_config = job.QueryJobConfig()

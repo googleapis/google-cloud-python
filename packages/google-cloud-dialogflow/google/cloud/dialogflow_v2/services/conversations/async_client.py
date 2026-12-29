@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -49,7 +49,12 @@ from google.cloud.location import locations_pb2  # type: ignore
 from google.longrunning import operations_pb2  # type: ignore
 
 from google.cloud.dialogflow_v2.services.conversations import pagers
-from google.cloud.dialogflow_v2.types import conversation, generator, participant
+from google.cloud.dialogflow_v2.types import (
+    conversation,
+    conversation_profile,
+    generator,
+    participant,
+)
 from google.cloud.dialogflow_v2.types import conversation as gcd_conversation
 
 from .client import ConversationsClient
@@ -86,6 +91,14 @@ class ConversationsAsyncClient:
     parse_answer_record_path = staticmethod(
         ConversationsClient.parse_answer_record_path
     )
+    app_path = staticmethod(ConversationsClient.app_path)
+    parse_app_path = staticmethod(ConversationsClient.parse_app_path)
+    ces_tool_path = staticmethod(ConversationsClient.ces_tool_path)
+    parse_ces_tool_path = staticmethod(ConversationsClient.parse_ces_tool_path)
+    companion_agent_path = staticmethod(ConversationsClient.companion_agent_path)
+    parse_companion_agent_path = staticmethod(
+        ConversationsClient.parse_companion_agent_path
+    )
     conversation_path = staticmethod(ConversationsClient.conversation_path)
     parse_conversation_path = staticmethod(ConversationsClient.parse_conversation_path)
     conversation_model_path = staticmethod(ConversationsClient.conversation_model_path)
@@ -120,6 +133,8 @@ class ConversationsAsyncClient:
     parse_phrase_set_path = staticmethod(ConversationsClient.parse_phrase_set_path)
     tool_path = staticmethod(ConversationsClient.tool_path)
     parse_tool_path = staticmethod(ConversationsClient.parse_tool_path)
+    toolset_path = staticmethod(ConversationsClient.toolset_path)
+    parse_toolset_path = staticmethod(ConversationsClient.parse_toolset_path)
     common_billing_account_path = staticmethod(
         ConversationsClient.common_billing_account_path
     )
@@ -1266,7 +1281,6 @@ class ConversationsAsyncClient:
 
                 # Initialize request argument(s)
                 stateless_conversation = dialogflow_v2.MinimalConversation()
-                stateless_conversation.messages.content = "content_value"
                 stateless_conversation.parent = "parent_value"
 
                 conversation_profile = dialogflow_v2.ConversationProfile()
@@ -1461,7 +1475,6 @@ class ConversationsAsyncClient:
 
                 # Initialize request argument(s)
                 query = dialogflow_v2.TextInput()
-                query.text = "text_value"
                 query.language_code = "language_code_value"
 
                 request = dialogflow_v2.SearchKnowledgeRequest(
@@ -1510,7 +1523,12 @@ class ConversationsAsyncClient:
         # Certain fields should be provided within the metadata header;
         # add these here.
         metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((("parent", request.parent),)),
+            gapic_v1.routing_header.to_grpc_metadata(
+                (
+                    ("parent", request.parent),
+                    ("conversation", request.conversation),
+                )
+            ),
         )
 
         # Validate the universe domain.
@@ -1954,9 +1972,7 @@ class ConversationsAsyncClient:
 DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(
     gapic_version=package_version.__version__
 )
-
-if hasattr(DEFAULT_CLIENT_INFO, "protobuf_runtime_version"):  # pragma: NO COVER
-    DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
+DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
 
 
 __all__ = ("ConversationsAsyncClient",)

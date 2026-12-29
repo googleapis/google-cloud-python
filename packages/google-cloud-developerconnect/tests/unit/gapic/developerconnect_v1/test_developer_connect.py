@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -13,18 +13,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-import os
-
-# try/except added for compatibility with python < 3.8
-try:
-    from unittest import mock
-    from unittest.mock import AsyncMock  # pragma: NO COVER
-except ImportError:  # pragma: NO COVER
-    import mock
-
+import asyncio
 import json
 import math
+import os
 from collections.abc import AsyncIterable, Iterable, Mapping, Sequence
+from unittest import mock
+from unittest.mock import AsyncMock
 
 import grpc
 import pytest
@@ -72,6 +67,9 @@ from google.cloud.developerconnect_v1.services.developer_connect import (
     pagers,
     transports,
 )
+from google.cloud.developerconnect_v1.services.developer_connect.client import (
+    _observability,
+)
 from google.cloud.developerconnect_v1.types import developer_connect
 
 CRED_INFO_JSON = {
@@ -80,6 +78,18 @@ CRED_INFO_JSON = {
     "principal": "service-account@example.com",
 }
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
+
+
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
 
 
 async def mock_async_gen(data, chunk_size=1):
@@ -122,209 +132,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-    custom_endpoint = ".custom"
-
-    assert DeveloperConnectClient._get_default_mtls_endpoint(None) is None
-    assert (
-        DeveloperConnectClient._get_default_mtls_endpoint(api_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        DeveloperConnectClient._get_default_mtls_endpoint(api_mtls_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        DeveloperConnectClient._get_default_mtls_endpoint(sandbox_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        DeveloperConnectClient._get_default_mtls_endpoint(sandbox_mtls_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        DeveloperConnectClient._get_default_mtls_endpoint(non_googleapi)
-        == non_googleapi
-    )
-    assert (
-        DeveloperConnectClient._get_default_mtls_endpoint(custom_endpoint)
-        == custom_endpoint
-    )
-
-
-def test__read_environment_variables():
-    assert DeveloperConnectClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert DeveloperConnectClient._read_environment_variables() == (
-            True,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert DeveloperConnectClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                DeveloperConnectClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert DeveloperConnectClient._read_environment_variables() == (
-                False,
-                "auto",
-                None,
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert DeveloperConnectClient._read_environment_variables() == (
-            False,
-            "never",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert DeveloperConnectClient._read_environment_variables() == (
-            False,
-            "always",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert DeveloperConnectClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            DeveloperConnectClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert DeveloperConnectClient._read_environment_variables() == (
-            False,
-            "auto",
-            "foo.com",
-        )
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert DeveloperConnectClient._use_client_cert_effective() is True
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert DeveloperConnectClient._use_client_cert_effective() is False
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert DeveloperConnectClient._use_client_cert_effective() is True
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert DeveloperConnectClient._use_client_cert_effective() is False
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert DeveloperConnectClient._use_client_cert_effective() is True
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert DeveloperConnectClient._use_client_cert_effective() is False
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert DeveloperConnectClient._use_client_cert_effective() is True
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert DeveloperConnectClient._use_client_cert_effective() is False
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert DeveloperConnectClient._use_client_cert_effective() is False
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                DeveloperConnectClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert DeveloperConnectClient._use_client_cert_effective() is False
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert DeveloperConnectClient._use_client_cert_effective() is False
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -358,97 +178,6 @@ def test__get_client_cert_source():
                 )
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    DeveloperConnectClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(DeveloperConnectClient),
-)
-@mock.patch.object(
-    DeveloperConnectAsyncClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(DeveloperConnectAsyncClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = DeveloperConnectClient._DEFAULT_UNIVERSE
-    default_endpoint = DeveloperConnectClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=default_universe
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = DeveloperConnectClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=mock_universe
-    )
-
-    assert (
-        DeveloperConnectClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        DeveloperConnectClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == DeveloperConnectClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        DeveloperConnectClient._get_api_endpoint(None, None, default_universe, "auto")
-        == default_endpoint
-    )
-    assert (
-        DeveloperConnectClient._get_api_endpoint(None, None, default_universe, "always")
-        == DeveloperConnectClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        DeveloperConnectClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == DeveloperConnectClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        DeveloperConnectClient._get_api_endpoint(None, None, mock_universe, "never")
-        == mock_endpoint
-    )
-    assert (
-        DeveloperConnectClient._get_api_endpoint(None, None, default_universe, "never")
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        DeveloperConnectClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        DeveloperConnectClient._get_universe_domain(
-            client_universe_domain, universe_domain_env
-        )
-        == client_universe_domain
-    )
-    assert (
-        DeveloperConnectClient._get_universe_domain(None, universe_domain_env)
-        == universe_domain_env
-    )
-    assert (
-        DeveloperConnectClient._get_universe_domain(None, None)
-        == DeveloperConnectClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        DeveloperConnectClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -976,11 +705,19 @@ def test_developer_connect_client_get_mtls_endpoint_and_cert_source(client_class
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1023,11 +760,19 @@ def test_developer_connect_client_get_mtls_endpoint_and_cert_source(client_class
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1283,6 +1028,210 @@ def test_developer_connect_client_client_options_from_dict():
         )
 
 
+@pytest.mark.skipif(
+    _observability is None,
+    reason="Requires google-api-core with OpenTelemetry support (>= 2.36.0)",
+)
+@pytest.mark.parametrize(
+    "capabilities_enabled, expected_options_injected",
+    [
+        pytest.param(True, True, id="otel_injection_enabled"),
+        pytest.param(False, False, id="otel_injection_disabled"),
+    ],
+)
+def test_developer_connect_client_otel_channel_injection(
+    capabilities_enabled, expected_options_injected
+):
+    with (
+        mock.patch.object(
+            _observability,
+            "is_otel_capabilities_enabled",
+            return_value=capabilities_enabled,
+            autospec=True,
+        ) as mock_is_otel_enabled,
+        mock.patch.object(
+            transports.DeveloperConnectGrpcTransport, "__init__", return_value=None
+        ) as patched_transport_init,
+    ):
+        client = DeveloperConnectClient(transport="grpc")
+
+        mock_is_otel_enabled.assert_called_once_with(client._client_options)
+        called_kwargs = patched_transport_init.call_args.kwargs
+        if expected_options_injected:
+            assert called_kwargs.get("client_options") == client._client_options
+        else:
+            assert not called_kwargs.get("client_options")
+
+
+def test_developer_connect_grpc_transport_channel_interceptors():
+    mock_interceptor = mock.Mock()
+    mock_channel = mock.Mock()
+
+    with (
+        mock.patch.object(
+            transports.DeveloperConnectGrpcTransport,
+            "create_channel",
+            return_value=mock_channel,
+        ),
+        mock.patch.object(
+            grpc_helpers,
+            "apply_channel_interceptors",
+            return_value=mock_channel,
+            create=True,
+        ) as mock_apply_interceptors,
+    ):
+        transport = transports.DeveloperConnectGrpcTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            interceptors=[mock_interceptor],
+        )
+
+        mock_apply_interceptors.assert_called_once_with(
+            mock_channel, [mock_interceptor]
+        )
+        assert transport.grpc_channel == mock_channel
+
+
+@pytest.mark.skipif(
+    _observability is None,
+    reason="Requires google-api-core with OpenTelemetry support (>= 2.36.0)",
+)
+def test_developer_connect_grpc_transport_otel_channel_interceptor():
+    mock_otel_interceptor = mock.Mock()
+    mock_channel = mock.Mock()
+
+    with (
+        mock.patch.object(
+            _observability,
+            "get_otel_interceptor",
+            return_value=mock_otel_interceptor,
+        ) as mock_get_interceptor,
+        mock.patch.object(
+            transports.DeveloperConnectGrpcTransport,
+            "create_channel",
+            return_value=mock_channel,
+        ),
+        mock.patch.object(
+            grpc_helpers,
+            "apply_channel_interceptors",
+            return_value=mock_channel,
+            create=True,
+        ) as mock_apply_interceptors,
+    ):
+        options = client_options.ClientOptions()
+        transport = transports.DeveloperConnectGrpcTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            client_options=options,
+        )
+
+        expected_kwargs = (
+            {"default_host": transport._default_host}
+            if transports.grpc._SUPPORTS_DEFAULT_HOST
+            else {}
+        )
+        mock_get_interceptor.assert_called_once_with(
+            transport._client_options, **expected_kwargs
+        )
+        mock_apply_interceptors.assert_called_once_with(
+            mock_channel, [mock_otel_interceptor]
+        )
+        assert transport.grpc_channel == mock_channel
+
+
+def test_developer_connect_grpc_transport_custom_channel_interceptors():
+    mock_interceptor = mock.Mock()
+    mock_custom_channel = mock.Mock(spec=grpc.Channel)
+
+    with mock.patch.object(
+        grpc_helpers,
+        "apply_channel_interceptors",
+        return_value=mock_custom_channel,
+        create=True,
+    ) as mock_apply_interceptors:
+        transport = transports.DeveloperConnectGrpcTransport(
+            channel=mock_custom_channel,
+            interceptors=[mock_interceptor],
+        )
+
+        mock_apply_interceptors.assert_called_once_with(
+            mock_custom_channel, [mock_interceptor]
+        )
+        assert transport.grpc_channel == mock_custom_channel
+
+
+def test_developer_connect_grpc_asyncio_transport_channel_interceptors():
+    mock_interceptor = mock.Mock()
+    mock_channel = mock.Mock()
+    mock_channel._unary_unary_interceptors = []
+
+    with mock.patch.object(
+        transports.DeveloperConnectGrpcAsyncIOTransport,
+        "create_channel",
+        return_value=mock_channel,
+    ) as mock_create_channel:
+        transport = transports.DeveloperConnectGrpcAsyncIOTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            interceptors=[mock_interceptor],
+        )
+
+        assert mock_create_channel.call_count == 1
+        assert mock_interceptor in transport.grpc_channel._unary_unary_interceptors
+        assert transport.grpc_channel == mock_channel
+
+
+@pytest.mark.skipif(
+    _observability is None
+    or not hasattr(_observability, "apply_otel_async_channel_interceptors"),
+    reason="Requires google-api-core with OpenTelemetry async channel interceptors support (>= v2.43.0)",
+)
+def test_developer_connect_grpc_asyncio_transport_otel_channel_interceptor():
+    mock_channel = mock.Mock()
+    mock_channel._unary_unary_interceptors = []
+
+    with (
+        mock.patch.object(
+            _observability,
+            "apply_otel_async_channel_interceptors",
+            return_value=mock_channel,
+        ) as mock_apply_async_interceptors,
+        mock.patch.object(
+            transports.DeveloperConnectGrpcAsyncIOTransport,
+            "create_channel",
+            return_value=mock_channel,
+        ) as mock_create_channel,
+    ):
+        options = client_options.ClientOptions()
+        transport = transports.DeveloperConnectGrpcAsyncIOTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            client_options=options,
+        )
+
+        expected_kwargs = (
+            {"default_host": transport._default_host}
+            if transports.grpc_asyncio._SUPPORTS_DEFAULT_HOST
+            else {}
+        )
+        mock_apply_async_interceptors.assert_called_once_with(
+            mock_channel, transport._client_options, **expected_kwargs
+        )
+        assert mock_create_channel.call_count == 1
+        assert transport.grpc_channel == mock_channel
+
+
+def test_developer_connect_grpc_asyncio_transport_custom_channel():
+    mock_custom_channel = mock.Mock(spec=aio.Channel)
+
+    with mock.patch.object(
+        transports.DeveloperConnectGrpcAsyncIOTransport,
+        "create_channel",
+    ) as mock_create_channel:
+        transport = transports.DeveloperConnectGrpcAsyncIOTransport(
+            channel=mock_custom_channel,
+        )
+
+        assert mock_create_channel.call_count == 0
+        assert transport.grpc_channel == mock_custom_channel
+
+
 @pytest.mark.parametrize(
     "client_class,transport_class,transport_name,grpc_helpers",
     [
@@ -1355,8 +1304,8 @@ def test_developer_connect_client_create_channel_credentials_file(
 @pytest.mark.parametrize(
     "request_type",
     [
-        developer_connect.ListConnectionsRequest,
-        dict,
+        developer_connect.ListConnectionsRequest(),
+        {},
     ],
 )
 def test_list_connections(request_type, transport: str = "grpc"):
@@ -1367,7 +1316,7 @@ def test_list_connections(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_connections), "__call__") as call:
@@ -1416,12 +1365,13 @@ def test_list_connections_non_empty_request_with_auto_populated_field():
         client.list_connections(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == developer_connect.ListConnectionsRequest(
+        request_msg = developer_connect.ListConnectionsRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_connections_use_cached_wrapped_rpc():
@@ -1504,10 +1454,14 @@ async def test_list_connections_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_connections_async(
-    transport: str = "grpc_asyncio",
-    request_type=developer_connect.ListConnectionsRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        developer_connect.ListConnectionsRequest(),
+        {},
+    ],
+)
+async def test_list_connections_async(request_type, transport: str = "grpc_asyncio"):
     client = DeveloperConnectAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1515,7 +1469,7 @@ async def test_list_connections_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_connections), "__call__") as call:
@@ -1538,11 +1492,6 @@ async def test_list_connections_async(
     assert isinstance(response, pagers.ListConnectionsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_connections_async_from_dict():
-    await test_list_connections_async(request_type=dict)
 
 
 def test_list_connections_field_headers():
@@ -1737,6 +1686,9 @@ def test_list_connections_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, developer_connect.Connection) for i in results)
@@ -1825,6 +1777,8 @@ async def test_list_connections_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -1872,11 +1826,7 @@ async def test_list_connections_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_connections(request={})
-        ).pages:
+        async for page_ in (await client.list_connections(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -1885,8 +1835,8 @@ async def test_list_connections_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        developer_connect.GetConnectionRequest,
-        dict,
+        developer_connect.GetConnectionRequest(),
+        {},
     ],
 )
 def test_get_connection(request_type, transport: str = "grpc"):
@@ -1897,7 +1847,7 @@ def test_get_connection(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_connection), "__call__") as call:
@@ -1949,9 +1899,10 @@ def test_get_connection_non_empty_request_with_auto_populated_field():
         client.get_connection(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == developer_connect.GetConnectionRequest(
+        request_msg = developer_connect.GetConnectionRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_connection_use_cached_wrapped_rpc():
@@ -2032,9 +1983,14 @@ async def test_get_connection_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_connection_async(
-    transport: str = "grpc_asyncio", request_type=developer_connect.GetConnectionRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        developer_connect.GetConnectionRequest(),
+        {},
+    ],
+)
+async def test_get_connection_async(request_type, transport: str = "grpc_asyncio"):
     client = DeveloperConnectAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2042,7 +1998,7 @@ async def test_get_connection_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_connection), "__call__") as call:
@@ -2071,11 +2027,6 @@ async def test_get_connection_async(
     assert response.reconciling is True
     assert response.etag == "etag_value"
     assert response.uid == "uid_value"
-
-
-@pytest.mark.asyncio
-async def test_get_connection_async_from_dict():
-    await test_get_connection_async(request_type=dict)
 
 
 def test_get_connection_field_headers():
@@ -2224,8 +2175,8 @@ async def test_get_connection_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        developer_connect.CreateConnectionRequest,
-        dict,
+        developer_connect.CreateConnectionRequest(),
+        {},
     ],
 )
 def test_create_connection(request_type, transport: str = "grpc"):
@@ -2236,7 +2187,7 @@ def test_create_connection(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2282,10 +2233,11 @@ def test_create_connection_non_empty_request_with_auto_populated_field():
         client.create_connection(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == developer_connect.CreateConnectionRequest(
+        request_msg = developer_connect.CreateConnectionRequest(
             parent="parent_value",
             connection_id="connection_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_connection_use_cached_wrapped_rpc():
@@ -2378,10 +2330,14 @@ async def test_create_connection_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_connection_async(
-    transport: str = "grpc_asyncio",
-    request_type=developer_connect.CreateConnectionRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        developer_connect.CreateConnectionRequest(),
+        {},
+    ],
+)
+async def test_create_connection_async(request_type, transport: str = "grpc_asyncio"):
     client = DeveloperConnectAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2389,7 +2345,7 @@ async def test_create_connection_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2409,11 +2365,6 @@ async def test_create_connection_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_connection_async_from_dict():
-    await test_create_connection_async(request_type=dict)
 
 
 def test_create_connection_field_headers():
@@ -2614,8 +2565,8 @@ async def test_create_connection_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        developer_connect.UpdateConnectionRequest,
-        dict,
+        developer_connect.UpdateConnectionRequest(),
+        {},
     ],
 )
 def test_update_connection(request_type, transport: str = "grpc"):
@@ -2626,7 +2577,7 @@ def test_update_connection(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2669,7 +2620,8 @@ def test_update_connection_non_empty_request_with_auto_populated_field():
         client.update_connection(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == developer_connect.UpdateConnectionRequest()
+        request_msg = developer_connect.UpdateConnectionRequest()
+        assert args[0] == request_msg
 
 
 def test_update_connection_use_cached_wrapped_rpc():
@@ -2762,10 +2714,14 @@ async def test_update_connection_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_connection_async(
-    transport: str = "grpc_asyncio",
-    request_type=developer_connect.UpdateConnectionRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        developer_connect.UpdateConnectionRequest(),
+        {},
+    ],
+)
+async def test_update_connection_async(request_type, transport: str = "grpc_asyncio"):
     client = DeveloperConnectAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2773,7 +2729,7 @@ async def test_update_connection_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2793,11 +2749,6 @@ async def test_update_connection_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_connection_async_from_dict():
-    await test_update_connection_async(request_type=dict)
 
 
 def test_update_connection_field_headers():
@@ -2988,8 +2939,8 @@ async def test_update_connection_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        developer_connect.DeleteConnectionRequest,
-        dict,
+        developer_connect.DeleteConnectionRequest(),
+        {},
     ],
 )
 def test_delete_connection(request_type, transport: str = "grpc"):
@@ -3000,7 +2951,7 @@ def test_delete_connection(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3046,10 +2997,11 @@ def test_delete_connection_non_empty_request_with_auto_populated_field():
         client.delete_connection(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == developer_connect.DeleteConnectionRequest(
+        request_msg = developer_connect.DeleteConnectionRequest(
             name="name_value",
             etag="etag_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_connection_use_cached_wrapped_rpc():
@@ -3142,10 +3094,14 @@ async def test_delete_connection_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_connection_async(
-    transport: str = "grpc_asyncio",
-    request_type=developer_connect.DeleteConnectionRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        developer_connect.DeleteConnectionRequest(),
+        {},
+    ],
+)
+async def test_delete_connection_async(request_type, transport: str = "grpc_asyncio"):
     client = DeveloperConnectAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3153,7 +3109,7 @@ async def test_delete_connection_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3173,11 +3129,6 @@ async def test_delete_connection_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_connection_async_from_dict():
-    await test_delete_connection_async(request_type=dict)
 
 
 def test_delete_connection_field_headers():
@@ -3334,8 +3285,8 @@ async def test_delete_connection_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        developer_connect.CreateGitRepositoryLinkRequest,
-        dict,
+        developer_connect.CreateGitRepositoryLinkRequest(),
+        {},
     ],
 )
 def test_create_git_repository_link(request_type, transport: str = "grpc"):
@@ -3346,7 +3297,7 @@ def test_create_git_repository_link(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3392,10 +3343,11 @@ def test_create_git_repository_link_non_empty_request_with_auto_populated_field(
         client.create_git_repository_link(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == developer_connect.CreateGitRepositoryLinkRequest(
+        request_msg = developer_connect.CreateGitRepositoryLinkRequest(
             parent="parent_value",
             git_repository_link_id="git_repository_link_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_git_repository_link_use_cached_wrapped_rpc():
@@ -3491,9 +3443,15 @@ async def test_create_git_repository_link_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        developer_connect.CreateGitRepositoryLinkRequest(),
+        {},
+    ],
+)
 async def test_create_git_repository_link_async(
-    transport: str = "grpc_asyncio",
-    request_type=developer_connect.CreateGitRepositoryLinkRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DeveloperConnectAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -3502,7 +3460,7 @@ async def test_create_git_repository_link_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3522,11 +3480,6 @@ async def test_create_git_repository_link_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_git_repository_link_async_from_dict():
-    await test_create_git_repository_link_async(request_type=dict)
 
 
 def test_create_git_repository_link_field_headers():
@@ -3703,8 +3656,8 @@ async def test_create_git_repository_link_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        developer_connect.DeleteGitRepositoryLinkRequest,
-        dict,
+        developer_connect.DeleteGitRepositoryLinkRequest(),
+        {},
     ],
 )
 def test_delete_git_repository_link(request_type, transport: str = "grpc"):
@@ -3715,7 +3668,7 @@ def test_delete_git_repository_link(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3761,10 +3714,11 @@ def test_delete_git_repository_link_non_empty_request_with_auto_populated_field(
         client.delete_git_repository_link(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == developer_connect.DeleteGitRepositoryLinkRequest(
+        request_msg = developer_connect.DeleteGitRepositoryLinkRequest(
             name="name_value",
             etag="etag_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_git_repository_link_use_cached_wrapped_rpc():
@@ -3860,9 +3814,15 @@ async def test_delete_git_repository_link_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        developer_connect.DeleteGitRepositoryLinkRequest(),
+        {},
+    ],
+)
 async def test_delete_git_repository_link_async(
-    transport: str = "grpc_asyncio",
-    request_type=developer_connect.DeleteGitRepositoryLinkRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DeveloperConnectAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -3871,7 +3831,7 @@ async def test_delete_git_repository_link_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3891,11 +3851,6 @@ async def test_delete_git_repository_link_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_git_repository_link_async_from_dict():
-    await test_delete_git_repository_link_async(request_type=dict)
 
 
 def test_delete_git_repository_link_field_headers():
@@ -4052,8 +4007,8 @@ async def test_delete_git_repository_link_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        developer_connect.ListGitRepositoryLinksRequest,
-        dict,
+        developer_connect.ListGitRepositoryLinksRequest(),
+        {},
     ],
 )
 def test_list_git_repository_links(request_type, transport: str = "grpc"):
@@ -4064,7 +4019,7 @@ def test_list_git_repository_links(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4117,12 +4072,13 @@ def test_list_git_repository_links_non_empty_request_with_auto_populated_field()
         client.list_git_repository_links(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == developer_connect.ListGitRepositoryLinksRequest(
+        request_msg = developer_connect.ListGitRepositoryLinksRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_git_repository_links_use_cached_wrapped_rpc():
@@ -4208,9 +4164,15 @@ async def test_list_git_repository_links_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        developer_connect.ListGitRepositoryLinksRequest(),
+        {},
+    ],
+)
 async def test_list_git_repository_links_async(
-    transport: str = "grpc_asyncio",
-    request_type=developer_connect.ListGitRepositoryLinksRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DeveloperConnectAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -4219,7 +4181,7 @@ async def test_list_git_repository_links_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4244,11 +4206,6 @@ async def test_list_git_repository_links_async(
     assert isinstance(response, pagers.ListGitRepositoryLinksAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_git_repository_links_async_from_dict():
-    await test_list_git_repository_links_async(request_type=dict)
 
 
 def test_list_git_repository_links_field_headers():
@@ -4455,6 +4412,9 @@ def test_list_git_repository_links_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, developer_connect.GitRepositoryLink) for i in results)
@@ -4547,6 +4507,8 @@ async def test_list_git_repository_links_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -4598,11 +4560,7 @@ async def test_list_git_repository_links_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_git_repository_links(request={})
-        ).pages:
+        async for page_ in (await client.list_git_repository_links(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -4611,8 +4569,8 @@ async def test_list_git_repository_links_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        developer_connect.GetGitRepositoryLinkRequest,
-        dict,
+        developer_connect.GetGitRepositoryLinkRequest(),
+        {},
     ],
 )
 def test_get_git_repository_link(request_type, transport: str = "grpc"):
@@ -4623,7 +4581,7 @@ def test_get_git_repository_link(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4683,9 +4641,10 @@ def test_get_git_repository_link_non_empty_request_with_auto_populated_field():
         client.get_git_repository_link(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == developer_connect.GetGitRepositoryLinkRequest(
+        request_msg = developer_connect.GetGitRepositoryLinkRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_git_repository_link_use_cached_wrapped_rpc():
@@ -4771,9 +4730,15 @@ async def test_get_git_repository_link_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        developer_connect.GetGitRepositoryLinkRequest(),
+        {},
+    ],
+)
 async def test_get_git_repository_link_async(
-    transport: str = "grpc_asyncio",
-    request_type=developer_connect.GetGitRepositoryLinkRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DeveloperConnectAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -4782,7 +4747,7 @@ async def test_get_git_repository_link_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4817,11 +4782,6 @@ async def test_get_git_repository_link_async(
     assert response.uid == "uid_value"
     assert response.webhook_id == "webhook_id_value"
     assert response.git_proxy_uri == "git_proxy_uri_value"
-
-
-@pytest.mark.asyncio
-async def test_get_git_repository_link_async_from_dict():
-    await test_get_git_repository_link_async(request_type=dict)
 
 
 def test_get_git_repository_link_field_headers():
@@ -4978,8 +4938,8 @@ async def test_get_git_repository_link_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        developer_connect.FetchReadWriteTokenRequest,
-        dict,
+        developer_connect.FetchReadWriteTokenRequest(),
+        {},
     ],
 )
 def test_fetch_read_write_token(request_type, transport: str = "grpc"):
@@ -4990,7 +4950,7 @@ def test_fetch_read_write_token(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5040,9 +5000,10 @@ def test_fetch_read_write_token_non_empty_request_with_auto_populated_field():
         client.fetch_read_write_token(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == developer_connect.FetchReadWriteTokenRequest(
+        request_msg = developer_connect.FetchReadWriteTokenRequest(
             git_repository_link="git_repository_link_value",
         )
+        assert args[0] == request_msg
 
 
 def test_fetch_read_write_token_use_cached_wrapped_rpc():
@@ -5128,9 +5089,15 @@ async def test_fetch_read_write_token_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        developer_connect.FetchReadWriteTokenRequest(),
+        {},
+    ],
+)
 async def test_fetch_read_write_token_async(
-    transport: str = "grpc_asyncio",
-    request_type=developer_connect.FetchReadWriteTokenRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DeveloperConnectAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -5139,7 +5106,7 @@ async def test_fetch_read_write_token_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5164,11 +5131,6 @@ async def test_fetch_read_write_token_async(
     assert isinstance(response, developer_connect.FetchReadWriteTokenResponse)
     assert response.token == "token_value"
     assert response.git_username == "git_username_value"
-
-
-@pytest.mark.asyncio
-async def test_fetch_read_write_token_async_from_dict():
-    await test_fetch_read_write_token_async(request_type=dict)
 
 
 def test_fetch_read_write_token_field_headers():
@@ -5325,8 +5287,8 @@ async def test_fetch_read_write_token_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        developer_connect.FetchReadTokenRequest,
-        dict,
+        developer_connect.FetchReadTokenRequest(),
+        {},
     ],
 )
 def test_fetch_read_token(request_type, transport: str = "grpc"):
@@ -5337,7 +5299,7 @@ def test_fetch_read_token(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.fetch_read_token), "__call__") as call:
@@ -5383,9 +5345,10 @@ def test_fetch_read_token_non_empty_request_with_auto_populated_field():
         client.fetch_read_token(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == developer_connect.FetchReadTokenRequest(
+        request_msg = developer_connect.FetchReadTokenRequest(
             git_repository_link="git_repository_link_value",
         )
+        assert args[0] == request_msg
 
 
 def test_fetch_read_token_use_cached_wrapped_rpc():
@@ -5468,10 +5431,14 @@ async def test_fetch_read_token_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_fetch_read_token_async(
-    transport: str = "grpc_asyncio",
-    request_type=developer_connect.FetchReadTokenRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        developer_connect.FetchReadTokenRequest(),
+        {},
+    ],
+)
+async def test_fetch_read_token_async(request_type, transport: str = "grpc_asyncio"):
     client = DeveloperConnectAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -5479,7 +5446,7 @@ async def test_fetch_read_token_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.fetch_read_token), "__call__") as call:
@@ -5502,11 +5469,6 @@ async def test_fetch_read_token_async(
     assert isinstance(response, developer_connect.FetchReadTokenResponse)
     assert response.token == "token_value"
     assert response.git_username == "git_username_value"
-
-
-@pytest.mark.asyncio
-async def test_fetch_read_token_async_from_dict():
-    await test_fetch_read_token_async(request_type=dict)
 
 
 def test_fetch_read_token_field_headers():
@@ -5655,8 +5617,395 @@ async def test_fetch_read_token_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        developer_connect.FetchLinkableGitRepositoriesRequest,
-        dict,
+        developer_connect.OpenGitRepositoryLinkPullRequestRequest(),
+        {},
+    ],
+)
+def test_open_git_repository_link_pull_request(request_type, transport: str = "grpc"):
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.open_git_repository_link_pull_request), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = developer_connect.PullRequest(
+            id="id_value",
+            title="title_value",
+            body="body_value",
+            head_ref="head_ref_value",
+            base_ref="base_ref_value",
+            author="author_value",
+            state=developer_connect.PullRequest.State.OPEN,
+            mergeability=developer_connect.PullRequest.Mergeability.MERGEABLE,
+            html_url="html_url_value",
+        )
+        response = client.open_git_repository_link_pull_request(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = developer_connect.OpenGitRepositoryLinkPullRequestRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, developer_connect.PullRequest)
+    assert response.id == "id_value"
+    assert response.title == "title_value"
+    assert response.body == "body_value"
+    assert response.head_ref == "head_ref_value"
+    assert response.base_ref == "base_ref_value"
+    assert response.author == "author_value"
+    assert response.state == developer_connect.PullRequest.State.OPEN
+    assert response.mergeability == developer_connect.PullRequest.Mergeability.MERGEABLE
+    assert response.html_url == "html_url_value"
+
+
+def test_open_git_repository_link_pull_request_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = developer_connect.OpenGitRepositoryLinkPullRequestRequest(
+        name="name_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.open_git_repository_link_pull_request), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.open_git_repository_link_pull_request(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = developer_connect.OpenGitRepositoryLinkPullRequestRequest(
+            name="name_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_open_git_repository_link_pull_request_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = DeveloperConnectClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.open_git_repository_link_pull_request
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.open_git_repository_link_pull_request
+        ] = mock_rpc
+        request = {}
+        client.open_git_repository_link_pull_request(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.open_git_repository_link_pull_request(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_open_git_repository_link_pull_request_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = DeveloperConnectAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.open_git_repository_link_pull_request
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.open_git_repository_link_pull_request
+        ] = mock_rpc
+
+        request = {}
+        await client.open_git_repository_link_pull_request(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.open_git_repository_link_pull_request(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        developer_connect.OpenGitRepositoryLinkPullRequestRequest(),
+        {},
+    ],
+)
+async def test_open_git_repository_link_pull_request_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = DeveloperConnectAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.open_git_repository_link_pull_request), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            developer_connect.PullRequest(
+                id="id_value",
+                title="title_value",
+                body="body_value",
+                head_ref="head_ref_value",
+                base_ref="base_ref_value",
+                author="author_value",
+                state=developer_connect.PullRequest.State.OPEN,
+                mergeability=developer_connect.PullRequest.Mergeability.MERGEABLE,
+                html_url="html_url_value",
+            )
+        )
+        response = await client.open_git_repository_link_pull_request(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = developer_connect.OpenGitRepositoryLinkPullRequestRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, developer_connect.PullRequest)
+    assert response.id == "id_value"
+    assert response.title == "title_value"
+    assert response.body == "body_value"
+    assert response.head_ref == "head_ref_value"
+    assert response.base_ref == "base_ref_value"
+    assert response.author == "author_value"
+    assert response.state == developer_connect.PullRequest.State.OPEN
+    assert response.mergeability == developer_connect.PullRequest.Mergeability.MERGEABLE
+    assert response.html_url == "html_url_value"
+
+
+def test_open_git_repository_link_pull_request_field_headers():
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = developer_connect.OpenGitRepositoryLinkPullRequestRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.open_git_repository_link_pull_request), "__call__"
+    ) as call:
+        call.return_value = developer_connect.PullRequest()
+        client.open_git_repository_link_pull_request(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_open_git_repository_link_pull_request_field_headers_async():
+    client = DeveloperConnectAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = developer_connect.OpenGitRepositoryLinkPullRequestRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.open_git_repository_link_pull_request), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            developer_connect.PullRequest()
+        )
+        await client.open_git_repository_link_pull_request(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_open_git_repository_link_pull_request_flattened():
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.open_git_repository_link_pull_request), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = developer_connect.PullRequest()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.open_git_repository_link_pull_request(
+            name="name_value",
+            pull_request=developer_connect.PullRequest(id="id_value"),
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].pull_request
+        mock_val = developer_connect.PullRequest(id="id_value")
+        assert arg == mock_val
+
+
+def test_open_git_repository_link_pull_request_flattened_error():
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.open_git_repository_link_pull_request(
+            developer_connect.OpenGitRepositoryLinkPullRequestRequest(),
+            name="name_value",
+            pull_request=developer_connect.PullRequest(id="id_value"),
+        )
+
+
+@pytest.mark.asyncio
+async def test_open_git_repository_link_pull_request_flattened_async():
+    client = DeveloperConnectAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.open_git_repository_link_pull_request), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = developer_connect.PullRequest()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            developer_connect.PullRequest()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.open_git_repository_link_pull_request(
+            name="name_value",
+            pull_request=developer_connect.PullRequest(id="id_value"),
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].pull_request
+        mock_val = developer_connect.PullRequest(id="id_value")
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_open_git_repository_link_pull_request_flattened_error_async():
+    client = DeveloperConnectAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.open_git_repository_link_pull_request(
+            developer_connect.OpenGitRepositoryLinkPullRequestRequest(),
+            name="name_value",
+            pull_request=developer_connect.PullRequest(id="id_value"),
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        developer_connect.FetchLinkableGitRepositoriesRequest(),
+        {},
     ],
 )
 def test_fetch_linkable_git_repositories(request_type, transport: str = "grpc"):
@@ -5667,7 +6016,7 @@ def test_fetch_linkable_git_repositories(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5716,10 +6065,11 @@ def test_fetch_linkable_git_repositories_non_empty_request_with_auto_populated_f
         client.fetch_linkable_git_repositories(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == developer_connect.FetchLinkableGitRepositoriesRequest(
+        request_msg = developer_connect.FetchLinkableGitRepositoriesRequest(
             connection="connection_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_fetch_linkable_git_repositories_use_cached_wrapped_rpc():
@@ -5805,9 +6155,15 @@ async def test_fetch_linkable_git_repositories_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        developer_connect.FetchLinkableGitRepositoriesRequest(),
+        {},
+    ],
+)
 async def test_fetch_linkable_git_repositories_async(
-    transport: str = "grpc_asyncio",
-    request_type=developer_connect.FetchLinkableGitRepositoriesRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DeveloperConnectAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -5816,7 +6172,7 @@ async def test_fetch_linkable_git_repositories_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5839,11 +6195,6 @@ async def test_fetch_linkable_git_repositories_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.FetchLinkableGitRepositoriesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_fetch_linkable_git_repositories_async_from_dict():
-    await test_fetch_linkable_git_repositories_async(request_type=dict)
 
 
 def test_fetch_linkable_git_repositories_field_headers():
@@ -6050,6 +6401,9 @@ def test_fetch_linkable_git_repositories_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(
@@ -6144,6 +6498,8 @@ async def test_fetch_linkable_git_repositories_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -6195,9 +6551,7 @@ async def test_fetch_linkable_git_repositories_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
+        async for page_ in (
             await client.fetch_linkable_git_repositories(request={})
         ).pages:
             pages.append(page_)
@@ -6208,8 +6562,8 @@ async def test_fetch_linkable_git_repositories_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        developer_connect.FetchGitHubInstallationsRequest,
-        dict,
+        developer_connect.FetchGitHubInstallationsRequest(),
+        {},
     ],
 )
 def test_fetch_git_hub_installations(request_type, transport: str = "grpc"):
@@ -6220,7 +6574,7 @@ def test_fetch_git_hub_installations(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6265,9 +6619,10 @@ def test_fetch_git_hub_installations_non_empty_request_with_auto_populated_field
         client.fetch_git_hub_installations(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == developer_connect.FetchGitHubInstallationsRequest(
+        request_msg = developer_connect.FetchGitHubInstallationsRequest(
             connection="connection_value",
         )
+        assert args[0] == request_msg
 
 
 def test_fetch_git_hub_installations_use_cached_wrapped_rpc():
@@ -6353,9 +6708,15 @@ async def test_fetch_git_hub_installations_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        developer_connect.FetchGitHubInstallationsRequest(),
+        {},
+    ],
+)
 async def test_fetch_git_hub_installations_async(
-    transport: str = "grpc_asyncio",
-    request_type=developer_connect.FetchGitHubInstallationsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DeveloperConnectAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -6364,7 +6725,7 @@ async def test_fetch_git_hub_installations_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6384,11 +6745,6 @@ async def test_fetch_git_hub_installations_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, developer_connect.FetchGitHubInstallationsResponse)
-
-
-@pytest.mark.asyncio
-async def test_fetch_git_hub_installations_async_from_dict():
-    await test_fetch_git_hub_installations_async(request_type=dict)
 
 
 def test_fetch_git_hub_installations_field_headers():
@@ -6545,8 +6901,8 @@ async def test_fetch_git_hub_installations_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        developer_connect.FetchGitRefsRequest,
-        dict,
+        developer_connect.FetchGitRefsRequest(),
+        {},
     ],
 )
 def test_fetch_git_refs(request_type, transport: str = "grpc"):
@@ -6557,7 +6913,7 @@ def test_fetch_git_refs(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.fetch_git_refs), "__call__") as call:
@@ -6604,10 +6960,11 @@ def test_fetch_git_refs_non_empty_request_with_auto_populated_field():
         client.fetch_git_refs(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == developer_connect.FetchGitRefsRequest(
+        request_msg = developer_connect.FetchGitRefsRequest(
             git_repository_link="git_repository_link_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_fetch_git_refs_use_cached_wrapped_rpc():
@@ -6688,9 +7045,14 @@ async def test_fetch_git_refs_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_fetch_git_refs_async(
-    transport: str = "grpc_asyncio", request_type=developer_connect.FetchGitRefsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        developer_connect.FetchGitRefsRequest(),
+        {},
+    ],
+)
+async def test_fetch_git_refs_async(request_type, transport: str = "grpc_asyncio"):
     client = DeveloperConnectAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -6698,7 +7060,7 @@ async def test_fetch_git_refs_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.fetch_git_refs), "__call__") as call:
@@ -6721,11 +7083,6 @@ async def test_fetch_git_refs_async(
     assert isinstance(response, pagers.FetchGitRefsAsyncPager)
     assert response.ref_names == ["ref_names_value"]
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_fetch_git_refs_async_from_dict():
-    await test_fetch_git_refs_async(request_type=dict)
 
 
 def test_fetch_git_refs_field_headers():
@@ -6930,6 +7287,9 @@ def test_fetch_git_refs_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, str) for i in results)
@@ -7018,6 +7378,8 @@ async def test_fetch_git_refs_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -7065,10 +7427,1286 @@ async def test_fetch_git_refs_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.fetch_git_refs(request={})
+        async for page_ in (await client.fetch_git_refs(request={})).pages:
+            pages.append(page_)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        developer_connect.DiffGitRepositoryLinkCommitRequest(),
+        {},
+    ],
+)
+def test_diff_git_repository_link_commit(request_type, transport: str = "grpc"):
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.diff_git_repository_link_commit), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = developer_connect.DiffGitRepositoryLinkCommitResponse()
+        response = client.diff_git_repository_link_commit(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = developer_connect.DiffGitRepositoryLinkCommitRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, developer_connect.DiffGitRepositoryLinkCommitResponse)
+
+
+def test_diff_git_repository_link_commit_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = developer_connect.DiffGitRepositoryLinkCommitRequest(
+        name="name_value",
+        base_sha="base_sha_value",
+        head_sha="head_sha_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.diff_git_repository_link_commit), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.diff_git_repository_link_commit(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = developer_connect.DiffGitRepositoryLinkCommitRequest(
+            name="name_value",
+            base_sha="base_sha_value",
+            head_sha="head_sha_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_diff_git_repository_link_commit_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = DeveloperConnectClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.diff_git_repository_link_commit
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.diff_git_repository_link_commit
+        ] = mock_rpc
+        request = {}
+        client.diff_git_repository_link_commit(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.diff_git_repository_link_commit(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_diff_git_repository_link_commit_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = DeveloperConnectAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.diff_git_repository_link_commit
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.diff_git_repository_link_commit
+        ] = mock_rpc
+
+        request = {}
+        await client.diff_git_repository_link_commit(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.diff_git_repository_link_commit(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        developer_connect.DiffGitRepositoryLinkCommitRequest(),
+        {},
+    ],
+)
+async def test_diff_git_repository_link_commit_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = DeveloperConnectAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.diff_git_repository_link_commit), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            developer_connect.DiffGitRepositoryLinkCommitResponse()
+        )
+        response = await client.diff_git_repository_link_commit(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = developer_connect.DiffGitRepositoryLinkCommitRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, developer_connect.DiffGitRepositoryLinkCommitResponse)
+
+
+def test_diff_git_repository_link_commit_field_headers():
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = developer_connect.DiffGitRepositoryLinkCommitRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.diff_git_repository_link_commit), "__call__"
+    ) as call:
+        call.return_value = developer_connect.DiffGitRepositoryLinkCommitResponse()
+        client.diff_git_repository_link_commit(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_diff_git_repository_link_commit_field_headers_async():
+    client = DeveloperConnectAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = developer_connect.DiffGitRepositoryLinkCommitRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.diff_git_repository_link_commit), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            developer_connect.DiffGitRepositoryLinkCommitResponse()
+        )
+        await client.diff_git_repository_link_commit(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_diff_git_repository_link_commit_flattened():
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.diff_git_repository_link_commit), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = developer_connect.DiffGitRepositoryLinkCommitResponse()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.diff_git_repository_link_commit(
+            name="name_value",
+            base_sha="base_sha_value",
+            head_sha="head_sha_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].base_sha
+        mock_val = "base_sha_value"
+        assert arg == mock_val
+        arg = args[0].head_sha
+        mock_val = "head_sha_value"
+        assert arg == mock_val
+
+
+def test_diff_git_repository_link_commit_flattened_error():
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.diff_git_repository_link_commit(
+            developer_connect.DiffGitRepositoryLinkCommitRequest(),
+            name="name_value",
+            base_sha="base_sha_value",
+            head_sha="head_sha_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_diff_git_repository_link_commit_flattened_async():
+    client = DeveloperConnectAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.diff_git_repository_link_commit), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = developer_connect.DiffGitRepositoryLinkCommitResponse()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            developer_connect.DiffGitRepositoryLinkCommitResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.diff_git_repository_link_commit(
+            name="name_value",
+            base_sha="base_sha_value",
+            head_sha="head_sha_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].base_sha
+        mock_val = "base_sha_value"
+        assert arg == mock_val
+        arg = args[0].head_sha
+        mock_val = "head_sha_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_diff_git_repository_link_commit_flattened_error_async():
+    client = DeveloperConnectAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.diff_git_repository_link_commit(
+            developer_connect.DiffGitRepositoryLinkCommitRequest(),
+            name="name_value",
+            base_sha="base_sha_value",
+            head_sha="head_sha_value",
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        developer_connect.FetchGitRepositoryLinkCommitRequest(),
+        {},
+    ],
+)
+def test_fetch_git_repository_link_commit(request_type, transport: str = "grpc"):
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_git_repository_link_commit), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = developer_connect.FetchGitRepositoryLinkCommitResponse()
+        response = client.fetch_git_repository_link_commit(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = developer_connect.FetchGitRepositoryLinkCommitRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, developer_connect.FetchGitRepositoryLinkCommitResponse)
+
+
+def test_fetch_git_repository_link_commit_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = developer_connect.FetchGitRepositoryLinkCommitRequest(
+        name="name_value",
+        commit_sha="commit_sha_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_git_repository_link_commit), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.fetch_git_repository_link_commit(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = developer_connect.FetchGitRepositoryLinkCommitRequest(
+            name="name_value",
+            commit_sha="commit_sha_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_fetch_git_repository_link_commit_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = DeveloperConnectClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.fetch_git_repository_link_commit
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.fetch_git_repository_link_commit
+        ] = mock_rpc
+        request = {}
+        client.fetch_git_repository_link_commit(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.fetch_git_repository_link_commit(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_fetch_git_repository_link_commit_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = DeveloperConnectAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.fetch_git_repository_link_commit
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.fetch_git_repository_link_commit
+        ] = mock_rpc
+
+        request = {}
+        await client.fetch_git_repository_link_commit(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.fetch_git_repository_link_commit(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        developer_connect.FetchGitRepositoryLinkCommitRequest(),
+        {},
+    ],
+)
+async def test_fetch_git_repository_link_commit_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = DeveloperConnectAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_git_repository_link_commit), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            developer_connect.FetchGitRepositoryLinkCommitResponse()
+        )
+        response = await client.fetch_git_repository_link_commit(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = developer_connect.FetchGitRepositoryLinkCommitRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, developer_connect.FetchGitRepositoryLinkCommitResponse)
+
+
+def test_fetch_git_repository_link_commit_field_headers():
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = developer_connect.FetchGitRepositoryLinkCommitRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_git_repository_link_commit), "__call__"
+    ) as call:
+        call.return_value = developer_connect.FetchGitRepositoryLinkCommitResponse()
+        client.fetch_git_repository_link_commit(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_fetch_git_repository_link_commit_field_headers_async():
+    client = DeveloperConnectAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = developer_connect.FetchGitRepositoryLinkCommitRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_git_repository_link_commit), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            developer_connect.FetchGitRepositoryLinkCommitResponse()
+        )
+        await client.fetch_git_repository_link_commit(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_fetch_git_repository_link_commit_flattened():
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_git_repository_link_commit), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = developer_connect.FetchGitRepositoryLinkCommitResponse()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.fetch_git_repository_link_commit(
+            name="name_value",
+            commit_sha="commit_sha_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].commit_sha
+        mock_val = "commit_sha_value"
+        assert arg == mock_val
+
+
+def test_fetch_git_repository_link_commit_flattened_error():
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.fetch_git_repository_link_commit(
+            developer_connect.FetchGitRepositoryLinkCommitRequest(),
+            name="name_value",
+            commit_sha="commit_sha_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_fetch_git_repository_link_commit_flattened_async():
+    client = DeveloperConnectAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_git_repository_link_commit), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = developer_connect.FetchGitRepositoryLinkCommitResponse()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            developer_connect.FetchGitRepositoryLinkCommitResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.fetch_git_repository_link_commit(
+            name="name_value",
+            commit_sha="commit_sha_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].commit_sha
+        mock_val = "commit_sha_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_fetch_git_repository_link_commit_flattened_error_async():
+    client = DeveloperConnectAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.fetch_git_repository_link_commit(
+            developer_connect.FetchGitRepositoryLinkCommitRequest(),
+            name="name_value",
+            commit_sha="commit_sha_value",
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        developer_connect.FetchGitRepositoryLinkCommitListRequest(),
+        {},
+    ],
+)
+def test_fetch_git_repository_link_commit_list(request_type, transport: str = "grpc"):
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_git_repository_link_commit_list), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = developer_connect.FetchGitRepositoryLinkCommitListResponse(
+            next_page_token="next_page_token_value",
+        )
+        response = client.fetch_git_repository_link_commit_list(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = developer_connect.FetchGitRepositoryLinkCommitListRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.FetchGitRepositoryLinkCommitListPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+def test_fetch_git_repository_link_commit_list_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = developer_connect.FetchGitRepositoryLinkCommitListRequest(
+        name="name_value",
+        ref="ref_value",
+        page_token="page_token_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_git_repository_link_commit_list), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.fetch_git_repository_link_commit_list(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = developer_connect.FetchGitRepositoryLinkCommitListRequest(
+            name="name_value",
+            ref="ref_value",
+            page_token="page_token_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_fetch_git_repository_link_commit_list_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = DeveloperConnectClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.fetch_git_repository_link_commit_list
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.fetch_git_repository_link_commit_list
+        ] = mock_rpc
+        request = {}
+        client.fetch_git_repository_link_commit_list(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.fetch_git_repository_link_commit_list(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_fetch_git_repository_link_commit_list_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = DeveloperConnectAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.fetch_git_repository_link_commit_list
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.fetch_git_repository_link_commit_list
+        ] = mock_rpc
+
+        request = {}
+        await client.fetch_git_repository_link_commit_list(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.fetch_git_repository_link_commit_list(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        developer_connect.FetchGitRepositoryLinkCommitListRequest(),
+        {},
+    ],
+)
+async def test_fetch_git_repository_link_commit_list_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = DeveloperConnectAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_git_repository_link_commit_list), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            developer_connect.FetchGitRepositoryLinkCommitListResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        response = await client.fetch_git_repository_link_commit_list(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = developer_connect.FetchGitRepositoryLinkCommitListRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.FetchGitRepositoryLinkCommitListAsyncPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+def test_fetch_git_repository_link_commit_list_field_headers():
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = developer_connect.FetchGitRepositoryLinkCommitListRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_git_repository_link_commit_list), "__call__"
+    ) as call:
+        call.return_value = developer_connect.FetchGitRepositoryLinkCommitListResponse()
+        client.fetch_git_repository_link_commit_list(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_fetch_git_repository_link_commit_list_field_headers_async():
+    client = DeveloperConnectAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = developer_connect.FetchGitRepositoryLinkCommitListRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_git_repository_link_commit_list), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            developer_connect.FetchGitRepositoryLinkCommitListResponse()
+        )
+        await client.fetch_git_repository_link_commit_list(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_fetch_git_repository_link_commit_list_flattened():
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_git_repository_link_commit_list), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = developer_connect.FetchGitRepositoryLinkCommitListResponse()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.fetch_git_repository_link_commit_list(
+            name="name_value",
+            ref="ref_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].ref
+        mock_val = "ref_value"
+        assert arg == mock_val
+
+
+def test_fetch_git_repository_link_commit_list_flattened_error():
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.fetch_git_repository_link_commit_list(
+            developer_connect.FetchGitRepositoryLinkCommitListRequest(),
+            name="name_value",
+            ref="ref_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_fetch_git_repository_link_commit_list_flattened_async():
+    client = DeveloperConnectAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_git_repository_link_commit_list), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = developer_connect.FetchGitRepositoryLinkCommitListResponse()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            developer_connect.FetchGitRepositoryLinkCommitListResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.fetch_git_repository_link_commit_list(
+            name="name_value",
+            ref="ref_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].ref
+        mock_val = "ref_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_fetch_git_repository_link_commit_list_flattened_error_async():
+    client = DeveloperConnectAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.fetch_git_repository_link_commit_list(
+            developer_connect.FetchGitRepositoryLinkCommitListRequest(),
+            name="name_value",
+            ref="ref_value",
+        )
+
+
+def test_fetch_git_repository_link_commit_list_pager(transport_name: str = "grpc"):
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_git_repository_link_commit_list), "__call__"
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            developer_connect.FetchGitRepositoryLinkCommitListResponse(
+                commits=[
+                    developer_connect.SCMCommit(),
+                    developer_connect.SCMCommit(),
+                    developer_connect.SCMCommit(),
+                ],
+                next_page_token="abc",
+            ),
+            developer_connect.FetchGitRepositoryLinkCommitListResponse(
+                commits=[],
+                next_page_token="def",
+            ),
+            developer_connect.FetchGitRepositoryLinkCommitListResponse(
+                commits=[
+                    developer_connect.SCMCommit(),
+                ],
+                next_page_token="ghi",
+            ),
+            developer_connect.FetchGitRepositoryLinkCommitListResponse(
+                commits=[
+                    developer_connect.SCMCommit(),
+                    developer_connect.SCMCommit(),
+                ],
+            ),
+            RuntimeError,
+        )
+
+        expected_metadata = ()
+        retry = retries.Retry()
+        timeout = 5
+        expected_metadata = tuple(expected_metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", ""),)),
+        )
+        pager = client.fetch_git_repository_link_commit_list(
+            request={}, retry=retry, timeout=timeout
+        )
+
+        assert pager._metadata == expected_metadata
+        assert pager._retry == retry
+        assert pager._timeout == timeout
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, developer_connect.SCMCommit) for i in results)
+
+
+def test_fetch_git_repository_link_commit_list_pages(transport_name: str = "grpc"):
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_git_repository_link_commit_list), "__call__"
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            developer_connect.FetchGitRepositoryLinkCommitListResponse(
+                commits=[
+                    developer_connect.SCMCommit(),
+                    developer_connect.SCMCommit(),
+                    developer_connect.SCMCommit(),
+                ],
+                next_page_token="abc",
+            ),
+            developer_connect.FetchGitRepositoryLinkCommitListResponse(
+                commits=[],
+                next_page_token="def",
+            ),
+            developer_connect.FetchGitRepositoryLinkCommitListResponse(
+                commits=[
+                    developer_connect.SCMCommit(),
+                ],
+                next_page_token="ghi",
+            ),
+            developer_connect.FetchGitRepositoryLinkCommitListResponse(
+                commits=[
+                    developer_connect.SCMCommit(),
+                    developer_connect.SCMCommit(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = list(client.fetch_git_repository_link_commit_list(request={}).pages)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.asyncio
+async def test_fetch_git_repository_link_commit_list_async_pager():
+    client = DeveloperConnectAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_git_repository_link_commit_list),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            developer_connect.FetchGitRepositoryLinkCommitListResponse(
+                commits=[
+                    developer_connect.SCMCommit(),
+                    developer_connect.SCMCommit(),
+                    developer_connect.SCMCommit(),
+                ],
+                next_page_token="abc",
+            ),
+            developer_connect.FetchGitRepositoryLinkCommitListResponse(
+                commits=[],
+                next_page_token="def",
+            ),
+            developer_connect.FetchGitRepositoryLinkCommitListResponse(
+                commits=[
+                    developer_connect.SCMCommit(),
+                ],
+                next_page_token="ghi",
+            ),
+            developer_connect.FetchGitRepositoryLinkCommitListResponse(
+                commits=[
+                    developer_connect.SCMCommit(),
+                    developer_connect.SCMCommit(),
+                ],
+            ),
+            RuntimeError,
+        )
+        async_pager = await client.fetch_git_repository_link_commit_list(
+            request={},
+        )
+        assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
+        responses = []
+        async for response in async_pager:  # pragma: no branch
+            responses.append(response)
+
+        assert len(responses) == 6
+        assert all(isinstance(i, developer_connect.SCMCommit) for i in responses)
+
+
+@pytest.mark.asyncio
+async def test_fetch_git_repository_link_commit_list_async_pages():
+    client = DeveloperConnectAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_git_repository_link_commit_list),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            developer_connect.FetchGitRepositoryLinkCommitListResponse(
+                commits=[
+                    developer_connect.SCMCommit(),
+                    developer_connect.SCMCommit(),
+                    developer_connect.SCMCommit(),
+                ],
+                next_page_token="abc",
+            ),
+            developer_connect.FetchGitRepositoryLinkCommitListResponse(
+                commits=[],
+                next_page_token="def",
+            ),
+            developer_connect.FetchGitRepositoryLinkCommitListResponse(
+                commits=[
+                    developer_connect.SCMCommit(),
+                ],
+                next_page_token="ghi",
+            ),
+            developer_connect.FetchGitRepositoryLinkCommitListResponse(
+                commits=[
+                    developer_connect.SCMCommit(),
+                    developer_connect.SCMCommit(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = []
+        async for page_ in (
+            await client.fetch_git_repository_link_commit_list(request={})
         ).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
@@ -7078,8 +8716,2522 @@ async def test_fetch_git_refs_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        developer_connect.ListAccountConnectorsRequest,
-        dict,
+        developer_connect.FetchGitRepositoryLinkFileBlameRequest(),
+        {},
+    ],
+)
+def test_fetch_git_repository_link_file_blame(request_type, transport: str = "grpc"):
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_git_repository_link_file_blame), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = developer_connect.FetchGitRepositoryLinkFileBlameResponse()
+        response = client.fetch_git_repository_link_file_blame(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = developer_connect.FetchGitRepositoryLinkFileBlameRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(
+        response, developer_connect.FetchGitRepositoryLinkFileBlameResponse
+    )
+
+
+def test_fetch_git_repository_link_file_blame_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = developer_connect.FetchGitRepositoryLinkFileBlameRequest(
+        name="name_value",
+        ref="ref_value",
+        path="path_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_git_repository_link_file_blame), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.fetch_git_repository_link_file_blame(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = developer_connect.FetchGitRepositoryLinkFileBlameRequest(
+            name="name_value",
+            ref="ref_value",
+            path="path_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_fetch_git_repository_link_file_blame_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = DeveloperConnectClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.fetch_git_repository_link_file_blame
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.fetch_git_repository_link_file_blame
+        ] = mock_rpc
+        request = {}
+        client.fetch_git_repository_link_file_blame(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.fetch_git_repository_link_file_blame(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_fetch_git_repository_link_file_blame_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = DeveloperConnectAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.fetch_git_repository_link_file_blame
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.fetch_git_repository_link_file_blame
+        ] = mock_rpc
+
+        request = {}
+        await client.fetch_git_repository_link_file_blame(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.fetch_git_repository_link_file_blame(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        developer_connect.FetchGitRepositoryLinkFileBlameRequest(),
+        {},
+    ],
+)
+async def test_fetch_git_repository_link_file_blame_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = DeveloperConnectAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_git_repository_link_file_blame), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            developer_connect.FetchGitRepositoryLinkFileBlameResponse()
+        )
+        response = await client.fetch_git_repository_link_file_blame(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = developer_connect.FetchGitRepositoryLinkFileBlameRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(
+        response, developer_connect.FetchGitRepositoryLinkFileBlameResponse
+    )
+
+
+def test_fetch_git_repository_link_file_blame_field_headers():
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = developer_connect.FetchGitRepositoryLinkFileBlameRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_git_repository_link_file_blame), "__call__"
+    ) as call:
+        call.return_value = developer_connect.FetchGitRepositoryLinkFileBlameResponse()
+        client.fetch_git_repository_link_file_blame(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_fetch_git_repository_link_file_blame_field_headers_async():
+    client = DeveloperConnectAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = developer_connect.FetchGitRepositoryLinkFileBlameRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_git_repository_link_file_blame), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            developer_connect.FetchGitRepositoryLinkFileBlameResponse()
+        )
+        await client.fetch_git_repository_link_file_blame(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_fetch_git_repository_link_file_blame_flattened():
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_git_repository_link_file_blame), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = developer_connect.FetchGitRepositoryLinkFileBlameResponse()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.fetch_git_repository_link_file_blame(
+            name="name_value",
+            ref="ref_value",
+            path="path_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].ref
+        mock_val = "ref_value"
+        assert arg == mock_val
+        arg = args[0].path
+        mock_val = "path_value"
+        assert arg == mock_val
+
+
+def test_fetch_git_repository_link_file_blame_flattened_error():
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.fetch_git_repository_link_file_blame(
+            developer_connect.FetchGitRepositoryLinkFileBlameRequest(),
+            name="name_value",
+            ref="ref_value",
+            path="path_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_fetch_git_repository_link_file_blame_flattened_async():
+    client = DeveloperConnectAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_git_repository_link_file_blame), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = developer_connect.FetchGitRepositoryLinkFileBlameResponse()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            developer_connect.FetchGitRepositoryLinkFileBlameResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.fetch_git_repository_link_file_blame(
+            name="name_value",
+            ref="ref_value",
+            path="path_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].ref
+        mock_val = "ref_value"
+        assert arg == mock_val
+        arg = args[0].path
+        mock_val = "path_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_fetch_git_repository_link_file_blame_flattened_error_async():
+    client = DeveloperConnectAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.fetch_git_repository_link_file_blame(
+            developer_connect.FetchGitRepositoryLinkFileBlameRequest(),
+            name="name_value",
+            ref="ref_value",
+            path="path_value",
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        developer_connect.FetchGitRepositoryLinkPullRequestRequest(),
+        {},
+    ],
+)
+def test_fetch_git_repository_link_pull_request(request_type, transport: str = "grpc"):
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_git_repository_link_pull_request), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = developer_connect.PullRequest(
+            id="id_value",
+            title="title_value",
+            body="body_value",
+            head_ref="head_ref_value",
+            base_ref="base_ref_value",
+            author="author_value",
+            state=developer_connect.PullRequest.State.OPEN,
+            mergeability=developer_connect.PullRequest.Mergeability.MERGEABLE,
+            html_url="html_url_value",
+        )
+        response = client.fetch_git_repository_link_pull_request(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = developer_connect.FetchGitRepositoryLinkPullRequestRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, developer_connect.PullRequest)
+    assert response.id == "id_value"
+    assert response.title == "title_value"
+    assert response.body == "body_value"
+    assert response.head_ref == "head_ref_value"
+    assert response.base_ref == "base_ref_value"
+    assert response.author == "author_value"
+    assert response.state == developer_connect.PullRequest.State.OPEN
+    assert response.mergeability == developer_connect.PullRequest.Mergeability.MERGEABLE
+    assert response.html_url == "html_url_value"
+
+
+def test_fetch_git_repository_link_pull_request_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = developer_connect.FetchGitRepositoryLinkPullRequestRequest(
+        name="name_value",
+        pull_request_id="pull_request_id_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_git_repository_link_pull_request), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.fetch_git_repository_link_pull_request(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = developer_connect.FetchGitRepositoryLinkPullRequestRequest(
+            name="name_value",
+            pull_request_id="pull_request_id_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_fetch_git_repository_link_pull_request_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = DeveloperConnectClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.fetch_git_repository_link_pull_request
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.fetch_git_repository_link_pull_request
+        ] = mock_rpc
+        request = {}
+        client.fetch_git_repository_link_pull_request(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.fetch_git_repository_link_pull_request(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_fetch_git_repository_link_pull_request_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = DeveloperConnectAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.fetch_git_repository_link_pull_request
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.fetch_git_repository_link_pull_request
+        ] = mock_rpc
+
+        request = {}
+        await client.fetch_git_repository_link_pull_request(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.fetch_git_repository_link_pull_request(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        developer_connect.FetchGitRepositoryLinkPullRequestRequest(),
+        {},
+    ],
+)
+async def test_fetch_git_repository_link_pull_request_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = DeveloperConnectAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_git_repository_link_pull_request), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            developer_connect.PullRequest(
+                id="id_value",
+                title="title_value",
+                body="body_value",
+                head_ref="head_ref_value",
+                base_ref="base_ref_value",
+                author="author_value",
+                state=developer_connect.PullRequest.State.OPEN,
+                mergeability=developer_connect.PullRequest.Mergeability.MERGEABLE,
+                html_url="html_url_value",
+            )
+        )
+        response = await client.fetch_git_repository_link_pull_request(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = developer_connect.FetchGitRepositoryLinkPullRequestRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, developer_connect.PullRequest)
+    assert response.id == "id_value"
+    assert response.title == "title_value"
+    assert response.body == "body_value"
+    assert response.head_ref == "head_ref_value"
+    assert response.base_ref == "base_ref_value"
+    assert response.author == "author_value"
+    assert response.state == developer_connect.PullRequest.State.OPEN
+    assert response.mergeability == developer_connect.PullRequest.Mergeability.MERGEABLE
+    assert response.html_url == "html_url_value"
+
+
+def test_fetch_git_repository_link_pull_request_field_headers():
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = developer_connect.FetchGitRepositoryLinkPullRequestRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_git_repository_link_pull_request), "__call__"
+    ) as call:
+        call.return_value = developer_connect.PullRequest()
+        client.fetch_git_repository_link_pull_request(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_fetch_git_repository_link_pull_request_field_headers_async():
+    client = DeveloperConnectAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = developer_connect.FetchGitRepositoryLinkPullRequestRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_git_repository_link_pull_request), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            developer_connect.PullRequest()
+        )
+        await client.fetch_git_repository_link_pull_request(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_fetch_git_repository_link_pull_request_flattened():
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_git_repository_link_pull_request), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = developer_connect.PullRequest()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.fetch_git_repository_link_pull_request(
+            name="name_value",
+            pull_request_id="pull_request_id_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].pull_request_id
+        mock_val = "pull_request_id_value"
+        assert arg == mock_val
+
+
+def test_fetch_git_repository_link_pull_request_flattened_error():
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.fetch_git_repository_link_pull_request(
+            developer_connect.FetchGitRepositoryLinkPullRequestRequest(),
+            name="name_value",
+            pull_request_id="pull_request_id_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_fetch_git_repository_link_pull_request_flattened_async():
+    client = DeveloperConnectAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_git_repository_link_pull_request), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = developer_connect.PullRequest()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            developer_connect.PullRequest()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.fetch_git_repository_link_pull_request(
+            name="name_value",
+            pull_request_id="pull_request_id_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].pull_request_id
+        mock_val = "pull_request_id_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_fetch_git_repository_link_pull_request_flattened_error_async():
+    client = DeveloperConnectAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.fetch_git_repository_link_pull_request(
+            developer_connect.FetchGitRepositoryLinkPullRequestRequest(),
+            name="name_value",
+            pull_request_id="pull_request_id_value",
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        developer_connect.AddGitRepositoryLinkPullRequestCommentRequest(),
+        {},
+    ],
+)
+def test_add_git_repository_link_pull_request_comment(
+    request_type, transport: str = "grpc"
+):
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.add_git_repository_link_pull_request_comment), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = developer_connect.PullRequestComment(
+            id="id_value",
+            body="body_value",
+            author="author_value",
+        )
+        response = client.add_git_repository_link_pull_request_comment(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = developer_connect.AddGitRepositoryLinkPullRequestCommentRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, developer_connect.PullRequestComment)
+    assert response.id == "id_value"
+    assert response.body == "body_value"
+    assert response.author == "author_value"
+
+
+def test_add_git_repository_link_pull_request_comment_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = developer_connect.AddGitRepositoryLinkPullRequestCommentRequest(
+        name="name_value",
+        pull_request_id="pull_request_id_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.add_git_repository_link_pull_request_comment), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.add_git_repository_link_pull_request_comment(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = developer_connect.AddGitRepositoryLinkPullRequestCommentRequest(
+            name="name_value",
+            pull_request_id="pull_request_id_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_add_git_repository_link_pull_request_comment_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = DeveloperConnectClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.add_git_repository_link_pull_request_comment
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.add_git_repository_link_pull_request_comment
+        ] = mock_rpc
+        request = {}
+        client.add_git_repository_link_pull_request_comment(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.add_git_repository_link_pull_request_comment(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_add_git_repository_link_pull_request_comment_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = DeveloperConnectAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.add_git_repository_link_pull_request_comment
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.add_git_repository_link_pull_request_comment
+        ] = mock_rpc
+
+        request = {}
+        await client.add_git_repository_link_pull_request_comment(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.add_git_repository_link_pull_request_comment(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        developer_connect.AddGitRepositoryLinkPullRequestCommentRequest(),
+        {},
+    ],
+)
+async def test_add_git_repository_link_pull_request_comment_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = DeveloperConnectAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.add_git_repository_link_pull_request_comment), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            developer_connect.PullRequestComment(
+                id="id_value",
+                body="body_value",
+                author="author_value",
+            )
+        )
+        response = await client.add_git_repository_link_pull_request_comment(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = developer_connect.AddGitRepositoryLinkPullRequestCommentRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, developer_connect.PullRequestComment)
+    assert response.id == "id_value"
+    assert response.body == "body_value"
+    assert response.author == "author_value"
+
+
+def test_add_git_repository_link_pull_request_comment_field_headers():
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = developer_connect.AddGitRepositoryLinkPullRequestCommentRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.add_git_repository_link_pull_request_comment), "__call__"
+    ) as call:
+        call.return_value = developer_connect.PullRequestComment()
+        client.add_git_repository_link_pull_request_comment(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_add_git_repository_link_pull_request_comment_field_headers_async():
+    client = DeveloperConnectAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = developer_connect.AddGitRepositoryLinkPullRequestCommentRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.add_git_repository_link_pull_request_comment), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            developer_connect.PullRequestComment()
+        )
+        await client.add_git_repository_link_pull_request_comment(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_add_git_repository_link_pull_request_comment_flattened():
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.add_git_repository_link_pull_request_comment), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = developer_connect.PullRequestComment()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.add_git_repository_link_pull_request_comment(
+            name="name_value",
+            pull_request_id="pull_request_id_value",
+            comment=developer_connect.PullRequestComment(id="id_value"),
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].pull_request_id
+        mock_val = "pull_request_id_value"
+        assert arg == mock_val
+        arg = args[0].comment
+        mock_val = developer_connect.PullRequestComment(id="id_value")
+        assert arg == mock_val
+
+
+def test_add_git_repository_link_pull_request_comment_flattened_error():
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.add_git_repository_link_pull_request_comment(
+            developer_connect.AddGitRepositoryLinkPullRequestCommentRequest(),
+            name="name_value",
+            pull_request_id="pull_request_id_value",
+            comment=developer_connect.PullRequestComment(id="id_value"),
+        )
+
+
+@pytest.mark.asyncio
+async def test_add_git_repository_link_pull_request_comment_flattened_async():
+    client = DeveloperConnectAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.add_git_repository_link_pull_request_comment), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = developer_connect.PullRequestComment()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            developer_connect.PullRequestComment()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.add_git_repository_link_pull_request_comment(
+            name="name_value",
+            pull_request_id="pull_request_id_value",
+            comment=developer_connect.PullRequestComment(id="id_value"),
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].pull_request_id
+        mock_val = "pull_request_id_value"
+        assert arg == mock_val
+        arg = args[0].comment
+        mock_val = developer_connect.PullRequestComment(id="id_value")
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_add_git_repository_link_pull_request_comment_flattened_error_async():
+    client = DeveloperConnectAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.add_git_repository_link_pull_request_comment(
+            developer_connect.AddGitRepositoryLinkPullRequestCommentRequest(),
+            name="name_value",
+            pull_request_id="pull_request_id_value",
+            comment=developer_connect.PullRequestComment(id="id_value"),
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        developer_connect.AddGitRepositoryLinkPullRequestReviewCommentRequest(),
+        {},
+    ],
+)
+def test_add_git_repository_link_pull_request_review_comment(
+    request_type, transport: str = "grpc"
+):
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.add_git_repository_link_pull_request_review_comment),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = developer_connect.PullRequestReviewComment(
+            id="id_value",
+            body="body_value",
+            path="path_value",
+            first_line=1071,
+            last_line=955,
+            side=developer_connect.PullRequestReviewComment.DiffSide.BASE,
+            author="author_value",
+            commit_id="commit_id_value",
+        )
+        response = client.add_git_repository_link_pull_request_review_comment(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = (
+            developer_connect.AddGitRepositoryLinkPullRequestReviewCommentRequest()
+        )
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, developer_connect.PullRequestReviewComment)
+    assert response.id == "id_value"
+    assert response.body == "body_value"
+    assert response.path == "path_value"
+    assert response.first_line == 1071
+    assert response.last_line == 955
+    assert response.side == developer_connect.PullRequestReviewComment.DiffSide.BASE
+    assert response.author == "author_value"
+    assert response.commit_id == "commit_id_value"
+
+
+def test_add_git_repository_link_pull_request_review_comment_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = developer_connect.AddGitRepositoryLinkPullRequestReviewCommentRequest(
+        name="name_value",
+        pull_request_id="pull_request_id_value",
+        commit_id="commit_id_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.add_git_repository_link_pull_request_review_comment),
+        "__call__",
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.add_git_repository_link_pull_request_review_comment(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = (
+            developer_connect.AddGitRepositoryLinkPullRequestReviewCommentRequest(
+                name="name_value",
+                pull_request_id="pull_request_id_value",
+                commit_id="commit_id_value",
+            )
+        )
+        assert args[0] == request_msg
+
+
+def test_add_git_repository_link_pull_request_review_comment_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = DeveloperConnectClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.add_git_repository_link_pull_request_review_comment
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.add_git_repository_link_pull_request_review_comment
+        ] = mock_rpc
+        request = {}
+        client.add_git_repository_link_pull_request_review_comment(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.add_git_repository_link_pull_request_review_comment(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_add_git_repository_link_pull_request_review_comment_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = DeveloperConnectAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.add_git_repository_link_pull_request_review_comment
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.add_git_repository_link_pull_request_review_comment
+        ] = mock_rpc
+
+        request = {}
+        await client.add_git_repository_link_pull_request_review_comment(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.add_git_repository_link_pull_request_review_comment(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        developer_connect.AddGitRepositoryLinkPullRequestReviewCommentRequest(),
+        {},
+    ],
+)
+async def test_add_git_repository_link_pull_request_review_comment_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = DeveloperConnectAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.add_git_repository_link_pull_request_review_comment),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            developer_connect.PullRequestReviewComment(
+                id="id_value",
+                body="body_value",
+                path="path_value",
+                first_line=1071,
+                last_line=955,
+                side=developer_connect.PullRequestReviewComment.DiffSide.BASE,
+                author="author_value",
+                commit_id="commit_id_value",
+            )
+        )
+        response = await client.add_git_repository_link_pull_request_review_comment(
+            request
+        )
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = (
+            developer_connect.AddGitRepositoryLinkPullRequestReviewCommentRequest()
+        )
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, developer_connect.PullRequestReviewComment)
+    assert response.id == "id_value"
+    assert response.body == "body_value"
+    assert response.path == "path_value"
+    assert response.first_line == 1071
+    assert response.last_line == 955
+    assert response.side == developer_connect.PullRequestReviewComment.DiffSide.BASE
+    assert response.author == "author_value"
+    assert response.commit_id == "commit_id_value"
+
+
+def test_add_git_repository_link_pull_request_review_comment_field_headers():
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = developer_connect.AddGitRepositoryLinkPullRequestReviewCommentRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.add_git_repository_link_pull_request_review_comment),
+        "__call__",
+    ) as call:
+        call.return_value = developer_connect.PullRequestReviewComment()
+        client.add_git_repository_link_pull_request_review_comment(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_add_git_repository_link_pull_request_review_comment_field_headers_async():
+    client = DeveloperConnectAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = developer_connect.AddGitRepositoryLinkPullRequestReviewCommentRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.add_git_repository_link_pull_request_review_comment),
+        "__call__",
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            developer_connect.PullRequestReviewComment()
+        )
+        await client.add_git_repository_link_pull_request_review_comment(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_add_git_repository_link_pull_request_review_comment_flattened():
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.add_git_repository_link_pull_request_review_comment),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = developer_connect.PullRequestReviewComment()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.add_git_repository_link_pull_request_review_comment(
+            name="name_value",
+            pull_request_id="pull_request_id_value",
+            comment=developer_connect.PullRequestReviewComment(id="id_value"),
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].pull_request_id
+        mock_val = "pull_request_id_value"
+        assert arg == mock_val
+        arg = args[0].comment
+        mock_val = developer_connect.PullRequestReviewComment(id="id_value")
+        assert arg == mock_val
+
+
+def test_add_git_repository_link_pull_request_review_comment_flattened_error():
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.add_git_repository_link_pull_request_review_comment(
+            developer_connect.AddGitRepositoryLinkPullRequestReviewCommentRequest(),
+            name="name_value",
+            pull_request_id="pull_request_id_value",
+            comment=developer_connect.PullRequestReviewComment(id="id_value"),
+        )
+
+
+@pytest.mark.asyncio
+async def test_add_git_repository_link_pull_request_review_comment_flattened_async():
+    client = DeveloperConnectAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.add_git_repository_link_pull_request_review_comment),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = developer_connect.PullRequestReviewComment()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            developer_connect.PullRequestReviewComment()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.add_git_repository_link_pull_request_review_comment(
+            name="name_value",
+            pull_request_id="pull_request_id_value",
+            comment=developer_connect.PullRequestReviewComment(id="id_value"),
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].pull_request_id
+        mock_val = "pull_request_id_value"
+        assert arg == mock_val
+        arg = args[0].comment
+        mock_val = developer_connect.PullRequestReviewComment(id="id_value")
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_add_git_repository_link_pull_request_review_comment_flattened_error_async():
+    client = DeveloperConnectAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.add_git_repository_link_pull_request_review_comment(
+            developer_connect.AddGitRepositoryLinkPullRequestReviewCommentRequest(),
+            name="name_value",
+            pull_request_id="pull_request_id_value",
+            comment=developer_connect.PullRequestReviewComment(id="id_value"),
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        developer_connect.ModifyGitRepositoryLinkPullRequestRequest(),
+        {},
+    ],
+)
+def test_modify_git_repository_link_pull_request(request_type, transport: str = "grpc"):
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.modify_git_repository_link_pull_request), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = developer_connect.PullRequest(
+            id="id_value",
+            title="title_value",
+            body="body_value",
+            head_ref="head_ref_value",
+            base_ref="base_ref_value",
+            author="author_value",
+            state=developer_connect.PullRequest.State.OPEN,
+            mergeability=developer_connect.PullRequest.Mergeability.MERGEABLE,
+            html_url="html_url_value",
+        )
+        response = client.modify_git_repository_link_pull_request(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = developer_connect.ModifyGitRepositoryLinkPullRequestRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, developer_connect.PullRequest)
+    assert response.id == "id_value"
+    assert response.title == "title_value"
+    assert response.body == "body_value"
+    assert response.head_ref == "head_ref_value"
+    assert response.base_ref == "base_ref_value"
+    assert response.author == "author_value"
+    assert response.state == developer_connect.PullRequest.State.OPEN
+    assert response.mergeability == developer_connect.PullRequest.Mergeability.MERGEABLE
+    assert response.html_url == "html_url_value"
+
+
+def test_modify_git_repository_link_pull_request_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = developer_connect.ModifyGitRepositoryLinkPullRequestRequest(
+        name="name_value",
+        pull_request_id="pull_request_id_value",
+        title="title_value",
+        body="body_value",
+        base_ref="base_ref_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.modify_git_repository_link_pull_request), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.modify_git_repository_link_pull_request(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = developer_connect.ModifyGitRepositoryLinkPullRequestRequest(
+            name="name_value",
+            pull_request_id="pull_request_id_value",
+            title="title_value",
+            body="body_value",
+            base_ref="base_ref_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_modify_git_repository_link_pull_request_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = DeveloperConnectClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.modify_git_repository_link_pull_request
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.modify_git_repository_link_pull_request
+        ] = mock_rpc
+        request = {}
+        client.modify_git_repository_link_pull_request(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.modify_git_repository_link_pull_request(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_modify_git_repository_link_pull_request_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = DeveloperConnectAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.modify_git_repository_link_pull_request
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.modify_git_repository_link_pull_request
+        ] = mock_rpc
+
+        request = {}
+        await client.modify_git_repository_link_pull_request(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.modify_git_repository_link_pull_request(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        developer_connect.ModifyGitRepositoryLinkPullRequestRequest(),
+        {},
+    ],
+)
+async def test_modify_git_repository_link_pull_request_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = DeveloperConnectAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.modify_git_repository_link_pull_request), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            developer_connect.PullRequest(
+                id="id_value",
+                title="title_value",
+                body="body_value",
+                head_ref="head_ref_value",
+                base_ref="base_ref_value",
+                author="author_value",
+                state=developer_connect.PullRequest.State.OPEN,
+                mergeability=developer_connect.PullRequest.Mergeability.MERGEABLE,
+                html_url="html_url_value",
+            )
+        )
+        response = await client.modify_git_repository_link_pull_request(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = developer_connect.ModifyGitRepositoryLinkPullRequestRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, developer_connect.PullRequest)
+    assert response.id == "id_value"
+    assert response.title == "title_value"
+    assert response.body == "body_value"
+    assert response.head_ref == "head_ref_value"
+    assert response.base_ref == "base_ref_value"
+    assert response.author == "author_value"
+    assert response.state == developer_connect.PullRequest.State.OPEN
+    assert response.mergeability == developer_connect.PullRequest.Mergeability.MERGEABLE
+    assert response.html_url == "html_url_value"
+
+
+def test_modify_git_repository_link_pull_request_field_headers():
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = developer_connect.ModifyGitRepositoryLinkPullRequestRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.modify_git_repository_link_pull_request), "__call__"
+    ) as call:
+        call.return_value = developer_connect.PullRequest()
+        client.modify_git_repository_link_pull_request(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_modify_git_repository_link_pull_request_field_headers_async():
+    client = DeveloperConnectAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = developer_connect.ModifyGitRepositoryLinkPullRequestRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.modify_git_repository_link_pull_request), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            developer_connect.PullRequest()
+        )
+        await client.modify_git_repository_link_pull_request(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_modify_git_repository_link_pull_request_flattened():
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.modify_git_repository_link_pull_request), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = developer_connect.PullRequest()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.modify_git_repository_link_pull_request(
+            name="name_value",
+            pull_request_id="pull_request_id_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].pull_request_id
+        mock_val = "pull_request_id_value"
+        assert arg == mock_val
+
+
+def test_modify_git_repository_link_pull_request_flattened_error():
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.modify_git_repository_link_pull_request(
+            developer_connect.ModifyGitRepositoryLinkPullRequestRequest(),
+            name="name_value",
+            pull_request_id="pull_request_id_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_modify_git_repository_link_pull_request_flattened_async():
+    client = DeveloperConnectAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.modify_git_repository_link_pull_request), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = developer_connect.PullRequest()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            developer_connect.PullRequest()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.modify_git_repository_link_pull_request(
+            name="name_value",
+            pull_request_id="pull_request_id_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].pull_request_id
+        mock_val = "pull_request_id_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_modify_git_repository_link_pull_request_flattened_error_async():
+    client = DeveloperConnectAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.modify_git_repository_link_pull_request(
+            developer_connect.ModifyGitRepositoryLinkPullRequestRequest(),
+            name="name_value",
+            pull_request_id="pull_request_id_value",
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        developer_connect.FetchGitRepositoryLinkPullRequestListRequest(),
+        {},
+    ],
+)
+def test_fetch_git_repository_link_pull_request_list(
+    request_type, transport: str = "grpc"
+):
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_git_repository_link_pull_request_list), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = (
+            developer_connect.FetchGitRepositoryLinkPullRequestListResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        response = client.fetch_git_repository_link_pull_request_list(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = developer_connect.FetchGitRepositoryLinkPullRequestListRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.FetchGitRepositoryLinkPullRequestListPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+def test_fetch_git_repository_link_pull_request_list_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = developer_connect.FetchGitRepositoryLinkPullRequestListRequest(
+        name="name_value",
+        filter="filter_value",
+        page_token="page_token_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_git_repository_link_pull_request_list), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.fetch_git_repository_link_pull_request_list(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = developer_connect.FetchGitRepositoryLinkPullRequestListRequest(
+            name="name_value",
+            filter="filter_value",
+            page_token="page_token_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_fetch_git_repository_link_pull_request_list_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = DeveloperConnectClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.fetch_git_repository_link_pull_request_list
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.fetch_git_repository_link_pull_request_list
+        ] = mock_rpc
+        request = {}
+        client.fetch_git_repository_link_pull_request_list(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.fetch_git_repository_link_pull_request_list(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_fetch_git_repository_link_pull_request_list_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = DeveloperConnectAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.fetch_git_repository_link_pull_request_list
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.fetch_git_repository_link_pull_request_list
+        ] = mock_rpc
+
+        request = {}
+        await client.fetch_git_repository_link_pull_request_list(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.fetch_git_repository_link_pull_request_list(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        developer_connect.FetchGitRepositoryLinkPullRequestListRequest(),
+        {},
+    ],
+)
+async def test_fetch_git_repository_link_pull_request_list_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = DeveloperConnectAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_git_repository_link_pull_request_list), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            developer_connect.FetchGitRepositoryLinkPullRequestListResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        response = await client.fetch_git_repository_link_pull_request_list(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = developer_connect.FetchGitRepositoryLinkPullRequestListRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.FetchGitRepositoryLinkPullRequestListAsyncPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+def test_fetch_git_repository_link_pull_request_list_field_headers():
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = developer_connect.FetchGitRepositoryLinkPullRequestListRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_git_repository_link_pull_request_list), "__call__"
+    ) as call:
+        call.return_value = (
+            developer_connect.FetchGitRepositoryLinkPullRequestListResponse()
+        )
+        client.fetch_git_repository_link_pull_request_list(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_fetch_git_repository_link_pull_request_list_field_headers_async():
+    client = DeveloperConnectAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = developer_connect.FetchGitRepositoryLinkPullRequestListRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_git_repository_link_pull_request_list), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            developer_connect.FetchGitRepositoryLinkPullRequestListResponse()
+        )
+        await client.fetch_git_repository_link_pull_request_list(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_fetch_git_repository_link_pull_request_list_flattened():
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_git_repository_link_pull_request_list), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = (
+            developer_connect.FetchGitRepositoryLinkPullRequestListResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.fetch_git_repository_link_pull_request_list(
+            name="name_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+
+
+def test_fetch_git_repository_link_pull_request_list_flattened_error():
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.fetch_git_repository_link_pull_request_list(
+            developer_connect.FetchGitRepositoryLinkPullRequestListRequest(),
+            name="name_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_fetch_git_repository_link_pull_request_list_flattened_async():
+    client = DeveloperConnectAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_git_repository_link_pull_request_list), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = (
+            developer_connect.FetchGitRepositoryLinkPullRequestListResponse()
+        )
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            developer_connect.FetchGitRepositoryLinkPullRequestListResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.fetch_git_repository_link_pull_request_list(
+            name="name_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_fetch_git_repository_link_pull_request_list_flattened_error_async():
+    client = DeveloperConnectAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.fetch_git_repository_link_pull_request_list(
+            developer_connect.FetchGitRepositoryLinkPullRequestListRequest(),
+            name="name_value",
+        )
+
+
+def test_fetch_git_repository_link_pull_request_list_pager(
+    transport_name: str = "grpc",
+):
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_git_repository_link_pull_request_list), "__call__"
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            developer_connect.FetchGitRepositoryLinkPullRequestListResponse(
+                pull_requests=[
+                    developer_connect.PullRequest(),
+                    developer_connect.PullRequest(),
+                    developer_connect.PullRequest(),
+                ],
+                next_page_token="abc",
+            ),
+            developer_connect.FetchGitRepositoryLinkPullRequestListResponse(
+                pull_requests=[],
+                next_page_token="def",
+            ),
+            developer_connect.FetchGitRepositoryLinkPullRequestListResponse(
+                pull_requests=[
+                    developer_connect.PullRequest(),
+                ],
+                next_page_token="ghi",
+            ),
+            developer_connect.FetchGitRepositoryLinkPullRequestListResponse(
+                pull_requests=[
+                    developer_connect.PullRequest(),
+                    developer_connect.PullRequest(),
+                ],
+            ),
+            RuntimeError,
+        )
+
+        expected_metadata = ()
+        retry = retries.Retry()
+        timeout = 5
+        expected_metadata = tuple(expected_metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", ""),)),
+        )
+        pager = client.fetch_git_repository_link_pull_request_list(
+            request={}, retry=retry, timeout=timeout
+        )
+
+        assert pager._metadata == expected_metadata
+        assert pager._retry == retry
+        assert pager._timeout == timeout
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, developer_connect.PullRequest) for i in results)
+
+
+def test_fetch_git_repository_link_pull_request_list_pages(
+    transport_name: str = "grpc",
+):
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_git_repository_link_pull_request_list), "__call__"
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            developer_connect.FetchGitRepositoryLinkPullRequestListResponse(
+                pull_requests=[
+                    developer_connect.PullRequest(),
+                    developer_connect.PullRequest(),
+                    developer_connect.PullRequest(),
+                ],
+                next_page_token="abc",
+            ),
+            developer_connect.FetchGitRepositoryLinkPullRequestListResponse(
+                pull_requests=[],
+                next_page_token="def",
+            ),
+            developer_connect.FetchGitRepositoryLinkPullRequestListResponse(
+                pull_requests=[
+                    developer_connect.PullRequest(),
+                ],
+                next_page_token="ghi",
+            ),
+            developer_connect.FetchGitRepositoryLinkPullRequestListResponse(
+                pull_requests=[
+                    developer_connect.PullRequest(),
+                    developer_connect.PullRequest(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = list(
+            client.fetch_git_repository_link_pull_request_list(request={}).pages
+        )
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.asyncio
+async def test_fetch_git_repository_link_pull_request_list_async_pager():
+    client = DeveloperConnectAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_git_repository_link_pull_request_list),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            developer_connect.FetchGitRepositoryLinkPullRequestListResponse(
+                pull_requests=[
+                    developer_connect.PullRequest(),
+                    developer_connect.PullRequest(),
+                    developer_connect.PullRequest(),
+                ],
+                next_page_token="abc",
+            ),
+            developer_connect.FetchGitRepositoryLinkPullRequestListResponse(
+                pull_requests=[],
+                next_page_token="def",
+            ),
+            developer_connect.FetchGitRepositoryLinkPullRequestListResponse(
+                pull_requests=[
+                    developer_connect.PullRequest(),
+                ],
+                next_page_token="ghi",
+            ),
+            developer_connect.FetchGitRepositoryLinkPullRequestListResponse(
+                pull_requests=[
+                    developer_connect.PullRequest(),
+                    developer_connect.PullRequest(),
+                ],
+            ),
+            RuntimeError,
+        )
+        async_pager = await client.fetch_git_repository_link_pull_request_list(
+            request={},
+        )
+        assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
+        responses = []
+        async for response in async_pager:  # pragma: no branch
+            responses.append(response)
+
+        assert len(responses) == 6
+        assert all(isinstance(i, developer_connect.PullRequest) for i in responses)
+
+
+@pytest.mark.asyncio
+async def test_fetch_git_repository_link_pull_request_list_async_pages():
+    client = DeveloperConnectAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_git_repository_link_pull_request_list),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            developer_connect.FetchGitRepositoryLinkPullRequestListResponse(
+                pull_requests=[
+                    developer_connect.PullRequest(),
+                    developer_connect.PullRequest(),
+                    developer_connect.PullRequest(),
+                ],
+                next_page_token="abc",
+            ),
+            developer_connect.FetchGitRepositoryLinkPullRequestListResponse(
+                pull_requests=[],
+                next_page_token="def",
+            ),
+            developer_connect.FetchGitRepositoryLinkPullRequestListResponse(
+                pull_requests=[
+                    developer_connect.PullRequest(),
+                ],
+                next_page_token="ghi",
+            ),
+            developer_connect.FetchGitRepositoryLinkPullRequestListResponse(
+                pull_requests=[
+                    developer_connect.PullRequest(),
+                    developer_connect.PullRequest(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = []
+        async for page_ in (
+            await client.fetch_git_repository_link_pull_request_list(request={})
+        ).pages:
+            pages.append(page_)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        developer_connect.ListAccountConnectorsRequest(),
+        {},
     ],
 )
 def test_list_account_connectors(request_type, transport: str = "grpc"):
@@ -7090,7 +11242,7 @@ def test_list_account_connectors(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7143,12 +11295,13 @@ def test_list_account_connectors_non_empty_request_with_auto_populated_field():
         client.list_account_connectors(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == developer_connect.ListAccountConnectorsRequest(
+        request_msg = developer_connect.ListAccountConnectorsRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_account_connectors_use_cached_wrapped_rpc():
@@ -7234,9 +11387,15 @@ async def test_list_account_connectors_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        developer_connect.ListAccountConnectorsRequest(),
+        {},
+    ],
+)
 async def test_list_account_connectors_async(
-    transport: str = "grpc_asyncio",
-    request_type=developer_connect.ListAccountConnectorsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DeveloperConnectAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -7245,7 +11404,7 @@ async def test_list_account_connectors_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7270,11 +11429,6 @@ async def test_list_account_connectors_async(
     assert isinstance(response, pagers.ListAccountConnectorsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_account_connectors_async_from_dict():
-    await test_list_account_connectors_async(request_type=dict)
 
 
 def test_list_account_connectors_field_headers():
@@ -7479,6 +11633,9 @@ def test_list_account_connectors_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, developer_connect.AccountConnector) for i in results)
@@ -7571,6 +11728,8 @@ async def test_list_account_connectors_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -7620,11 +11779,7 @@ async def test_list_account_connectors_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_account_connectors(request={})
-        ).pages:
+        async for page_ in (await client.list_account_connectors(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -7633,8 +11788,8 @@ async def test_list_account_connectors_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        developer_connect.GetAccountConnectorRequest,
-        dict,
+        developer_connect.GetAccountConnectorRequest(),
+        {},
     ],
 )
 def test_get_account_connector(request_type, transport: str = "grpc"):
@@ -7645,7 +11800,7 @@ def test_get_account_connector(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7697,9 +11852,10 @@ def test_get_account_connector_non_empty_request_with_auto_populated_field():
         client.get_account_connector(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == developer_connect.GetAccountConnectorRequest(
+        request_msg = developer_connect.GetAccountConnectorRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_account_connector_use_cached_wrapped_rpc():
@@ -7785,9 +11941,15 @@ async def test_get_account_connector_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        developer_connect.GetAccountConnectorRequest(),
+        {},
+    ],
+)
 async def test_get_account_connector_async(
-    transport: str = "grpc_asyncio",
-    request_type=developer_connect.GetAccountConnectorRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DeveloperConnectAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -7796,7 +11958,7 @@ async def test_get_account_connector_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7823,11 +11985,6 @@ async def test_get_account_connector_async(
     assert response.name == "name_value"
     assert response.etag == "etag_value"
     assert response.oauth_start_uri == "oauth_start_uri_value"
-
-
-@pytest.mark.asyncio
-async def test_get_account_connector_async_from_dict():
-    await test_get_account_connector_async(request_type=dict)
 
 
 def test_get_account_connector_field_headers():
@@ -7984,8 +12141,8 @@ async def test_get_account_connector_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        developer_connect.CreateAccountConnectorRequest,
-        dict,
+        developer_connect.CreateAccountConnectorRequest(),
+        {},
     ],
 )
 def test_create_account_connector(request_type, transport: str = "grpc"):
@@ -7996,7 +12153,7 @@ def test_create_account_connector(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -8042,10 +12199,11 @@ def test_create_account_connector_non_empty_request_with_auto_populated_field():
         client.create_account_connector(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == developer_connect.CreateAccountConnectorRequest(
+        request_msg = developer_connect.CreateAccountConnectorRequest(
             parent="parent_value",
             account_connector_id="account_connector_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_account_connector_use_cached_wrapped_rpc():
@@ -8141,9 +12299,15 @@ async def test_create_account_connector_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        developer_connect.CreateAccountConnectorRequest(),
+        {},
+    ],
+)
 async def test_create_account_connector_async(
-    transport: str = "grpc_asyncio",
-    request_type=developer_connect.CreateAccountConnectorRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DeveloperConnectAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -8152,7 +12316,7 @@ async def test_create_account_connector_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -8172,11 +12336,6 @@ async def test_create_account_connector_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_account_connector_async_from_dict():
-    await test_create_account_connector_async(request_type=dict)
 
 
 def test_create_account_connector_field_headers():
@@ -8377,8 +12536,8 @@ async def test_create_account_connector_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        developer_connect.UpdateAccountConnectorRequest,
-        dict,
+        developer_connect.UpdateAccountConnectorRequest(),
+        {},
     ],
 )
 def test_update_account_connector(request_type, transport: str = "grpc"):
@@ -8389,7 +12548,7 @@ def test_update_account_connector(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -8432,7 +12591,8 @@ def test_update_account_connector_non_empty_request_with_auto_populated_field():
         client.update_account_connector(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == developer_connect.UpdateAccountConnectorRequest()
+        request_msg = developer_connect.UpdateAccountConnectorRequest()
+        assert args[0] == request_msg
 
 
 def test_update_account_connector_use_cached_wrapped_rpc():
@@ -8528,9 +12688,15 @@ async def test_update_account_connector_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        developer_connect.UpdateAccountConnectorRequest(),
+        {},
+    ],
+)
 async def test_update_account_connector_async(
-    transport: str = "grpc_asyncio",
-    request_type=developer_connect.UpdateAccountConnectorRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DeveloperConnectAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -8539,7 +12705,7 @@ async def test_update_account_connector_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -8559,11 +12725,6 @@ async def test_update_account_connector_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_account_connector_async_from_dict():
-    await test_update_account_connector_async(request_type=dict)
 
 
 def test_update_account_connector_field_headers():
@@ -8754,8 +12915,8 @@ async def test_update_account_connector_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        developer_connect.DeleteAccountConnectorRequest,
-        dict,
+        developer_connect.DeleteAccountConnectorRequest(),
+        {},
     ],
 )
 def test_delete_account_connector(request_type, transport: str = "grpc"):
@@ -8766,7 +12927,7 @@ def test_delete_account_connector(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -8812,10 +12973,11 @@ def test_delete_account_connector_non_empty_request_with_auto_populated_field():
         client.delete_account_connector(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == developer_connect.DeleteAccountConnectorRequest(
+        request_msg = developer_connect.DeleteAccountConnectorRequest(
             name="name_value",
             etag="etag_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_account_connector_use_cached_wrapped_rpc():
@@ -8911,9 +13073,15 @@ async def test_delete_account_connector_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        developer_connect.DeleteAccountConnectorRequest(),
+        {},
+    ],
+)
 async def test_delete_account_connector_async(
-    transport: str = "grpc_asyncio",
-    request_type=developer_connect.DeleteAccountConnectorRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DeveloperConnectAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -8922,7 +13090,7 @@ async def test_delete_account_connector_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -8942,11 +13110,6 @@ async def test_delete_account_connector_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_account_connector_async_from_dict():
-    await test_delete_account_connector_async(request_type=dict)
 
 
 def test_delete_account_connector_field_headers():
@@ -9103,8 +13266,8 @@ async def test_delete_account_connector_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        developer_connect.FetchAccessTokenRequest,
-        dict,
+        developer_connect.FetchAccessTokenRequest(),
+        {},
     ],
 )
 def test_fetch_access_token(request_type, transport: str = "grpc"):
@@ -9115,7 +13278,7 @@ def test_fetch_access_token(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9165,9 +13328,10 @@ def test_fetch_access_token_non_empty_request_with_auto_populated_field():
         client.fetch_access_token(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == developer_connect.FetchAccessTokenRequest(
+        request_msg = developer_connect.FetchAccessTokenRequest(
             account_connector="account_connector_value",
         )
+        assert args[0] == request_msg
 
 
 def test_fetch_access_token_use_cached_wrapped_rpc():
@@ -9252,10 +13416,14 @@ async def test_fetch_access_token_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_fetch_access_token_async(
-    transport: str = "grpc_asyncio",
-    request_type=developer_connect.FetchAccessTokenRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        developer_connect.FetchAccessTokenRequest(),
+        {},
+    ],
+)
+async def test_fetch_access_token_async(request_type, transport: str = "grpc_asyncio"):
     client = DeveloperConnectAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -9263,7 +13431,7 @@ async def test_fetch_access_token_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9288,11 +13456,6 @@ async def test_fetch_access_token_async(
     assert isinstance(response, developer_connect.FetchAccessTokenResponse)
     assert response.token == "token_value"
     assert response.scopes == ["scopes_value"]
-
-
-@pytest.mark.asyncio
-async def test_fetch_access_token_async_from_dict():
-    await test_fetch_access_token_async(request_type=dict)
 
 
 def test_fetch_access_token_field_headers():
@@ -9449,8 +13612,8 @@ async def test_fetch_access_token_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        developer_connect.ListUsersRequest,
-        dict,
+        developer_connect.ListUsersRequest(),
+        {},
     ],
 )
 def test_list_users(request_type, transport: str = "grpc"):
@@ -9461,7 +13624,7 @@ def test_list_users(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_users), "__call__") as call:
@@ -9510,12 +13673,13 @@ def test_list_users_non_empty_request_with_auto_populated_field():
         client.list_users(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == developer_connect.ListUsersRequest(
+        request_msg = developer_connect.ListUsersRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_users_use_cached_wrapped_rpc():
@@ -9594,9 +13758,14 @@ async def test_list_users_async_use_cached_wrapped_rpc(transport: str = "grpc_as
 
 
 @pytest.mark.asyncio
-async def test_list_users_async(
-    transport: str = "grpc_asyncio", request_type=developer_connect.ListUsersRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        developer_connect.ListUsersRequest(),
+        {},
+    ],
+)
+async def test_list_users_async(request_type, transport: str = "grpc_asyncio"):
     client = DeveloperConnectAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -9604,7 +13773,7 @@ async def test_list_users_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_users), "__call__") as call:
@@ -9627,11 +13796,6 @@ async def test_list_users_async(
     assert isinstance(response, pagers.ListUsersAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_users_async_from_dict():
-    await test_list_users_async(request_type=dict)
 
 
 def test_list_users_field_headers():
@@ -9826,6 +13990,9 @@ def test_list_users_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, developer_connect.User) for i in results)
@@ -9914,6 +14081,8 @@ async def test_list_users_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -9961,11 +14130,7 @@ async def test_list_users_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_users(request={})
-        ).pages:
+        async for page_ in (await client.list_users(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -9974,8 +14139,8 @@ async def test_list_users_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        developer_connect.DeleteUserRequest,
-        dict,
+        developer_connect.DeleteUserRequest(),
+        {},
     ],
 )
 def test_delete_user(request_type, transport: str = "grpc"):
@@ -9986,7 +14151,7 @@ def test_delete_user(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_user), "__call__") as call:
@@ -10028,10 +14193,11 @@ def test_delete_user_non_empty_request_with_auto_populated_field():
         client.delete_user(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == developer_connect.DeleteUserRequest(
+        request_msg = developer_connect.DeleteUserRequest(
             name="name_value",
             etag="etag_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_user_use_cached_wrapped_rpc():
@@ -10122,9 +14288,14 @@ async def test_delete_user_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_user_async(
-    transport: str = "grpc_asyncio", request_type=developer_connect.DeleteUserRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        developer_connect.DeleteUserRequest(),
+        {},
+    ],
+)
+async def test_delete_user_async(request_type, transport: str = "grpc_asyncio"):
     client = DeveloperConnectAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -10132,7 +14303,7 @@ async def test_delete_user_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_user), "__call__") as call:
@@ -10150,11 +14321,6 @@ async def test_delete_user_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_user_async_from_dict():
-    await test_delete_user_async(request_type=dict)
 
 
 def test_delete_user_field_headers():
@@ -10303,8 +14469,8 @@ async def test_delete_user_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        developer_connect.FetchSelfRequest,
-        dict,
+        developer_connect.FetchSelfRequest(),
+        {},
     ],
 )
 def test_fetch_self(request_type, transport: str = "grpc"):
@@ -10315,7 +14481,7 @@ def test_fetch_self(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.fetch_self), "__call__") as call:
@@ -10361,9 +14527,10 @@ def test_fetch_self_non_empty_request_with_auto_populated_field():
         client.fetch_self(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == developer_connect.FetchSelfRequest(
+        request_msg = developer_connect.FetchSelfRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_fetch_self_use_cached_wrapped_rpc():
@@ -10442,9 +14609,14 @@ async def test_fetch_self_async_use_cached_wrapped_rpc(transport: str = "grpc_as
 
 
 @pytest.mark.asyncio
-async def test_fetch_self_async(
-    transport: str = "grpc_asyncio", request_type=developer_connect.FetchSelfRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        developer_connect.FetchSelfRequest(),
+        {},
+    ],
+)
+async def test_fetch_self_async(request_type, transport: str = "grpc_asyncio"):
     client = DeveloperConnectAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -10452,7 +14624,7 @@ async def test_fetch_self_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.fetch_self), "__call__") as call:
@@ -10475,11 +14647,6 @@ async def test_fetch_self_async(
     assert isinstance(response, developer_connect.User)
     assert response.name == "name_value"
     assert response.display_name == "display_name_value"
-
-
-@pytest.mark.asyncio
-async def test_fetch_self_async_from_dict():
-    await test_fetch_self_async(request_type=dict)
 
 
 def test_fetch_self_field_headers():
@@ -10628,8 +14795,8 @@ async def test_fetch_self_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        developer_connect.DeleteSelfRequest,
-        dict,
+        developer_connect.DeleteSelfRequest(),
+        {},
     ],
 )
 def test_delete_self(request_type, transport: str = "grpc"):
@@ -10640,7 +14807,7 @@ def test_delete_self(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_self), "__call__") as call:
@@ -10681,9 +14848,10 @@ def test_delete_self_non_empty_request_with_auto_populated_field():
         client.delete_self(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == developer_connect.DeleteSelfRequest(
+        request_msg = developer_connect.DeleteSelfRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_self_use_cached_wrapped_rpc():
@@ -10774,9 +14942,14 @@ async def test_delete_self_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_self_async(
-    transport: str = "grpc_asyncio", request_type=developer_connect.DeleteSelfRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        developer_connect.DeleteSelfRequest(),
+        {},
+    ],
+)
+async def test_delete_self_async(request_type, transport: str = "grpc_asyncio"):
     client = DeveloperConnectAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -10784,7 +14957,7 @@ async def test_delete_self_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_self), "__call__") as call:
@@ -10802,11 +14975,6 @@ async def test_delete_self_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_self_async_from_dict():
-    await test_delete_self_async(request_type=dict)
 
 
 def test_delete_self_field_headers():
@@ -10955,8 +15123,8 @@ async def test_delete_self_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        developer_connect.StartOAuthRequest,
-        dict,
+        developer_connect.StartOAuthRequest(),
+        {},
     ],
 )
 def test_start_o_auth(request_type, transport: str = "grpc"):
@@ -10967,7 +15135,7 @@ def test_start_o_auth(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.start_o_auth), "__call__") as call:
@@ -11022,9 +15190,10 @@ def test_start_o_auth_non_empty_request_with_auto_populated_field():
         client.start_o_auth(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == developer_connect.StartOAuthRequest(
+        request_msg = developer_connect.StartOAuthRequest(
             account_connector="account_connector_value",
         )
+        assert args[0] == request_msg
 
 
 def test_start_o_auth_use_cached_wrapped_rpc():
@@ -11105,9 +15274,14 @@ async def test_start_o_auth_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_start_o_auth_async(
-    transport: str = "grpc_asyncio", request_type=developer_connect.StartOAuthRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        developer_connect.StartOAuthRequest(),
+        {},
+    ],
+)
+async def test_start_o_auth_async(request_type, transport: str = "grpc_asyncio"):
     client = DeveloperConnectAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -11115,7 +15289,7 @@ async def test_start_o_auth_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.start_o_auth), "__call__") as call:
@@ -11146,11 +15320,6 @@ async def test_start_o_auth_async(
     assert response.client_id == "client_id_value"
     assert response.scopes == ["scopes_value"]
     assert response.auth_uri == "auth_uri_value"
-
-
-@pytest.mark.asyncio
-async def test_start_o_auth_async_from_dict():
-    await test_start_o_auth_async(request_type=dict)
 
 
 def test_start_o_auth_field_headers():
@@ -11299,8 +15468,8 @@ async def test_start_o_auth_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        developer_connect.FinishOAuthRequest,
-        dict,
+        developer_connect.FinishOAuthRequest(),
+        {},
     ],
 )
 def test_finish_o_auth(request_type, transport: str = "grpc"):
@@ -11311,7 +15480,7 @@ def test_finish_o_auth(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.finish_o_auth), "__call__") as call:
@@ -11352,9 +15521,10 @@ def test_finish_o_auth_non_empty_request_with_auto_populated_field():
         client.finish_o_auth(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == developer_connect.FinishOAuthRequest(
+        request_msg = developer_connect.FinishOAuthRequest(
             account_connector="account_connector_value",
         )
+        assert args[0] == request_msg
 
 
 def test_finish_o_auth_use_cached_wrapped_rpc():
@@ -11435,9 +15605,14 @@ async def test_finish_o_auth_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_finish_o_auth_async(
-    transport: str = "grpc_asyncio", request_type=developer_connect.FinishOAuthRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        developer_connect.FinishOAuthRequest(),
+        {},
+    ],
+)
+async def test_finish_o_auth_async(request_type, transport: str = "grpc_asyncio"):
     client = DeveloperConnectAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -11445,7 +15620,7 @@ async def test_finish_o_auth_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.finish_o_auth), "__call__") as call:
@@ -11463,11 +15638,6 @@ async def test_finish_o_auth_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, developer_connect.FinishOAuthResponse)
-
-
-@pytest.mark.asyncio
-async def test_finish_o_auth_async_from_dict():
-    await test_finish_o_auth_async(request_type=dict)
 
 
 def test_finish_o_auth_field_headers():
@@ -11666,28 +15836,29 @@ def test_list_connections_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_connections._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListConnections,
+        "_BaseListConnections__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_connections._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -11732,26 +15903,7 @@ def test_list_connections_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_connections_rest_unset_required_fields():
-    transport = transports.DeveloperConnectRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_connections._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_connections_rest_flattened():
@@ -11866,6 +16018,9 @@ def test_list_connections_rest_pager(transport: str = "rest"):
 
         pager = client.list_connections(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, developer_connect.Connection) for i in results)
@@ -11926,19 +16081,19 @@ def test_get_connection_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_connection._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetConnection,
+        "_BaseGetConnection__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_connection._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -11983,16 +16138,7 @@ def test_get_connection_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_connection_rest_unset_required_fields():
-    transport = transports.DeveloperConnectRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_connection._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_connection_rest_flattened():
@@ -12114,9 +16260,14 @@ def test_create_connection_rest_required_fields(
     # verify fields with default values are dropped
     assert "connectionId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_connection._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateConnection,
+        "_BaseCreateConnection__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -12126,18 +16277,14 @@ def test_create_connection_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["connectionId"] = "connection_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_connection._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "connection_id",
-            "request_id",
-            "validate_only",
+            "connectionId",
+            "requestId",
+            "validateOnly",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -12188,31 +16335,7 @@ def test_create_connection_rest_required_fields(
                 ("$alt", "json;enum-encoding=int"),
             ]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_create_connection_rest_unset_required_fields():
-    transport = transports.DeveloperConnectRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_connection._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "connectionId",
-                "requestId",
-                "validateOnly",
-            )
-        )
-        & set(
-            (
-                "parent",
-                "connectionId",
-                "connection",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_create_connection_rest_flattened():
@@ -12339,26 +16462,27 @@ def test_update_connection_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_connection._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateConnection,
+        "_BaseUpdateConnection__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_connection._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "allow_missing",
-            "request_id",
-            "update_mask",
-            "validate_only",
+            "allowMissing",
+            "requestId",
+            "updateMask",
+            "validateOnly",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
 
@@ -12399,31 +16523,7 @@ def test_update_connection_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_update_connection_rest_unset_required_fields():
-    transport = transports.DeveloperConnectRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_connection._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "allowMissing",
-                "requestId",
-                "updateMask",
-                "validateOnly",
-            )
-        )
-        & set(
-            (
-                "updateMask",
-                "connection",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_update_connection_rest_flattened():
@@ -12553,27 +16653,28 @@ def test_delete_connection_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_connection._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteConnection,
+        "_BaseDeleteConnection__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_connection._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "etag",
-            "request_id",
-            "validate_only",
+            "requestId",
+            "validateOnly",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -12615,25 +16716,7 @@ def test_delete_connection_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_delete_connection_rest_unset_required_fields():
-    transport = transports.DeveloperConnectRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_connection._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "etag",
-                "requestId",
-                "validateOnly",
-            )
-        )
-        & set(("name",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_delete_connection_rest_flattened():
@@ -12756,9 +16839,14 @@ def test_create_git_repository_link_rest_required_fields(
     # verify fields with default values are dropped
     assert "gitRepositoryLinkId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_git_repository_link._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateGitRepositoryLink,
+        "_BaseCreateGitRepositoryLink__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -12771,18 +16859,14 @@ def test_create_git_repository_link_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["gitRepositoryLinkId"] = "git_repository_link_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_git_repository_link._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "git_repository_link_id",
-            "request_id",
-            "validate_only",
+            "gitRepositoryLinkId",
+            "requestId",
+            "validateOnly",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -12833,31 +16917,7 @@ def test_create_git_repository_link_rest_required_fields(
                 ("$alt", "json;enum-encoding=int"),
             ]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_create_git_repository_link_rest_unset_required_fields():
-    transport = transports.DeveloperConnectRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_git_repository_link._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "gitRepositoryLinkId",
-                "requestId",
-                "validateOnly",
-            )
-        )
-        & set(
-            (
-                "parent",
-                "gitRepositoryLink",
-                "gitRepositoryLinkId",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_create_git_repository_link_rest_flattened():
@@ -12982,27 +17042,28 @@ def test_delete_git_repository_link_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_git_repository_link._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteGitRepositoryLink,
+        "_BaseDeleteGitRepositoryLink__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_git_repository_link._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "etag",
-            "request_id",
-            "validate_only",
+            "requestId",
+            "validateOnly",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -13044,25 +17105,7 @@ def test_delete_git_repository_link_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_delete_git_repository_link_rest_unset_required_fields():
-    transport = transports.DeveloperConnectRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_git_repository_link._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "etag",
-                "requestId",
-                "validateOnly",
-            )
-        )
-        & set(("name",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_delete_git_repository_link_rest_flattened():
@@ -13179,28 +17222,29 @@ def test_list_git_repository_links_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_git_repository_links._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListGitRepositoryLinks,
+        "_BaseListGitRepositoryLinks__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_git_repository_links._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -13247,26 +17291,7 @@ def test_list_git_repository_links_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_git_repository_links_rest_unset_required_fields():
-    transport = transports.DeveloperConnectRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_git_repository_links._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_git_repository_links_rest_flattened():
@@ -13386,6 +17411,9 @@ def test_list_git_repository_links_rest_pager(transport: str = "rest"):
 
         pager = client.list_git_repository_links(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, developer_connect.GitRepositoryLink) for i in results)
@@ -13451,19 +17479,19 @@ def test_get_git_repository_link_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_git_repository_link._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetGitRepositoryLink,
+        "_BaseGetGitRepositoryLink__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_git_repository_link._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -13508,16 +17536,7 @@ def test_get_git_repository_link_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_git_repository_link_rest_unset_required_fields():
-    transport = transports.DeveloperConnectRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_git_repository_link._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_git_repository_link_rest_flattened():
@@ -13636,19 +17655,19 @@ def test_fetch_read_write_token_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).fetch_read_write_token._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseFetchReadWriteToken,
+        "_BaseFetchReadWriteToken__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["gitRepositoryLink"] = "git_repository_link_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).fetch_read_write_token._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "gitRepositoryLink" in jsonified_request
@@ -13696,16 +17715,7 @@ def test_fetch_read_write_token_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_fetch_read_write_token_rest_unset_required_fields():
-    transport = transports.DeveloperConnectRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.fetch_read_write_token._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("gitRepositoryLink",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_fetch_read_write_token_rest_flattened():
@@ -13821,19 +17831,19 @@ def test_fetch_read_token_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).fetch_read_token._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseFetchReadToken,
+        "_BaseFetchReadToken__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["gitRepositoryLink"] = "git_repository_link_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).fetch_read_token._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "gitRepositoryLink" in jsonified_request
@@ -13879,16 +17889,7 @@ def test_fetch_read_token_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_fetch_read_token_rest_unset_required_fields():
-    transport = transports.DeveloperConnectRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.fetch_read_token._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("gitRepositoryLink",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_fetch_read_token_rest_flattened():
@@ -13951,6 +17952,187 @@ def test_fetch_read_token_rest_flattened_error(transport: str = "rest"):
         )
 
 
+def test_open_git_repository_link_pull_request_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = DeveloperConnectClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.open_git_repository_link_pull_request
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.open_git_repository_link_pull_request
+        ] = mock_rpc
+
+        request = {}
+        client.open_git_repository_link_pull_request(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.open_git_repository_link_pull_request(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_open_git_repository_link_pull_request_rest_required_fields(
+    request_type=developer_connect.OpenGitRepositoryLinkPullRequestRequest,
+):
+    transport_class = transports.DeveloperConnectRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseOpenGitRepositoryLinkPullRequest,
+        "_BaseOpenGitRepositoryLinkPullRequest__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["name"] = "name_value"
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = developer_connect.PullRequest()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "post",
+                "query_params": pb_request,
+            }
+            transcode_result["body"] = pb_request
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = developer_connect.PullRequest.pb(return_value)
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.open_git_repository_link_pull_request(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_open_git_repository_link_pull_request_rest_flattened():
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = developer_connect.PullRequest()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/connections/sample3/gitRepositoryLinks/sample4"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+            pull_request=developer_connect.PullRequest(id="id_value"),
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = developer_connect.PullRequest.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.open_git_repository_link_pull_request(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/connections/*/gitRepositoryLinks/*}:openPullRequest"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_open_git_repository_link_pull_request_rest_flattened_error(
+    transport: str = "rest",
+):
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.open_git_repository_link_pull_request(
+            developer_connect.OpenGitRepositoryLinkPullRequestRequest(),
+            name="name_value",
+            pull_request=developer_connect.PullRequest(id="id_value"),
+        )
+
+
 def test_fetch_linkable_git_repositories_rest_use_cached_wrapped_rpc():
     # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
     # instead of constructing them on each call
@@ -14007,26 +18189,27 @@ def test_fetch_linkable_git_repositories_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).fetch_linkable_git_repositories._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseFetchLinkableGitRepositories,
+        "_BaseFetchLinkableGitRepositories__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["connection"] = "connection_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).fetch_linkable_git_repositories._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "connection" in jsonified_request
@@ -14073,26 +18256,7 @@ def test_fetch_linkable_git_repositories_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_fetch_linkable_git_repositories_rest_unset_required_fields():
-    transport = transports.DeveloperConnectRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.fetch_linkable_git_repositories._get_unset_required_fields(
-        {}
-    )
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("connection",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_fetch_linkable_git_repositories_rest_flattened():
@@ -14214,6 +18378,9 @@ def test_fetch_linkable_git_repositories_rest_pager(transport: str = "rest"):
 
         pager = client.fetch_linkable_git_repositories(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(
@@ -14283,19 +18450,19 @@ def test_fetch_git_hub_installations_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).fetch_git_hub_installations._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseFetchGitHubInstallations,
+        "_BaseFetchGitHubInstallations__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["connection"] = "connection_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).fetch_git_hub_installations._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "connection" in jsonified_request
@@ -14342,16 +18509,7 @@ def test_fetch_git_hub_installations_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_fetch_git_hub_installations_rest_unset_required_fields():
-    transport = transports.DeveloperConnectRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.fetch_git_hub_installations._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("connection",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_fetch_git_hub_installations_rest_flattened():
@@ -14467,27 +18625,28 @@ def test_fetch_git_refs_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).fetch_git_refs._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseFetchGitRefs,
+        "_BaseFetchGitRefs__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["gitRepositoryLink"] = "git_repository_link_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).fetch_git_refs._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
-            "ref_type",
+            "pageSize",
+            "pageToken",
+            "refType",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "gitRepositoryLink" in jsonified_request
@@ -14532,30 +18691,7 @@ def test_fetch_git_refs_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_fetch_git_refs_rest_unset_required_fields():
-    transport = transports.DeveloperConnectRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.fetch_git_refs._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-                "refType",
-            )
-        )
-        & set(
-            (
-                "gitRepositoryLink",
-                "refType",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_fetch_git_refs_rest_flattened():
@@ -14676,11 +18812,1951 @@ def test_fetch_git_refs_rest_pager(transport: str = "rest"):
 
         pager = client.fetch_git_refs(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, str) for i in results)
 
         pages = list(client.fetch_git_refs(request=sample_request).pages)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+def test_diff_git_repository_link_commit_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = DeveloperConnectClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.diff_git_repository_link_commit
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.diff_git_repository_link_commit
+        ] = mock_rpc
+
+        request = {}
+        client.diff_git_repository_link_commit(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.diff_git_repository_link_commit(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_diff_git_repository_link_commit_rest_required_fields(
+    request_type=developer_connect.DiffGitRepositoryLinkCommitRequest,
+):
+    transport_class = transports.DeveloperConnectRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request_init["base_sha"] = ""
+    request_init["head_sha"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+    assert "baseSha" not in jsonified_request
+    assert "headSha" not in jsonified_request
+
+    default_values = getattr(
+        transport_class._BaseDiffGitRepositoryLinkCommit,
+        "_BaseDiffGitRepositoryLinkCommit__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+    assert "baseSha" in jsonified_request
+    assert jsonified_request["baseSha"] == request_init["base_sha"]
+    assert "headSha" in jsonified_request
+    assert jsonified_request["headSha"] == request_init["head_sha"]
+
+    jsonified_request["name"] = "name_value"
+    jsonified_request["baseSha"] = "base_sha_value"
+    jsonified_request["headSha"] = "head_sha_value"
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(
+        (
+            "baseSha",
+            "headSha",
+            "pathFilters",
+        )
+    )
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+    assert "baseSha" in jsonified_request
+    assert jsonified_request["baseSha"] == "base_sha_value"
+    assert "headSha" in jsonified_request
+    assert jsonified_request["headSha"] == "head_sha_value"
+
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = developer_connect.DiffGitRepositoryLinkCommitResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = developer_connect.DiffGitRepositoryLinkCommitResponse.pb(
+                return_value
+            )
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.diff_git_repository_link_commit(request)
+
+            expected_params = [
+                (
+                    "baseSha",
+                    "",
+                ),
+                (
+                    "headSha",
+                    "",
+                ),
+                ("$alt", "json;enum-encoding=int"),
+            ]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_diff_git_repository_link_commit_rest_flattened():
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = developer_connect.DiffGitRepositoryLinkCommitResponse()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/connections/sample3/gitRepositoryLinks/sample4"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+            base_sha="base_sha_value",
+            head_sha="head_sha_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = developer_connect.DiffGitRepositoryLinkCommitResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.diff_git_repository_link_commit(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/connections/*/gitRepositoryLinks/*}:diffCommit"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_diff_git_repository_link_commit_rest_flattened_error(transport: str = "rest"):
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.diff_git_repository_link_commit(
+            developer_connect.DiffGitRepositoryLinkCommitRequest(),
+            name="name_value",
+            base_sha="base_sha_value",
+            head_sha="head_sha_value",
+        )
+
+
+def test_fetch_git_repository_link_commit_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = DeveloperConnectClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.fetch_git_repository_link_commit
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.fetch_git_repository_link_commit
+        ] = mock_rpc
+
+        request = {}
+        client.fetch_git_repository_link_commit(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.fetch_git_repository_link_commit(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_fetch_git_repository_link_commit_rest_required_fields(
+    request_type=developer_connect.FetchGitRepositoryLinkCommitRequest,
+):
+    transport_class = transports.DeveloperConnectRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request_init["commit_sha"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+    assert "commitSha" not in jsonified_request
+
+    default_values = getattr(
+        transport_class._BaseFetchGitRepositoryLinkCommit,
+        "_BaseFetchGitRepositoryLinkCommit__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+    assert "commitSha" in jsonified_request
+    assert jsonified_request["commitSha"] == request_init["commit_sha"]
+
+    jsonified_request["name"] = "name_value"
+    jsonified_request["commitSha"] = "commit_sha_value"
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(
+        (
+            "commitSha",
+            "pathFilters",
+            "view",
+        )
+    )
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+    assert "commitSha" in jsonified_request
+    assert jsonified_request["commitSha"] == "commit_sha_value"
+
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = developer_connect.FetchGitRepositoryLinkCommitResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = developer_connect.FetchGitRepositoryLinkCommitResponse.pb(
+                return_value
+            )
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.fetch_git_repository_link_commit(request)
+
+            expected_params = [
+                (
+                    "commitSha",
+                    "",
+                ),
+                ("$alt", "json;enum-encoding=int"),
+            ]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_fetch_git_repository_link_commit_rest_flattened():
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = developer_connect.FetchGitRepositoryLinkCommitResponse()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/connections/sample3/gitRepositoryLinks/sample4"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+            commit_sha="commit_sha_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = developer_connect.FetchGitRepositoryLinkCommitResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.fetch_git_repository_link_commit(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/connections/*/gitRepositoryLinks/*}:fetchCommit"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_fetch_git_repository_link_commit_rest_flattened_error(transport: str = "rest"):
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.fetch_git_repository_link_commit(
+            developer_connect.FetchGitRepositoryLinkCommitRequest(),
+            name="name_value",
+            commit_sha="commit_sha_value",
+        )
+
+
+def test_fetch_git_repository_link_commit_list_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = DeveloperConnectClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.fetch_git_repository_link_commit_list
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.fetch_git_repository_link_commit_list
+        ] = mock_rpc
+
+        request = {}
+        client.fetch_git_repository_link_commit_list(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.fetch_git_repository_link_commit_list(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_fetch_git_repository_link_commit_list_rest_required_fields(
+    request_type=developer_connect.FetchGitRepositoryLinkCommitListRequest,
+):
+    transport_class = transports.DeveloperConnectRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseFetchGitRepositoryLinkCommitList,
+        "_BaseFetchGitRepositoryLinkCommitList__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["name"] = "name_value"
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(
+        (
+            "pageSize",
+            "pageToken",
+            "ref",
+            "view",
+        )
+    )
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = developer_connect.FetchGitRepositoryLinkCommitListResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = (
+                developer_connect.FetchGitRepositoryLinkCommitListResponse.pb(
+                    return_value
+                )
+            )
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.fetch_git_repository_link_commit_list(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_fetch_git_repository_link_commit_list_rest_flattened():
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = developer_connect.FetchGitRepositoryLinkCommitListResponse()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/connections/sample3/gitRepositoryLinks/sample4"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+            ref="ref_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = developer_connect.FetchGitRepositoryLinkCommitListResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.fetch_git_repository_link_commit_list(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/connections/*/gitRepositoryLinks/*}:fetchCommitList"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_fetch_git_repository_link_commit_list_rest_flattened_error(
+    transport: str = "rest",
+):
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.fetch_git_repository_link_commit_list(
+            developer_connect.FetchGitRepositoryLinkCommitListRequest(),
+            name="name_value",
+            ref="ref_value",
+        )
+
+
+def test_fetch_git_repository_link_commit_list_rest_pager(transport: str = "rest"):
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # TODO(kbandes): remove this mock unless there's a good reason for it.
+        # with mock.patch.object(path_template, 'transcode') as transcode:
+        # Set the response as a series of pages
+        response = (
+            developer_connect.FetchGitRepositoryLinkCommitListResponse(
+                commits=[
+                    developer_connect.SCMCommit(),
+                    developer_connect.SCMCommit(),
+                    developer_connect.SCMCommit(),
+                ],
+                next_page_token="abc",
+            ),
+            developer_connect.FetchGitRepositoryLinkCommitListResponse(
+                commits=[],
+                next_page_token="def",
+            ),
+            developer_connect.FetchGitRepositoryLinkCommitListResponse(
+                commits=[
+                    developer_connect.SCMCommit(),
+                ],
+                next_page_token="ghi",
+            ),
+            developer_connect.FetchGitRepositoryLinkCommitListResponse(
+                commits=[
+                    developer_connect.SCMCommit(),
+                    developer_connect.SCMCommit(),
+                ],
+            ),
+        )
+        # Two responses for two calls
+        response = response + response
+
+        # Wrap the values into proper Response objs
+        response = tuple(
+            developer_connect.FetchGitRepositoryLinkCommitListResponse.to_json(x)
+            for x in response
+        )
+        return_values = tuple(Response() for i in response)
+        for return_val, response_val in zip(return_values, response):
+            return_val._content = response_val.encode("UTF-8")
+            return_val.status_code = 200
+        req.side_effect = return_values
+
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/connections/sample3/gitRepositoryLinks/sample4"
+        }
+
+        pager = client.fetch_git_repository_link_commit_list(request=sample_request)
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, developer_connect.SCMCommit) for i in results)
+
+        pages = list(
+            client.fetch_git_repository_link_commit_list(request=sample_request).pages
+        )
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+def test_fetch_git_repository_link_file_blame_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = DeveloperConnectClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.fetch_git_repository_link_file_blame
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.fetch_git_repository_link_file_blame
+        ] = mock_rpc
+
+        request = {}
+        client.fetch_git_repository_link_file_blame(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.fetch_git_repository_link_file_blame(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_fetch_git_repository_link_file_blame_rest_required_fields(
+    request_type=developer_connect.FetchGitRepositoryLinkFileBlameRequest,
+):
+    transport_class = transports.DeveloperConnectRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request_init["ref"] = ""
+    request_init["path"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+    assert "ref" not in jsonified_request
+    assert "path" not in jsonified_request
+
+    default_values = getattr(
+        transport_class._BaseFetchGitRepositoryLinkFileBlame,
+        "_BaseFetchGitRepositoryLinkFileBlame__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+    assert "ref" in jsonified_request
+    assert jsonified_request["ref"] == request_init["ref"]
+    assert "path" in jsonified_request
+    assert jsonified_request["path"] == request_init["path"]
+
+    jsonified_request["name"] = "name_value"
+    jsonified_request["ref"] = "ref_value"
+    jsonified_request["path"] = "path_value"
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(
+        (
+            "firstLine",
+            "lastLine",
+            "path",
+            "ref",
+        )
+    )
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+    assert "ref" in jsonified_request
+    assert jsonified_request["ref"] == "ref_value"
+    assert "path" in jsonified_request
+    assert jsonified_request["path"] == "path_value"
+
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = developer_connect.FetchGitRepositoryLinkFileBlameResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = developer_connect.FetchGitRepositoryLinkFileBlameResponse.pb(
+                return_value
+            )
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.fetch_git_repository_link_file_blame(request)
+
+            expected_params = [
+                (
+                    "ref",
+                    "",
+                ),
+                (
+                    "path",
+                    "",
+                ),
+                ("$alt", "json;enum-encoding=int"),
+            ]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_fetch_git_repository_link_file_blame_rest_flattened():
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = developer_connect.FetchGitRepositoryLinkFileBlameResponse()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/connections/sample3/gitRepositoryLinks/sample4"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+            ref="ref_value",
+            path="path_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = developer_connect.FetchGitRepositoryLinkFileBlameResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.fetch_git_repository_link_file_blame(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/connections/*/gitRepositoryLinks/*}:fetchFileBlame"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_fetch_git_repository_link_file_blame_rest_flattened_error(
+    transport: str = "rest",
+):
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.fetch_git_repository_link_file_blame(
+            developer_connect.FetchGitRepositoryLinkFileBlameRequest(),
+            name="name_value",
+            ref="ref_value",
+            path="path_value",
+        )
+
+
+def test_fetch_git_repository_link_pull_request_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = DeveloperConnectClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.fetch_git_repository_link_pull_request
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.fetch_git_repository_link_pull_request
+        ] = mock_rpc
+
+        request = {}
+        client.fetch_git_repository_link_pull_request(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.fetch_git_repository_link_pull_request(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_fetch_git_repository_link_pull_request_rest_required_fields(
+    request_type=developer_connect.FetchGitRepositoryLinkPullRequestRequest,
+):
+    transport_class = transports.DeveloperConnectRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request_init["pull_request_id"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+    assert "pullRequestId" not in jsonified_request
+
+    default_values = getattr(
+        transport_class._BaseFetchGitRepositoryLinkPullRequest,
+        "_BaseFetchGitRepositoryLinkPullRequest__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+    assert "pullRequestId" in jsonified_request
+    assert jsonified_request["pullRequestId"] == request_init["pull_request_id"]
+
+    jsonified_request["name"] = "name_value"
+    jsonified_request["pullRequestId"] = "pull_request_id_value"
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(("pullRequestId",))
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+    assert "pullRequestId" in jsonified_request
+    assert jsonified_request["pullRequestId"] == "pull_request_id_value"
+
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = developer_connect.PullRequest()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = developer_connect.PullRequest.pb(return_value)
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.fetch_git_repository_link_pull_request(request)
+
+            expected_params = [
+                (
+                    "pullRequestId",
+                    "",
+                ),
+                ("$alt", "json;enum-encoding=int"),
+            ]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_fetch_git_repository_link_pull_request_rest_flattened():
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = developer_connect.PullRequest()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/connections/sample3/gitRepositoryLinks/sample4"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+            pull_request_id="pull_request_id_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = developer_connect.PullRequest.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.fetch_git_repository_link_pull_request(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/connections/*/gitRepositoryLinks/*}:fetchPullRequest"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_fetch_git_repository_link_pull_request_rest_flattened_error(
+    transport: str = "rest",
+):
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.fetch_git_repository_link_pull_request(
+            developer_connect.FetchGitRepositoryLinkPullRequestRequest(),
+            name="name_value",
+            pull_request_id="pull_request_id_value",
+        )
+
+
+def test_add_git_repository_link_pull_request_comment_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = DeveloperConnectClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.add_git_repository_link_pull_request_comment
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.add_git_repository_link_pull_request_comment
+        ] = mock_rpc
+
+        request = {}
+        client.add_git_repository_link_pull_request_comment(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.add_git_repository_link_pull_request_comment(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_add_git_repository_link_pull_request_comment_rest_required_fields(
+    request_type=developer_connect.AddGitRepositoryLinkPullRequestCommentRequest,
+):
+    transport_class = transports.DeveloperConnectRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request_init["pull_request_id"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseAddGitRepositoryLinkPullRequestComment,
+        "_BaseAddGitRepositoryLinkPullRequestComment__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["name"] = "name_value"
+    jsonified_request["pullRequestId"] = "pull_request_id_value"
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+    assert "pullRequestId" in jsonified_request
+    assert jsonified_request["pullRequestId"] == "pull_request_id_value"
+
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = developer_connect.PullRequestComment()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "post",
+                "query_params": pb_request,
+            }
+            transcode_result["body"] = pb_request
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = developer_connect.PullRequestComment.pb(return_value)
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.add_git_repository_link_pull_request_comment(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_add_git_repository_link_pull_request_comment_rest_flattened():
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = developer_connect.PullRequestComment()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/connections/sample3/gitRepositoryLinks/sample4"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+            pull_request_id="pull_request_id_value",
+            comment=developer_connect.PullRequestComment(id="id_value"),
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = developer_connect.PullRequestComment.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.add_git_repository_link_pull_request_comment(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/connections/*/gitRepositoryLinks/*}:addPullRequestComment"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_add_git_repository_link_pull_request_comment_rest_flattened_error(
+    transport: str = "rest",
+):
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.add_git_repository_link_pull_request_comment(
+            developer_connect.AddGitRepositoryLinkPullRequestCommentRequest(),
+            name="name_value",
+            pull_request_id="pull_request_id_value",
+            comment=developer_connect.PullRequestComment(id="id_value"),
+        )
+
+
+def test_add_git_repository_link_pull_request_review_comment_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = DeveloperConnectClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.add_git_repository_link_pull_request_review_comment
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.add_git_repository_link_pull_request_review_comment
+        ] = mock_rpc
+
+        request = {}
+        client.add_git_repository_link_pull_request_review_comment(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.add_git_repository_link_pull_request_review_comment(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_add_git_repository_link_pull_request_review_comment_rest_required_fields(
+    request_type=developer_connect.AddGitRepositoryLinkPullRequestReviewCommentRequest,
+):
+    transport_class = transports.DeveloperConnectRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request_init["pull_request_id"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseAddGitRepositoryLinkPullRequestReviewComment,
+        "_BaseAddGitRepositoryLinkPullRequestReviewComment__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["name"] = "name_value"
+    jsonified_request["pullRequestId"] = "pull_request_id_value"
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+    assert "pullRequestId" in jsonified_request
+    assert jsonified_request["pullRequestId"] == "pull_request_id_value"
+
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = developer_connect.PullRequestReviewComment()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "post",
+                "query_params": pb_request,
+            }
+            transcode_result["body"] = pb_request
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = developer_connect.PullRequestReviewComment.pb(return_value)
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.add_git_repository_link_pull_request_review_comment(
+                request
+            )
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_add_git_repository_link_pull_request_review_comment_rest_flattened():
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = developer_connect.PullRequestReviewComment()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/connections/sample3/gitRepositoryLinks/sample4"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+            pull_request_id="pull_request_id_value",
+            comment=developer_connect.PullRequestReviewComment(id="id_value"),
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = developer_connect.PullRequestReviewComment.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.add_git_repository_link_pull_request_review_comment(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/connections/*/gitRepositoryLinks/*}:addPullRequestReviewComment"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_add_git_repository_link_pull_request_review_comment_rest_flattened_error(
+    transport: str = "rest",
+):
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.add_git_repository_link_pull_request_review_comment(
+            developer_connect.AddGitRepositoryLinkPullRequestReviewCommentRequest(),
+            name="name_value",
+            pull_request_id="pull_request_id_value",
+            comment=developer_connect.PullRequestReviewComment(id="id_value"),
+        )
+
+
+def test_modify_git_repository_link_pull_request_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = DeveloperConnectClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.modify_git_repository_link_pull_request
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.modify_git_repository_link_pull_request
+        ] = mock_rpc
+
+        request = {}
+        client.modify_git_repository_link_pull_request(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.modify_git_repository_link_pull_request(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_modify_git_repository_link_pull_request_rest_required_fields(
+    request_type=developer_connect.ModifyGitRepositoryLinkPullRequestRequest,
+):
+    transport_class = transports.DeveloperConnectRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request_init["pull_request_id"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseModifyGitRepositoryLinkPullRequest,
+        "_BaseModifyGitRepositoryLinkPullRequest__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["name"] = "name_value"
+    jsonified_request["pullRequestId"] = "pull_request_id_value"
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+    assert "pullRequestId" in jsonified_request
+    assert jsonified_request["pullRequestId"] == "pull_request_id_value"
+
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = developer_connect.PullRequest()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "post",
+                "query_params": pb_request,
+            }
+            transcode_result["body"] = pb_request
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = developer_connect.PullRequest.pb(return_value)
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.modify_git_repository_link_pull_request(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_modify_git_repository_link_pull_request_rest_flattened():
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = developer_connect.PullRequest()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/connections/sample3/gitRepositoryLinks/sample4"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+            pull_request_id="pull_request_id_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = developer_connect.PullRequest.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.modify_git_repository_link_pull_request(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/connections/*/gitRepositoryLinks/*}:modifyPullRequest"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_modify_git_repository_link_pull_request_rest_flattened_error(
+    transport: str = "rest",
+):
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.modify_git_repository_link_pull_request(
+            developer_connect.ModifyGitRepositoryLinkPullRequestRequest(),
+            name="name_value",
+            pull_request_id="pull_request_id_value",
+        )
+
+
+def test_fetch_git_repository_link_pull_request_list_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = DeveloperConnectClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.fetch_git_repository_link_pull_request_list
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.fetch_git_repository_link_pull_request_list
+        ] = mock_rpc
+
+        request = {}
+        client.fetch_git_repository_link_pull_request_list(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.fetch_git_repository_link_pull_request_list(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_fetch_git_repository_link_pull_request_list_rest_required_fields(
+    request_type=developer_connect.FetchGitRepositoryLinkPullRequestListRequest,
+):
+    transport_class = transports.DeveloperConnectRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseFetchGitRepositoryLinkPullRequestList,
+        "_BaseFetchGitRepositoryLinkPullRequestList__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["name"] = "name_value"
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(
+        (
+            "filter",
+            "pageSize",
+            "pageToken",
+        )
+    )
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = developer_connect.FetchGitRepositoryLinkPullRequestListResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = (
+                developer_connect.FetchGitRepositoryLinkPullRequestListResponse.pb(
+                    return_value
+                )
+            )
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.fetch_git_repository_link_pull_request_list(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_fetch_git_repository_link_pull_request_list_rest_flattened():
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = developer_connect.FetchGitRepositoryLinkPullRequestListResponse()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/connections/sample3/gitRepositoryLinks/sample4"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = (
+            developer_connect.FetchGitRepositoryLinkPullRequestListResponse.pb(
+                return_value
+            )
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.fetch_git_repository_link_pull_request_list(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/connections/*/gitRepositoryLinks/*}:fetchPullRequestList"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_fetch_git_repository_link_pull_request_list_rest_flattened_error(
+    transport: str = "rest",
+):
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.fetch_git_repository_link_pull_request_list(
+            developer_connect.FetchGitRepositoryLinkPullRequestListRequest(),
+            name="name_value",
+        )
+
+
+def test_fetch_git_repository_link_pull_request_list_rest_pager(
+    transport: str = "rest",
+):
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # TODO(kbandes): remove this mock unless there's a good reason for it.
+        # with mock.patch.object(path_template, 'transcode') as transcode:
+        # Set the response as a series of pages
+        response = (
+            developer_connect.FetchGitRepositoryLinkPullRequestListResponse(
+                pull_requests=[
+                    developer_connect.PullRequest(),
+                    developer_connect.PullRequest(),
+                    developer_connect.PullRequest(),
+                ],
+                next_page_token="abc",
+            ),
+            developer_connect.FetchGitRepositoryLinkPullRequestListResponse(
+                pull_requests=[],
+                next_page_token="def",
+            ),
+            developer_connect.FetchGitRepositoryLinkPullRequestListResponse(
+                pull_requests=[
+                    developer_connect.PullRequest(),
+                ],
+                next_page_token="ghi",
+            ),
+            developer_connect.FetchGitRepositoryLinkPullRequestListResponse(
+                pull_requests=[
+                    developer_connect.PullRequest(),
+                    developer_connect.PullRequest(),
+                ],
+            ),
+        )
+        # Two responses for two calls
+        response = response + response
+
+        # Wrap the values into proper Response objs
+        response = tuple(
+            developer_connect.FetchGitRepositoryLinkPullRequestListResponse.to_json(x)
+            for x in response
+        )
+        return_values = tuple(Response() for i in response)
+        for return_val, response_val in zip(return_values, response):
+            return_val._content = response_val.encode("UTF-8")
+            return_val.status_code = 200
+        req.side_effect = return_values
+
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/connections/sample3/gitRepositoryLinks/sample4"
+        }
+
+        pager = client.fetch_git_repository_link_pull_request_list(
+            request=sample_request
+        )
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, developer_connect.PullRequest) for i in results)
+
+        pages = list(
+            client.fetch_git_repository_link_pull_request_list(
+                request=sample_request
+            ).pages
+        )
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
 
@@ -14741,28 +20817,29 @@ def test_list_account_connectors_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_account_connectors._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListAccountConnectors,
+        "_BaseListAccountConnectors__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_account_connectors._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -14809,26 +20886,7 @@ def test_list_account_connectors_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_account_connectors_rest_unset_required_fields():
-    transport = transports.DeveloperConnectRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_account_connectors._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_account_connectors_rest_flattened():
@@ -14943,6 +21001,9 @@ def test_list_account_connectors_rest_pager(transport: str = "rest"):
 
         pager = client.list_account_connectors(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, developer_connect.AccountConnector) for i in results)
@@ -15008,19 +21069,19 @@ def test_get_account_connector_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_account_connector._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetAccountConnector,
+        "_BaseGetAccountConnector__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_account_connector._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -15065,16 +21126,7 @@ def test_get_account_connector_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_account_connector_rest_unset_required_fields():
-    transport = transports.DeveloperConnectRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_account_connector._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_account_connector_rest_flattened():
@@ -15199,9 +21251,14 @@ def test_create_account_connector_rest_required_fields(
     # verify fields with default values are dropped
     assert "accountConnectorId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_account_connector._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateAccountConnector,
+        "_BaseCreateAccountConnector__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -15213,18 +21270,14 @@ def test_create_account_connector_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["accountConnectorId"] = "account_connector_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_account_connector._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "account_connector_id",
-            "request_id",
-            "validate_only",
+            "accountConnectorId",
+            "requestId",
+            "validateOnly",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -15275,31 +21328,7 @@ def test_create_account_connector_rest_required_fields(
                 ("$alt", "json;enum-encoding=int"),
             ]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_create_account_connector_rest_unset_required_fields():
-    transport = transports.DeveloperConnectRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_account_connector._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "accountConnectorId",
-                "requestId",
-                "validateOnly",
-            )
-        )
-        & set(
-            (
-                "parent",
-                "accountConnectorId",
-                "accountConnector",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_create_account_connector_rest_flattened():
@@ -15429,26 +21458,27 @@ def test_update_account_connector_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_account_connector._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateAccountConnector,
+        "_BaseUpdateAccountConnector__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_account_connector._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "allow_missing",
-            "request_id",
-            "update_mask",
-            "validate_only",
+            "allowMissing",
+            "requestId",
+            "updateMask",
+            "validateOnly",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
 
@@ -15489,26 +21519,7 @@ def test_update_account_connector_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_update_account_connector_rest_unset_required_fields():
-    transport = transports.DeveloperConnectRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_account_connector._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "allowMissing",
-                "requestId",
-                "updateMask",
-                "validateOnly",
-            )
-        )
-        & set(("accountConnector",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_update_account_connector_rest_flattened():
@@ -15641,28 +21652,29 @@ def test_delete_account_connector_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_account_connector._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteAccountConnector,
+        "_BaseDeleteAccountConnector__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_account_connector._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "etag",
             "force",
-            "request_id",
-            "validate_only",
+            "requestId",
+            "validateOnly",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -15704,26 +21716,7 @@ def test_delete_account_connector_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_delete_account_connector_rest_unset_required_fields():
-    transport = transports.DeveloperConnectRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_account_connector._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "etag",
-                "force",
-                "requestId",
-                "validateOnly",
-            )
-        )
-        & set(("name",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_delete_account_connector_rest_flattened():
@@ -15839,19 +21832,19 @@ def test_fetch_access_token_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).fetch_access_token._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseFetchAccessToken,
+        "_BaseFetchAccessToken__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["accountConnector"] = "account_connector_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).fetch_access_token._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "accountConnector" in jsonified_request
@@ -15897,16 +21890,7 @@ def test_fetch_access_token_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_fetch_access_token_rest_unset_required_fields():
-    transport = transports.DeveloperConnectRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.fetch_access_token._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("accountConnector",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_fetch_access_token_rest_flattened():
@@ -16020,28 +22004,29 @@ def test_list_users_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_users._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListUsers,
+        "_BaseListUsers__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_users._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -16086,26 +22071,7 @@ def test_list_users_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_users_rest_unset_required_fields():
-    transport = transports.DeveloperConnectRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_users._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_users_rest_flattened():
@@ -16224,6 +22190,9 @@ def test_list_users_rest_pager(transport: str = "rest"):
 
         pager = client.list_users(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, developer_connect.User) for i in results)
@@ -16288,27 +22257,28 @@ def test_delete_user_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_user._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteUser,
+        "_BaseDeleteUser__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_user._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "etag",
-            "request_id",
-            "validate_only",
+            "requestId",
+            "validateOnly",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -16350,25 +22320,7 @@ def test_delete_user_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_delete_user_rest_unset_required_fields():
-    transport = transports.DeveloperConnectRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_user._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "etag",
-                "requestId",
-                "validateOnly",
-            )
-        )
-        & set(("name",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_delete_user_rest_flattened():
@@ -16480,19 +22432,19 @@ def test_fetch_self_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).fetch_self._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseFetchSelf,
+        "_BaseFetchSelf__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).fetch_self._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -16537,16 +22489,7 @@ def test_fetch_self_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_fetch_self_rest_unset_required_fields():
-    transport = transports.DeveloperConnectRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.fetch_self._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_fetch_self_rest_flattened():
@@ -16664,19 +22607,19 @@ def test_delete_self_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_self._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteSelf,
+        "_BaseDeleteSelf__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_self._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -16718,16 +22661,7 @@ def test_delete_self_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_delete_self_rest_unset_required_fields():
-    transport = transports.DeveloperConnectRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_self._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_delete_self_rest_flattened():
@@ -16839,19 +22773,19 @@ def test_start_o_auth_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).start_o_auth._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseStartOAuth,
+        "_BaseStartOAuth__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["accountConnector"] = "account_connector_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).start_o_auth._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "accountConnector" in jsonified_request
@@ -16896,16 +22830,7 @@ def test_start_o_auth_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_start_o_auth_rest_unset_required_fields():
-    transport = transports.DeveloperConnectRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.start_o_auth._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("accountConnector",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_start_o_auth_rest_flattened():
@@ -17019,26 +22944,27 @@ def test_finish_o_auth_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).finish_o_auth._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseFinishOAuth,
+        "_BaseFinishOAuth__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["accountConnector"] = "account_connector_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).finish_o_auth._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "google_oauth_params",
-            "oauth_params",
+            "googleOauthParams",
+            "oauthParams",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "accountConnector" in jsonified_request
@@ -17083,24 +23009,7 @@ def test_finish_o_auth_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_finish_o_auth_rest_unset_required_fields():
-    transport = transports.DeveloperConnectRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.finish_o_auth._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "googleOauthParams",
-                "oauthParams",
-            )
-        )
-        & set(("accountConnector",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_finish_o_auth_rest_flattened():
@@ -17286,7 +23195,6 @@ def test_list_connections_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.ListConnectionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -17307,7 +23215,6 @@ def test_get_connection_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.GetConnectionRequest()
-
         assert args[0] == request_msg
 
 
@@ -17330,7 +23237,6 @@ def test_create_connection_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.CreateConnectionRequest()
-
         assert args[0] == request_msg
 
 
@@ -17353,7 +23259,6 @@ def test_update_connection_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.UpdateConnectionRequest()
-
         assert args[0] == request_msg
 
 
@@ -17376,7 +23281,6 @@ def test_delete_connection_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.DeleteConnectionRequest()
-
         assert args[0] == request_msg
 
 
@@ -17399,7 +23303,6 @@ def test_create_git_repository_link_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.CreateGitRepositoryLinkRequest()
-
         assert args[0] == request_msg
 
 
@@ -17422,7 +23325,6 @@ def test_delete_git_repository_link_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.DeleteGitRepositoryLinkRequest()
-
         assert args[0] == request_msg
 
 
@@ -17445,7 +23347,6 @@ def test_list_git_repository_links_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.ListGitRepositoryLinksRequest()
-
         assert args[0] == request_msg
 
 
@@ -17468,7 +23369,6 @@ def test_get_git_repository_link_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.GetGitRepositoryLinkRequest()
-
         assert args[0] == request_msg
 
 
@@ -17491,7 +23391,6 @@ def test_fetch_read_write_token_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.FetchReadWriteTokenRequest()
-
         assert args[0] == request_msg
 
 
@@ -17512,7 +23411,28 @@ def test_fetch_read_token_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.FetchReadTokenRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_open_git_repository_link_pull_request_empty_call_grpc():
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.open_git_repository_link_pull_request), "__call__"
+    ) as call:
+        call.return_value = developer_connect.PullRequest()
+        client.open_git_repository_link_pull_request(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = developer_connect.OpenGitRepositoryLinkPullRequestRequest()
         assert args[0] == request_msg
 
 
@@ -17535,7 +23455,6 @@ def test_fetch_linkable_git_repositories_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.FetchLinkableGitRepositoriesRequest()
-
         assert args[0] == request_msg
 
 
@@ -17558,7 +23477,6 @@ def test_fetch_git_hub_installations_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.FetchGitHubInstallationsRequest()
-
         assert args[0] == request_msg
 
 
@@ -17579,7 +23497,209 @@ def test_fetch_git_refs_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.FetchGitRefsRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_diff_git_repository_link_commit_empty_call_grpc():
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.diff_git_repository_link_commit), "__call__"
+    ) as call:
+        call.return_value = developer_connect.DiffGitRepositoryLinkCommitResponse()
+        client.diff_git_repository_link_commit(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = developer_connect.DiffGitRepositoryLinkCommitRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_fetch_git_repository_link_commit_empty_call_grpc():
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_git_repository_link_commit), "__call__"
+    ) as call:
+        call.return_value = developer_connect.FetchGitRepositoryLinkCommitResponse()
+        client.fetch_git_repository_link_commit(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = developer_connect.FetchGitRepositoryLinkCommitRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_fetch_git_repository_link_commit_list_empty_call_grpc():
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_git_repository_link_commit_list), "__call__"
+    ) as call:
+        call.return_value = developer_connect.FetchGitRepositoryLinkCommitListResponse()
+        client.fetch_git_repository_link_commit_list(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = developer_connect.FetchGitRepositoryLinkCommitListRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_fetch_git_repository_link_file_blame_empty_call_grpc():
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_git_repository_link_file_blame), "__call__"
+    ) as call:
+        call.return_value = developer_connect.FetchGitRepositoryLinkFileBlameResponse()
+        client.fetch_git_repository_link_file_blame(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = developer_connect.FetchGitRepositoryLinkFileBlameRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_fetch_git_repository_link_pull_request_empty_call_grpc():
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_git_repository_link_pull_request), "__call__"
+    ) as call:
+        call.return_value = developer_connect.PullRequest()
+        client.fetch_git_repository_link_pull_request(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = developer_connect.FetchGitRepositoryLinkPullRequestRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_add_git_repository_link_pull_request_comment_empty_call_grpc():
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.add_git_repository_link_pull_request_comment), "__call__"
+    ) as call:
+        call.return_value = developer_connect.PullRequestComment()
+        client.add_git_repository_link_pull_request_comment(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = developer_connect.AddGitRepositoryLinkPullRequestCommentRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_add_git_repository_link_pull_request_review_comment_empty_call_grpc():
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.add_git_repository_link_pull_request_review_comment),
+        "__call__",
+    ) as call:
+        call.return_value = developer_connect.PullRequestReviewComment()
+        client.add_git_repository_link_pull_request_review_comment(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = (
+            developer_connect.AddGitRepositoryLinkPullRequestReviewCommentRequest()
+        )
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_modify_git_repository_link_pull_request_empty_call_grpc():
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.modify_git_repository_link_pull_request), "__call__"
+    ) as call:
+        call.return_value = developer_connect.PullRequest()
+        client.modify_git_repository_link_pull_request(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = developer_connect.ModifyGitRepositoryLinkPullRequestRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_fetch_git_repository_link_pull_request_list_empty_call_grpc():
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_git_repository_link_pull_request_list), "__call__"
+    ) as call:
+        call.return_value = (
+            developer_connect.FetchGitRepositoryLinkPullRequestListResponse()
+        )
+        client.fetch_git_repository_link_pull_request_list(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = developer_connect.FetchGitRepositoryLinkPullRequestListRequest()
         assert args[0] == request_msg
 
 
@@ -17602,7 +23722,6 @@ def test_list_account_connectors_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.ListAccountConnectorsRequest()
-
         assert args[0] == request_msg
 
 
@@ -17625,7 +23744,6 @@ def test_get_account_connector_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.GetAccountConnectorRequest()
-
         assert args[0] == request_msg
 
 
@@ -17648,7 +23766,6 @@ def test_create_account_connector_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.CreateAccountConnectorRequest()
-
         assert args[0] == request_msg
 
 
@@ -17671,7 +23788,6 @@ def test_update_account_connector_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.UpdateAccountConnectorRequest()
-
         assert args[0] == request_msg
 
 
@@ -17694,7 +23810,6 @@ def test_delete_account_connector_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.DeleteAccountConnectorRequest()
-
         assert args[0] == request_msg
 
 
@@ -17717,7 +23832,6 @@ def test_fetch_access_token_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.FetchAccessTokenRequest()
-
         assert args[0] == request_msg
 
 
@@ -17738,7 +23852,6 @@ def test_list_users_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.ListUsersRequest()
-
         assert args[0] == request_msg
 
 
@@ -17759,7 +23872,6 @@ def test_delete_user_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.DeleteUserRequest()
-
         assert args[0] == request_msg
 
 
@@ -17780,7 +23892,6 @@ def test_fetch_self_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.FetchSelfRequest()
-
         assert args[0] == request_msg
 
 
@@ -17801,7 +23912,6 @@ def test_delete_self_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.DeleteSelfRequest()
-
         assert args[0] == request_msg
 
 
@@ -17822,7 +23932,6 @@ def test_start_o_auth_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.StartOAuthRequest()
-
         assert args[0] == request_msg
 
 
@@ -17843,7 +23952,6 @@ def test_finish_o_auth_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.FinishOAuthRequest()
-
         assert args[0] == request_msg
 
 
@@ -17885,7 +23993,6 @@ async def test_list_connections_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.ListConnectionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -17916,7 +24023,6 @@ async def test_get_connection_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.GetConnectionRequest()
-
         assert args[0] == request_msg
 
 
@@ -17943,7 +24049,6 @@ async def test_create_connection_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.CreateConnectionRequest()
-
         assert args[0] == request_msg
 
 
@@ -17970,7 +24075,6 @@ async def test_update_connection_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.UpdateConnectionRequest()
-
         assert args[0] == request_msg
 
 
@@ -17997,7 +24101,6 @@ async def test_delete_connection_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.DeleteConnectionRequest()
-
         assert args[0] == request_msg
 
 
@@ -18024,7 +24127,6 @@ async def test_create_git_repository_link_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.CreateGitRepositoryLinkRequest()
-
         assert args[0] == request_msg
 
 
@@ -18051,7 +24153,6 @@ async def test_delete_git_repository_link_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.DeleteGitRepositoryLinkRequest()
-
         assert args[0] == request_msg
 
 
@@ -18081,7 +24182,6 @@ async def test_list_git_repository_links_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.ListGitRepositoryLinksRequest()
-
         assert args[0] == request_msg
 
 
@@ -18116,7 +24216,6 @@ async def test_get_git_repository_link_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.GetGitRepositoryLinkRequest()
-
         assert args[0] == request_msg
 
 
@@ -18146,7 +24245,6 @@ async def test_fetch_read_write_token_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.FetchReadWriteTokenRequest()
-
         assert args[0] == request_msg
 
 
@@ -18174,7 +24272,42 @@ async def test_fetch_read_token_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.FetchReadTokenRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_open_git_repository_link_pull_request_empty_call_grpc_asyncio():
+    client = DeveloperConnectAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.open_git_repository_link_pull_request), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            developer_connect.PullRequest(
+                id="id_value",
+                title="title_value",
+                body="body_value",
+                head_ref="head_ref_value",
+                base_ref="base_ref_value",
+                author="author_value",
+                state=developer_connect.PullRequest.State.OPEN,
+                mergeability=developer_connect.PullRequest.Mergeability.MERGEABLE,
+                html_url="html_url_value",
+            )
+        )
+        await client.open_git_repository_link_pull_request(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = developer_connect.OpenGitRepositoryLinkPullRequestRequest()
         assert args[0] == request_msg
 
 
@@ -18203,7 +24336,6 @@ async def test_fetch_linkable_git_repositories_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.FetchLinkableGitRepositoriesRequest()
-
         assert args[0] == request_msg
 
 
@@ -18230,7 +24362,6 @@ async def test_fetch_git_hub_installations_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.FetchGitHubInstallationsRequest()
-
         assert args[0] == request_msg
 
 
@@ -18258,7 +24389,280 @@ async def test_fetch_git_refs_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.FetchGitRefsRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_diff_git_repository_link_commit_empty_call_grpc_asyncio():
+    client = DeveloperConnectAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.diff_git_repository_link_commit), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            developer_connect.DiffGitRepositoryLinkCommitResponse()
+        )
+        await client.diff_git_repository_link_commit(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = developer_connect.DiffGitRepositoryLinkCommitRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_fetch_git_repository_link_commit_empty_call_grpc_asyncio():
+    client = DeveloperConnectAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_git_repository_link_commit), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            developer_connect.FetchGitRepositoryLinkCommitResponse()
+        )
+        await client.fetch_git_repository_link_commit(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = developer_connect.FetchGitRepositoryLinkCommitRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_fetch_git_repository_link_commit_list_empty_call_grpc_asyncio():
+    client = DeveloperConnectAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_git_repository_link_commit_list), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            developer_connect.FetchGitRepositoryLinkCommitListResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        await client.fetch_git_repository_link_commit_list(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = developer_connect.FetchGitRepositoryLinkCommitListRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_fetch_git_repository_link_file_blame_empty_call_grpc_asyncio():
+    client = DeveloperConnectAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_git_repository_link_file_blame), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            developer_connect.FetchGitRepositoryLinkFileBlameResponse()
+        )
+        await client.fetch_git_repository_link_file_blame(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = developer_connect.FetchGitRepositoryLinkFileBlameRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_fetch_git_repository_link_pull_request_empty_call_grpc_asyncio():
+    client = DeveloperConnectAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_git_repository_link_pull_request), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            developer_connect.PullRequest(
+                id="id_value",
+                title="title_value",
+                body="body_value",
+                head_ref="head_ref_value",
+                base_ref="base_ref_value",
+                author="author_value",
+                state=developer_connect.PullRequest.State.OPEN,
+                mergeability=developer_connect.PullRequest.Mergeability.MERGEABLE,
+                html_url="html_url_value",
+            )
+        )
+        await client.fetch_git_repository_link_pull_request(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = developer_connect.FetchGitRepositoryLinkPullRequestRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_add_git_repository_link_pull_request_comment_empty_call_grpc_asyncio():
+    client = DeveloperConnectAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.add_git_repository_link_pull_request_comment), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            developer_connect.PullRequestComment(
+                id="id_value",
+                body="body_value",
+                author="author_value",
+            )
+        )
+        await client.add_git_repository_link_pull_request_comment(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = developer_connect.AddGitRepositoryLinkPullRequestCommentRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_add_git_repository_link_pull_request_review_comment_empty_call_grpc_asyncio():
+    client = DeveloperConnectAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.add_git_repository_link_pull_request_review_comment),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            developer_connect.PullRequestReviewComment(
+                id="id_value",
+                body="body_value",
+                path="path_value",
+                first_line=1071,
+                last_line=955,
+                side=developer_connect.PullRequestReviewComment.DiffSide.BASE,
+                author="author_value",
+                commit_id="commit_id_value",
+            )
+        )
+        await client.add_git_repository_link_pull_request_review_comment(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = (
+            developer_connect.AddGitRepositoryLinkPullRequestReviewCommentRequest()
+        )
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_modify_git_repository_link_pull_request_empty_call_grpc_asyncio():
+    client = DeveloperConnectAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.modify_git_repository_link_pull_request), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            developer_connect.PullRequest(
+                id="id_value",
+                title="title_value",
+                body="body_value",
+                head_ref="head_ref_value",
+                base_ref="base_ref_value",
+                author="author_value",
+                state=developer_connect.PullRequest.State.OPEN,
+                mergeability=developer_connect.PullRequest.Mergeability.MERGEABLE,
+                html_url="html_url_value",
+            )
+        )
+        await client.modify_git_repository_link_pull_request(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = developer_connect.ModifyGitRepositoryLinkPullRequestRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_fetch_git_repository_link_pull_request_list_empty_call_grpc_asyncio():
+    client = DeveloperConnectAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_git_repository_link_pull_request_list), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            developer_connect.FetchGitRepositoryLinkPullRequestListResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        await client.fetch_git_repository_link_pull_request_list(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = developer_connect.FetchGitRepositoryLinkPullRequestListRequest()
         assert args[0] == request_msg
 
 
@@ -18288,7 +24692,6 @@ async def test_list_account_connectors_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.ListAccountConnectorsRequest()
-
         assert args[0] == request_msg
 
 
@@ -18319,7 +24722,6 @@ async def test_get_account_connector_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.GetAccountConnectorRequest()
-
         assert args[0] == request_msg
 
 
@@ -18346,7 +24748,6 @@ async def test_create_account_connector_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.CreateAccountConnectorRequest()
-
         assert args[0] == request_msg
 
 
@@ -18373,7 +24774,6 @@ async def test_update_account_connector_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.UpdateAccountConnectorRequest()
-
         assert args[0] == request_msg
 
 
@@ -18400,7 +24800,6 @@ async def test_delete_account_connector_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.DeleteAccountConnectorRequest()
-
         assert args[0] == request_msg
 
 
@@ -18430,7 +24829,6 @@ async def test_fetch_access_token_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.FetchAccessTokenRequest()
-
         assert args[0] == request_msg
 
 
@@ -18458,7 +24856,6 @@ async def test_list_users_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.ListUsersRequest()
-
         assert args[0] == request_msg
 
 
@@ -18483,7 +24880,6 @@ async def test_delete_user_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.DeleteUserRequest()
-
         assert args[0] == request_msg
 
 
@@ -18511,7 +24907,6 @@ async def test_fetch_self_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.FetchSelfRequest()
-
         assert args[0] == request_msg
 
 
@@ -18536,7 +24931,6 @@ async def test_delete_self_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.DeleteSelfRequest()
-
         assert args[0] == request_msg
 
 
@@ -18568,7 +24962,6 @@ async def test_start_o_auth_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.StartOAuthRequest()
-
         assert args[0] == request_msg
 
 
@@ -18593,7 +24986,6 @@ async def test_finish_o_auth_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.FinishOAuthRequest()
-
         assert args[0] == request_msg
 
 
@@ -20492,6 +26884,161 @@ def test_fetch_read_token_rest_interceptors(null_interceptor):
         post_with_metadata.assert_called_once()
 
 
+def test_open_git_repository_link_pull_request_rest_bad_request(
+    request_type=developer_connect.OpenGitRepositoryLinkPullRequestRequest,
+):
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/connections/sample3/gitRepositoryLinks/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.open_git_repository_link_pull_request(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        developer_connect.OpenGitRepositoryLinkPullRequestRequest,
+        dict,
+    ],
+)
+def test_open_git_repository_link_pull_request_rest_call_success(request_type):
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/connections/sample3/gitRepositoryLinks/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = developer_connect.PullRequest(
+            id="id_value",
+            title="title_value",
+            body="body_value",
+            head_ref="head_ref_value",
+            base_ref="base_ref_value",
+            author="author_value",
+            state=developer_connect.PullRequest.State.OPEN,
+            mergeability=developer_connect.PullRequest.Mergeability.MERGEABLE,
+            html_url="html_url_value",
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = developer_connect.PullRequest.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.open_git_repository_link_pull_request(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, developer_connect.PullRequest)
+    assert response.id == "id_value"
+    assert response.title == "title_value"
+    assert response.body == "body_value"
+    assert response.head_ref == "head_ref_value"
+    assert response.base_ref == "base_ref_value"
+    assert response.author == "author_value"
+    assert response.state == developer_connect.PullRequest.State.OPEN
+    assert response.mergeability == developer_connect.PullRequest.Mergeability.MERGEABLE
+    assert response.html_url == "html_url_value"
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_open_git_repository_link_pull_request_rest_interceptors(null_interceptor):
+    transport = transports.DeveloperConnectRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.DeveloperConnectRestInterceptor(),
+    )
+    client = DeveloperConnectClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.DeveloperConnectRestInterceptor,
+            "post_open_git_repository_link_pull_request",
+        ) as post,
+        mock.patch.object(
+            transports.DeveloperConnectRestInterceptor,
+            "post_open_git_repository_link_pull_request_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.DeveloperConnectRestInterceptor,
+            "pre_open_git_repository_link_pull_request",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = developer_connect.OpenGitRepositoryLinkPullRequestRequest.pb(
+            developer_connect.OpenGitRepositoryLinkPullRequestRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = developer_connect.PullRequest.to_json(
+            developer_connect.PullRequest()
+        )
+        req.return_value.content = return_value
+
+        request = developer_connect.OpenGitRepositoryLinkPullRequestRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = developer_connect.PullRequest()
+        post_with_metadata.return_value = developer_connect.PullRequest(), metadata
+
+        client.open_git_repository_link_pull_request(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
 def test_fetch_linkable_git_repositories_rest_bad_request(
     request_type=developer_connect.FetchLinkableGitRepositoriesRequest,
 ):
@@ -20907,6 +27454,1353 @@ def test_fetch_git_refs_rest_interceptors(null_interceptor):
         )
 
         client.fetch_git_refs(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_diff_git_repository_link_commit_rest_bad_request(
+    request_type=developer_connect.DiffGitRepositoryLinkCommitRequest,
+):
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/connections/sample3/gitRepositoryLinks/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.diff_git_repository_link_commit(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        developer_connect.DiffGitRepositoryLinkCommitRequest,
+        dict,
+    ],
+)
+def test_diff_git_repository_link_commit_rest_call_success(request_type):
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/connections/sample3/gitRepositoryLinks/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = developer_connect.DiffGitRepositoryLinkCommitResponse()
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = developer_connect.DiffGitRepositoryLinkCommitResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.diff_git_repository_link_commit(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, developer_connect.DiffGitRepositoryLinkCommitResponse)
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_diff_git_repository_link_commit_rest_interceptors(null_interceptor):
+    transport = transports.DeveloperConnectRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.DeveloperConnectRestInterceptor(),
+    )
+    client = DeveloperConnectClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.DeveloperConnectRestInterceptor,
+            "post_diff_git_repository_link_commit",
+        ) as post,
+        mock.patch.object(
+            transports.DeveloperConnectRestInterceptor,
+            "post_diff_git_repository_link_commit_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.DeveloperConnectRestInterceptor,
+            "pre_diff_git_repository_link_commit",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = developer_connect.DiffGitRepositoryLinkCommitRequest.pb(
+            developer_connect.DiffGitRepositoryLinkCommitRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = developer_connect.DiffGitRepositoryLinkCommitResponse.to_json(
+            developer_connect.DiffGitRepositoryLinkCommitResponse()
+        )
+        req.return_value.content = return_value
+
+        request = developer_connect.DiffGitRepositoryLinkCommitRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = developer_connect.DiffGitRepositoryLinkCommitResponse()
+        post_with_metadata.return_value = (
+            developer_connect.DiffGitRepositoryLinkCommitResponse(),
+            metadata,
+        )
+
+        client.diff_git_repository_link_commit(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_fetch_git_repository_link_commit_rest_bad_request(
+    request_type=developer_connect.FetchGitRepositoryLinkCommitRequest,
+):
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/connections/sample3/gitRepositoryLinks/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.fetch_git_repository_link_commit(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        developer_connect.FetchGitRepositoryLinkCommitRequest,
+        dict,
+    ],
+)
+def test_fetch_git_repository_link_commit_rest_call_success(request_type):
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/connections/sample3/gitRepositoryLinks/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = developer_connect.FetchGitRepositoryLinkCommitResponse()
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = developer_connect.FetchGitRepositoryLinkCommitResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.fetch_git_repository_link_commit(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, developer_connect.FetchGitRepositoryLinkCommitResponse)
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_fetch_git_repository_link_commit_rest_interceptors(null_interceptor):
+    transport = transports.DeveloperConnectRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.DeveloperConnectRestInterceptor(),
+    )
+    client = DeveloperConnectClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.DeveloperConnectRestInterceptor,
+            "post_fetch_git_repository_link_commit",
+        ) as post,
+        mock.patch.object(
+            transports.DeveloperConnectRestInterceptor,
+            "post_fetch_git_repository_link_commit_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.DeveloperConnectRestInterceptor,
+            "pre_fetch_git_repository_link_commit",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = developer_connect.FetchGitRepositoryLinkCommitRequest.pb(
+            developer_connect.FetchGitRepositoryLinkCommitRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = developer_connect.FetchGitRepositoryLinkCommitResponse.to_json(
+            developer_connect.FetchGitRepositoryLinkCommitResponse()
+        )
+        req.return_value.content = return_value
+
+        request = developer_connect.FetchGitRepositoryLinkCommitRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = developer_connect.FetchGitRepositoryLinkCommitResponse()
+        post_with_metadata.return_value = (
+            developer_connect.FetchGitRepositoryLinkCommitResponse(),
+            metadata,
+        )
+
+        client.fetch_git_repository_link_commit(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_fetch_git_repository_link_commit_list_rest_bad_request(
+    request_type=developer_connect.FetchGitRepositoryLinkCommitListRequest,
+):
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/connections/sample3/gitRepositoryLinks/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.fetch_git_repository_link_commit_list(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        developer_connect.FetchGitRepositoryLinkCommitListRequest,
+        dict,
+    ],
+)
+def test_fetch_git_repository_link_commit_list_rest_call_success(request_type):
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/connections/sample3/gitRepositoryLinks/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = developer_connect.FetchGitRepositoryLinkCommitListResponse(
+            next_page_token="next_page_token_value",
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = developer_connect.FetchGitRepositoryLinkCommitListResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.fetch_git_repository_link_commit_list(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.FetchGitRepositoryLinkCommitListPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_fetch_git_repository_link_commit_list_rest_interceptors(null_interceptor):
+    transport = transports.DeveloperConnectRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.DeveloperConnectRestInterceptor(),
+    )
+    client = DeveloperConnectClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.DeveloperConnectRestInterceptor,
+            "post_fetch_git_repository_link_commit_list",
+        ) as post,
+        mock.patch.object(
+            transports.DeveloperConnectRestInterceptor,
+            "post_fetch_git_repository_link_commit_list_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.DeveloperConnectRestInterceptor,
+            "pre_fetch_git_repository_link_commit_list",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = developer_connect.FetchGitRepositoryLinkCommitListRequest.pb(
+            developer_connect.FetchGitRepositoryLinkCommitListRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = (
+            developer_connect.FetchGitRepositoryLinkCommitListResponse.to_json(
+                developer_connect.FetchGitRepositoryLinkCommitListResponse()
+            )
+        )
+        req.return_value.content = return_value
+
+        request = developer_connect.FetchGitRepositoryLinkCommitListRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = developer_connect.FetchGitRepositoryLinkCommitListResponse()
+        post_with_metadata.return_value = (
+            developer_connect.FetchGitRepositoryLinkCommitListResponse(),
+            metadata,
+        )
+
+        client.fetch_git_repository_link_commit_list(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_fetch_git_repository_link_file_blame_rest_bad_request(
+    request_type=developer_connect.FetchGitRepositoryLinkFileBlameRequest,
+):
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/connections/sample3/gitRepositoryLinks/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.fetch_git_repository_link_file_blame(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        developer_connect.FetchGitRepositoryLinkFileBlameRequest,
+        dict,
+    ],
+)
+def test_fetch_git_repository_link_file_blame_rest_call_success(request_type):
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/connections/sample3/gitRepositoryLinks/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = developer_connect.FetchGitRepositoryLinkFileBlameResponse()
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = developer_connect.FetchGitRepositoryLinkFileBlameResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.fetch_git_repository_link_file_blame(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(
+        response, developer_connect.FetchGitRepositoryLinkFileBlameResponse
+    )
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_fetch_git_repository_link_file_blame_rest_interceptors(null_interceptor):
+    transport = transports.DeveloperConnectRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.DeveloperConnectRestInterceptor(),
+    )
+    client = DeveloperConnectClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.DeveloperConnectRestInterceptor,
+            "post_fetch_git_repository_link_file_blame",
+        ) as post,
+        mock.patch.object(
+            transports.DeveloperConnectRestInterceptor,
+            "post_fetch_git_repository_link_file_blame_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.DeveloperConnectRestInterceptor,
+            "pre_fetch_git_repository_link_file_blame",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = developer_connect.FetchGitRepositoryLinkFileBlameRequest.pb(
+            developer_connect.FetchGitRepositoryLinkFileBlameRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = (
+            developer_connect.FetchGitRepositoryLinkFileBlameResponse.to_json(
+                developer_connect.FetchGitRepositoryLinkFileBlameResponse()
+            )
+        )
+        req.return_value.content = return_value
+
+        request = developer_connect.FetchGitRepositoryLinkFileBlameRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = developer_connect.FetchGitRepositoryLinkFileBlameResponse()
+        post_with_metadata.return_value = (
+            developer_connect.FetchGitRepositoryLinkFileBlameResponse(),
+            metadata,
+        )
+
+        client.fetch_git_repository_link_file_blame(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_fetch_git_repository_link_pull_request_rest_bad_request(
+    request_type=developer_connect.FetchGitRepositoryLinkPullRequestRequest,
+):
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/connections/sample3/gitRepositoryLinks/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.fetch_git_repository_link_pull_request(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        developer_connect.FetchGitRepositoryLinkPullRequestRequest,
+        dict,
+    ],
+)
+def test_fetch_git_repository_link_pull_request_rest_call_success(request_type):
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/connections/sample3/gitRepositoryLinks/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = developer_connect.PullRequest(
+            id="id_value",
+            title="title_value",
+            body="body_value",
+            head_ref="head_ref_value",
+            base_ref="base_ref_value",
+            author="author_value",
+            state=developer_connect.PullRequest.State.OPEN,
+            mergeability=developer_connect.PullRequest.Mergeability.MERGEABLE,
+            html_url="html_url_value",
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = developer_connect.PullRequest.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.fetch_git_repository_link_pull_request(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, developer_connect.PullRequest)
+    assert response.id == "id_value"
+    assert response.title == "title_value"
+    assert response.body == "body_value"
+    assert response.head_ref == "head_ref_value"
+    assert response.base_ref == "base_ref_value"
+    assert response.author == "author_value"
+    assert response.state == developer_connect.PullRequest.State.OPEN
+    assert response.mergeability == developer_connect.PullRequest.Mergeability.MERGEABLE
+    assert response.html_url == "html_url_value"
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_fetch_git_repository_link_pull_request_rest_interceptors(null_interceptor):
+    transport = transports.DeveloperConnectRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.DeveloperConnectRestInterceptor(),
+    )
+    client = DeveloperConnectClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.DeveloperConnectRestInterceptor,
+            "post_fetch_git_repository_link_pull_request",
+        ) as post,
+        mock.patch.object(
+            transports.DeveloperConnectRestInterceptor,
+            "post_fetch_git_repository_link_pull_request_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.DeveloperConnectRestInterceptor,
+            "pre_fetch_git_repository_link_pull_request",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = developer_connect.FetchGitRepositoryLinkPullRequestRequest.pb(
+            developer_connect.FetchGitRepositoryLinkPullRequestRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = developer_connect.PullRequest.to_json(
+            developer_connect.PullRequest()
+        )
+        req.return_value.content = return_value
+
+        request = developer_connect.FetchGitRepositoryLinkPullRequestRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = developer_connect.PullRequest()
+        post_with_metadata.return_value = developer_connect.PullRequest(), metadata
+
+        client.fetch_git_repository_link_pull_request(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_add_git_repository_link_pull_request_comment_rest_bad_request(
+    request_type=developer_connect.AddGitRepositoryLinkPullRequestCommentRequest,
+):
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/connections/sample3/gitRepositoryLinks/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.add_git_repository_link_pull_request_comment(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        developer_connect.AddGitRepositoryLinkPullRequestCommentRequest,
+        dict,
+    ],
+)
+def test_add_git_repository_link_pull_request_comment_rest_call_success(request_type):
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/connections/sample3/gitRepositoryLinks/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = developer_connect.PullRequestComment(
+            id="id_value",
+            body="body_value",
+            author="author_value",
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = developer_connect.PullRequestComment.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.add_git_repository_link_pull_request_comment(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, developer_connect.PullRequestComment)
+    assert response.id == "id_value"
+    assert response.body == "body_value"
+    assert response.author == "author_value"
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_add_git_repository_link_pull_request_comment_rest_interceptors(
+    null_interceptor,
+):
+    transport = transports.DeveloperConnectRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.DeveloperConnectRestInterceptor(),
+    )
+    client = DeveloperConnectClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.DeveloperConnectRestInterceptor,
+            "post_add_git_repository_link_pull_request_comment",
+        ) as post,
+        mock.patch.object(
+            transports.DeveloperConnectRestInterceptor,
+            "post_add_git_repository_link_pull_request_comment_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.DeveloperConnectRestInterceptor,
+            "pre_add_git_repository_link_pull_request_comment",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = developer_connect.AddGitRepositoryLinkPullRequestCommentRequest.pb(
+            developer_connect.AddGitRepositoryLinkPullRequestCommentRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = developer_connect.PullRequestComment.to_json(
+            developer_connect.PullRequestComment()
+        )
+        req.return_value.content = return_value
+
+        request = developer_connect.AddGitRepositoryLinkPullRequestCommentRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = developer_connect.PullRequestComment()
+        post_with_metadata.return_value = (
+            developer_connect.PullRequestComment(),
+            metadata,
+        )
+
+        client.add_git_repository_link_pull_request_comment(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_add_git_repository_link_pull_request_review_comment_rest_bad_request(
+    request_type=developer_connect.AddGitRepositoryLinkPullRequestReviewCommentRequest,
+):
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/connections/sample3/gitRepositoryLinks/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.add_git_repository_link_pull_request_review_comment(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        developer_connect.AddGitRepositoryLinkPullRequestReviewCommentRequest,
+        dict,
+    ],
+)
+def test_add_git_repository_link_pull_request_review_comment_rest_call_success(
+    request_type,
+):
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/connections/sample3/gitRepositoryLinks/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = developer_connect.PullRequestReviewComment(
+            id="id_value",
+            body="body_value",
+            path="path_value",
+            first_line=1071,
+            last_line=955,
+            side=developer_connect.PullRequestReviewComment.DiffSide.BASE,
+            author="author_value",
+            commit_id="commit_id_value",
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = developer_connect.PullRequestReviewComment.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.add_git_repository_link_pull_request_review_comment(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, developer_connect.PullRequestReviewComment)
+    assert response.id == "id_value"
+    assert response.body == "body_value"
+    assert response.path == "path_value"
+    assert response.first_line == 1071
+    assert response.last_line == 955
+    assert response.side == developer_connect.PullRequestReviewComment.DiffSide.BASE
+    assert response.author == "author_value"
+    assert response.commit_id == "commit_id_value"
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_add_git_repository_link_pull_request_review_comment_rest_interceptors(
+    null_interceptor,
+):
+    transport = transports.DeveloperConnectRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.DeveloperConnectRestInterceptor(),
+    )
+    client = DeveloperConnectClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.DeveloperConnectRestInterceptor,
+            "post_add_git_repository_link_pull_request_review_comment",
+        ) as post,
+        mock.patch.object(
+            transports.DeveloperConnectRestInterceptor,
+            "post_add_git_repository_link_pull_request_review_comment_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.DeveloperConnectRestInterceptor,
+            "pre_add_git_repository_link_pull_request_review_comment",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = (
+            developer_connect.AddGitRepositoryLinkPullRequestReviewCommentRequest.pb(
+                developer_connect.AddGitRepositoryLinkPullRequestReviewCommentRequest()
+            )
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = developer_connect.PullRequestReviewComment.to_json(
+            developer_connect.PullRequestReviewComment()
+        )
+        req.return_value.content = return_value
+
+        request = (
+            developer_connect.AddGitRepositoryLinkPullRequestReviewCommentRequest()
+        )
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = developer_connect.PullRequestReviewComment()
+        post_with_metadata.return_value = (
+            developer_connect.PullRequestReviewComment(),
+            metadata,
+        )
+
+        client.add_git_repository_link_pull_request_review_comment(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_modify_git_repository_link_pull_request_rest_bad_request(
+    request_type=developer_connect.ModifyGitRepositoryLinkPullRequestRequest,
+):
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/connections/sample3/gitRepositoryLinks/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.modify_git_repository_link_pull_request(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        developer_connect.ModifyGitRepositoryLinkPullRequestRequest,
+        dict,
+    ],
+)
+def test_modify_git_repository_link_pull_request_rest_call_success(request_type):
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/connections/sample3/gitRepositoryLinks/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = developer_connect.PullRequest(
+            id="id_value",
+            title="title_value",
+            body="body_value",
+            head_ref="head_ref_value",
+            base_ref="base_ref_value",
+            author="author_value",
+            state=developer_connect.PullRequest.State.OPEN,
+            mergeability=developer_connect.PullRequest.Mergeability.MERGEABLE,
+            html_url="html_url_value",
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = developer_connect.PullRequest.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.modify_git_repository_link_pull_request(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, developer_connect.PullRequest)
+    assert response.id == "id_value"
+    assert response.title == "title_value"
+    assert response.body == "body_value"
+    assert response.head_ref == "head_ref_value"
+    assert response.base_ref == "base_ref_value"
+    assert response.author == "author_value"
+    assert response.state == developer_connect.PullRequest.State.OPEN
+    assert response.mergeability == developer_connect.PullRequest.Mergeability.MERGEABLE
+    assert response.html_url == "html_url_value"
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_modify_git_repository_link_pull_request_rest_interceptors(null_interceptor):
+    transport = transports.DeveloperConnectRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.DeveloperConnectRestInterceptor(),
+    )
+    client = DeveloperConnectClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.DeveloperConnectRestInterceptor,
+            "post_modify_git_repository_link_pull_request",
+        ) as post,
+        mock.patch.object(
+            transports.DeveloperConnectRestInterceptor,
+            "post_modify_git_repository_link_pull_request_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.DeveloperConnectRestInterceptor,
+            "pre_modify_git_repository_link_pull_request",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = developer_connect.ModifyGitRepositoryLinkPullRequestRequest.pb(
+            developer_connect.ModifyGitRepositoryLinkPullRequestRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = developer_connect.PullRequest.to_json(
+            developer_connect.PullRequest()
+        )
+        req.return_value.content = return_value
+
+        request = developer_connect.ModifyGitRepositoryLinkPullRequestRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = developer_connect.PullRequest()
+        post_with_metadata.return_value = developer_connect.PullRequest(), metadata
+
+        client.modify_git_repository_link_pull_request(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_fetch_git_repository_link_pull_request_list_rest_bad_request(
+    request_type=developer_connect.FetchGitRepositoryLinkPullRequestListRequest,
+):
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/connections/sample3/gitRepositoryLinks/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.fetch_git_repository_link_pull_request_list(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        developer_connect.FetchGitRepositoryLinkPullRequestListRequest,
+        dict,
+    ],
+)
+def test_fetch_git_repository_link_pull_request_list_rest_call_success(request_type):
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/connections/sample3/gitRepositoryLinks/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = developer_connect.FetchGitRepositoryLinkPullRequestListResponse(
+            next_page_token="next_page_token_value",
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = (
+            developer_connect.FetchGitRepositoryLinkPullRequestListResponse.pb(
+                return_value
+            )
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.fetch_git_repository_link_pull_request_list(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.FetchGitRepositoryLinkPullRequestListPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_fetch_git_repository_link_pull_request_list_rest_interceptors(
+    null_interceptor,
+):
+    transport = transports.DeveloperConnectRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.DeveloperConnectRestInterceptor(),
+    )
+    client = DeveloperConnectClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.DeveloperConnectRestInterceptor,
+            "post_fetch_git_repository_link_pull_request_list",
+        ) as post,
+        mock.patch.object(
+            transports.DeveloperConnectRestInterceptor,
+            "post_fetch_git_repository_link_pull_request_list_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.DeveloperConnectRestInterceptor,
+            "pre_fetch_git_repository_link_pull_request_list",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = developer_connect.FetchGitRepositoryLinkPullRequestListRequest.pb(
+            developer_connect.FetchGitRepositoryLinkPullRequestListRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = (
+            developer_connect.FetchGitRepositoryLinkPullRequestListResponse.to_json(
+                developer_connect.FetchGitRepositoryLinkPullRequestListResponse()
+            )
+        )
+        req.return_value.content = return_value
+
+        request = developer_connect.FetchGitRepositoryLinkPullRequestListRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = (
+            developer_connect.FetchGitRepositoryLinkPullRequestListResponse()
+        )
+        post_with_metadata.return_value = (
+            developer_connect.FetchGitRepositoryLinkPullRequestListResponse(),
+            metadata,
+        )
+
+        client.fetch_git_repository_link_pull_request_list(
             request,
             metadata=[
                 ("key", "val"),
@@ -22770,6 +30664,34 @@ def test_get_location_rest(request_type):
     assert isinstance(response, locations_pb2.Location)
 
 
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_get_location_empty_call_rest(request_val):
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_location),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.get_location(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == locations_pb2.GetLocationRequest()
+
+
 def test_list_locations_rest_bad_request(
     request_type=locations_pb2.ListLocationsRequest,
 ):
@@ -22829,6 +30751,34 @@ def test_list_locations_rest(request_type):
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, locations_pb2.ListLocationsResponse)
+
+
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_list_locations_empty_call_rest(request_val):
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_locations),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.list_locations(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == locations_pb2.ListLocationsRequest()
 
 
 def test_cancel_operation_rest_bad_request(
@@ -22894,6 +30844,34 @@ def test_cancel_operation_rest(request_type):
     assert response is None
 
 
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_cancel_operation_empty_call_rest(request_val):
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.cancel_operation),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.cancel_operation(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == operations_pb2.CancelOperationRequest()
+
+
 def test_delete_operation_rest_bad_request(
     request_type=operations_pb2.DeleteOperationRequest,
 ):
@@ -22955,6 +30933,34 @@ def test_delete_operation_rest(request_type):
 
     # Establish that the response is the type that we expect.
     assert response is None
+
+
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_delete_operation_empty_call_rest(request_val):
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_operation),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.delete_operation(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == operations_pb2.DeleteOperationRequest()
 
 
 def test_get_operation_rest_bad_request(
@@ -23020,6 +31026,34 @@ def test_get_operation_rest(request_type):
     assert isinstance(response, operations_pb2.Operation)
 
 
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_get_operation_empty_call_rest(request_val):
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_operation),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.get_operation(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == operations_pb2.GetOperationRequest()
+
+
 def test_list_operations_rest_bad_request(
     request_type=operations_pb2.ListOperationsRequest,
 ):
@@ -23083,6 +31117,34 @@ def test_list_operations_rest(request_type):
     assert isinstance(response, operations_pb2.ListOperationsResponse)
 
 
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_list_operations_empty_call_rest(request_val):
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_operations),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.list_operations(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == operations_pb2.ListOperationsRequest()
+
+
 def test_initialize_client_w_rest():
     client = DeveloperConnectClient(
         credentials=ga_credentials.AnonymousCredentials(), transport="rest"
@@ -23106,7 +31168,6 @@ def test_list_connections_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.ListConnectionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -23126,7 +31187,6 @@ def test_get_connection_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.GetConnectionRequest()
-
         assert args[0] == request_msg
 
 
@@ -23148,7 +31208,6 @@ def test_create_connection_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.CreateConnectionRequest()
-
         assert args[0] == request_msg
 
 
@@ -23170,7 +31229,6 @@ def test_update_connection_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.UpdateConnectionRequest()
-
         assert args[0] == request_msg
 
 
@@ -23192,7 +31250,6 @@ def test_delete_connection_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.DeleteConnectionRequest()
-
         assert args[0] == request_msg
 
 
@@ -23214,7 +31271,6 @@ def test_create_git_repository_link_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.CreateGitRepositoryLinkRequest()
-
         assert args[0] == request_msg
 
 
@@ -23236,7 +31292,6 @@ def test_delete_git_repository_link_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.DeleteGitRepositoryLinkRequest()
-
         assert args[0] == request_msg
 
 
@@ -23258,7 +31313,6 @@ def test_list_git_repository_links_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.ListGitRepositoryLinksRequest()
-
         assert args[0] == request_msg
 
 
@@ -23280,7 +31334,6 @@ def test_get_git_repository_link_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.GetGitRepositoryLinkRequest()
-
         assert args[0] == request_msg
 
 
@@ -23302,7 +31355,6 @@ def test_fetch_read_write_token_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.FetchReadWriteTokenRequest()
-
         assert args[0] == request_msg
 
 
@@ -23322,7 +31374,27 @@ def test_fetch_read_token_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.FetchReadTokenRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_open_git_repository_link_pull_request_empty_call_rest():
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.open_git_repository_link_pull_request), "__call__"
+    ) as call:
+        client.open_git_repository_link_pull_request(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = developer_connect.OpenGitRepositoryLinkPullRequestRequest()
         assert args[0] == request_msg
 
 
@@ -23344,7 +31416,6 @@ def test_fetch_linkable_git_repositories_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.FetchLinkableGitRepositoriesRequest()
-
         assert args[0] == request_msg
 
 
@@ -23366,7 +31437,6 @@ def test_fetch_git_hub_installations_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.FetchGitHubInstallationsRequest()
-
         assert args[0] == request_msg
 
 
@@ -23386,7 +31456,198 @@ def test_fetch_git_refs_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.FetchGitRefsRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_diff_git_repository_link_commit_empty_call_rest():
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.diff_git_repository_link_commit), "__call__"
+    ) as call:
+        client.diff_git_repository_link_commit(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = developer_connect.DiffGitRepositoryLinkCommitRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_fetch_git_repository_link_commit_empty_call_rest():
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_git_repository_link_commit), "__call__"
+    ) as call:
+        client.fetch_git_repository_link_commit(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = developer_connect.FetchGitRepositoryLinkCommitRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_fetch_git_repository_link_commit_list_empty_call_rest():
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_git_repository_link_commit_list), "__call__"
+    ) as call:
+        client.fetch_git_repository_link_commit_list(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = developer_connect.FetchGitRepositoryLinkCommitListRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_fetch_git_repository_link_file_blame_empty_call_rest():
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_git_repository_link_file_blame), "__call__"
+    ) as call:
+        client.fetch_git_repository_link_file_blame(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = developer_connect.FetchGitRepositoryLinkFileBlameRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_fetch_git_repository_link_pull_request_empty_call_rest():
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_git_repository_link_pull_request), "__call__"
+    ) as call:
+        client.fetch_git_repository_link_pull_request(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = developer_connect.FetchGitRepositoryLinkPullRequestRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_add_git_repository_link_pull_request_comment_empty_call_rest():
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.add_git_repository_link_pull_request_comment), "__call__"
+    ) as call:
+        client.add_git_repository_link_pull_request_comment(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = developer_connect.AddGitRepositoryLinkPullRequestCommentRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_add_git_repository_link_pull_request_review_comment_empty_call_rest():
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.add_git_repository_link_pull_request_review_comment),
+        "__call__",
+    ) as call:
+        client.add_git_repository_link_pull_request_review_comment(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = (
+            developer_connect.AddGitRepositoryLinkPullRequestReviewCommentRequest()
+        )
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_modify_git_repository_link_pull_request_empty_call_rest():
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.modify_git_repository_link_pull_request), "__call__"
+    ) as call:
+        client.modify_git_repository_link_pull_request(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = developer_connect.ModifyGitRepositoryLinkPullRequestRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_fetch_git_repository_link_pull_request_list_empty_call_rest():
+    client = DeveloperConnectClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_git_repository_link_pull_request_list), "__call__"
+    ) as call:
+        client.fetch_git_repository_link_pull_request_list(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = developer_connect.FetchGitRepositoryLinkPullRequestListRequest()
         assert args[0] == request_msg
 
 
@@ -23408,7 +31669,6 @@ def test_list_account_connectors_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.ListAccountConnectorsRequest()
-
         assert args[0] == request_msg
 
 
@@ -23430,7 +31690,6 @@ def test_get_account_connector_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.GetAccountConnectorRequest()
-
         assert args[0] == request_msg
 
 
@@ -23452,7 +31711,6 @@ def test_create_account_connector_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.CreateAccountConnectorRequest()
-
         assert args[0] == request_msg
 
 
@@ -23474,7 +31732,6 @@ def test_update_account_connector_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.UpdateAccountConnectorRequest()
-
         assert args[0] == request_msg
 
 
@@ -23496,7 +31753,6 @@ def test_delete_account_connector_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.DeleteAccountConnectorRequest()
-
         assert args[0] == request_msg
 
 
@@ -23518,7 +31774,6 @@ def test_fetch_access_token_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.FetchAccessTokenRequest()
-
         assert args[0] == request_msg
 
 
@@ -23538,7 +31793,6 @@ def test_list_users_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.ListUsersRequest()
-
         assert args[0] == request_msg
 
 
@@ -23558,7 +31812,6 @@ def test_delete_user_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.DeleteUserRequest()
-
         assert args[0] == request_msg
 
 
@@ -23578,7 +31831,6 @@ def test_fetch_self_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.FetchSelfRequest()
-
         assert args[0] == request_msg
 
 
@@ -23598,7 +31850,6 @@ def test_delete_self_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.DeleteSelfRequest()
-
         assert args[0] == request_msg
 
 
@@ -23618,7 +31869,6 @@ def test_start_o_auth_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.StartOAuthRequest()
-
         assert args[0] == request_msg
 
 
@@ -23638,7 +31888,6 @@ def test_finish_o_auth_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = developer_connect.FinishOAuthRequest()
-
         assert args[0] == request_msg
 
 
@@ -23703,9 +31952,19 @@ def test_developer_connect_base_transport():
         "get_git_repository_link",
         "fetch_read_write_token",
         "fetch_read_token",
+        "open_git_repository_link_pull_request",
         "fetch_linkable_git_repositories",
         "fetch_git_hub_installations",
         "fetch_git_refs",
+        "diff_git_repository_link_commit",
+        "fetch_git_repository_link_commit",
+        "fetch_git_repository_link_commit_list",
+        "fetch_git_repository_link_file_blame",
+        "fetch_git_repository_link_pull_request",
+        "add_git_repository_link_pull_request_comment",
+        "add_git_repository_link_pull_request_review_comment",
+        "modify_git_repository_link_pull_request",
+        "fetch_git_repository_link_pull_request_list",
         "list_account_connectors",
         "get_account_connector",
         "create_account_connector",
@@ -23782,6 +32041,36 @@ def test_developer_connect_base_transport_with_adc():
         adc.return_value = (ga_credentials.AnonymousCredentials(), None)
         transport = transports.DeveloperConnectTransport()
         adc.assert_called_once()
+
+
+# Test _ignore_credentials=True skips Application Default Credentials (ADC)
+# and a host without a port defaults to :443.
+
+
+@pytest.mark.parametrize(
+    "host,expected_host",
+    [
+        pytest.param(
+            "squid.clam.whelk",
+            "squid.clam.whelk:443",
+            id="host_without_port_defaults_to_443",
+        ),
+        pytest.param(
+            "squid.clam.whelk:8080",
+            "squid.clam.whelk:8080",
+            id="host_with_port_preserved",
+        ),
+    ],
+)
+def test_developer_connect_base_transport_ignore_credentials(host, expected_host):
+    class IgnoreCredsTransport(transports.DeveloperConnectTransport):
+        _ignore_credentials = True
+
+    with mock.patch.object(google.auth, "default", autospec=True, spec_set=True) as adc:
+        transport = IgnoreCredsTransport(host=host)
+        adc.assert_not_called()
+        assert transport._credentials is None
+        assert transport.host == expected_host
 
 
 def test_developer_connect_auth_adc():
@@ -24027,6 +32316,9 @@ def test_developer_connect_client_transport_session_collision(transport_name):
     session1 = client1.transport.fetch_read_token._session
     session2 = client2.transport.fetch_read_token._session
     assert session1 != session2
+    session1 = client1.transport.open_git_repository_link_pull_request._session
+    session2 = client2.transport.open_git_repository_link_pull_request._session
+    assert session1 != session2
     session1 = client1.transport.fetch_linkable_git_repositories._session
     session2 = client2.transport.fetch_linkable_git_repositories._session
     assert session1 != session2
@@ -24035,6 +32327,37 @@ def test_developer_connect_client_transport_session_collision(transport_name):
     assert session1 != session2
     session1 = client1.transport.fetch_git_refs._session
     session2 = client2.transport.fetch_git_refs._session
+    assert session1 != session2
+    session1 = client1.transport.diff_git_repository_link_commit._session
+    session2 = client2.transport.diff_git_repository_link_commit._session
+    assert session1 != session2
+    session1 = client1.transport.fetch_git_repository_link_commit._session
+    session2 = client2.transport.fetch_git_repository_link_commit._session
+    assert session1 != session2
+    session1 = client1.transport.fetch_git_repository_link_commit_list._session
+    session2 = client2.transport.fetch_git_repository_link_commit_list._session
+    assert session1 != session2
+    session1 = client1.transport.fetch_git_repository_link_file_blame._session
+    session2 = client2.transport.fetch_git_repository_link_file_blame._session
+    assert session1 != session2
+    session1 = client1.transport.fetch_git_repository_link_pull_request._session
+    session2 = client2.transport.fetch_git_repository_link_pull_request._session
+    assert session1 != session2
+    session1 = client1.transport.add_git_repository_link_pull_request_comment._session
+    session2 = client2.transport.add_git_repository_link_pull_request_comment._session
+    assert session1 != session2
+    session1 = (
+        client1.transport.add_git_repository_link_pull_request_review_comment._session
+    )
+    session2 = (
+        client2.transport.add_git_repository_link_pull_request_review_comment._session
+    )
+    assert session1 != session2
+    session1 = client1.transport.modify_git_repository_link_pull_request._session
+    session2 = client2.transport.modify_git_repository_link_pull_request._session
+    assert session1 != session2
+    session1 = client1.transport.fetch_git_repository_link_pull_request_list._session
+    session2 = client2.transport.fetch_git_repository_link_pull_request_list._session
     assert session1 != session2
     session1 = client1.transport.list_account_connectors._session
     session2 = client2.transport.list_account_connectors._session
@@ -24085,6 +32408,8 @@ def test_developer_connect_grpc_transport_channel():
     assert transport.grpc_channel == channel
     assert transport._host == "squid.clam.whelk:443"
     assert transport._ssl_channel_credentials == None
+    assert transport._user_provided_channel is True
+    assert transport._default_host is None
 
 
 def test_developer_connect_grpc_asyncio_transport_channel():
@@ -24098,6 +32423,8 @@ def test_developer_connect_grpc_asyncio_transport_channel():
     assert transport.grpc_channel == channel
     assert transport._host == "squid.clam.whelk:443"
     assert transport._ssl_channel_credentials == None
+    assert transport._user_provided_channel is True
+    assert transport._default_host is None
 
 
 # Remove this test when deprecated arguments (api_mtls_endpoint, client_cert_source) are
@@ -25730,3 +34057,346 @@ def test_api_key_credentials(client_class, transport_class):
                 always_use_jwt_access=True,
                 api_audience=None,
             )
+
+
+@pytest.mark.parametrize(
+    "supports_default_host,is_concrete,expected_kind,expected_has_default_host",
+    [
+        pytest.param(
+            True,
+            True,
+            "grpc",
+            True,
+            id="concrete_transport_supports_default_host",
+        ),
+        pytest.param(
+            False,
+            False,
+            None,
+            False,
+            id="base_transport_no_default_host",
+        ),
+    ],
+)
+def test_developer_connect_base_transport_wrap_method_modern_api_core(
+    monkeypatch,
+    supports_default_host,
+    is_concrete,
+    expected_kind,
+    expected_has_default_host,
+):
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_TRACING", True)
+    monkeypatch.setattr(
+        transports.base, "_SUPPORTS_DEFAULT_HOST", supports_default_host
+    )
+    transport_cls = (
+        transports.DeveloperConnectGrpcTransport
+        if is_concrete
+        else transports.DeveloperConnectTransport
+    )
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        transport = transport_cls(credentials=ga_credentials.AnonymousCredentials())
+        func = mock.MagicMock()
+        transport._wrap_method(func)
+        if expected_kind:
+            assert mock_wrap.call_args.kwargs["kind"] == expected_kind
+        else:
+            assert "kind" not in mock_wrap.call_args.kwargs
+        assert "client_options" in mock_wrap.call_args.kwargs
+        if expected_has_default_host:
+            assert mock_wrap.call_args.kwargs["default_host"] == transport._default_host
+        else:
+            assert "default_host" not in mock_wrap.call_args.kwargs
+
+
+def test_developer_connect_base_transport_client_options_none():
+    transport = transports.DeveloperConnectTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=None,
+    )
+    assert transport._client_options is None
+    assert transport._default_host == "default.example.com:443"
+
+
+@pytest.mark.parametrize(
+    "initial_endpoint",
+    [
+        pytest.param(None, id="unset_api_endpoint"),
+        pytest.param("custom.example.com:443", id="explicit_api_endpoint"),
+    ],
+)
+def test_developer_connect_base_transport_client_options_object(
+    initial_endpoint,
+):
+    options = client_options.ClientOptions(api_endpoint=initial_endpoint)
+    transport = transports.DeveloperConnectTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.api_endpoint == initial_endpoint
+    assert transport._user_provided_channel is False
+    assert transport._default_host == "default.example.com:443"
+
+
+@pytest.mark.parametrize(
+    "initial_options,expected_endpoint",
+    [
+        pytest.param(
+            {},
+            None,
+            id="unset_api_endpoint",
+        ),
+        pytest.param(
+            {"api_endpoint": "custom.example.com:443"},
+            "custom.example.com:443",
+            id="explicit_api_endpoint",
+        ),
+    ],
+)
+def test_developer_connect_base_transport_client_options_dict(
+    initial_options, expected_endpoint
+):
+    options = dict(initial_options)
+    transport = transports.DeveloperConnectTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.get("api_endpoint") == expected_endpoint
+    assert transport._user_provided_channel is False
+    assert transport._default_host == "default.example.com:443"
+    assert options == initial_options
+
+
+def test_developer_connect_base_transport_default_host_ignored_when_custom_grpc_channel():
+    class _CustomChannelTransport(transports.DeveloperConnectTransport):
+        def __init__(self, **kwargs):
+            self._ignore_credentials = True
+            self._user_provided_channel = True
+            super().__init__(**kwargs)
+
+    options = client_options.ClientOptions()
+    transport = _CustomChannelTransport(
+        host="default.example.com:443",
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.api_endpoint is None
+    assert transport._user_provided_channel is True
+    assert transport._default_host is None
+
+
+def test_developer_connect_base_transport_wrap_method_older_api_core_fallbacks(
+    monkeypatch,
+):
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_TRACING", False)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method"):
+        transport = transports.DeveloperConnectGrpcTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+
+    # Era 1: Ancient google-api-core (< 2.29.0: can be removed once google-api-core < 2.29.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_KIND", False)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        base_transport = transports.DeveloperConnectTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    # Era 2: Intermediate google-api-core (>= 2.29.0, < 2.36.0: can be removed once google-api-core < 2.36.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_KIND", True)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert kwargs.get("kind") == "grpc"
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        base_transport = transports.DeveloperConnectTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+
+@pytest.mark.parametrize(
+    "supports_default_host,is_concrete,expected_kind,expected_has_default_host",
+    [
+        pytest.param(
+            True,
+            True,
+            "grpc_asyncio",
+            True,
+            id="concrete_transport_supports_default_host",
+        ),
+        pytest.param(
+            False,
+            False,
+            None,
+            False,
+            id="base_transport_no_default_host",
+        ),
+    ],
+)
+def test_developer_connect_base_transport_wrap_async_method_modern_api_core(
+    monkeypatch,
+    supports_default_host,
+    is_concrete,
+    expected_kind,
+    expected_has_default_host,
+):
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_TRACING", True)
+    monkeypatch.setattr(
+        transports.base, "_SUPPORTS_DEFAULT_HOST", supports_default_host
+    )
+    transport_cls = (
+        transports.DeveloperConnectGrpcAsyncIOTransport
+        if is_concrete
+        else transports.DeveloperConnectTransport
+    )
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        transport = transport_cls(credentials=ga_credentials.AnonymousCredentials())
+        func = mock.MagicMock()
+        transport._wrap_async_method(func)
+        if expected_kind:
+            assert mock_wrap.call_args.kwargs["kind"] == expected_kind
+        else:
+            assert "kind" not in mock_wrap.call_args.kwargs
+        assert "client_options" in mock_wrap.call_args.kwargs
+        if expected_has_default_host:
+            assert mock_wrap.call_args.kwargs["default_host"] == transport._default_host
+        else:
+            assert "default_host" not in mock_wrap.call_args.kwargs
+
+
+def test_developer_connect_base_transport_wrap_async_method_older_api_core_fallbacks(
+    monkeypatch,
+):
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_TRACING", False)
+    with mock.patch.object(transports.base.gapic_v1.method_async, "wrap_method"):
+        transport = transports.DeveloperConnectGrpcAsyncIOTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+
+    # Era 1: Ancient google-api-core (< 2.29.0: can be removed once google-api-core < 2.29.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_KIND", False)
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        base_transport = transports.DeveloperConnectTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    # Era 2: Intermediate google-api-core (>= 2.29.0, < 2.36.0: can be removed once google-api-core < 2.36.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_KIND", True)
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert kwargs.get("kind") == "grpc_asyncio"
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        base_transport = transports.DeveloperConnectTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs

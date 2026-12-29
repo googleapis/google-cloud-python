@@ -1,7 +1,7 @@
 common:
   bucket_types:
     - "regional"
-    - "zonal"
+    - "rapid"
   file_sizes_mib:
     - 10240 # 10GiB
   chunk_sizes_kib: [64] # 16KiB
@@ -20,9 +20,10 @@ workload:
 
   - name: "read_rand_multi_process"
     pattern: "rand"
-    coros: [1]
+    coros: [1, 16]
     processes: [1]
 
+
 defaults:
-  DEFAULT_RAPID_ZONAL_BUCKET: "chandrasiri-benchmarks-zb"
+  DEFAULT_RAPID_BUCKET: "chandrasiri-benchmarks-zb"
   DEFAULT_STANDARD_BUCKET: "chandrasiri-benchmarks-rb"

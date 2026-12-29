@@ -13,10 +13,10 @@ import google.oauth2.credentials
 import psutil
 
 import pandas_gbq.constants
-import pandas_gbq.core.read
 import pandas_gbq.core.biglake
-import pandas_gbq.gbq_connector
+import pandas_gbq.core.read
 import pandas_gbq.core.resource_references
+import pandas_gbq.gbq_connector
 
 # Only import at module-level at type checking time to avoid circular
 # dependencies in the pandas package, which has an optional dependency on
@@ -59,6 +59,8 @@ _MAX_AUTO_TARGET_BYTES = 1 * pandas_gbq.constants.BYTES_IN_GIB
 
 def _calculate_target_bytes(target_mb: Optional[int]) -> int:
     if target_mb is not None:
+        if target_mb <= 0:
+            raise ValueError(f"target_mb must be a positive integer, got {target_mb}.")
         return target_mb * pandas_gbq.constants.BYTES_IN_MIB
 
     mem = psutil.virtual_memory()

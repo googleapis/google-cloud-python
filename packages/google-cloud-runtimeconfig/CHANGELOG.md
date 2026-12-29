@@ -4,6 +4,41 @@
 
 [1]: https://pypi.org/project/google-cloud-runtimeconfig/#history
 
+## [0.37.4](https://github.com/googleapis/google-cloud-python/compare/google-cloud-runtimeconfig-v0.37.3...google-cloud-runtimeconfig-v0.37.4) (2026-12-15)
+
+
+### Documentation
+
+* point handwritten READMEs to setup.py/pyproject.toml for supported Python versions ([#19499](https://github.com/googleapis/google-cloud-python/issues/19499)) ([140d836](https://github.com/googleapis/google-cloud-python/commit/140d836e2bf0224a0ed5f73f5bf0b06220d364ab))
+
+## [0.37.3](https://github.com/googleapis/google-cloud-python/compare/google-cloud-runtimeconfig-v0.37.2...google-cloud-runtimeconfig-v0.37.3) (2026-12-10)
+
+
+### Features
+
+* **runtimeconfig:** support custom universe domains in Client and Connection ([#19233](https://github.com/googleapis/google-cloud-python/issues/19233)) ([5a9db31](https://github.com/googleapis/google-cloud-python/commit/5a9db319d4287be067d1c8e04f6b38a9dbd2ea5e))
+
+## [0.37.2](https://github.com/googleapis/google-cloud-python/compare/google-cloud-runtimeconfig-v0.37.1...google-cloud-runtimeconfig-v0.37.2) (2026-09-29)
+
+
+### Features
+
+* declare Python3.15 support ([05b0c34](https://github.com/googleapis/google-cloud-python/commit/05b0c342683b2b0e1b8dccd201ec86ec89612edc))
+
+## [0.37.1](https://github.com/googleapis/google-cloud-python/compare/google-cloud-runtimeconfig-v0.37.0...google-cloud-runtimeconfig-v0.37.1) (2026-08-21)
+
+
+### Documentation
+
+* **handwritten:** centralize CONTRIBUTING.rst pointers ([#17642](https://github.com/googleapis/google-cloud-python/issues/17642)) ([23b9499](https://github.com/googleapis/google-cloud-python/commit/23b94994bd5251493b81d91657d1f79a5d3c4b97))
+
+## [0.37.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-runtimeconfig-v0.36.1...google-cloud-runtimeconfig-v0.37.0) (2026-05-06)
+
+
+### Bug Fixes
+
+* Drop support for Python 3.9 (#16947) ([e7efd90d816eb5a6f7db653f1b60e1e14e918dfe](https://github.com/googleapis/google-cloud-python/commit/e7efd90d816eb5a6f7db653f1b60e1e14e918dfe))
+
 ## [0.36.1](https://github.com/googleapis/google-cloud-python/compare/google-cloud-runtimeconfig-v0.36.0...google-cloud-runtimeconfig-v0.36.1) (2026-03-26)
 
 

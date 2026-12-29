@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -55,7 +55,7 @@ class BackupVault(proto.Message):
             Optional. Type of backup vault to be created. Default is
             IN_REGION.
         source_region (str):
-            Output only. Region in which the backup vault is created.
+            Optional. Region in which the backup vault is created.
             Format: ``projects/{project_id}/locations/{location}``
         backup_region (str):
             Optional. Region where the backups are stored. Format:

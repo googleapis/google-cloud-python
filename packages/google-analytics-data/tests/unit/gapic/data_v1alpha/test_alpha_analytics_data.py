@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -13,18 +13,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-import os
-
-# try/except added for compatibility with python < 3.8
-try:
-    from unittest import mock
-    from unittest.mock import AsyncMock  # pragma: NO COVER
-except ImportError:  # pragma: NO COVER
-    import mock
-
+import asyncio
 import json
 import math
+import os
 from collections.abc import AsyncIterable, Iterable, Mapping, Sequence
+from unittest import mock
+from unittest.mock import AsyncMock
 
 import grpc
 import pytest
@@ -70,6 +65,9 @@ from google.analytics.data_v1alpha.services.alpha_analytics_data import (
     pagers,
     transports,
 )
+from google.analytics.data_v1alpha.services.alpha_analytics_data.client import (
+    _observability,
+)
 from google.analytics.data_v1alpha.types import analytics_data_api, data
 
 CRED_INFO_JSON = {
@@ -78,6 +76,18 @@ CRED_INFO_JSON = {
     "principal": "service-account@example.com",
 }
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
+
+
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
 
 
 async def mock_async_gen(data, chunk_size=1):
@@ -120,213 +130,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-    custom_endpoint = ".custom"
-
-    assert AlphaAnalyticsDataClient._get_default_mtls_endpoint(None) is None
-    assert (
-        AlphaAnalyticsDataClient._get_default_mtls_endpoint(api_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        AlphaAnalyticsDataClient._get_default_mtls_endpoint(api_mtls_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        AlphaAnalyticsDataClient._get_default_mtls_endpoint(sandbox_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        AlphaAnalyticsDataClient._get_default_mtls_endpoint(sandbox_mtls_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        AlphaAnalyticsDataClient._get_default_mtls_endpoint(non_googleapi)
-        == non_googleapi
-    )
-    assert (
-        AlphaAnalyticsDataClient._get_default_mtls_endpoint(custom_endpoint)
-        == custom_endpoint
-    )
-
-
-def test__read_environment_variables():
-    assert AlphaAnalyticsDataClient._read_environment_variables() == (
-        False,
-        "auto",
-        None,
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert AlphaAnalyticsDataClient._read_environment_variables() == (
-            True,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert AlphaAnalyticsDataClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                AlphaAnalyticsDataClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert AlphaAnalyticsDataClient._read_environment_variables() == (
-                False,
-                "auto",
-                None,
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert AlphaAnalyticsDataClient._read_environment_variables() == (
-            False,
-            "never",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert AlphaAnalyticsDataClient._read_environment_variables() == (
-            False,
-            "always",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert AlphaAnalyticsDataClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            AlphaAnalyticsDataClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert AlphaAnalyticsDataClient._read_environment_variables() == (
-            False,
-            "auto",
-            "foo.com",
-        )
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert AlphaAnalyticsDataClient._use_client_cert_effective() is True
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert AlphaAnalyticsDataClient._use_client_cert_effective() is False
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert AlphaAnalyticsDataClient._use_client_cert_effective() is True
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert AlphaAnalyticsDataClient._use_client_cert_effective() is False
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert AlphaAnalyticsDataClient._use_client_cert_effective() is True
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert AlphaAnalyticsDataClient._use_client_cert_effective() is False
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert AlphaAnalyticsDataClient._use_client_cert_effective() is True
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert AlphaAnalyticsDataClient._use_client_cert_effective() is False
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert AlphaAnalyticsDataClient._use_client_cert_effective() is False
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                AlphaAnalyticsDataClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert AlphaAnalyticsDataClient._use_client_cert_effective() is False
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert AlphaAnalyticsDataClient._use_client_cert_effective() is False
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -364,101 +180,6 @@ def test__get_client_cert_source():
                 )
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    AlphaAnalyticsDataClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(AlphaAnalyticsDataClient),
-)
-@mock.patch.object(
-    AlphaAnalyticsDataAsyncClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(AlphaAnalyticsDataAsyncClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = AlphaAnalyticsDataClient._DEFAULT_UNIVERSE
-    default_endpoint = AlphaAnalyticsDataClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=default_universe
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = AlphaAnalyticsDataClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=mock_universe
-    )
-
-    assert (
-        AlphaAnalyticsDataClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        AlphaAnalyticsDataClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == AlphaAnalyticsDataClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        AlphaAnalyticsDataClient._get_api_endpoint(None, None, default_universe, "auto")
-        == default_endpoint
-    )
-    assert (
-        AlphaAnalyticsDataClient._get_api_endpoint(
-            None, None, default_universe, "always"
-        )
-        == AlphaAnalyticsDataClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        AlphaAnalyticsDataClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == AlphaAnalyticsDataClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        AlphaAnalyticsDataClient._get_api_endpoint(None, None, mock_universe, "never")
-        == mock_endpoint
-    )
-    assert (
-        AlphaAnalyticsDataClient._get_api_endpoint(
-            None, None, default_universe, "never"
-        )
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        AlphaAnalyticsDataClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        AlphaAnalyticsDataClient._get_universe_domain(
-            client_universe_domain, universe_domain_env
-        )
-        == client_universe_domain
-    )
-    assert (
-        AlphaAnalyticsDataClient._get_universe_domain(None, universe_domain_env)
-        == universe_domain_env
-    )
-    assert (
-        AlphaAnalyticsDataClient._get_universe_domain(None, None)
-        == AlphaAnalyticsDataClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        AlphaAnalyticsDataClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -986,11 +707,19 @@ def test_alpha_analytics_data_client_get_mtls_endpoint_and_cert_source(client_cl
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1033,11 +762,19 @@ def test_alpha_analytics_data_client_get_mtls_endpoint_and_cert_source(client_cl
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1293,6 +1030,210 @@ def test_alpha_analytics_data_client_client_options_from_dict():
         )
 
 
+@pytest.mark.skipif(
+    _observability is None,
+    reason="Requires google-api-core with OpenTelemetry support (>= 2.36.0)",
+)
+@pytest.mark.parametrize(
+    "capabilities_enabled, expected_options_injected",
+    [
+        pytest.param(True, True, id="otel_injection_enabled"),
+        pytest.param(False, False, id="otel_injection_disabled"),
+    ],
+)
+def test_alpha_analytics_data_client_otel_channel_injection(
+    capabilities_enabled, expected_options_injected
+):
+    with (
+        mock.patch.object(
+            _observability,
+            "is_otel_capabilities_enabled",
+            return_value=capabilities_enabled,
+            autospec=True,
+        ) as mock_is_otel_enabled,
+        mock.patch.object(
+            transports.AlphaAnalyticsDataGrpcTransport, "__init__", return_value=None
+        ) as patched_transport_init,
+    ):
+        client = AlphaAnalyticsDataClient(transport="grpc")
+
+        mock_is_otel_enabled.assert_called_once_with(client._client_options)
+        called_kwargs = patched_transport_init.call_args.kwargs
+        if expected_options_injected:
+            assert called_kwargs.get("client_options") == client._client_options
+        else:
+            assert not called_kwargs.get("client_options")
+
+
+def test_alpha_analytics_data_grpc_transport_channel_interceptors():
+    mock_interceptor = mock.Mock()
+    mock_channel = mock.Mock()
+
+    with (
+        mock.patch.object(
+            transports.AlphaAnalyticsDataGrpcTransport,
+            "create_channel",
+            return_value=mock_channel,
+        ),
+        mock.patch.object(
+            grpc_helpers,
+            "apply_channel_interceptors",
+            return_value=mock_channel,
+            create=True,
+        ) as mock_apply_interceptors,
+    ):
+        transport = transports.AlphaAnalyticsDataGrpcTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            interceptors=[mock_interceptor],
+        )
+
+        mock_apply_interceptors.assert_called_once_with(
+            mock_channel, [mock_interceptor]
+        )
+        assert transport.grpc_channel == mock_channel
+
+
+@pytest.mark.skipif(
+    _observability is None,
+    reason="Requires google-api-core with OpenTelemetry support (>= 2.36.0)",
+)
+def test_alpha_analytics_data_grpc_transport_otel_channel_interceptor():
+    mock_otel_interceptor = mock.Mock()
+    mock_channel = mock.Mock()
+
+    with (
+        mock.patch.object(
+            _observability,
+            "get_otel_interceptor",
+            return_value=mock_otel_interceptor,
+        ) as mock_get_interceptor,
+        mock.patch.object(
+            transports.AlphaAnalyticsDataGrpcTransport,
+            "create_channel",
+            return_value=mock_channel,
+        ),
+        mock.patch.object(
+            grpc_helpers,
+            "apply_channel_interceptors",
+            return_value=mock_channel,
+            create=True,
+        ) as mock_apply_interceptors,
+    ):
+        options = client_options.ClientOptions()
+        transport = transports.AlphaAnalyticsDataGrpcTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            client_options=options,
+        )
+
+        expected_kwargs = (
+            {"default_host": transport._default_host}
+            if transports.grpc._SUPPORTS_DEFAULT_HOST
+            else {}
+        )
+        mock_get_interceptor.assert_called_once_with(
+            transport._client_options, **expected_kwargs
+        )
+        mock_apply_interceptors.assert_called_once_with(
+            mock_channel, [mock_otel_interceptor]
+        )
+        assert transport.grpc_channel == mock_channel
+
+
+def test_alpha_analytics_data_grpc_transport_custom_channel_interceptors():
+    mock_interceptor = mock.Mock()
+    mock_custom_channel = mock.Mock(spec=grpc.Channel)
+
+    with mock.patch.object(
+        grpc_helpers,
+        "apply_channel_interceptors",
+        return_value=mock_custom_channel,
+        create=True,
+    ) as mock_apply_interceptors:
+        transport = transports.AlphaAnalyticsDataGrpcTransport(
+            channel=mock_custom_channel,
+            interceptors=[mock_interceptor],
+        )
+
+        mock_apply_interceptors.assert_called_once_with(
+            mock_custom_channel, [mock_interceptor]
+        )
+        assert transport.grpc_channel == mock_custom_channel
+
+
+def test_alpha_analytics_data_grpc_asyncio_transport_channel_interceptors():
+    mock_interceptor = mock.Mock()
+    mock_channel = mock.Mock()
+    mock_channel._unary_unary_interceptors = []
+
+    with mock.patch.object(
+        transports.AlphaAnalyticsDataGrpcAsyncIOTransport,
+        "create_channel",
+        return_value=mock_channel,
+    ) as mock_create_channel:
+        transport = transports.AlphaAnalyticsDataGrpcAsyncIOTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            interceptors=[mock_interceptor],
+        )
+
+        assert mock_create_channel.call_count == 1
+        assert mock_interceptor in transport.grpc_channel._unary_unary_interceptors
+        assert transport.grpc_channel == mock_channel
+
+
+@pytest.mark.skipif(
+    _observability is None
+    or not hasattr(_observability, "apply_otel_async_channel_interceptors"),
+    reason="Requires google-api-core with OpenTelemetry async channel interceptors support (>= v2.43.0)",
+)
+def test_alpha_analytics_data_grpc_asyncio_transport_otel_channel_interceptor():
+    mock_channel = mock.Mock()
+    mock_channel._unary_unary_interceptors = []
+
+    with (
+        mock.patch.object(
+            _observability,
+            "apply_otel_async_channel_interceptors",
+            return_value=mock_channel,
+        ) as mock_apply_async_interceptors,
+        mock.patch.object(
+            transports.AlphaAnalyticsDataGrpcAsyncIOTransport,
+            "create_channel",
+            return_value=mock_channel,
+        ) as mock_create_channel,
+    ):
+        options = client_options.ClientOptions()
+        transport = transports.AlphaAnalyticsDataGrpcAsyncIOTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            client_options=options,
+        )
+
+        expected_kwargs = (
+            {"default_host": transport._default_host}
+            if transports.grpc_asyncio._SUPPORTS_DEFAULT_HOST
+            else {}
+        )
+        mock_apply_async_interceptors.assert_called_once_with(
+            mock_channel, transport._client_options, **expected_kwargs
+        )
+        assert mock_create_channel.call_count == 1
+        assert transport.grpc_channel == mock_channel
+
+
+def test_alpha_analytics_data_grpc_asyncio_transport_custom_channel():
+    mock_custom_channel = mock.Mock(spec=aio.Channel)
+
+    with mock.patch.object(
+        transports.AlphaAnalyticsDataGrpcAsyncIOTransport,
+        "create_channel",
+    ) as mock_create_channel:
+        transport = transports.AlphaAnalyticsDataGrpcAsyncIOTransport(
+            channel=mock_custom_channel,
+        )
+
+        assert mock_create_channel.call_count == 0
+        assert transport.grpc_channel == mock_custom_channel
+
+
 @pytest.mark.parametrize(
     "client_class,transport_class,transport_name,grpc_helpers",
     [
@@ -1353,10 +1294,8 @@ def test_alpha_analytics_data_client_create_channel_credentials_file(
             quota_project_id=None,
             default_scopes=(
                 "https://www.googleapis.com/auth/analytics",
+                "https://www.googleapis.com/auth/analytics.chatbot.read",
                 "https://www.googleapis.com/auth/analytics.readonly",
-                "https://www.googleapis.com/auth/drive",
-                "https://www.googleapis.com/auth/drive.file",
-                "https://www.googleapis.com/auth/spreadsheets",
             ),
             scopes=None,
             default_host="analyticsdata.googleapis.com",
@@ -1371,8 +1310,8 @@ def test_alpha_analytics_data_client_create_channel_credentials_file(
 @pytest.mark.parametrize(
     "request_type",
     [
-        analytics_data_api.RunFunnelReportRequest,
-        dict,
+        analytics_data_api.RunFunnelReportRequest(),
+        {},
     ],
 )
 def test_run_funnel_report(request_type, transport: str = "grpc"):
@@ -1383,7 +1322,7 @@ def test_run_funnel_report(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1431,9 +1370,10 @@ def test_run_funnel_report_non_empty_request_with_auto_populated_field():
         client.run_funnel_report(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == analytics_data_api.RunFunnelReportRequest(
+        request_msg = analytics_data_api.RunFunnelReportRequest(
             property="property_value",
         )
+        assert args[0] == request_msg
 
 
 def test_run_funnel_report_use_cached_wrapped_rpc():
@@ -1516,10 +1456,14 @@ async def test_run_funnel_report_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_run_funnel_report_async(
-    transport: str = "grpc_asyncio",
-    request_type=analytics_data_api.RunFunnelReportRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        analytics_data_api.RunFunnelReportRequest(),
+        {},
+    ],
+)
+async def test_run_funnel_report_async(request_type, transport: str = "grpc_asyncio"):
     client = AlphaAnalyticsDataAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1527,7 +1471,7 @@ async def test_run_funnel_report_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1550,11 +1494,6 @@ async def test_run_funnel_report_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, analytics_data_api.RunFunnelReportResponse)
     assert response.kind == "kind_value"
-
-
-@pytest.mark.asyncio
-async def test_run_funnel_report_async_from_dict():
-    await test_run_funnel_report_async(request_type=dict)
 
 
 def test_run_funnel_report_field_headers():
@@ -1625,8 +1564,8 @@ async def test_run_funnel_report_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        analytics_data_api.CreateAudienceListRequest,
-        dict,
+        analytics_data_api.CreateAudienceListRequest(),
+        {},
     ],
 )
 def test_create_audience_list(request_type, transport: str = "grpc"):
@@ -1637,7 +1576,7 @@ def test_create_audience_list(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1682,9 +1621,10 @@ def test_create_audience_list_non_empty_request_with_auto_populated_field():
         client.create_audience_list(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == analytics_data_api.CreateAudienceListRequest(
+        request_msg = analytics_data_api.CreateAudienceListRequest(
             parent="parent_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_audience_list_use_cached_wrapped_rpc():
@@ -1779,9 +1719,15 @@ async def test_create_audience_list_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        analytics_data_api.CreateAudienceListRequest(),
+        {},
+    ],
+)
 async def test_create_audience_list_async(
-    transport: str = "grpc_asyncio",
-    request_type=analytics_data_api.CreateAudienceListRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = AlphaAnalyticsDataAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -1790,7 +1736,7 @@ async def test_create_audience_list_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1810,11 +1756,6 @@ async def test_create_audience_list_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_audience_list_async_from_dict():
-    await test_create_audience_list_async(request_type=dict)
 
 
 def test_create_audience_list_field_headers():
@@ -1981,8 +1922,8 @@ async def test_create_audience_list_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        analytics_data_api.QueryAudienceListRequest,
-        dict,
+        analytics_data_api.QueryAudienceListRequest(),
+        {},
     ],
 )
 def test_query_audience_list(request_type, transport: str = "grpc"):
@@ -1993,7 +1934,7 @@ def test_query_audience_list(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2041,9 +1982,10 @@ def test_query_audience_list_non_empty_request_with_auto_populated_field():
         client.query_audience_list(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == analytics_data_api.QueryAudienceListRequest(
+        request_msg = analytics_data_api.QueryAudienceListRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_query_audience_list_use_cached_wrapped_rpc():
@@ -2128,10 +2070,14 @@ async def test_query_audience_list_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_query_audience_list_async(
-    transport: str = "grpc_asyncio",
-    request_type=analytics_data_api.QueryAudienceListRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        analytics_data_api.QueryAudienceListRequest(),
+        {},
+    ],
+)
+async def test_query_audience_list_async(request_type, transport: str = "grpc_asyncio"):
     client = AlphaAnalyticsDataAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2139,7 +2085,7 @@ async def test_query_audience_list_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2162,11 +2108,6 @@ async def test_query_audience_list_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, analytics_data_api.QueryAudienceListResponse)
     assert response.row_count == 992
-
-
-@pytest.mark.asyncio
-async def test_query_audience_list_async_from_dict():
-    await test_query_audience_list_async(request_type=dict)
 
 
 def test_query_audience_list_field_headers():
@@ -2323,359 +2264,8 @@ async def test_query_audience_list_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        analytics_data_api.SheetExportAudienceListRequest,
-        dict,
-    ],
-)
-def test_sheet_export_audience_list(request_type, transport: str = "grpc"):
-    client = AlphaAnalyticsDataClient(
-        credentials=ga_credentials.AnonymousCredentials(),
-        transport=transport,
-    )
-
-    # Everything is optional in proto3 as far as the runtime is concerned,
-    # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
-
-    # Mock the actual call within the gRPC stub, and fake the request.
-    with mock.patch.object(
-        type(client.transport.sheet_export_audience_list), "__call__"
-    ) as call:
-        # Designate an appropriate return value for the call.
-        call.return_value = analytics_data_api.SheetExportAudienceListResponse(
-            spreadsheet_uri="spreadsheet_uri_value",
-            spreadsheet_id="spreadsheet_id_value",
-            row_count=992,
-        )
-        response = client.sheet_export_audience_list(request)
-
-        # Establish that the underlying gRPC stub method was called.
-        assert len(call.mock_calls) == 1
-        _, args, _ = call.mock_calls[0]
-        request = analytics_data_api.SheetExportAudienceListRequest()
-        assert args[0] == request
-
-    # Establish that the response is the type that we expect.
-    assert isinstance(response, analytics_data_api.SheetExportAudienceListResponse)
-    assert response.spreadsheet_uri == "spreadsheet_uri_value"
-    assert response.spreadsheet_id == "spreadsheet_id_value"
-    assert response.row_count == 992
-
-
-def test_sheet_export_audience_list_non_empty_request_with_auto_populated_field():
-    # This test is a coverage failsafe to make sure that UUID4 fields are
-    # automatically populated, according to AIP-4235, with non-empty requests.
-    client = AlphaAnalyticsDataClient(
-        credentials=ga_credentials.AnonymousCredentials(),
-        transport="grpc",
-    )
-
-    # Populate all string fields in the request which are not UUID4
-    # since we want to check that UUID4 are populated automatically
-    # if they meet the requirements of AIP 4235.
-    request = analytics_data_api.SheetExportAudienceListRequest(
-        name="name_value",
-    )
-
-    # Mock the actual call within the gRPC stub, and fake the request.
-    with mock.patch.object(
-        type(client.transport.sheet_export_audience_list), "__call__"
-    ) as call:
-        call.return_value.name = (
-            "foo"  # operation_request.operation in compute client(s) expect a string.
-        )
-        client.sheet_export_audience_list(request=request)
-        call.assert_called()
-        _, args, _ = call.mock_calls[0]
-        assert args[0] == analytics_data_api.SheetExportAudienceListRequest(
-            name="name_value",
-        )
-
-
-def test_sheet_export_audience_list_use_cached_wrapped_rpc():
-    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
-    # instead of constructing them on each call
-    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
-        client = AlphaAnalyticsDataClient(
-            credentials=ga_credentials.AnonymousCredentials(),
-            transport="grpc",
-        )
-
-        # Should wrap all calls on client creation
-        assert wrapper_fn.call_count > 0
-        wrapper_fn.reset_mock()
-
-        # Ensure method has been cached
-        assert (
-            client._transport.sheet_export_audience_list
-            in client._transport._wrapped_methods
-        )
-
-        # Replace cached wrapped function with mock
-        mock_rpc = mock.Mock()
-        mock_rpc.return_value.name = (
-            "foo"  # operation_request.operation in compute client(s) expect a string.
-        )
-        client._transport._wrapped_methods[
-            client._transport.sheet_export_audience_list
-        ] = mock_rpc
-        request = {}
-        client.sheet_export_audience_list(request)
-
-        # Establish that the underlying gRPC stub method was called.
-        assert mock_rpc.call_count == 1
-
-        client.sheet_export_audience_list(request)
-
-        # Establish that a new wrapper was not created for this call
-        assert wrapper_fn.call_count == 0
-        assert mock_rpc.call_count == 2
-
-
-@pytest.mark.asyncio
-async def test_sheet_export_audience_list_async_use_cached_wrapped_rpc(
-    transport: str = "grpc_asyncio",
-):
-    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
-    # instead of constructing them on each call
-    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
-        client = AlphaAnalyticsDataAsyncClient(
-            credentials=async_anonymous_credentials(),
-            transport=transport,
-        )
-
-        # Should wrap all calls on client creation
-        assert wrapper_fn.call_count > 0
-        wrapper_fn.reset_mock()
-
-        # Ensure method has been cached
-        assert (
-            client._client._transport.sheet_export_audience_list
-            in client._client._transport._wrapped_methods
-        )
-
-        # Replace cached wrapped function with mock
-        mock_rpc = mock.AsyncMock()
-        mock_rpc.return_value = mock.Mock()
-        client._client._transport._wrapped_methods[
-            client._client._transport.sheet_export_audience_list
-        ] = mock_rpc
-
-        request = {}
-        await client.sheet_export_audience_list(request)
-
-        # Establish that the underlying gRPC stub method was called.
-        assert mock_rpc.call_count == 1
-
-        await client.sheet_export_audience_list(request)
-
-        # Establish that a new wrapper was not created for this call
-        assert wrapper_fn.call_count == 0
-        assert mock_rpc.call_count == 2
-
-
-@pytest.mark.asyncio
-async def test_sheet_export_audience_list_async(
-    transport: str = "grpc_asyncio",
-    request_type=analytics_data_api.SheetExportAudienceListRequest,
-):
-    client = AlphaAnalyticsDataAsyncClient(
-        credentials=async_anonymous_credentials(),
-        transport=transport,
-    )
-
-    # Everything is optional in proto3 as far as the runtime is concerned,
-    # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
-
-    # Mock the actual call within the gRPC stub, and fake the request.
-    with mock.patch.object(
-        type(client.transport.sheet_export_audience_list), "__call__"
-    ) as call:
-        # Designate an appropriate return value for the call.
-        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
-            analytics_data_api.SheetExportAudienceListResponse(
-                spreadsheet_uri="spreadsheet_uri_value",
-                spreadsheet_id="spreadsheet_id_value",
-                row_count=992,
-            )
-        )
-        response = await client.sheet_export_audience_list(request)
-
-        # Establish that the underlying gRPC stub method was called.
-        assert len(call.mock_calls)
-        _, args, _ = call.mock_calls[0]
-        request = analytics_data_api.SheetExportAudienceListRequest()
-        assert args[0] == request
-
-    # Establish that the response is the type that we expect.
-    assert isinstance(response, analytics_data_api.SheetExportAudienceListResponse)
-    assert response.spreadsheet_uri == "spreadsheet_uri_value"
-    assert response.spreadsheet_id == "spreadsheet_id_value"
-    assert response.row_count == 992
-
-
-@pytest.mark.asyncio
-async def test_sheet_export_audience_list_async_from_dict():
-    await test_sheet_export_audience_list_async(request_type=dict)
-
-
-def test_sheet_export_audience_list_field_headers():
-    client = AlphaAnalyticsDataClient(
-        credentials=ga_credentials.AnonymousCredentials(),
-    )
-
-    # Any value that is part of the HTTP/1.1 URI should be sent as
-    # a field header. Set these to a non-empty value.
-    request = analytics_data_api.SheetExportAudienceListRequest()
-
-    request.name = "name_value"
-
-    # Mock the actual call within the gRPC stub, and fake the request.
-    with mock.patch.object(
-        type(client.transport.sheet_export_audience_list), "__call__"
-    ) as call:
-        call.return_value = analytics_data_api.SheetExportAudienceListResponse()
-        client.sheet_export_audience_list(request)
-
-        # Establish that the underlying gRPC stub method was called.
-        assert len(call.mock_calls) == 1
-        _, args, _ = call.mock_calls[0]
-        assert args[0] == request
-
-    # Establish that the field header was sent.
-    _, _, kw = call.mock_calls[0]
-    assert (
-        "x-goog-request-params",
-        "name=name_value",
-    ) in kw["metadata"]
-
-
-@pytest.mark.asyncio
-async def test_sheet_export_audience_list_field_headers_async():
-    client = AlphaAnalyticsDataAsyncClient(
-        credentials=async_anonymous_credentials(),
-    )
-
-    # Any value that is part of the HTTP/1.1 URI should be sent as
-    # a field header. Set these to a non-empty value.
-    request = analytics_data_api.SheetExportAudienceListRequest()
-
-    request.name = "name_value"
-
-    # Mock the actual call within the gRPC stub, and fake the request.
-    with mock.patch.object(
-        type(client.transport.sheet_export_audience_list), "__call__"
-    ) as call:
-        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
-            analytics_data_api.SheetExportAudienceListResponse()
-        )
-        await client.sheet_export_audience_list(request)
-
-        # Establish that the underlying gRPC stub method was called.
-        assert len(call.mock_calls)
-        _, args, _ = call.mock_calls[0]
-        assert args[0] == request
-
-    # Establish that the field header was sent.
-    _, _, kw = call.mock_calls[0]
-    assert (
-        "x-goog-request-params",
-        "name=name_value",
-    ) in kw["metadata"]
-
-
-def test_sheet_export_audience_list_flattened():
-    client = AlphaAnalyticsDataClient(
-        credentials=ga_credentials.AnonymousCredentials(),
-    )
-
-    # Mock the actual call within the gRPC stub, and fake the request.
-    with mock.patch.object(
-        type(client.transport.sheet_export_audience_list), "__call__"
-    ) as call:
-        # Designate an appropriate return value for the call.
-        call.return_value = analytics_data_api.SheetExportAudienceListResponse()
-        # Call the method with a truthy value for each flattened field,
-        # using the keyword arguments to the method.
-        client.sheet_export_audience_list(
-            name="name_value",
-        )
-
-        # Establish that the underlying call was made with the expected
-        # request object values.
-        assert len(call.mock_calls) == 1
-        _, args, _ = call.mock_calls[0]
-        arg = args[0].name
-        mock_val = "name_value"
-        assert arg == mock_val
-
-
-def test_sheet_export_audience_list_flattened_error():
-    client = AlphaAnalyticsDataClient(
-        credentials=ga_credentials.AnonymousCredentials(),
-    )
-
-    # Attempting to call a method with both a request object and flattened
-    # fields is an error.
-    with pytest.raises(ValueError):
-        client.sheet_export_audience_list(
-            analytics_data_api.SheetExportAudienceListRequest(),
-            name="name_value",
-        )
-
-
-@pytest.mark.asyncio
-async def test_sheet_export_audience_list_flattened_async():
-    client = AlphaAnalyticsDataAsyncClient(
-        credentials=async_anonymous_credentials(),
-    )
-
-    # Mock the actual call within the gRPC stub, and fake the request.
-    with mock.patch.object(
-        type(client.transport.sheet_export_audience_list), "__call__"
-    ) as call:
-        # Designate an appropriate return value for the call.
-        call.return_value = analytics_data_api.SheetExportAudienceListResponse()
-
-        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
-            analytics_data_api.SheetExportAudienceListResponse()
-        )
-        # Call the method with a truthy value for each flattened field,
-        # using the keyword arguments to the method.
-        response = await client.sheet_export_audience_list(
-            name="name_value",
-        )
-
-        # Establish that the underlying call was made with the expected
-        # request object values.
-        assert len(call.mock_calls)
-        _, args, _ = call.mock_calls[0]
-        arg = args[0].name
-        mock_val = "name_value"
-        assert arg == mock_val
-
-
-@pytest.mark.asyncio
-async def test_sheet_export_audience_list_flattened_error_async():
-    client = AlphaAnalyticsDataAsyncClient(
-        credentials=async_anonymous_credentials(),
-    )
-
-    # Attempting to call a method with both a request object and flattened
-    # fields is an error.
-    with pytest.raises(ValueError):
-        await client.sheet_export_audience_list(
-            analytics_data_api.SheetExportAudienceListRequest(),
-            name="name_value",
-        )
-
-
-@pytest.mark.parametrize(
-    "request_type",
-    [
-        analytics_data_api.GetAudienceListRequest,
-        dict,
+        analytics_data_api.GetAudienceListRequest(),
+        {},
     ],
 )
 def test_get_audience_list(request_type, transport: str = "grpc"):
@@ -2686,7 +2276,7 @@ def test_get_audience_list(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2750,9 +2340,10 @@ def test_get_audience_list_non_empty_request_with_auto_populated_field():
         client.get_audience_list(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == analytics_data_api.GetAudienceListRequest(
+        request_msg = analytics_data_api.GetAudienceListRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_audience_list_use_cached_wrapped_rpc():
@@ -2835,10 +2426,14 @@ async def test_get_audience_list_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_audience_list_async(
-    transport: str = "grpc_asyncio",
-    request_type=analytics_data_api.GetAudienceListRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        analytics_data_api.GetAudienceListRequest(),
+        {},
+    ],
+)
+async def test_get_audience_list_async(request_type, transport: str = "grpc_asyncio"):
     client = AlphaAnalyticsDataAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2846,7 +2441,7 @@ async def test_get_audience_list_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2885,11 +2480,6 @@ async def test_get_audience_list_async(
     assert response.error_message == "error_message_value"
     assert math.isclose(response.percentage_completed, 0.2106, rel_tol=1e-6)
     assert response.recurring_audience_list == "recurring_audience_list_value"
-
-
-@pytest.mark.asyncio
-async def test_get_audience_list_async_from_dict():
-    await test_get_audience_list_async(request_type=dict)
 
 
 def test_get_audience_list_field_headers():
@@ -3046,8 +2636,8 @@ async def test_get_audience_list_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        analytics_data_api.ListAudienceListsRequest,
-        dict,
+        analytics_data_api.ListAudienceListsRequest(),
+        {},
     ],
 )
 def test_list_audience_lists(request_type, transport: str = "grpc"):
@@ -3058,7 +2648,7 @@ def test_list_audience_lists(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3107,10 +2697,11 @@ def test_list_audience_lists_non_empty_request_with_auto_populated_field():
         client.list_audience_lists(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == analytics_data_api.ListAudienceListsRequest(
+        request_msg = analytics_data_api.ListAudienceListsRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_audience_lists_use_cached_wrapped_rpc():
@@ -3195,10 +2786,14 @@ async def test_list_audience_lists_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_audience_lists_async(
-    transport: str = "grpc_asyncio",
-    request_type=analytics_data_api.ListAudienceListsRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        analytics_data_api.ListAudienceListsRequest(),
+        {},
+    ],
+)
+async def test_list_audience_lists_async(request_type, transport: str = "grpc_asyncio"):
     client = AlphaAnalyticsDataAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3206,7 +2801,7 @@ async def test_list_audience_lists_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3229,11 +2824,6 @@ async def test_list_audience_lists_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListAudienceListsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_audience_lists_async_from_dict():
-    await test_list_audience_lists_async(request_type=dict)
 
 
 def test_list_audience_lists_field_headers():
@@ -3438,6 +3028,9 @@ def test_list_audience_lists_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, analytics_data_api.AudienceList) for i in results)
@@ -3530,6 +3123,8 @@ async def test_list_audience_lists_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -3579,11 +3174,7 @@ async def test_list_audience_lists_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_audience_lists(request={})
-        ).pages:
+        async for page_ in (await client.list_audience_lists(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -3592,8 +3183,8 @@ async def test_list_audience_lists_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        analytics_data_api.CreateRecurringAudienceListRequest,
-        dict,
+        analytics_data_api.CreateRecurringAudienceListRequest(),
+        {},
     ],
 )
 def test_create_recurring_audience_list(request_type, transport: str = "grpc"):
@@ -3604,7 +3195,7 @@ def test_create_recurring_audience_list(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3660,9 +3251,10 @@ def test_create_recurring_audience_list_non_empty_request_with_auto_populated_fi
         client.create_recurring_audience_list(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == analytics_data_api.CreateRecurringAudienceListRequest(
+        request_msg = analytics_data_api.CreateRecurringAudienceListRequest(
             parent="parent_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_recurring_audience_list_use_cached_wrapped_rpc():
@@ -3748,9 +3340,15 @@ async def test_create_recurring_audience_list_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        analytics_data_api.CreateRecurringAudienceListRequest(),
+        {},
+    ],
+)
 async def test_create_recurring_audience_list_async(
-    transport: str = "grpc_asyncio",
-    request_type=analytics_data_api.CreateRecurringAudienceListRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = AlphaAnalyticsDataAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -3759,7 +3357,7 @@ async def test_create_recurring_audience_list_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3790,11 +3388,6 @@ async def test_create_recurring_audience_list_async(
     assert response.audience_display_name == "audience_display_name_value"
     assert response.active_days_remaining == 2213
     assert response.audience_lists == ["audience_lists_value"]
-
-
-@pytest.mark.asyncio
-async def test_create_recurring_audience_list_async_from_dict():
-    await test_create_recurring_audience_list_async(request_type=dict)
 
 
 def test_create_recurring_audience_list_field_headers():
@@ -3969,8 +3562,8 @@ async def test_create_recurring_audience_list_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        analytics_data_api.GetRecurringAudienceListRequest,
-        dict,
+        analytics_data_api.GetRecurringAudienceListRequest(),
+        {},
     ],
 )
 def test_get_recurring_audience_list(request_type, transport: str = "grpc"):
@@ -3981,7 +3574,7 @@ def test_get_recurring_audience_list(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4037,9 +3630,10 @@ def test_get_recurring_audience_list_non_empty_request_with_auto_populated_field
         client.get_recurring_audience_list(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == analytics_data_api.GetRecurringAudienceListRequest(
+        request_msg = analytics_data_api.GetRecurringAudienceListRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_recurring_audience_list_use_cached_wrapped_rpc():
@@ -4125,9 +3719,15 @@ async def test_get_recurring_audience_list_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        analytics_data_api.GetRecurringAudienceListRequest(),
+        {},
+    ],
+)
 async def test_get_recurring_audience_list_async(
-    transport: str = "grpc_asyncio",
-    request_type=analytics_data_api.GetRecurringAudienceListRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = AlphaAnalyticsDataAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -4136,7 +3736,7 @@ async def test_get_recurring_audience_list_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4167,11 +3767,6 @@ async def test_get_recurring_audience_list_async(
     assert response.audience_display_name == "audience_display_name_value"
     assert response.active_days_remaining == 2213
     assert response.audience_lists == ["audience_lists_value"]
-
-
-@pytest.mark.asyncio
-async def test_get_recurring_audience_list_async_from_dict():
-    await test_get_recurring_audience_list_async(request_type=dict)
 
 
 def test_get_recurring_audience_list_field_headers():
@@ -4328,8 +3923,8 @@ async def test_get_recurring_audience_list_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        analytics_data_api.ListRecurringAudienceListsRequest,
-        dict,
+        analytics_data_api.ListRecurringAudienceListsRequest(),
+        {},
     ],
 )
 def test_list_recurring_audience_lists(request_type, transport: str = "grpc"):
@@ -4340,7 +3935,7 @@ def test_list_recurring_audience_lists(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4389,10 +3984,11 @@ def test_list_recurring_audience_lists_non_empty_request_with_auto_populated_fie
         client.list_recurring_audience_lists(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == analytics_data_api.ListRecurringAudienceListsRequest(
+        request_msg = analytics_data_api.ListRecurringAudienceListsRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_recurring_audience_lists_use_cached_wrapped_rpc():
@@ -4478,9 +4074,15 @@ async def test_list_recurring_audience_lists_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        analytics_data_api.ListRecurringAudienceListsRequest(),
+        {},
+    ],
+)
 async def test_list_recurring_audience_lists_async(
-    transport: str = "grpc_asyncio",
-    request_type=analytics_data_api.ListRecurringAudienceListsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = AlphaAnalyticsDataAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -4489,7 +4091,7 @@ async def test_list_recurring_audience_lists_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4512,11 +4114,6 @@ async def test_list_recurring_audience_lists_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListRecurringAudienceListsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_recurring_audience_lists_async_from_dict():
-    await test_list_recurring_audience_lists_async(request_type=dict)
 
 
 def test_list_recurring_audience_lists_field_headers():
@@ -4723,6 +4320,9 @@ def test_list_recurring_audience_lists_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(
@@ -4817,6 +4417,8 @@ async def test_list_recurring_audience_lists_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -4868,9 +4470,7 @@ async def test_list_recurring_audience_lists_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
+        async for page_ in (
             await client.list_recurring_audience_lists(request={})
         ).pages:
             pages.append(page_)
@@ -4881,8 +4481,8 @@ async def test_list_recurring_audience_lists_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        analytics_data_api.GetPropertyQuotasSnapshotRequest,
-        dict,
+        analytics_data_api.GetPropertyQuotasSnapshotRequest(),
+        {},
     ],
 )
 def test_get_property_quotas_snapshot(request_type, transport: str = "grpc"):
@@ -4893,7 +4493,7 @@ def test_get_property_quotas_snapshot(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4941,9 +4541,10 @@ def test_get_property_quotas_snapshot_non_empty_request_with_auto_populated_fiel
         client.get_property_quotas_snapshot(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == analytics_data_api.GetPropertyQuotasSnapshotRequest(
+        request_msg = analytics_data_api.GetPropertyQuotasSnapshotRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_property_quotas_snapshot_use_cached_wrapped_rpc():
@@ -5029,9 +4630,15 @@ async def test_get_property_quotas_snapshot_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        analytics_data_api.GetPropertyQuotasSnapshotRequest(),
+        {},
+    ],
+)
 async def test_get_property_quotas_snapshot_async(
-    transport: str = "grpc_asyncio",
-    request_type=analytics_data_api.GetPropertyQuotasSnapshotRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = AlphaAnalyticsDataAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -5040,7 +4647,7 @@ async def test_get_property_quotas_snapshot_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5063,11 +4670,6 @@ async def test_get_property_quotas_snapshot_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, analytics_data_api.PropertyQuotasSnapshot)
     assert response.name == "name_value"
-
-
-@pytest.mark.asyncio
-async def test_get_property_quotas_snapshot_async_from_dict():
-    await test_get_property_quotas_snapshot_async(request_type=dict)
 
 
 def test_get_property_quotas_snapshot_field_headers():
@@ -5224,8 +4826,8 @@ async def test_get_property_quotas_snapshot_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        analytics_data_api.CreateReportTaskRequest,
-        dict,
+        analytics_data_api.CreateReportTaskRequest(),
+        {},
     ],
 )
 def test_create_report_task(request_type, transport: str = "grpc"):
@@ -5236,7 +4838,7 @@ def test_create_report_task(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5281,9 +4883,10 @@ def test_create_report_task_non_empty_request_with_auto_populated_field():
         client.create_report_task(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == analytics_data_api.CreateReportTaskRequest(
+        request_msg = analytics_data_api.CreateReportTaskRequest(
             parent="parent_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_report_task_use_cached_wrapped_rpc():
@@ -5378,10 +4981,14 @@ async def test_create_report_task_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_report_task_async(
-    transport: str = "grpc_asyncio",
-    request_type=analytics_data_api.CreateReportTaskRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        analytics_data_api.CreateReportTaskRequest(),
+        {},
+    ],
+)
+async def test_create_report_task_async(request_type, transport: str = "grpc_asyncio"):
     client = AlphaAnalyticsDataAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -5389,7 +4996,7 @@ async def test_create_report_task_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5409,11 +5016,6 @@ async def test_create_report_task_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_report_task_async_from_dict():
-    await test_create_report_task_async(request_type=dict)
 
 
 def test_create_report_task_field_headers():
@@ -5580,8 +5182,8 @@ async def test_create_report_task_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        analytics_data_api.QueryReportTaskRequest,
-        dict,
+        analytics_data_api.QueryReportTaskRequest(),
+        {},
     ],
 )
 def test_query_report_task(request_type, transport: str = "grpc"):
@@ -5592,7 +5194,7 @@ def test_query_report_task(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5640,9 +5242,10 @@ def test_query_report_task_non_empty_request_with_auto_populated_field():
         client.query_report_task(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == analytics_data_api.QueryReportTaskRequest(
+        request_msg = analytics_data_api.QueryReportTaskRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_query_report_task_use_cached_wrapped_rpc():
@@ -5725,10 +5328,14 @@ async def test_query_report_task_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_query_report_task_async(
-    transport: str = "grpc_asyncio",
-    request_type=analytics_data_api.QueryReportTaskRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        analytics_data_api.QueryReportTaskRequest(),
+        {},
+    ],
+)
+async def test_query_report_task_async(request_type, transport: str = "grpc_asyncio"):
     client = AlphaAnalyticsDataAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -5736,7 +5343,7 @@ async def test_query_report_task_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5759,11 +5366,6 @@ async def test_query_report_task_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, analytics_data_api.QueryReportTaskResponse)
     assert response.row_count == 992
-
-
-@pytest.mark.asyncio
-async def test_query_report_task_async_from_dict():
-    await test_query_report_task_async(request_type=dict)
 
 
 def test_query_report_task_field_headers():
@@ -5920,8 +5522,8 @@ async def test_query_report_task_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        analytics_data_api.GetReportTaskRequest,
-        dict,
+        analytics_data_api.GetReportTaskRequest(),
+        {},
     ],
 )
 def test_get_report_task(request_type, transport: str = "grpc"):
@@ -5932,7 +5534,7 @@ def test_get_report_task(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_report_task), "__call__") as call:
@@ -5976,9 +5578,10 @@ def test_get_report_task_non_empty_request_with_auto_populated_field():
         client.get_report_task(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == analytics_data_api.GetReportTaskRequest(
+        request_msg = analytics_data_api.GetReportTaskRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_report_task_use_cached_wrapped_rpc():
@@ -6059,10 +5662,14 @@ async def test_get_report_task_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_report_task_async(
-    transport: str = "grpc_asyncio",
-    request_type=analytics_data_api.GetReportTaskRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        analytics_data_api.GetReportTaskRequest(),
+        {},
+    ],
+)
+async def test_get_report_task_async(request_type, transport: str = "grpc_asyncio"):
     client = AlphaAnalyticsDataAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -6070,7 +5677,7 @@ async def test_get_report_task_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_report_task), "__call__") as call:
@@ -6091,11 +5698,6 @@ async def test_get_report_task_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, analytics_data_api.ReportTask)
     assert response.name == "name_value"
-
-
-@pytest.mark.asyncio
-async def test_get_report_task_async_from_dict():
-    await test_get_report_task_async(request_type=dict)
 
 
 def test_get_report_task_field_headers():
@@ -6244,8 +5846,8 @@ async def test_get_report_task_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        analytics_data_api.ListReportTasksRequest,
-        dict,
+        analytics_data_api.ListReportTasksRequest(),
+        {},
     ],
 )
 def test_list_report_tasks(request_type, transport: str = "grpc"):
@@ -6256,7 +5858,7 @@ def test_list_report_tasks(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6305,10 +5907,11 @@ def test_list_report_tasks_non_empty_request_with_auto_populated_field():
         client.list_report_tasks(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == analytics_data_api.ListReportTasksRequest(
+        request_msg = analytics_data_api.ListReportTasksRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_report_tasks_use_cached_wrapped_rpc():
@@ -6391,10 +5994,14 @@ async def test_list_report_tasks_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_report_tasks_async(
-    transport: str = "grpc_asyncio",
-    request_type=analytics_data_api.ListReportTasksRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        analytics_data_api.ListReportTasksRequest(),
+        {},
+    ],
+)
+async def test_list_report_tasks_async(request_type, transport: str = "grpc_asyncio"):
     client = AlphaAnalyticsDataAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -6402,7 +6009,7 @@ async def test_list_report_tasks_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6425,11 +6032,6 @@ async def test_list_report_tasks_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListReportTasksAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_report_tasks_async_from_dict():
-    await test_list_report_tasks_async(request_type=dict)
 
 
 def test_list_report_tasks_field_headers():
@@ -6634,6 +6236,9 @@ def test_list_report_tasks_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, analytics_data_api.ReportTask) for i in results)
@@ -6726,6 +6331,8 @@ async def test_list_report_tasks_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -6775,14 +6382,828 @@ async def test_list_report_tasks_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_report_tasks(request={})
-        ).pages:
+        async for page_ in (await client.list_report_tasks(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        analytics_data_api.ChatRequest(),
+        {},
+    ],
+)
+def test_chat(request_type, transport: str = "grpc"):
+    client = AlphaAnalyticsDataClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.chat), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = analytics_data_api.ChatResponse(
+            session_id="session_id_value",
+        )
+        response = client.chat(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = analytics_data_api.ChatRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, analytics_data_api.ChatResponse)
+    assert response.session_id == "session_id_value"
+
+
+def test_chat_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = AlphaAnalyticsDataClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = analytics_data_api.ChatRequest(
+        property="property_value",
+        user_query="user_query_value",
+        session_id="session_id_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.chat), "__call__") as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.chat(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = analytics_data_api.ChatRequest(
+            property="property_value",
+            user_query="user_query_value",
+            session_id="session_id_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_chat_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = AlphaAnalyticsDataClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert client._transport.chat in client._transport._wrapped_methods
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.chat] = mock_rpc
+        request = {}
+        client.chat(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.chat(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_chat_async_use_cached_wrapped_rpc(transport: str = "grpc_asyncio"):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = AlphaAnalyticsDataAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.chat in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[client._client._transport.chat] = (
+            mock_rpc
+        )
+
+        request = {}
+        await client.chat(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.chat(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        analytics_data_api.ChatRequest(),
+        {},
+    ],
+)
+async def test_chat_async(request_type, transport: str = "grpc_asyncio"):
+    client = AlphaAnalyticsDataAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.chat), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            analytics_data_api.ChatResponse(
+                session_id="session_id_value",
+            )
+        )
+        response = await client.chat(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = analytics_data_api.ChatRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, analytics_data_api.ChatResponse)
+    assert response.session_id == "session_id_value"
+
+
+def test_chat_field_headers():
+    client = AlphaAnalyticsDataClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = analytics_data_api.ChatRequest()
+
+    request.property = "property_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.chat), "__call__") as call:
+        call.return_value = analytics_data_api.ChatResponse()
+        client.chat(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "property=property_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_chat_field_headers_async():
+    client = AlphaAnalyticsDataAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = analytics_data_api.ChatRequest()
+
+    request.property = "property_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.chat), "__call__") as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            analytics_data_api.ChatResponse()
+        )
+        await client.chat(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "property=property_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        analytics_data_api.RunReportRequest(),
+        {},
+    ],
+)
+def test_run_report(request_type, transport: str = "grpc"):
+    client = AlphaAnalyticsDataClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.run_report), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = analytics_data_api.RunReportResponse(
+            row_count=992,
+            kind="kind_value",
+            next_page_token="next_page_token_value",
+        )
+        response = client.run_report(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = analytics_data_api.RunReportRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert response.raw_page is response
+    assert isinstance(response, analytics_data_api.RunReportResponse)
+    assert response.row_count == 992
+    assert response.kind == "kind_value"
+    assert response.next_page_token == "next_page_token_value"
+
+
+def test_run_report_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = AlphaAnalyticsDataClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = analytics_data_api.RunReportRequest(
+        property="property_value",
+        currency_code="currency_code_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.run_report), "__call__") as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.run_report(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = analytics_data_api.RunReportRequest(
+            property="property_value",
+            currency_code="currency_code_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_run_report_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = AlphaAnalyticsDataClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert client._transport.run_report in client._transport._wrapped_methods
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.run_report] = mock_rpc
+        request = {}
+        client.run_report(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.run_report(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_run_report_async_use_cached_wrapped_rpc(transport: str = "grpc_asyncio"):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = AlphaAnalyticsDataAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.run_report
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.run_report
+        ] = mock_rpc
+
+        request = {}
+        await client.run_report(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.run_report(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        analytics_data_api.RunReportRequest(),
+        {},
+    ],
+)
+async def test_run_report_async(request_type, transport: str = "grpc_asyncio"):
+    client = AlphaAnalyticsDataAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.run_report), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            analytics_data_api.RunReportResponse(
+                row_count=992,
+                kind="kind_value",
+                next_page_token="next_page_token_value",
+            )
+        )
+        response = await client.run_report(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = analytics_data_api.RunReportRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, analytics_data_api.RunReportResponse)
+    assert response.row_count == 992
+    assert response.kind == "kind_value"
+    assert response.next_page_token == "next_page_token_value"
+
+
+def test_run_report_field_headers():
+    client = AlphaAnalyticsDataClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = analytics_data_api.RunReportRequest()
+
+    request.property = "property_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.run_report), "__call__") as call:
+        call.return_value = analytics_data_api.RunReportResponse()
+        client.run_report(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "property=property_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_run_report_field_headers_async():
+    client = AlphaAnalyticsDataAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = analytics_data_api.RunReportRequest()
+
+    request.property = "property_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.run_report), "__call__") as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            analytics_data_api.RunReportResponse()
+        )
+        await client.run_report(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "property=property_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        analytics_data_api.GetMetadataRequest(),
+        {},
+    ],
+)
+def test_get_metadata(request_type, transport: str = "grpc"):
+    client = AlphaAnalyticsDataClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.get_metadata), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = analytics_data_api.Metadata(
+            name="name_value",
+        )
+        response = client.get_metadata(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = analytics_data_api.GetMetadataRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, analytics_data_api.Metadata)
+    assert response.name == "name_value"
+
+
+def test_get_metadata_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = AlphaAnalyticsDataClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = analytics_data_api.GetMetadataRequest(
+        name="name_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.get_metadata), "__call__") as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.get_metadata(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = analytics_data_api.GetMetadataRequest(
+            name="name_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_get_metadata_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = AlphaAnalyticsDataClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert client._transport.get_metadata in client._transport._wrapped_methods
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.get_metadata] = mock_rpc
+        request = {}
+        client.get_metadata(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.get_metadata(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_get_metadata_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = AlphaAnalyticsDataAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.get_metadata
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.get_metadata
+        ] = mock_rpc
+
+        request = {}
+        await client.get_metadata(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.get_metadata(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        analytics_data_api.GetMetadataRequest(),
+        {},
+    ],
+)
+async def test_get_metadata_async(request_type, transport: str = "grpc_asyncio"):
+    client = AlphaAnalyticsDataAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.get_metadata), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            analytics_data_api.Metadata(
+                name="name_value",
+            )
+        )
+        response = await client.get_metadata(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = analytics_data_api.GetMetadataRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, analytics_data_api.Metadata)
+    assert response.name == "name_value"
+
+
+def test_get_metadata_field_headers():
+    client = AlphaAnalyticsDataClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = analytics_data_api.GetMetadataRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.get_metadata), "__call__") as call:
+        call.return_value = analytics_data_api.Metadata()
+        client.get_metadata(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_get_metadata_field_headers_async():
+    client = AlphaAnalyticsDataAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = analytics_data_api.GetMetadataRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.get_metadata), "__call__") as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            analytics_data_api.Metadata()
+        )
+        await client.get_metadata(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_get_metadata_flattened():
+    client = AlphaAnalyticsDataClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.get_metadata), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = analytics_data_api.Metadata()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.get_metadata(
+            name="name_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+
+
+def test_get_metadata_flattened_error():
+    client = AlphaAnalyticsDataClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.get_metadata(
+            analytics_data_api.GetMetadataRequest(),
+            name="name_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_get_metadata_flattened_async():
+    client = AlphaAnalyticsDataAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.get_metadata), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = analytics_data_api.Metadata()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            analytics_data_api.Metadata()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.get_metadata(
+            name="name_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_get_metadata_flattened_error_async():
+    client = AlphaAnalyticsDataAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.get_metadata(
+            analytics_data_api.GetMetadataRequest(),
+            name="name_value",
+        )
 
 
 def test_run_funnel_report_rest_use_cached_wrapped_rpc():
@@ -6882,19 +7303,19 @@ def test_create_audience_list_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_audience_list._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateAudienceList,
+        "_BaseCreateAudienceList__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_audience_list._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -6937,24 +7358,7 @@ def test_create_audience_list_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_create_audience_list_rest_unset_required_fields():
-    transport = transports.AlphaAnalyticsDataRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_audience_list._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "parent",
-                "audienceList",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_create_audience_list_rest_flattened():
@@ -7069,19 +7473,19 @@ def test_query_audience_list_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).query_audience_list._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseQueryAudienceList,
+        "_BaseQueryAudienceList__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).query_audience_list._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -7127,16 +7531,7 @@ def test_query_audience_list_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_query_audience_list_rest_unset_required_fields():
-    transport = transports.AlphaAnalyticsDataRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.query_audience_list._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_query_audience_list_rest_flattened():
@@ -7197,194 +7592,6 @@ def test_query_audience_list_rest_flattened_error(transport: str = "rest"):
         )
 
 
-def test_sheet_export_audience_list_rest_use_cached_wrapped_rpc():
-    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
-    # instead of constructing them on each call
-    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
-        client = AlphaAnalyticsDataClient(
-            credentials=ga_credentials.AnonymousCredentials(),
-            transport="rest",
-        )
-
-        # Should wrap all calls on client creation
-        assert wrapper_fn.call_count > 0
-        wrapper_fn.reset_mock()
-
-        # Ensure method has been cached
-        assert (
-            client._transport.sheet_export_audience_list
-            in client._transport._wrapped_methods
-        )
-
-        # Replace cached wrapped function with mock
-        mock_rpc = mock.Mock()
-        mock_rpc.return_value.name = (
-            "foo"  # operation_request.operation in compute client(s) expect a string.
-        )
-        client._transport._wrapped_methods[
-            client._transport.sheet_export_audience_list
-        ] = mock_rpc
-
-        request = {}
-        client.sheet_export_audience_list(request)
-
-        # Establish that the underlying gRPC stub method was called.
-        assert mock_rpc.call_count == 1
-
-        client.sheet_export_audience_list(request)
-
-        # Establish that a new wrapper was not created for this call
-        assert wrapper_fn.call_count == 0
-        assert mock_rpc.call_count == 2
-
-
-def test_sheet_export_audience_list_rest_required_fields(
-    request_type=analytics_data_api.SheetExportAudienceListRequest,
-):
-    transport_class = transports.AlphaAnalyticsDataRestTransport
-
-    request_init = {}
-    request_init["name"] = ""
-    request = request_type(**request_init)
-    pb_request = request_type.pb(request)
-    jsonified_request = json.loads(
-        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
-    )
-
-    # verify fields with default values are dropped
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).sheet_export_audience_list._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
-
-    # verify required fields with default values are now present
-
-    jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).sheet_export_audience_list._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
-
-    # verify required fields with non-default values are left alone
-    assert "name" in jsonified_request
-    assert jsonified_request["name"] == "name_value"
-
-    client = AlphaAnalyticsDataClient(
-        credentials=ga_credentials.AnonymousCredentials(),
-        transport="rest",
-    )
-    request = request_type(**request_init)
-
-    # Designate an appropriate value for the returned response.
-    return_value = analytics_data_api.SheetExportAudienceListResponse()
-    # Mock the http request call within the method and fake a response.
-    with mock.patch.object(Session, "request") as req:
-        # We need to mock transcode() because providing default values
-        # for required fields will fail the real version if the http_options
-        # expect actual values for those fields.
-        with mock.patch.object(path_template, "transcode") as transcode:
-            # A uri without fields and an empty body will force all the
-            # request fields to show up in the query_params.
-            pb_request = request_type.pb(request)
-            transcode_result = {
-                "uri": "v1/sample_method",
-                "method": "post",
-                "query_params": pb_request,
-            }
-            transcode_result["body"] = pb_request
-            transcode.return_value = transcode_result
-
-            response_value = Response()
-            response_value.status_code = 200
-
-            # Convert return value to protobuf type
-            return_value = analytics_data_api.SheetExportAudienceListResponse.pb(
-                return_value
-            )
-            json_return_value = json_format.MessageToJson(return_value)
-
-            response_value._content = json_return_value.encode("UTF-8")
-            req.return_value = response_value
-            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
-
-            response = client.sheet_export_audience_list(request)
-
-            expected_params = [("$alt", "json;enum-encoding=int")]
-            actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_sheet_export_audience_list_rest_unset_required_fields():
-    transport = transports.AlphaAnalyticsDataRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.sheet_export_audience_list._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
-
-
-def test_sheet_export_audience_list_rest_flattened():
-    client = AlphaAnalyticsDataClient(
-        credentials=ga_credentials.AnonymousCredentials(),
-        transport="rest",
-    )
-
-    # Mock the http request call within the method and fake a response.
-    with mock.patch.object(type(client.transport._session), "request") as req:
-        # Designate an appropriate value for the returned response.
-        return_value = analytics_data_api.SheetExportAudienceListResponse()
-
-        # get arguments that satisfy an http rule for this method
-        sample_request = {"name": "properties/sample1/audienceLists/sample2"}
-
-        # get truthy value for each flattened field
-        mock_args = dict(
-            name="name_value",
-        )
-        mock_args.update(sample_request)
-
-        # Wrap the value into a proper Response obj
-        response_value = Response()
-        response_value.status_code = 200
-        # Convert return value to protobuf type
-        return_value = analytics_data_api.SheetExportAudienceListResponse.pb(
-            return_value
-        )
-        json_return_value = json_format.MessageToJson(return_value)
-        response_value._content = json_return_value.encode("UTF-8")
-        req.return_value = response_value
-        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
-
-        client.sheet_export_audience_list(**mock_args)
-
-        # Establish that the underlying call was made with the expected
-        # request object values.
-        assert len(req.mock_calls) == 1
-        _, args, _ = req.mock_calls[0]
-        assert path_template.validate(
-            "%s/v1alpha/{name=properties/*/audienceLists/*}:exportSheet"
-            % client.transport._host,
-            args[1],
-        )
-
-
-def test_sheet_export_audience_list_rest_flattened_error(transport: str = "rest"):
-    client = AlphaAnalyticsDataClient(
-        credentials=ga_credentials.AnonymousCredentials(),
-        transport=transport,
-    )
-
-    # Attempting to call a method with both a request object and flattened
-    # fields is an error.
-    with pytest.raises(ValueError):
-        client.sheet_export_audience_list(
-            analytics_data_api.SheetExportAudienceListRequest(),
-            name="name_value",
-        )
-
-
 def test_get_audience_list_rest_use_cached_wrapped_rpc():
     # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
     # instead of constructing them on each call
@@ -7438,19 +7645,19 @@ def test_get_audience_list_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_audience_list._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetAudienceList,
+        "_BaseGetAudienceList__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_audience_list._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -7495,16 +7702,7 @@ def test_get_audience_list_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_audience_list_rest_unset_required_fields():
-    transport = transports.AlphaAnalyticsDataRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_audience_list._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_audience_list_rest_flattened():
@@ -7619,26 +7817,27 @@ def test_list_audience_lists_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_audience_lists._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListAudienceLists,
+        "_BaseListAudienceLists__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_audience_lists._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -7683,24 +7882,7 @@ def test_list_audience_lists_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_audience_lists_rest_unset_required_fields():
-    transport = transports.AlphaAnalyticsDataRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_audience_lists._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_audience_lists_rest_flattened():
@@ -7814,6 +7996,9 @@ def test_list_audience_lists_rest_pager(transport: str = "rest"):
 
         pager = client.list_audience_lists(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, analytics_data_api.AudienceList) for i in results)
@@ -7879,19 +8064,19 @@ def test_create_recurring_audience_list_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_recurring_audience_list._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateRecurringAudienceList,
+        "_BaseCreateRecurringAudienceList__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_recurring_audience_list._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -7937,26 +8122,7 @@ def test_create_recurring_audience_list_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_create_recurring_audience_list_rest_unset_required_fields():
-    transport = transports.AlphaAnalyticsDataRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_recurring_audience_list._get_unset_required_fields(
-        {}
-    )
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "parent",
-                "recurringAudienceList",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_create_recurring_audience_list_rest_flattened():
@@ -8079,19 +8245,19 @@ def test_get_recurring_audience_list_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_recurring_audience_list._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetRecurringAudienceList,
+        "_BaseGetRecurringAudienceList__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_recurring_audience_list._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -8136,16 +8302,7 @@ def test_get_recurring_audience_list_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_recurring_audience_list_rest_unset_required_fields():
-    transport = transports.AlphaAnalyticsDataRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_recurring_audience_list._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_recurring_audience_list_rest_flattened():
@@ -8262,26 +8419,27 @@ def test_list_recurring_audience_lists_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_recurring_audience_lists._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListRecurringAudienceLists,
+        "_BaseListRecurringAudienceLists__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_recurring_audience_lists._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -8328,26 +8486,7 @@ def test_list_recurring_audience_lists_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_recurring_audience_lists_rest_unset_required_fields():
-    transport = transports.AlphaAnalyticsDataRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_recurring_audience_lists._get_unset_required_fields(
-        {}
-    )
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_recurring_audience_lists_rest_flattened():
@@ -8465,6 +8604,9 @@ def test_list_recurring_audience_lists_rest_pager(transport: str = "rest"):
 
         pager = client.list_recurring_audience_lists(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(
@@ -8532,19 +8674,19 @@ def test_get_property_quotas_snapshot_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_property_quotas_snapshot._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetPropertyQuotasSnapshot,
+        "_BaseGetPropertyQuotasSnapshot__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_property_quotas_snapshot._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -8589,16 +8731,7 @@ def test_get_property_quotas_snapshot_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_property_quotas_snapshot_rest_unset_required_fields():
-    transport = transports.AlphaAnalyticsDataRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_property_quotas_snapshot._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_property_quotas_snapshot_rest_flattened():
@@ -8718,19 +8851,19 @@ def test_create_report_task_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_report_task._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateReportTask,
+        "_BaseCreateReportTask__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_report_task._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -8773,24 +8906,7 @@ def test_create_report_task_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_create_report_task_rest_unset_required_fields():
-    transport = transports.AlphaAnalyticsDataRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_report_task._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "parent",
-                "reportTask",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_create_report_task_rest_flattened():
@@ -8903,19 +9019,19 @@ def test_query_report_task_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).query_report_task._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseQueryReportTask,
+        "_BaseQueryReportTask__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).query_report_task._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -8961,16 +9077,7 @@ def test_query_report_task_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_query_report_task_rest_unset_required_fields():
-    transport = transports.AlphaAnalyticsDataRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.query_report_task._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_query_report_task_rest_flattened():
@@ -9082,19 +9189,19 @@ def test_get_report_task_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_report_task._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetReportTask,
+        "_BaseGetReportTask__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_report_task._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -9139,16 +9246,7 @@ def test_get_report_task_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_report_task_rest_unset_required_fields():
-    transport = transports.AlphaAnalyticsDataRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_report_task._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_report_task_rest_flattened():
@@ -9261,26 +9359,27 @@ def test_list_report_tasks_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_report_tasks._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListReportTasks,
+        "_BaseListReportTasks__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_report_tasks._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -9325,24 +9424,7 @@ def test_list_report_tasks_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_report_tasks_rest_unset_required_fields():
-    transport = transports.AlphaAnalyticsDataRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_report_tasks._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_report_tasks_rest_flattened():
@@ -9456,6 +9538,9 @@ def test_list_report_tasks_rest_pager(transport: str = "rest"):
 
         pager = client.list_report_tasks(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, analytics_data_api.ReportTask) for i in results)
@@ -9463,6 +9548,399 @@ def test_list_report_tasks_rest_pager(transport: str = "rest"):
         pages = list(client.list_report_tasks(request=sample_request).pages)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
+
+
+def test_chat_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = AlphaAnalyticsDataClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert client._transport.chat in client._transport._wrapped_methods
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.chat] = mock_rpc
+
+        request = {}
+        client.chat(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.chat(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_chat_rest_required_fields(request_type=analytics_data_api.ChatRequest):
+    transport_class = transports.AlphaAnalyticsDataRestTransport
+
+    request_init = {}
+    request_init["property"] = ""
+    request_init["user_query"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseChat,
+        "_BaseChat__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["property"] = "property_value"
+    jsonified_request["userQuery"] = "user_query_value"
+
+    # verify required fields with non-default values are left alone
+    assert "property" in jsonified_request
+    assert jsonified_request["property"] == "property_value"
+    assert "userQuery" in jsonified_request
+    assert jsonified_request["userQuery"] == "user_query_value"
+
+    client = AlphaAnalyticsDataClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = analytics_data_api.ChatResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "post",
+                "query_params": pb_request,
+            }
+            transcode_result["body"] = pb_request
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = analytics_data_api.ChatResponse.pb(return_value)
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.chat(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_run_report_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = AlphaAnalyticsDataClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert client._transport.run_report in client._transport._wrapped_methods
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.run_report] = mock_rpc
+
+        request = {}
+        client.run_report(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.run_report(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_run_report_rest_required_fields(
+    request_type=analytics_data_api.RunReportRequest,
+):
+    transport_class = transports.AlphaAnalyticsDataRestTransport
+
+    request_init = {}
+    request_init["property"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseRunReport,
+        "_BaseRunReport__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["property"] = "property_value"
+
+    # verify required fields with non-default values are left alone
+    assert "property" in jsonified_request
+    assert jsonified_request["property"] == "property_value"
+
+    client = AlphaAnalyticsDataClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = analytics_data_api.RunReportResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "post",
+                "query_params": pb_request,
+            }
+            transcode_result["body"] = pb_request
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = analytics_data_api.RunReportResponse.pb(return_value)
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.run_report(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_get_metadata_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = AlphaAnalyticsDataClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert client._transport.get_metadata in client._transport._wrapped_methods
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.get_metadata] = mock_rpc
+
+        request = {}
+        client.get_metadata(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.get_metadata(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_get_metadata_rest_required_fields(
+    request_type=analytics_data_api.GetMetadataRequest,
+):
+    transport_class = transports.AlphaAnalyticsDataRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseGetMetadata,
+        "_BaseGetMetadata__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["name"] = "name_value"
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+
+    client = AlphaAnalyticsDataClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = analytics_data_api.Metadata()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = analytics_data_api.Metadata.pb(return_value)
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.get_metadata(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_get_metadata_rest_flattened():
+    client = AlphaAnalyticsDataClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = analytics_data_api.Metadata()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {"name": "properties/sample1/metadata"}
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = analytics_data_api.Metadata.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.get_metadata(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1alpha/{name=properties/*/metadata}" % client.transport._host, args[1]
+        )
+
+
+def test_get_metadata_rest_flattened_error(transport: str = "rest"):
+    client = AlphaAnalyticsDataClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.get_metadata(
+            analytics_data_api.GetMetadataRequest(),
+            name="name_value",
+        )
 
 
 def test_credentials_transport_error():
@@ -9590,7 +10068,6 @@ def test_run_funnel_report_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = analytics_data_api.RunFunnelReportRequest()
-
         assert args[0] == request_msg
 
 
@@ -9613,7 +10090,6 @@ def test_create_audience_list_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = analytics_data_api.CreateAudienceListRequest()
-
         assert args[0] == request_msg
 
 
@@ -9636,30 +10112,6 @@ def test_query_audience_list_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = analytics_data_api.QueryAudienceListRequest()
-
-        assert args[0] == request_msg
-
-
-# This test is a coverage failsafe to make sure that totally empty calls,
-# i.e. request == None and no flattened fields passed, work.
-def test_sheet_export_audience_list_empty_call_grpc():
-    client = AlphaAnalyticsDataClient(
-        credentials=ga_credentials.AnonymousCredentials(),
-        transport="grpc",
-    )
-
-    # Mock the actual call, and fake the request.
-    with mock.patch.object(
-        type(client.transport.sheet_export_audience_list), "__call__"
-    ) as call:
-        call.return_value = analytics_data_api.SheetExportAudienceListResponse()
-        client.sheet_export_audience_list(request=None)
-
-        # Establish that the underlying stub method was called.
-        call.assert_called()
-        _, args, _ = call.mock_calls[0]
-        request_msg = analytics_data_api.SheetExportAudienceListRequest()
-
         assert args[0] == request_msg
 
 
@@ -9682,7 +10134,6 @@ def test_get_audience_list_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = analytics_data_api.GetAudienceListRequest()
-
         assert args[0] == request_msg
 
 
@@ -9705,7 +10156,6 @@ def test_list_audience_lists_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = analytics_data_api.ListAudienceListsRequest()
-
         assert args[0] == request_msg
 
 
@@ -9728,7 +10178,6 @@ def test_create_recurring_audience_list_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = analytics_data_api.CreateRecurringAudienceListRequest()
-
         assert args[0] == request_msg
 
 
@@ -9751,7 +10200,6 @@ def test_get_recurring_audience_list_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = analytics_data_api.GetRecurringAudienceListRequest()
-
         assert args[0] == request_msg
 
 
@@ -9774,7 +10222,6 @@ def test_list_recurring_audience_lists_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = analytics_data_api.ListRecurringAudienceListsRequest()
-
         assert args[0] == request_msg
 
 
@@ -9797,7 +10244,6 @@ def test_get_property_quotas_snapshot_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = analytics_data_api.GetPropertyQuotasSnapshotRequest()
-
         assert args[0] == request_msg
 
 
@@ -9820,7 +10266,6 @@ def test_create_report_task_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = analytics_data_api.CreateReportTaskRequest()
-
         assert args[0] == request_msg
 
 
@@ -9843,7 +10288,6 @@ def test_query_report_task_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = analytics_data_api.QueryReportTaskRequest()
-
         assert args[0] == request_msg
 
 
@@ -9864,7 +10308,6 @@ def test_get_report_task_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = analytics_data_api.GetReportTaskRequest()
-
         assert args[0] == request_msg
 
 
@@ -9887,7 +10330,66 @@ def test_list_report_tasks_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = analytics_data_api.ListReportTasksRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_chat_empty_call_grpc():
+    client = AlphaAnalyticsDataClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(type(client.transport.chat), "__call__") as call:
+        call.return_value = analytics_data_api.ChatResponse()
+        client.chat(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = analytics_data_api.ChatRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_run_report_empty_call_grpc():
+    client = AlphaAnalyticsDataClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(type(client.transport.run_report), "__call__") as call:
+        call.return_value = analytics_data_api.RunReportResponse()
+        client.run_report(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = analytics_data_api.RunReportRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_get_metadata_empty_call_grpc():
+    client = AlphaAnalyticsDataClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(type(client.transport.get_metadata), "__call__") as call:
+        call.return_value = analytics_data_api.Metadata()
+        client.get_metadata(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = analytics_data_api.GetMetadataRequest()
         assert args[0] == request_msg
 
 
@@ -9930,7 +10432,6 @@ async def test_run_funnel_report_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = analytics_data_api.RunFunnelReportRequest()
-
         assert args[0] == request_msg
 
 
@@ -9957,7 +10458,6 @@ async def test_create_audience_list_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = analytics_data_api.CreateAudienceListRequest()
-
         assert args[0] == request_msg
 
 
@@ -9986,38 +10486,6 @@ async def test_query_audience_list_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = analytics_data_api.QueryAudienceListRequest()
-
-        assert args[0] == request_msg
-
-
-# This test is a coverage failsafe to make sure that totally empty calls,
-# i.e. request == None and no flattened fields passed, work.
-@pytest.mark.asyncio
-async def test_sheet_export_audience_list_empty_call_grpc_asyncio():
-    client = AlphaAnalyticsDataAsyncClient(
-        credentials=async_anonymous_credentials(),
-        transport="grpc_asyncio",
-    )
-
-    # Mock the actual call, and fake the request.
-    with mock.patch.object(
-        type(client.transport.sheet_export_audience_list), "__call__"
-    ) as call:
-        # Designate an appropriate return value for the call.
-        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
-            analytics_data_api.SheetExportAudienceListResponse(
-                spreadsheet_uri="spreadsheet_uri_value",
-                spreadsheet_id="spreadsheet_id_value",
-                row_count=992,
-            )
-        )
-        await client.sheet_export_audience_list(request=None)
-
-        # Establish that the underlying stub method was called.
-        call.assert_called()
-        _, args, _ = call.mock_calls[0]
-        request_msg = analytics_data_api.SheetExportAudienceListRequest()
-
         assert args[0] == request_msg
 
 
@@ -10054,7 +10522,6 @@ async def test_get_audience_list_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = analytics_data_api.GetAudienceListRequest()
-
         assert args[0] == request_msg
 
 
@@ -10083,7 +10550,6 @@ async def test_list_audience_lists_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = analytics_data_api.ListAudienceListsRequest()
-
         assert args[0] == request_msg
 
 
@@ -10116,7 +10582,6 @@ async def test_create_recurring_audience_list_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = analytics_data_api.CreateRecurringAudienceListRequest()
-
         assert args[0] == request_msg
 
 
@@ -10149,7 +10614,6 @@ async def test_get_recurring_audience_list_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = analytics_data_api.GetRecurringAudienceListRequest()
-
         assert args[0] == request_msg
 
 
@@ -10178,7 +10642,6 @@ async def test_list_recurring_audience_lists_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = analytics_data_api.ListRecurringAudienceListsRequest()
-
         assert args[0] == request_msg
 
 
@@ -10207,7 +10670,6 @@ async def test_get_property_quotas_snapshot_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = analytics_data_api.GetPropertyQuotasSnapshotRequest()
-
         assert args[0] == request_msg
 
 
@@ -10234,7 +10696,6 @@ async def test_create_report_task_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = analytics_data_api.CreateReportTaskRequest()
-
         assert args[0] == request_msg
 
 
@@ -10263,7 +10724,6 @@ async def test_query_report_task_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = analytics_data_api.QueryReportTaskRequest()
-
         assert args[0] == request_msg
 
 
@@ -10290,7 +10750,6 @@ async def test_get_report_task_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = analytics_data_api.GetReportTaskRequest()
-
         assert args[0] == request_msg
 
 
@@ -10319,7 +10778,86 @@ async def test_list_report_tasks_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = analytics_data_api.ListReportTasksRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_chat_empty_call_grpc_asyncio():
+    client = AlphaAnalyticsDataAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(type(client.transport.chat), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            analytics_data_api.ChatResponse(
+                session_id="session_id_value",
+            )
+        )
+        await client.chat(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = analytics_data_api.ChatRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_run_report_empty_call_grpc_asyncio():
+    client = AlphaAnalyticsDataAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(type(client.transport.run_report), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            analytics_data_api.RunReportResponse(
+                row_count=992,
+                kind="kind_value",
+                next_page_token="next_page_token_value",
+            )
+        )
+        await client.run_report(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = analytics_data_api.RunReportRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_get_metadata_empty_call_grpc_asyncio():
+    client = AlphaAnalyticsDataAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(type(client.transport.get_metadata), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            analytics_data_api.Metadata(
+                name="name_value",
+            )
+        )
+        await client.get_metadata(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = analytics_data_api.GetMetadataRequest()
         assert args[0] == request_msg
 
 
@@ -10802,150 +11340,6 @@ def test_query_audience_list_rest_interceptors(null_interceptor):
         )
 
         client.query_audience_list(
-            request,
-            metadata=[
-                ("key", "val"),
-                ("cephalopod", "squid"),
-            ],
-        )
-
-        pre.assert_called_once()
-        post.assert_called_once()
-        post_with_metadata.assert_called_once()
-
-
-def test_sheet_export_audience_list_rest_bad_request(
-    request_type=analytics_data_api.SheetExportAudienceListRequest,
-):
-    client = AlphaAnalyticsDataClient(
-        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
-    )
-    # send a request that will satisfy transcoding
-    request_init = {"name": "properties/sample1/audienceLists/sample2"}
-    request = request_type(**request_init)
-
-    # Mock the http request call within the method and fake a BadRequest error.
-    with (
-        mock.patch.object(Session, "request") as req,
-        pytest.raises(core_exceptions.BadRequest),
-    ):
-        # Wrap the value into a proper Response obj
-        response_value = mock.Mock()
-        json_return_value = ""
-        response_value.json = mock.Mock(return_value={})
-        response_value.status_code = 400
-        response_value.request = mock.Mock()
-        req.return_value = response_value
-        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
-        client.sheet_export_audience_list(request)
-
-
-@pytest.mark.parametrize(
-    "request_type",
-    [
-        analytics_data_api.SheetExportAudienceListRequest,
-        dict,
-    ],
-)
-def test_sheet_export_audience_list_rest_call_success(request_type):
-    client = AlphaAnalyticsDataClient(
-        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
-    )
-
-    # send a request that will satisfy transcoding
-    request_init = {"name": "properties/sample1/audienceLists/sample2"}
-    request = request_type(**request_init)
-
-    # Mock the http request call within the method and fake a response.
-    with mock.patch.object(type(client.transport._session), "request") as req:
-        # Designate an appropriate value for the returned response.
-        return_value = analytics_data_api.SheetExportAudienceListResponse(
-            spreadsheet_uri="spreadsheet_uri_value",
-            spreadsheet_id="spreadsheet_id_value",
-            row_count=992,
-        )
-
-        # Wrap the value into a proper Response obj
-        response_value = mock.Mock()
-        response_value.status_code = 200
-
-        # Convert return value to protobuf type
-        return_value = analytics_data_api.SheetExportAudienceListResponse.pb(
-            return_value
-        )
-        json_return_value = json_format.MessageToJson(return_value)
-        response_value.content = json_return_value.encode("UTF-8")
-        req.return_value = response_value
-        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
-        response = client.sheet_export_audience_list(request)
-
-    # Establish that the response is the type that we expect.
-    assert isinstance(response, analytics_data_api.SheetExportAudienceListResponse)
-    assert response.spreadsheet_uri == "spreadsheet_uri_value"
-    assert response.spreadsheet_id == "spreadsheet_id_value"
-    assert response.row_count == 992
-
-
-@pytest.mark.parametrize("null_interceptor", [True, False])
-def test_sheet_export_audience_list_rest_interceptors(null_interceptor):
-    transport = transports.AlphaAnalyticsDataRestTransport(
-        credentials=ga_credentials.AnonymousCredentials(),
-        interceptor=None
-        if null_interceptor
-        else transports.AlphaAnalyticsDataRestInterceptor(),
-    )
-    client = AlphaAnalyticsDataClient(transport=transport)
-
-    with (
-        mock.patch.object(type(client.transport._session), "request") as req,
-        mock.patch.object(path_template, "transcode") as transcode,
-        mock.patch.object(
-            transports.AlphaAnalyticsDataRestInterceptor,
-            "post_sheet_export_audience_list",
-        ) as post,
-        mock.patch.object(
-            transports.AlphaAnalyticsDataRestInterceptor,
-            "post_sheet_export_audience_list_with_metadata",
-        ) as post_with_metadata,
-        mock.patch.object(
-            transports.AlphaAnalyticsDataRestInterceptor,
-            "pre_sheet_export_audience_list",
-        ) as pre,
-    ):
-        pre.assert_not_called()
-        post.assert_not_called()
-        post_with_metadata.assert_not_called()
-        pb_message = analytics_data_api.SheetExportAudienceListRequest.pb(
-            analytics_data_api.SheetExportAudienceListRequest()
-        )
-        transcode.return_value = {
-            "method": "post",
-            "uri": "my_uri",
-            "body": pb_message,
-            "query_params": pb_message,
-        }
-
-        req.return_value = mock.Mock()
-        req.return_value.status_code = 200
-        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
-        return_value = analytics_data_api.SheetExportAudienceListResponse.to_json(
-            analytics_data_api.SheetExportAudienceListResponse()
-        )
-        req.return_value.content = return_value
-
-        request = analytics_data_api.SheetExportAudienceListRequest()
-        metadata = [
-            ("key", "val"),
-            ("cephalopod", "squid"),
-        ]
-        pre.return_value = request, metadata
-        post.return_value = analytics_data_api.SheetExportAudienceListResponse()
-        post_with_metadata.return_value = (
-            analytics_data_api.SheetExportAudienceListResponse(),
-            metadata,
-        )
-
-        client.sheet_export_audience_list(
             request,
             metadata=[
                 ("key", "val"),
@@ -12595,6 +12989,407 @@ def test_list_report_tasks_rest_interceptors(null_interceptor):
         post_with_metadata.assert_called_once()
 
 
+def test_chat_rest_bad_request(request_type=analytics_data_api.ChatRequest):
+    client = AlphaAnalyticsDataClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {"property": "properties/sample1"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.chat(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        analytics_data_api.ChatRequest,
+        dict,
+    ],
+)
+def test_chat_rest_call_success(request_type):
+    client = AlphaAnalyticsDataClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {"property": "properties/sample1"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = analytics_data_api.ChatResponse(
+            session_id="session_id_value",
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = analytics_data_api.ChatResponse.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.chat(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, analytics_data_api.ChatResponse)
+    assert response.session_id == "session_id_value"
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_chat_rest_interceptors(null_interceptor):
+    transport = transports.AlphaAnalyticsDataRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.AlphaAnalyticsDataRestInterceptor(),
+    )
+    client = AlphaAnalyticsDataClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.AlphaAnalyticsDataRestInterceptor, "post_chat"
+        ) as post,
+        mock.patch.object(
+            transports.AlphaAnalyticsDataRestInterceptor, "post_chat_with_metadata"
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.AlphaAnalyticsDataRestInterceptor, "pre_chat"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = analytics_data_api.ChatRequest.pb(analytics_data_api.ChatRequest())
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = analytics_data_api.ChatResponse.to_json(
+            analytics_data_api.ChatResponse()
+        )
+        req.return_value.content = return_value
+
+        request = analytics_data_api.ChatRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = analytics_data_api.ChatResponse()
+        post_with_metadata.return_value = analytics_data_api.ChatResponse(), metadata
+
+        client.chat(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_run_report_rest_bad_request(request_type=analytics_data_api.RunReportRequest):
+    client = AlphaAnalyticsDataClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {"property": "properties/sample1"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.run_report(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        analytics_data_api.RunReportRequest,
+        dict,
+    ],
+)
+def test_run_report_rest_call_success(request_type):
+    client = AlphaAnalyticsDataClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {"property": "properties/sample1"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = analytics_data_api.RunReportResponse(
+            row_count=992,
+            kind="kind_value",
+            next_page_token="next_page_token_value",
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = analytics_data_api.RunReportResponse.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.run_report(request)
+
+    assert response.raw_page is response
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, analytics_data_api.RunReportResponse)
+    assert response.row_count == 992
+    assert response.kind == "kind_value"
+    assert response.next_page_token == "next_page_token_value"
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_run_report_rest_interceptors(null_interceptor):
+    transport = transports.AlphaAnalyticsDataRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.AlphaAnalyticsDataRestInterceptor(),
+    )
+    client = AlphaAnalyticsDataClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.AlphaAnalyticsDataRestInterceptor, "post_run_report"
+        ) as post,
+        mock.patch.object(
+            transports.AlphaAnalyticsDataRestInterceptor,
+            "post_run_report_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.AlphaAnalyticsDataRestInterceptor, "pre_run_report"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = analytics_data_api.RunReportRequest.pb(
+            analytics_data_api.RunReportRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = analytics_data_api.RunReportResponse.to_json(
+            analytics_data_api.RunReportResponse()
+        )
+        req.return_value.content = return_value
+
+        request = analytics_data_api.RunReportRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = analytics_data_api.RunReportResponse()
+        post_with_metadata.return_value = (
+            analytics_data_api.RunReportResponse(),
+            metadata,
+        )
+
+        client.run_report(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_get_metadata_rest_bad_request(
+    request_type=analytics_data_api.GetMetadataRequest,
+):
+    client = AlphaAnalyticsDataClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {"name": "properties/sample1/metadata"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.get_metadata(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        analytics_data_api.GetMetadataRequest,
+        dict,
+    ],
+)
+def test_get_metadata_rest_call_success(request_type):
+    client = AlphaAnalyticsDataClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {"name": "properties/sample1/metadata"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = analytics_data_api.Metadata(
+            name="name_value",
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = analytics_data_api.Metadata.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.get_metadata(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, analytics_data_api.Metadata)
+    assert response.name == "name_value"
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_get_metadata_rest_interceptors(null_interceptor):
+    transport = transports.AlphaAnalyticsDataRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.AlphaAnalyticsDataRestInterceptor(),
+    )
+    client = AlphaAnalyticsDataClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.AlphaAnalyticsDataRestInterceptor, "post_get_metadata"
+        ) as post,
+        mock.patch.object(
+            transports.AlphaAnalyticsDataRestInterceptor,
+            "post_get_metadata_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.AlphaAnalyticsDataRestInterceptor, "pre_get_metadata"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = analytics_data_api.GetMetadataRequest.pb(
+            analytics_data_api.GetMetadataRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = analytics_data_api.Metadata.to_json(
+            analytics_data_api.Metadata()
+        )
+        req.return_value.content = return_value
+
+        request = analytics_data_api.GetMetadataRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = analytics_data_api.Metadata()
+        post_with_metadata.return_value = analytics_data_api.Metadata(), metadata
+
+        client.get_metadata(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
 def test_initialize_client_w_rest():
     client = AlphaAnalyticsDataClient(
         credentials=ga_credentials.AnonymousCredentials(), transport="rest"
@@ -12620,7 +13415,6 @@ def test_run_funnel_report_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = analytics_data_api.RunFunnelReportRequest()
-
         assert args[0] == request_msg
 
 
@@ -12642,7 +13436,6 @@ def test_create_audience_list_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = analytics_data_api.CreateAudienceListRequest()
-
         assert args[0] == request_msg
 
 
@@ -12664,29 +13457,6 @@ def test_query_audience_list_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = analytics_data_api.QueryAudienceListRequest()
-
-        assert args[0] == request_msg
-
-
-# This test is a coverage failsafe to make sure that totally empty calls,
-# i.e. request == None and no flattened fields passed, work.
-def test_sheet_export_audience_list_empty_call_rest():
-    client = AlphaAnalyticsDataClient(
-        credentials=ga_credentials.AnonymousCredentials(),
-        transport="rest",
-    )
-
-    # Mock the actual call, and fake the request.
-    with mock.patch.object(
-        type(client.transport.sheet_export_audience_list), "__call__"
-    ) as call:
-        client.sheet_export_audience_list(request=None)
-
-        # Establish that the underlying stub method was called.
-        call.assert_called()
-        _, args, _ = call.mock_calls[0]
-        request_msg = analytics_data_api.SheetExportAudienceListRequest()
-
         assert args[0] == request_msg
 
 
@@ -12708,7 +13478,6 @@ def test_get_audience_list_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = analytics_data_api.GetAudienceListRequest()
-
         assert args[0] == request_msg
 
 
@@ -12730,7 +13499,6 @@ def test_list_audience_lists_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = analytics_data_api.ListAudienceListsRequest()
-
         assert args[0] == request_msg
 
 
@@ -12752,7 +13520,6 @@ def test_create_recurring_audience_list_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = analytics_data_api.CreateRecurringAudienceListRequest()
-
         assert args[0] == request_msg
 
 
@@ -12774,7 +13541,6 @@ def test_get_recurring_audience_list_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = analytics_data_api.GetRecurringAudienceListRequest()
-
         assert args[0] == request_msg
 
 
@@ -12796,7 +13562,6 @@ def test_list_recurring_audience_lists_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = analytics_data_api.ListRecurringAudienceListsRequest()
-
         assert args[0] == request_msg
 
 
@@ -12818,7 +13583,6 @@ def test_get_property_quotas_snapshot_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = analytics_data_api.GetPropertyQuotasSnapshotRequest()
-
         assert args[0] == request_msg
 
 
@@ -12840,7 +13604,6 @@ def test_create_report_task_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = analytics_data_api.CreateReportTaskRequest()
-
         assert args[0] == request_msg
 
 
@@ -12862,7 +13625,6 @@ def test_query_report_task_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = analytics_data_api.QueryReportTaskRequest()
-
         assert args[0] == request_msg
 
 
@@ -12882,7 +13644,6 @@ def test_get_report_task_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = analytics_data_api.GetReportTaskRequest()
-
         assert args[0] == request_msg
 
 
@@ -12904,7 +13665,63 @@ def test_list_report_tasks_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = analytics_data_api.ListReportTasksRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_chat_empty_call_rest():
+    client = AlphaAnalyticsDataClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(type(client.transport.chat), "__call__") as call:
+        client.chat(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = analytics_data_api.ChatRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_run_report_empty_call_rest():
+    client = AlphaAnalyticsDataClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(type(client.transport.run_report), "__call__") as call:
+        client.run_report(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = analytics_data_api.RunReportRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_get_metadata_empty_call_rest():
+    client = AlphaAnalyticsDataClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(type(client.transport.get_metadata), "__call__") as call:
+        client.get_metadata(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = analytics_data_api.GetMetadataRequest()
         assert args[0] == request_msg
 
 
@@ -12961,7 +13778,6 @@ def test_alpha_analytics_data_base_transport():
         "run_funnel_report",
         "create_audience_list",
         "query_audience_list",
-        "sheet_export_audience_list",
         "get_audience_list",
         "list_audience_lists",
         "create_recurring_audience_list",
@@ -12972,6 +13788,9 @@ def test_alpha_analytics_data_base_transport():
         "query_report_task",
         "get_report_task",
         "list_report_tasks",
+        "chat",
+        "run_report",
+        "get_metadata",
     )
     for method in methods:
         with pytest.raises(NotImplementedError):
@@ -13015,10 +13834,8 @@ def test_alpha_analytics_data_base_transport_with_credentials_file():
             scopes=None,
             default_scopes=(
                 "https://www.googleapis.com/auth/analytics",
+                "https://www.googleapis.com/auth/analytics.chatbot.read",
                 "https://www.googleapis.com/auth/analytics.readonly",
-                "https://www.googleapis.com/auth/drive",
-                "https://www.googleapis.com/auth/drive.file",
-                "https://www.googleapis.com/auth/spreadsheets",
             ),
             quota_project_id="octopus",
         )
@@ -13038,6 +13855,36 @@ def test_alpha_analytics_data_base_transport_with_adc():
         adc.assert_called_once()
 
 
+# Test _ignore_credentials=True skips Application Default Credentials (ADC)
+# and a host without a port defaults to :443.
+
+
+@pytest.mark.parametrize(
+    "host,expected_host",
+    [
+        pytest.param(
+            "squid.clam.whelk",
+            "squid.clam.whelk:443",
+            id="host_without_port_defaults_to_443",
+        ),
+        pytest.param(
+            "squid.clam.whelk:8080",
+            "squid.clam.whelk:8080",
+            id="host_with_port_preserved",
+        ),
+    ],
+)
+def test_alpha_analytics_data_base_transport_ignore_credentials(host, expected_host):
+    class IgnoreCredsTransport(transports.AlphaAnalyticsDataTransport):
+        _ignore_credentials = True
+
+    with mock.patch.object(google.auth, "default", autospec=True, spec_set=True) as adc:
+        transport = IgnoreCredsTransport(host=host)
+        adc.assert_not_called()
+        assert transport._credentials is None
+        assert transport.host == expected_host
+
+
 def test_alpha_analytics_data_auth_adc():
     # If no credentials are provided, we should use ADC credentials.
     with mock.patch.object(google.auth, "default", autospec=True) as adc:
@@ -13047,10 +13894,8 @@ def test_alpha_analytics_data_auth_adc():
             scopes=None,
             default_scopes=(
                 "https://www.googleapis.com/auth/analytics",
+                "https://www.googleapis.com/auth/analytics.chatbot.read",
                 "https://www.googleapis.com/auth/analytics.readonly",
-                "https://www.googleapis.com/auth/drive",
-                "https://www.googleapis.com/auth/drive.file",
-                "https://www.googleapis.com/auth/spreadsheets",
             ),
             quota_project_id=None,
         )
@@ -13073,10 +13918,8 @@ def test_alpha_analytics_data_transport_auth_adc(transport_class):
             scopes=["1", "2"],
             default_scopes=(
                 "https://www.googleapis.com/auth/analytics",
+                "https://www.googleapis.com/auth/analytics.chatbot.read",
                 "https://www.googleapis.com/auth/analytics.readonly",
-                "https://www.googleapis.com/auth/drive",
-                "https://www.googleapis.com/auth/drive.file",
-                "https://www.googleapis.com/auth/spreadsheets",
             ),
             quota_project_id="octopus",
         )
@@ -13132,10 +13975,8 @@ def test_alpha_analytics_data_transport_create_channel(transport_class, grpc_hel
             quota_project_id="octopus",
             default_scopes=(
                 "https://www.googleapis.com/auth/analytics",
+                "https://www.googleapis.com/auth/analytics.chatbot.read",
                 "https://www.googleapis.com/auth/analytics.readonly",
-                "https://www.googleapis.com/auth/drive",
-                "https://www.googleapis.com/auth/drive.file",
-                "https://www.googleapis.com/auth/spreadsheets",
             ),
             scopes=["1", "2"],
             default_host="analyticsdata.googleapis.com",
@@ -13277,9 +14118,6 @@ def test_alpha_analytics_data_client_transport_session_collision(transport_name)
     session1 = client1.transport.query_audience_list._session
     session2 = client2.transport.query_audience_list._session
     assert session1 != session2
-    session1 = client1.transport.sheet_export_audience_list._session
-    session2 = client2.transport.sheet_export_audience_list._session
-    assert session1 != session2
     session1 = client1.transport.get_audience_list._session
     session2 = client2.transport.get_audience_list._session
     assert session1 != session2
@@ -13310,6 +14148,15 @@ def test_alpha_analytics_data_client_transport_session_collision(transport_name)
     session1 = client1.transport.list_report_tasks._session
     session2 = client2.transport.list_report_tasks._session
     assert session1 != session2
+    session1 = client1.transport.chat._session
+    session2 = client2.transport.chat._session
+    assert session1 != session2
+    session1 = client1.transport.run_report._session
+    session2 = client2.transport.run_report._session
+    assert session1 != session2
+    session1 = client1.transport.get_metadata._session
+    session2 = client2.transport.get_metadata._session
+    assert session1 != session2
 
 
 def test_alpha_analytics_data_grpc_transport_channel():
@@ -13323,6 +14170,8 @@ def test_alpha_analytics_data_grpc_transport_channel():
     assert transport.grpc_channel == channel
     assert transport._host == "squid.clam.whelk:443"
     assert transport._ssl_channel_credentials == None
+    assert transport._user_provided_channel is True
+    assert transport._default_host is None
 
 
 def test_alpha_analytics_data_grpc_asyncio_transport_channel():
@@ -13336,6 +14185,8 @@ def test_alpha_analytics_data_grpc_asyncio_transport_channel():
     assert transport.grpc_channel == channel
     assert transport._host == "squid.clam.whelk:443"
     assert transport._ssl_channel_credentials == None
+    assert transport._user_provided_channel is True
+    assert transport._default_host is None
 
 
 # Remove this test when deprecated arguments (api_mtls_endpoint, client_cert_source) are
@@ -13496,8 +14347,48 @@ def test_parse_audience_list_path():
     assert expected == actual
 
 
-def test_property_quotas_snapshot_path():
+def test_metadata_path():
     property = "oyster"
+    expected = "properties/{property}/metadata".format(
+        property=property,
+    )
+    actual = AlphaAnalyticsDataClient.metadata_path(property)
+    assert expected == actual
+
+
+def test_parse_metadata_path():
+    expected = {
+        "property": "nudibranch",
+    }
+    path = AlphaAnalyticsDataClient.metadata_path(**expected)
+
+    # Check that the path construction is reversible.
+    actual = AlphaAnalyticsDataClient.parse_metadata_path(path)
+    assert expected == actual
+
+
+def test_property_path():
+    property = "cuttlefish"
+    expected = "properties/{property}".format(
+        property=property,
+    )
+    actual = AlphaAnalyticsDataClient.property_path(property)
+    assert expected == actual
+
+
+def test_parse_property_path():
+    expected = {
+        "property": "mussel",
+    }
+    path = AlphaAnalyticsDataClient.property_path(**expected)
+
+    # Check that the path construction is reversible.
+    actual = AlphaAnalyticsDataClient.parse_property_path(path)
+    assert expected == actual
+
+
+def test_property_quotas_snapshot_path():
+    property = "winkle"
     expected = "properties/{property}/propertyQuotasSnapshot".format(
         property=property,
     )
@@ -13507,7 +14398,7 @@ def test_property_quotas_snapshot_path():
 
 def test_parse_property_quotas_snapshot_path():
     expected = {
-        "property": "nudibranch",
+        "property": "nautilus",
     }
     path = AlphaAnalyticsDataClient.property_quotas_snapshot_path(**expected)
 
@@ -13517,8 +14408,8 @@ def test_parse_property_quotas_snapshot_path():
 
 
 def test_recurring_audience_list_path():
-    property = "cuttlefish"
-    recurring_audience_list = "mussel"
+    property = "scallop"
+    recurring_audience_list = "abalone"
     expected = (
         "properties/{property}/recurringAudienceLists/{recurring_audience_list}".format(
             property=property,
@@ -13533,8 +14424,8 @@ def test_recurring_audience_list_path():
 
 def test_parse_recurring_audience_list_path():
     expected = {
-        "property": "winkle",
-        "recurring_audience_list": "nautilus",
+        "property": "squid",
+        "recurring_audience_list": "clam",
     }
     path = AlphaAnalyticsDataClient.recurring_audience_list_path(**expected)
 
@@ -13544,8 +14435,8 @@ def test_parse_recurring_audience_list_path():
 
 
 def test_report_task_path():
-    property = "scallop"
-    report_task = "abalone"
+    property = "whelk"
+    report_task = "octopus"
     expected = "properties/{property}/reportTasks/{report_task}".format(
         property=property,
         report_task=report_task,
@@ -13556,8 +14447,8 @@ def test_report_task_path():
 
 def test_parse_report_task_path():
     expected = {
-        "property": "squid",
-        "report_task": "clam",
+        "property": "oyster",
+        "report_task": "nudibranch",
     }
     path = AlphaAnalyticsDataClient.report_task_path(**expected)
 
@@ -13567,7 +14458,7 @@ def test_parse_report_task_path():
 
 
 def test_common_billing_account_path():
-    billing_account = "whelk"
+    billing_account = "cuttlefish"
     expected = "billingAccounts/{billing_account}".format(
         billing_account=billing_account,
     )
@@ -13577,7 +14468,7 @@ def test_common_billing_account_path():
 
 def test_parse_common_billing_account_path():
     expected = {
-        "billing_account": "octopus",
+        "billing_account": "mussel",
     }
     path = AlphaAnalyticsDataClient.common_billing_account_path(**expected)
 
@@ -13587,7 +14478,7 @@ def test_parse_common_billing_account_path():
 
 
 def test_common_folder_path():
-    folder = "oyster"
+    folder = "winkle"
     expected = "folders/{folder}".format(
         folder=folder,
     )
@@ -13597,7 +14488,7 @@ def test_common_folder_path():
 
 def test_parse_common_folder_path():
     expected = {
-        "folder": "nudibranch",
+        "folder": "nautilus",
     }
     path = AlphaAnalyticsDataClient.common_folder_path(**expected)
 
@@ -13607,7 +14498,7 @@ def test_parse_common_folder_path():
 
 
 def test_common_organization_path():
-    organization = "cuttlefish"
+    organization = "scallop"
     expected = "organizations/{organization}".format(
         organization=organization,
     )
@@ -13617,7 +14508,7 @@ def test_common_organization_path():
 
 def test_parse_common_organization_path():
     expected = {
-        "organization": "mussel",
+        "organization": "abalone",
     }
     path = AlphaAnalyticsDataClient.common_organization_path(**expected)
 
@@ -13627,7 +14518,7 @@ def test_parse_common_organization_path():
 
 
 def test_common_project_path():
-    project = "winkle"
+    project = "squid"
     expected = "projects/{project}".format(
         project=project,
     )
@@ -13637,7 +14528,7 @@ def test_common_project_path():
 
 def test_parse_common_project_path():
     expected = {
-        "project": "nautilus",
+        "project": "clam",
     }
     path = AlphaAnalyticsDataClient.common_project_path(**expected)
 
@@ -13647,8 +14538,8 @@ def test_parse_common_project_path():
 
 
 def test_common_location_path():
-    project = "scallop"
-    location = "abalone"
+    project = "whelk"
+    location = "octopus"
     expected = "projects/{project}/locations/{location}".format(
         project=project,
         location=location,
@@ -13659,8 +14550,8 @@ def test_common_location_path():
 
 def test_parse_common_location_path():
     expected = {
-        "project": "squid",
-        "location": "clam",
+        "project": "oyster",
+        "location": "nudibranch",
     }
     path = AlphaAnalyticsDataClient.common_location_path(**expected)
 
@@ -13780,3 +14671,346 @@ def test_api_key_credentials(client_class, transport_class):
                 always_use_jwt_access=True,
                 api_audience=None,
             )
+
+
+@pytest.mark.parametrize(
+    "supports_default_host,is_concrete,expected_kind,expected_has_default_host",
+    [
+        pytest.param(
+            True,
+            True,
+            "grpc",
+            True,
+            id="concrete_transport_supports_default_host",
+        ),
+        pytest.param(
+            False,
+            False,
+            None,
+            False,
+            id="base_transport_no_default_host",
+        ),
+    ],
+)
+def test_alpha_analytics_data_base_transport_wrap_method_modern_api_core(
+    monkeypatch,
+    supports_default_host,
+    is_concrete,
+    expected_kind,
+    expected_has_default_host,
+):
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_TRACING", True)
+    monkeypatch.setattr(
+        transports.base, "_SUPPORTS_DEFAULT_HOST", supports_default_host
+    )
+    transport_cls = (
+        transports.AlphaAnalyticsDataGrpcTransport
+        if is_concrete
+        else transports.AlphaAnalyticsDataTransport
+    )
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        transport = transport_cls(credentials=ga_credentials.AnonymousCredentials())
+        func = mock.MagicMock()
+        transport._wrap_method(func)
+        if expected_kind:
+            assert mock_wrap.call_args.kwargs["kind"] == expected_kind
+        else:
+            assert "kind" not in mock_wrap.call_args.kwargs
+        assert "client_options" in mock_wrap.call_args.kwargs
+        if expected_has_default_host:
+            assert mock_wrap.call_args.kwargs["default_host"] == transport._default_host
+        else:
+            assert "default_host" not in mock_wrap.call_args.kwargs
+
+
+def test_alpha_analytics_data_base_transport_client_options_none():
+    transport = transports.AlphaAnalyticsDataTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=None,
+    )
+    assert transport._client_options is None
+    assert transport._default_host == "default.example.com:443"
+
+
+@pytest.mark.parametrize(
+    "initial_endpoint",
+    [
+        pytest.param(None, id="unset_api_endpoint"),
+        pytest.param("custom.example.com:443", id="explicit_api_endpoint"),
+    ],
+)
+def test_alpha_analytics_data_base_transport_client_options_object(
+    initial_endpoint,
+):
+    options = client_options.ClientOptions(api_endpoint=initial_endpoint)
+    transport = transports.AlphaAnalyticsDataTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.api_endpoint == initial_endpoint
+    assert transport._user_provided_channel is False
+    assert transport._default_host == "default.example.com:443"
+
+
+@pytest.mark.parametrize(
+    "initial_options,expected_endpoint",
+    [
+        pytest.param(
+            {},
+            None,
+            id="unset_api_endpoint",
+        ),
+        pytest.param(
+            {"api_endpoint": "custom.example.com:443"},
+            "custom.example.com:443",
+            id="explicit_api_endpoint",
+        ),
+    ],
+)
+def test_alpha_analytics_data_base_transport_client_options_dict(
+    initial_options, expected_endpoint
+):
+    options = dict(initial_options)
+    transport = transports.AlphaAnalyticsDataTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.get("api_endpoint") == expected_endpoint
+    assert transport._user_provided_channel is False
+    assert transport._default_host == "default.example.com:443"
+    assert options == initial_options
+
+
+def test_alpha_analytics_data_base_transport_default_host_ignored_when_custom_grpc_channel():
+    class _CustomChannelTransport(transports.AlphaAnalyticsDataTransport):
+        def __init__(self, **kwargs):
+            self._ignore_credentials = True
+            self._user_provided_channel = True
+            super().__init__(**kwargs)
+
+    options = client_options.ClientOptions()
+    transport = _CustomChannelTransport(
+        host="default.example.com:443",
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.api_endpoint is None
+    assert transport._user_provided_channel is True
+    assert transport._default_host is None
+
+
+def test_alpha_analytics_data_base_transport_wrap_method_older_api_core_fallbacks(
+    monkeypatch,
+):
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_TRACING", False)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method"):
+        transport = transports.AlphaAnalyticsDataGrpcTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+
+    # Era 1: Ancient google-api-core (< 2.29.0: can be removed once google-api-core < 2.29.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_KIND", False)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        base_transport = transports.AlphaAnalyticsDataTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    # Era 2: Intermediate google-api-core (>= 2.29.0, < 2.36.0: can be removed once google-api-core < 2.36.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_KIND", True)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert kwargs.get("kind") == "grpc"
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        base_transport = transports.AlphaAnalyticsDataTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+
+@pytest.mark.parametrize(
+    "supports_default_host,is_concrete,expected_kind,expected_has_default_host",
+    [
+        pytest.param(
+            True,
+            True,
+            "grpc_asyncio",
+            True,
+            id="concrete_transport_supports_default_host",
+        ),
+        pytest.param(
+            False,
+            False,
+            None,
+            False,
+            id="base_transport_no_default_host",
+        ),
+    ],
+)
+def test_alpha_analytics_data_base_transport_wrap_async_method_modern_api_core(
+    monkeypatch,
+    supports_default_host,
+    is_concrete,
+    expected_kind,
+    expected_has_default_host,
+):
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_TRACING", True)
+    monkeypatch.setattr(
+        transports.base, "_SUPPORTS_DEFAULT_HOST", supports_default_host
+    )
+    transport_cls = (
+        transports.AlphaAnalyticsDataGrpcAsyncIOTransport
+        if is_concrete
+        else transports.AlphaAnalyticsDataTransport
+    )
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        transport = transport_cls(credentials=ga_credentials.AnonymousCredentials())
+        func = mock.MagicMock()
+        transport._wrap_async_method(func)
+        if expected_kind:
+            assert mock_wrap.call_args.kwargs["kind"] == expected_kind
+        else:
+            assert "kind" not in mock_wrap.call_args.kwargs
+        assert "client_options" in mock_wrap.call_args.kwargs
+        if expected_has_default_host:
+            assert mock_wrap.call_args.kwargs["default_host"] == transport._default_host
+        else:
+            assert "default_host" not in mock_wrap.call_args.kwargs
+
+
+def test_alpha_analytics_data_base_transport_wrap_async_method_older_api_core_fallbacks(
+    monkeypatch,
+):
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_TRACING", False)
+    with mock.patch.object(transports.base.gapic_v1.method_async, "wrap_method"):
+        transport = transports.AlphaAnalyticsDataGrpcAsyncIOTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+
+    # Era 1: Ancient google-api-core (< 2.29.0: can be removed once google-api-core < 2.29.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_KIND", False)
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        base_transport = transports.AlphaAnalyticsDataTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    # Era 2: Intermediate google-api-core (>= 2.29.0, < 2.36.0: can be removed once google-api-core < 2.36.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_KIND", True)
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert kwargs.get("kind") == "grpc_asyncio"
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        base_transport = transports.AlphaAnalyticsDataTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs

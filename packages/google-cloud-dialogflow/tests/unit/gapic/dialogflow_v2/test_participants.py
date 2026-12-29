@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -13,18 +13,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-import os
-
-# try/except added for compatibility with python < 3.8
-try:
-    from unittest import mock
-    from unittest.mock import AsyncMock  # pragma: NO COVER
-except ImportError:  # pragma: NO COVER
-    import mock
-
+import asyncio
 import json
 import math
+import os
 from collections.abc import AsyncIterable, Iterable, Mapping, Sequence
+from unittest import mock
+from unittest.mock import AsyncMock
 
 import grpc
 import pytest
@@ -47,6 +42,7 @@ import google.auth
 import google.protobuf.field_mask_pb2 as field_mask_pb2  # type: ignore
 import google.protobuf.struct_pb2 as struct_pb2  # type: ignore
 import google.protobuf.timestamp_pb2 as timestamp_pb2  # type: ignore
+import google.rpc.status_pb2 as status_pb2  # type: ignore
 import google.type.latlng_pb2 as latlng_pb2  # type: ignore
 from google.api_core import (
     client_options,
@@ -69,6 +65,7 @@ from google.cloud.dialogflow_v2.services.participants import (
     pagers,
     transports,
 )
+from google.cloud.dialogflow_v2.services.participants.client import _observability
 from google.cloud.dialogflow_v2.types import (
     audio_config,
     context,
@@ -85,6 +82,18 @@ CRED_INFO_JSON = {
     "principal": "service-account@example.com",
 }
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
+
+
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
 
 
 async def mock_async_gen(data, chunk_size=1):
@@ -127,193 +136,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-    custom_endpoint = ".custom"
-
-    assert ParticipantsClient._get_default_mtls_endpoint(None) is None
-    assert (
-        ParticipantsClient._get_default_mtls_endpoint(api_endpoint) == api_mtls_endpoint
-    )
-    assert (
-        ParticipantsClient._get_default_mtls_endpoint(api_mtls_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        ParticipantsClient._get_default_mtls_endpoint(sandbox_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        ParticipantsClient._get_default_mtls_endpoint(sandbox_mtls_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert ParticipantsClient._get_default_mtls_endpoint(non_googleapi) == non_googleapi
-    assert (
-        ParticipantsClient._get_default_mtls_endpoint(custom_endpoint)
-        == custom_endpoint
-    )
-
-
-def test__read_environment_variables():
-    assert ParticipantsClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert ParticipantsClient._read_environment_variables() == (True, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert ParticipantsClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                ParticipantsClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert ParticipantsClient._read_environment_variables() == (
-                False,
-                "auto",
-                None,
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert ParticipantsClient._read_environment_variables() == (
-            False,
-            "never",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert ParticipantsClient._read_environment_variables() == (
-            False,
-            "always",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert ParticipantsClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            ParticipantsClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert ParticipantsClient._read_environment_variables() == (
-            False,
-            "auto",
-            "foo.com",
-        )
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert ParticipantsClient._use_client_cert_effective() is True
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert ParticipantsClient._use_client_cert_effective() is False
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert ParticipantsClient._use_client_cert_effective() is True
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert ParticipantsClient._use_client_cert_effective() is False
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert ParticipantsClient._use_client_cert_effective() is True
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert ParticipantsClient._use_client_cert_effective() is False
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert ParticipantsClient._use_client_cert_effective() is True
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert ParticipantsClient._use_client_cert_effective() is False
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert ParticipantsClient._use_client_cert_effective() is False
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                ParticipantsClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert ParticipantsClient._use_client_cert_effective() is False
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert ParticipantsClient._use_client_cert_effective() is False
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -347,97 +182,6 @@ def test__get_client_cert_source():
                 )
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    ParticipantsClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(ParticipantsClient),
-)
-@mock.patch.object(
-    ParticipantsAsyncClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(ParticipantsAsyncClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = ParticipantsClient._DEFAULT_UNIVERSE
-    default_endpoint = ParticipantsClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=default_universe
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = ParticipantsClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=mock_universe
-    )
-
-    assert (
-        ParticipantsClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        ParticipantsClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == ParticipantsClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        ParticipantsClient._get_api_endpoint(None, None, default_universe, "auto")
-        == default_endpoint
-    )
-    assert (
-        ParticipantsClient._get_api_endpoint(None, None, default_universe, "always")
-        == ParticipantsClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        ParticipantsClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == ParticipantsClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        ParticipantsClient._get_api_endpoint(None, None, mock_universe, "never")
-        == mock_endpoint
-    )
-    assert (
-        ParticipantsClient._get_api_endpoint(None, None, default_universe, "never")
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        ParticipantsClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        ParticipantsClient._get_universe_domain(
-            client_universe_domain, universe_domain_env
-        )
-        == client_universe_domain
-    )
-    assert (
-        ParticipantsClient._get_universe_domain(None, universe_domain_env)
-        == universe_domain_env
-    )
-    assert (
-        ParticipantsClient._get_universe_domain(None, None)
-        == ParticipantsClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        ParticipantsClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -937,11 +681,19 @@ def test_participants_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -984,11 +736,19 @@ def test_participants_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1235,6 +995,210 @@ def test_participants_client_client_options_from_dict():
         )
 
 
+@pytest.mark.skipif(
+    _observability is None,
+    reason="Requires google-api-core with OpenTelemetry support (>= 2.36.0)",
+)
+@pytest.mark.parametrize(
+    "capabilities_enabled, expected_options_injected",
+    [
+        pytest.param(True, True, id="otel_injection_enabled"),
+        pytest.param(False, False, id="otel_injection_disabled"),
+    ],
+)
+def test_participants_client_otel_channel_injection(
+    capabilities_enabled, expected_options_injected
+):
+    with (
+        mock.patch.object(
+            _observability,
+            "is_otel_capabilities_enabled",
+            return_value=capabilities_enabled,
+            autospec=True,
+        ) as mock_is_otel_enabled,
+        mock.patch.object(
+            transports.ParticipantsGrpcTransport, "__init__", return_value=None
+        ) as patched_transport_init,
+    ):
+        client = ParticipantsClient(transport="grpc")
+
+        mock_is_otel_enabled.assert_called_once_with(client._client_options)
+        called_kwargs = patched_transport_init.call_args.kwargs
+        if expected_options_injected:
+            assert called_kwargs.get("client_options") == client._client_options
+        else:
+            assert not called_kwargs.get("client_options")
+
+
+def test_participants_grpc_transport_channel_interceptors():
+    mock_interceptor = mock.Mock()
+    mock_channel = mock.Mock()
+
+    with (
+        mock.patch.object(
+            transports.ParticipantsGrpcTransport,
+            "create_channel",
+            return_value=mock_channel,
+        ),
+        mock.patch.object(
+            grpc_helpers,
+            "apply_channel_interceptors",
+            return_value=mock_channel,
+            create=True,
+        ) as mock_apply_interceptors,
+    ):
+        transport = transports.ParticipantsGrpcTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            interceptors=[mock_interceptor],
+        )
+
+        mock_apply_interceptors.assert_called_once_with(
+            mock_channel, [mock_interceptor]
+        )
+        assert transport.grpc_channel == mock_channel
+
+
+@pytest.mark.skipif(
+    _observability is None,
+    reason="Requires google-api-core with OpenTelemetry support (>= 2.36.0)",
+)
+def test_participants_grpc_transport_otel_channel_interceptor():
+    mock_otel_interceptor = mock.Mock()
+    mock_channel = mock.Mock()
+
+    with (
+        mock.patch.object(
+            _observability,
+            "get_otel_interceptor",
+            return_value=mock_otel_interceptor,
+        ) as mock_get_interceptor,
+        mock.patch.object(
+            transports.ParticipantsGrpcTransport,
+            "create_channel",
+            return_value=mock_channel,
+        ),
+        mock.patch.object(
+            grpc_helpers,
+            "apply_channel_interceptors",
+            return_value=mock_channel,
+            create=True,
+        ) as mock_apply_interceptors,
+    ):
+        options = client_options.ClientOptions()
+        transport = transports.ParticipantsGrpcTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            client_options=options,
+        )
+
+        expected_kwargs = (
+            {"default_host": transport._default_host}
+            if transports.grpc._SUPPORTS_DEFAULT_HOST
+            else {}
+        )
+        mock_get_interceptor.assert_called_once_with(
+            transport._client_options, **expected_kwargs
+        )
+        mock_apply_interceptors.assert_called_once_with(
+            mock_channel, [mock_otel_interceptor]
+        )
+        assert transport.grpc_channel == mock_channel
+
+
+def test_participants_grpc_transport_custom_channel_interceptors():
+    mock_interceptor = mock.Mock()
+    mock_custom_channel = mock.Mock(spec=grpc.Channel)
+
+    with mock.patch.object(
+        grpc_helpers,
+        "apply_channel_interceptors",
+        return_value=mock_custom_channel,
+        create=True,
+    ) as mock_apply_interceptors:
+        transport = transports.ParticipantsGrpcTransport(
+            channel=mock_custom_channel,
+            interceptors=[mock_interceptor],
+        )
+
+        mock_apply_interceptors.assert_called_once_with(
+            mock_custom_channel, [mock_interceptor]
+        )
+        assert transport.grpc_channel == mock_custom_channel
+
+
+def test_participants_grpc_asyncio_transport_channel_interceptors():
+    mock_interceptor = mock.Mock()
+    mock_channel = mock.Mock()
+    mock_channel._unary_unary_interceptors = []
+
+    with mock.patch.object(
+        transports.ParticipantsGrpcAsyncIOTransport,
+        "create_channel",
+        return_value=mock_channel,
+    ) as mock_create_channel:
+        transport = transports.ParticipantsGrpcAsyncIOTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            interceptors=[mock_interceptor],
+        )
+
+        assert mock_create_channel.call_count == 1
+        assert mock_interceptor in transport.grpc_channel._unary_unary_interceptors
+        assert transport.grpc_channel == mock_channel
+
+
+@pytest.mark.skipif(
+    _observability is None
+    or not hasattr(_observability, "apply_otel_async_channel_interceptors"),
+    reason="Requires google-api-core with OpenTelemetry async channel interceptors support (>= v2.43.0)",
+)
+def test_participants_grpc_asyncio_transport_otel_channel_interceptor():
+    mock_channel = mock.Mock()
+    mock_channel._unary_unary_interceptors = []
+
+    with (
+        mock.patch.object(
+            _observability,
+            "apply_otel_async_channel_interceptors",
+            return_value=mock_channel,
+        ) as mock_apply_async_interceptors,
+        mock.patch.object(
+            transports.ParticipantsGrpcAsyncIOTransport,
+            "create_channel",
+            return_value=mock_channel,
+        ) as mock_create_channel,
+    ):
+        options = client_options.ClientOptions()
+        transport = transports.ParticipantsGrpcAsyncIOTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            client_options=options,
+        )
+
+        expected_kwargs = (
+            {"default_host": transport._default_host}
+            if transports.grpc_asyncio._SUPPORTS_DEFAULT_HOST
+            else {}
+        )
+        mock_apply_async_interceptors.assert_called_once_with(
+            mock_channel, transport._client_options, **expected_kwargs
+        )
+        assert mock_create_channel.call_count == 1
+        assert transport.grpc_channel == mock_channel
+
+
+def test_participants_grpc_asyncio_transport_custom_channel():
+    mock_custom_channel = mock.Mock(spec=aio.Channel)
+
+    with mock.patch.object(
+        transports.ParticipantsGrpcAsyncIOTransport,
+        "create_channel",
+    ) as mock_create_channel:
+        transport = transports.ParticipantsGrpcAsyncIOTransport(
+            channel=mock_custom_channel,
+        )
+
+        assert mock_create_channel.call_count == 0
+        assert transport.grpc_channel == mock_custom_channel
+
+
 @pytest.mark.parametrize(
     "client_class,transport_class,transport_name,grpc_helpers",
     [
@@ -1310,8 +1274,8 @@ def test_participants_client_create_channel_credentials_file(
 @pytest.mark.parametrize(
     "request_type",
     [
-        gcd_participant.CreateParticipantRequest,
-        dict,
+        gcd_participant.CreateParticipantRequest(),
+        {},
     ],
 )
 def test_create_participant(request_type, transport: str = "grpc"):
@@ -1322,7 +1286,7 @@ def test_create_participant(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1381,9 +1345,10 @@ def test_create_participant_non_empty_request_with_auto_populated_field():
         client.create_participant(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gcd_participant.CreateParticipantRequest(
+        request_msg = gcd_participant.CreateParticipantRequest(
             parent="parent_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_participant_use_cached_wrapped_rpc():
@@ -1468,10 +1433,14 @@ async def test_create_participant_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_participant_async(
-    transport: str = "grpc_asyncio",
-    request_type=gcd_participant.CreateParticipantRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gcd_participant.CreateParticipantRequest(),
+        {},
+    ],
+)
+async def test_create_participant_async(request_type, transport: str = "grpc_asyncio"):
     client = ParticipantsAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1479,7 +1448,7 @@ async def test_create_participant_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1513,11 +1482,6 @@ async def test_create_participant_async(
         response.agent_desktop_source
         == gcd_participant.Participant.AgentDesktopSource.LIVE_PERSON
     )
-
-
-@pytest.mark.asyncio
-async def test_create_participant_async_from_dict():
-    await test_create_participant_async(request_type=dict)
 
 
 def test_create_participant_field_headers():
@@ -1684,8 +1648,8 @@ async def test_create_participant_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        participant.GetParticipantRequest,
-        dict,
+        participant.GetParticipantRequest(),
+        {},
     ],
 )
 def test_get_participant(request_type, transport: str = "grpc"):
@@ -1696,7 +1660,7 @@ def test_get_participant(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_participant), "__call__") as call:
@@ -1751,9 +1715,10 @@ def test_get_participant_non_empty_request_with_auto_populated_field():
         client.get_participant(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == participant.GetParticipantRequest(
+        request_msg = participant.GetParticipantRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_participant_use_cached_wrapped_rpc():
@@ -1834,9 +1799,14 @@ async def test_get_participant_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_participant_async(
-    transport: str = "grpc_asyncio", request_type=participant.GetParticipantRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        participant.GetParticipantRequest(),
+        {},
+    ],
+)
+async def test_get_participant_async(request_type, transport: str = "grpc_asyncio"):
     client = ParticipantsAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1844,7 +1814,7 @@ async def test_get_participant_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_participant), "__call__") as call:
@@ -1876,11 +1846,6 @@ async def test_get_participant_async(
         response.agent_desktop_source
         == participant.Participant.AgentDesktopSource.LIVE_PERSON
     )
-
-
-@pytest.mark.asyncio
-async def test_get_participant_async_from_dict():
-    await test_get_participant_async(request_type=dict)
 
 
 def test_get_participant_field_headers():
@@ -2029,8 +1994,8 @@ async def test_get_participant_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        participant.ListParticipantsRequest,
-        dict,
+        participant.ListParticipantsRequest(),
+        {},
     ],
 )
 def test_list_participants(request_type, transport: str = "grpc"):
@@ -2041,7 +2006,7 @@ def test_list_participants(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2090,10 +2055,11 @@ def test_list_participants_non_empty_request_with_auto_populated_field():
         client.list_participants(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == participant.ListParticipantsRequest(
+        request_msg = participant.ListParticipantsRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_participants_use_cached_wrapped_rpc():
@@ -2176,9 +2142,14 @@ async def test_list_participants_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_participants_async(
-    transport: str = "grpc_asyncio", request_type=participant.ListParticipantsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        participant.ListParticipantsRequest(),
+        {},
+    ],
+)
+async def test_list_participants_async(request_type, transport: str = "grpc_asyncio"):
     client = ParticipantsAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2186,7 +2157,7 @@ async def test_list_participants_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2209,11 +2180,6 @@ async def test_list_participants_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListParticipantsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_participants_async_from_dict():
-    await test_list_participants_async(request_type=dict)
 
 
 def test_list_participants_field_headers():
@@ -2418,6 +2384,9 @@ def test_list_participants_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, participant.Participant) for i in results)
@@ -2510,6 +2479,8 @@ async def test_list_participants_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -2559,11 +2530,7 @@ async def test_list_participants_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_participants(request={})
-        ).pages:
+        async for page_ in (await client.list_participants(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -2572,8 +2539,8 @@ async def test_list_participants_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gcd_participant.UpdateParticipantRequest,
-        dict,
+        gcd_participant.UpdateParticipantRequest(),
+        {},
     ],
 )
 def test_update_participant(request_type, transport: str = "grpc"):
@@ -2584,7 +2551,7 @@ def test_update_participant(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2641,7 +2608,8 @@ def test_update_participant_non_empty_request_with_auto_populated_field():
         client.update_participant(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gcd_participant.UpdateParticipantRequest()
+        request_msg = gcd_participant.UpdateParticipantRequest()
+        assert args[0] == request_msg
 
 
 def test_update_participant_use_cached_wrapped_rpc():
@@ -2726,10 +2694,14 @@ async def test_update_participant_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_participant_async(
-    transport: str = "grpc_asyncio",
-    request_type=gcd_participant.UpdateParticipantRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gcd_participant.UpdateParticipantRequest(),
+        {},
+    ],
+)
+async def test_update_participant_async(request_type, transport: str = "grpc_asyncio"):
     client = ParticipantsAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2737,7 +2709,7 @@ async def test_update_participant_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2771,11 +2743,6 @@ async def test_update_participant_async(
         response.agent_desktop_source
         == gcd_participant.Participant.AgentDesktopSource.LIVE_PERSON
     )
-
-
-@pytest.mark.asyncio
-async def test_update_participant_async_from_dict():
-    await test_update_participant_async(request_type=dict)
 
 
 def test_update_participant_field_headers():
@@ -2942,8 +2909,8 @@ async def test_update_participant_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gcd_participant.AnalyzeContentRequest,
-        dict,
+        gcd_participant.AnalyzeContentRequest(),
+        {},
     ],
 )
 def test_analyze_content(request_type, transport: str = "grpc"):
@@ -2954,7 +2921,7 @@ def test_analyze_content(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.analyze_content), "__call__") as call:
@@ -2999,10 +2966,11 @@ def test_analyze_content_non_empty_request_with_auto_populated_field():
         client.analyze_content(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gcd_participant.AnalyzeContentRequest(
+        request_msg = gcd_participant.AnalyzeContentRequest(
             participant="participant_value",
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_analyze_content_use_cached_wrapped_rpc():
@@ -3083,9 +3051,14 @@ async def test_analyze_content_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_analyze_content_async(
-    transport: str = "grpc_asyncio", request_type=gcd_participant.AnalyzeContentRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gcd_participant.AnalyzeContentRequest(),
+        {},
+    ],
+)
+async def test_analyze_content_async(request_type, transport: str = "grpc_asyncio"):
     client = ParticipantsAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3093,7 +3066,7 @@ async def test_analyze_content_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.analyze_content), "__call__") as call:
@@ -3114,11 +3087,6 @@ async def test_analyze_content_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, gcd_participant.AnalyzeContentResponse)
     assert response.reply_text == "reply_text_value"
-
-
-@pytest.mark.asyncio
-async def test_analyze_content_async_from_dict():
-    await test_analyze_content_async(request_type=dict)
 
 
 def test_analyze_content_field_headers():
@@ -3305,8 +3273,8 @@ async def test_analyze_content_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        participant.StreamingAnalyzeContentRequest,
-        dict,
+        participant.StreamingAnalyzeContentRequest(),
+        {},
     ],
 )
 def test_streaming_analyze_content(request_type, transport: str = "grpc"):
@@ -3317,7 +3285,7 @@ def test_streaming_analyze_content(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
     requests = [request]
 
     # Mock the actual call within the gRPC stub, and fake the request.
@@ -3421,9 +3389,15 @@ async def test_streaming_analyze_content_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        participant.StreamingAnalyzeContentRequest(),
+        {},
+    ],
+)
 async def test_streaming_analyze_content_async(
-    transport: str = "grpc_asyncio",
-    request_type=participant.StreamingAnalyzeContentRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = ParticipantsAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -3432,7 +3406,7 @@ async def test_streaming_analyze_content_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
     requests = [request]
 
     # Mock the actual call within the gRPC stub, and fake the request.
@@ -3456,16 +3430,339 @@ async def test_streaming_analyze_content_async(
     assert isinstance(message, participant.StreamingAnalyzeContentResponse)
 
 
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        participant.BidiStreamingAnalyzeContentRequest(),
+        {},
+    ],
+)
+def test_bidi_streaming_analyze_content(request_type, transport: str = "grpc"):
+    client = ParticipantsClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+    requests = [request]
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.bidi_streaming_analyze_content), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = iter([participant.BidiStreamingAnalyzeContentResponse()])
+        response = client.bidi_streaming_analyze_content(iter(requests))
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert next(args[0]) == request
+
+    # Establish that the response is the type that we expect.
+    for message in response:
+        assert isinstance(message, participant.BidiStreamingAnalyzeContentResponse)
+
+
+def test_bidi_streaming_analyze_content_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = ParticipantsClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.bidi_streaming_analyze_content
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.bidi_streaming_analyze_content
+        ] = mock_rpc
+        request = [{}]
+        client.bidi_streaming_analyze_content(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.bidi_streaming_analyze_content(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
 @pytest.mark.asyncio
-async def test_streaming_analyze_content_async_from_dict():
-    await test_streaming_analyze_content_async(request_type=dict)
+async def test_bidi_streaming_analyze_content_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = ParticipantsAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.bidi_streaming_analyze_content
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.bidi_streaming_analyze_content
+        ] = mock_rpc
+
+        request = [{}]
+        await client.bidi_streaming_analyze_content(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.bidi_streaming_analyze_content(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        participant.BidiStreamingAnalyzeContentRequest(),
+        {},
+    ],
+)
+async def test_bidi_streaming_analyze_content_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = ParticipantsAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+    requests = [request]
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.bidi_streaming_analyze_content), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = mock.Mock(aio.StreamStreamCall, autospec=True)
+        call.return_value.read = mock.AsyncMock(
+            side_effect=[participant.BidiStreamingAnalyzeContentResponse()]
+        )
+        response = await client.bidi_streaming_analyze_content(iter(requests))
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert next(args[0]) == request
+
+    # Establish that the response is the type that we expect.
+    message = await response.read()
+    assert isinstance(message, participant.BidiStreamingAnalyzeContentResponse)
 
 
 @pytest.mark.parametrize(
     "request_type",
     [
-        participant.SuggestArticlesRequest,
-        dict,
+        participant.StreamingReactiveCompanionSuggestionsRequest(),
+        {},
+    ],
+)
+def test_streaming_reactive_companion_suggestions(
+    request_type, transport: str = "grpc"
+):
+    client = ParticipantsClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+    requests = [request]
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.streaming_reactive_companion_suggestions), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = iter(
+            [participant.StreamingReactiveCompanionSuggestionsResponse()]
+        )
+        response = client.streaming_reactive_companion_suggestions(iter(requests))
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert next(args[0]) == request
+
+    # Establish that the response is the type that we expect.
+    for message in response:
+        assert isinstance(
+            message, participant.StreamingReactiveCompanionSuggestionsResponse
+        )
+
+
+def test_streaming_reactive_companion_suggestions_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = ParticipantsClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.streaming_reactive_companion_suggestions
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.streaming_reactive_companion_suggestions
+        ] = mock_rpc
+        request = [{}]
+        client.streaming_reactive_companion_suggestions(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.streaming_reactive_companion_suggestions(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_streaming_reactive_companion_suggestions_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = ParticipantsAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.streaming_reactive_companion_suggestions
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.streaming_reactive_companion_suggestions
+        ] = mock_rpc
+
+        request = [{}]
+        await client.streaming_reactive_companion_suggestions(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.streaming_reactive_companion_suggestions(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        participant.StreamingReactiveCompanionSuggestionsRequest(),
+        {},
+    ],
+)
+async def test_streaming_reactive_companion_suggestions_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = ParticipantsAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+    requests = [request]
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.streaming_reactive_companion_suggestions), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = mock.Mock(aio.StreamStreamCall, autospec=True)
+        call.return_value.read = mock.AsyncMock(
+            side_effect=[participant.StreamingReactiveCompanionSuggestionsResponse()]
+        )
+        response = await client.streaming_reactive_companion_suggestions(iter(requests))
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert next(args[0]) == request
+
+    # Establish that the response is the type that we expect.
+    message = await response.read()
+    assert isinstance(
+        message, participant.StreamingReactiveCompanionSuggestionsResponse
+    )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        participant.SuggestArticlesRequest(),
+        {},
     ],
 )
 def test_suggest_articles(request_type, transport: str = "grpc"):
@@ -3476,7 +3773,7 @@ def test_suggest_articles(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.suggest_articles), "__call__") as call:
@@ -3523,10 +3820,11 @@ def test_suggest_articles_non_empty_request_with_auto_populated_field():
         client.suggest_articles(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == participant.SuggestArticlesRequest(
+        request_msg = participant.SuggestArticlesRequest(
             parent="parent_value",
             latest_message="latest_message_value",
         )
+        assert args[0] == request_msg
 
 
 def test_suggest_articles_use_cached_wrapped_rpc():
@@ -3609,9 +3907,14 @@ async def test_suggest_articles_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_suggest_articles_async(
-    transport: str = "grpc_asyncio", request_type=participant.SuggestArticlesRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        participant.SuggestArticlesRequest(),
+        {},
+    ],
+)
+async def test_suggest_articles_async(request_type, transport: str = "grpc_asyncio"):
     client = ParticipantsAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3619,7 +3922,7 @@ async def test_suggest_articles_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.suggest_articles), "__call__") as call:
@@ -3642,11 +3945,6 @@ async def test_suggest_articles_async(
     assert isinstance(response, participant.SuggestArticlesResponse)
     assert response.latest_message == "latest_message_value"
     assert response.context_size == 1311
-
-
-@pytest.mark.asyncio
-async def test_suggest_articles_async_from_dict():
-    await test_suggest_articles_async(request_type=dict)
 
 
 def test_suggest_articles_field_headers():
@@ -3795,8 +4093,8 @@ async def test_suggest_articles_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        participant.SuggestFaqAnswersRequest,
-        dict,
+        participant.SuggestFaqAnswersRequest(),
+        {},
     ],
 )
 def test_suggest_faq_answers(request_type, transport: str = "grpc"):
@@ -3807,7 +4105,7 @@ def test_suggest_faq_answers(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3858,10 +4156,11 @@ def test_suggest_faq_answers_non_empty_request_with_auto_populated_field():
         client.suggest_faq_answers(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == participant.SuggestFaqAnswersRequest(
+        request_msg = participant.SuggestFaqAnswersRequest(
             parent="parent_value",
             latest_message="latest_message_value",
         )
+        assert args[0] == request_msg
 
 
 def test_suggest_faq_answers_use_cached_wrapped_rpc():
@@ -3946,9 +4245,14 @@ async def test_suggest_faq_answers_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_suggest_faq_answers_async(
-    transport: str = "grpc_asyncio", request_type=participant.SuggestFaqAnswersRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        participant.SuggestFaqAnswersRequest(),
+        {},
+    ],
+)
+async def test_suggest_faq_answers_async(request_type, transport: str = "grpc_asyncio"):
     client = ParticipantsAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3956,7 +4260,7 @@ async def test_suggest_faq_answers_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3981,11 +4285,6 @@ async def test_suggest_faq_answers_async(
     assert isinstance(response, participant.SuggestFaqAnswersResponse)
     assert response.latest_message == "latest_message_value"
     assert response.context_size == 1311
-
-
-@pytest.mark.asyncio
-async def test_suggest_faq_answers_async_from_dict():
-    await test_suggest_faq_answers_async(request_type=dict)
 
 
 def test_suggest_faq_answers_field_headers():
@@ -4142,8 +4441,8 @@ async def test_suggest_faq_answers_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        participant.SuggestSmartRepliesRequest,
-        dict,
+        participant.SuggestSmartRepliesRequest(),
+        {},
     ],
 )
 def test_suggest_smart_replies(request_type, transport: str = "grpc"):
@@ -4154,7 +4453,7 @@ def test_suggest_smart_replies(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4205,10 +4504,11 @@ def test_suggest_smart_replies_non_empty_request_with_auto_populated_field():
         client.suggest_smart_replies(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == participant.SuggestSmartRepliesRequest(
+        request_msg = participant.SuggestSmartRepliesRequest(
             parent="parent_value",
             latest_message="latest_message_value",
         )
+        assert args[0] == request_msg
 
 
 def test_suggest_smart_replies_use_cached_wrapped_rpc():
@@ -4294,8 +4594,15 @@ async def test_suggest_smart_replies_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        participant.SuggestSmartRepliesRequest(),
+        {},
+    ],
+)
 async def test_suggest_smart_replies_async(
-    transport: str = "grpc_asyncio", request_type=participant.SuggestSmartRepliesRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = ParticipantsAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -4304,7 +4611,7 @@ async def test_suggest_smart_replies_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4329,11 +4636,6 @@ async def test_suggest_smart_replies_async(
     assert isinstance(response, participant.SuggestSmartRepliesResponse)
     assert response.latest_message == "latest_message_value"
     assert response.context_size == 1311
-
-
-@pytest.mark.asyncio
-async def test_suggest_smart_replies_async_from_dict():
-    await test_suggest_smart_replies_async(request_type=dict)
 
 
 def test_suggest_smart_replies_field_headers():
@@ -4490,8 +4792,8 @@ async def test_suggest_smart_replies_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        participant.SuggestKnowledgeAssistRequest,
-        dict,
+        participant.SuggestKnowledgeAssistRequest(),
+        {},
     ],
 )
 def test_suggest_knowledge_assist(request_type, transport: str = "grpc"):
@@ -4502,7 +4804,7 @@ def test_suggest_knowledge_assist(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4554,11 +4856,12 @@ def test_suggest_knowledge_assist_non_empty_request_with_auto_populated_field():
         client.suggest_knowledge_assist(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == participant.SuggestKnowledgeAssistRequest(
+        request_msg = participant.SuggestKnowledgeAssistRequest(
             parent="parent_value",
             latest_message="latest_message_value",
             previous_suggested_query="previous_suggested_query_value",
         )
+        assert args[0] == request_msg
 
 
 def test_suggest_knowledge_assist_use_cached_wrapped_rpc():
@@ -4644,9 +4947,15 @@ async def test_suggest_knowledge_assist_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        participant.SuggestKnowledgeAssistRequest(),
+        {},
+    ],
+)
 async def test_suggest_knowledge_assist_async(
-    transport: str = "grpc_asyncio",
-    request_type=participant.SuggestKnowledgeAssistRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = ParticipantsAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -4655,7 +4964,7 @@ async def test_suggest_knowledge_assist_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4680,11 +4989,6 @@ async def test_suggest_knowledge_assist_async(
     assert isinstance(response, participant.SuggestKnowledgeAssistResponse)
     assert response.latest_message == "latest_message_value"
     assert response.context_size == 1311
-
-
-@pytest.mark.asyncio
-async def test_suggest_knowledge_assist_async_from_dict():
-    await test_suggest_knowledge_assist_async(request_type=dict)
 
 
 def test_suggest_knowledge_assist_field_headers():
@@ -4807,19 +5111,19 @@ def test_create_participant_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_participant._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateParticipant,
+        "_BaseCreateParticipant__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_participant._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -4865,24 +5169,7 @@ def test_create_participant_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_create_participant_rest_unset_required_fields():
-    transport = transports.ParticipantsRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_participant._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "parent",
-                "participant",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_create_participant_rest_flattened():
@@ -4996,19 +5283,19 @@ def test_get_participant_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_participant._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetParticipant,
+        "_BaseGetParticipant__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_participant._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -5053,16 +5340,7 @@ def test_get_participant_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_participant_rest_unset_required_fields():
-    transport = transports.ParticipantsRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_participant._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_participant_rest_flattened():
@@ -5178,26 +5456,27 @@ def test_list_participants_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_participants._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListParticipants,
+        "_BaseListParticipants__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_participants._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -5242,24 +5521,7 @@ def test_list_participants_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_participants_rest_unset_required_fields():
-    transport = transports.ParticipantsRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_participants._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_participants_rest_flattened():
@@ -5374,6 +5636,9 @@ def test_list_participants_rest_pager(transport: str = "rest"):
 
         pager = client.list_participants(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, participant.Participant) for i in results)
@@ -5437,19 +5702,20 @@ def test_update_participant_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_participant._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateParticipant,
+        "_BaseUpdateParticipant__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_participant._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -5493,24 +5759,7 @@ def test_update_participant_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_update_participant_rest_unset_required_fields():
-    transport = transports.ParticipantsRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_participant._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("updateMask",))
-        & set(
-            (
-                "participant",
-                "updateMask",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_update_participant_rest_flattened():
@@ -5628,19 +5877,19 @@ def test_analyze_content_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).analyze_content._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseAnalyzeContent,
+        "_BaseAnalyzeContent__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["participant"] = "participant_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).analyze_content._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "participant" in jsonified_request
@@ -5686,16 +5935,7 @@ def test_analyze_content_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_analyze_content_rest_unset_required_fields():
-    transport = transports.ParticipantsRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.analyze_content._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("participant",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_analyze_content_rest_flattened():
@@ -5742,6 +5982,33 @@ def test_analyze_content_rest_flattened():
             args[1],
         )
 
+    # Verify flattened oneof fields on the constructed request without
+    # conflicting with HTTP path template transcoding.
+    with mock.patch.object(
+        type(client.transport.analyze_content),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        call.return_value = gcd_participant.AnalyzeContentResponse()
+        client.analyze_content(
+            participant="participant_value",
+            text_input=session.TextInput(text="text_value"),
+            event_input=session.EventInput(name="name_value"),
+            audio_input=gcd_participant.AudioInput(
+                config=audio_config.InputAudioConfig(
+                    audio_encoding=audio_config.AudioEncoding.AUDIO_ENCODING_LINEAR_16
+                )
+            ),
+        )
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[1].audio_input == gcd_participant.AudioInput(
+            config=audio_config.InputAudioConfig(
+                audio_encoding=audio_config.AudioEncoding.AUDIO_ENCODING_LINEAR_16
+            )
+        )
+
 
 def test_analyze_content_rest_flattened_error(transport: str = "rest"):
     client = ParticipantsClient(
@@ -5765,6 +6032,47 @@ def test_analyze_content_rest_flattened_error(transport: str = "rest"):
         )
 
 
+def test_streaming_analyze_content_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = ParticipantsClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.streaming_analyze_content
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.streaming_analyze_content
+        ] = mock_rpc
+
+        request = [{}]
+        client.streaming_analyze_content(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.streaming_analyze_content(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
 def test_streaming_analyze_content_rest_no_http_options():
     client = ParticipantsClient(
         credentials=ga_credentials.AnonymousCredentials(),
@@ -5774,6 +6082,110 @@ def test_streaming_analyze_content_rest_no_http_options():
     requests = [request]
     with pytest.raises(RuntimeError):
         client.streaming_analyze_content(requests)
+
+
+def test_bidi_streaming_analyze_content_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = ParticipantsClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.bidi_streaming_analyze_content
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.bidi_streaming_analyze_content
+        ] = mock_rpc
+
+        request = [{}]
+        client.bidi_streaming_analyze_content(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.bidi_streaming_analyze_content(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_bidi_streaming_analyze_content_rest_no_http_options():
+    client = ParticipantsClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = participant.BidiStreamingAnalyzeContentRequest()
+    requests = [request]
+    with pytest.raises(RuntimeError):
+        client.bidi_streaming_analyze_content(requests)
+
+
+def test_streaming_reactive_companion_suggestions_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = ParticipantsClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.streaming_reactive_companion_suggestions
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.streaming_reactive_companion_suggestions
+        ] = mock_rpc
+
+        request = [{}]
+        client.streaming_reactive_companion_suggestions(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.streaming_reactive_companion_suggestions(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_streaming_reactive_companion_suggestions_rest_no_http_options():
+    client = ParticipantsClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = participant.StreamingReactiveCompanionSuggestionsRequest()
+    requests = [request]
+    with pytest.raises(RuntimeError):
+        client.streaming_reactive_companion_suggestions(requests)
 
 
 def test_suggest_articles_rest_use_cached_wrapped_rpc():
@@ -5829,19 +6241,19 @@ def test_suggest_articles_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).suggest_articles._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseSuggestArticles,
+        "_BaseSuggestArticles__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).suggest_articles._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -5887,16 +6299,7 @@ def test_suggest_articles_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_suggest_articles_rest_unset_required_fields():
-    transport = transports.ParticipantsRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.suggest_articles._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("parent",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_suggest_articles_rest_flattened():
@@ -6014,19 +6417,19 @@ def test_suggest_faq_answers_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).suggest_faq_answers._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseSuggestFaqAnswers,
+        "_BaseSuggestFaqAnswers__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).suggest_faq_answers._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -6072,16 +6475,7 @@ def test_suggest_faq_answers_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_suggest_faq_answers_rest_unset_required_fields():
-    transport = transports.ParticipantsRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.suggest_faq_answers._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("parent",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_suggest_faq_answers_rest_flattened():
@@ -6200,19 +6594,19 @@ def test_suggest_smart_replies_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).suggest_smart_replies._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseSuggestSmartReplies,
+        "_BaseSuggestSmartReplies__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).suggest_smart_replies._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -6258,16 +6652,7 @@ def test_suggest_smart_replies_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_suggest_smart_replies_rest_unset_required_fields():
-    transport = transports.ParticipantsRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.suggest_smart_replies._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("parent",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_suggest_smart_replies_rest_flattened():
@@ -6386,19 +6771,19 @@ def test_suggest_knowledge_assist_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).suggest_knowledge_assist._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseSuggestKnowledgeAssist,
+        "_BaseSuggestKnowledgeAssist__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).suggest_knowledge_assist._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -6444,16 +6829,7 @@ def test_suggest_knowledge_assist_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_suggest_knowledge_assist_rest_unset_required_fields():
-    transport = transports.ParticipantsRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.suggest_knowledge_assist._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("parent",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_streaming_analyze_content_rest_error():
@@ -6466,6 +6842,34 @@ def test_streaming_analyze_content_rest_error():
         client.streaming_analyze_content({})
     assert "Method StreamingAnalyzeContent is not available over REST transport" in str(
         not_implemented_error.value
+    )
+
+
+def test_bidi_streaming_analyze_content_rest_error():
+    client = ParticipantsClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # Since a `google.api.http` annotation is required for using a rest transport
+    # method, this should error.
+    with pytest.raises(NotImplementedError) as not_implemented_error:
+        client.bidi_streaming_analyze_content({})
+    assert (
+        "Method BidiStreamingAnalyzeContent is not available over REST transport"
+        in str(not_implemented_error.value)
+    )
+
+
+def test_streaming_reactive_companion_suggestions_rest_error():
+    client = ParticipantsClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # Since a `google.api.http` annotation is required for using a rest transport
+    # method, this should error.
+    with pytest.raises(NotImplementedError) as not_implemented_error:
+        client.streaming_reactive_companion_suggestions({})
+    assert (
+        "Method StreamingReactiveCompanionSuggestions is not available over REST transport"
+        in str(not_implemented_error.value)
     )
 
 
@@ -6594,7 +6998,6 @@ def test_create_participant_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcd_participant.CreateParticipantRequest()
-
         assert args[0] == request_msg
 
 
@@ -6615,7 +7018,6 @@ def test_get_participant_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = participant.GetParticipantRequest()
-
         assert args[0] == request_msg
 
 
@@ -6638,7 +7040,6 @@ def test_list_participants_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = participant.ListParticipantsRequest()
-
         assert args[0] == request_msg
 
 
@@ -6661,7 +7062,6 @@ def test_update_participant_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcd_participant.UpdateParticipantRequest()
-
         assert args[0] == request_msg
 
 
@@ -6682,7 +7082,6 @@ def test_analyze_content_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcd_participant.AnalyzeContentRequest()
-
         assert args[0] == request_msg
 
 
@@ -6703,7 +7102,6 @@ def test_suggest_articles_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = participant.SuggestArticlesRequest()
-
         assert args[0] == request_msg
 
 
@@ -6726,7 +7124,6 @@ def test_suggest_faq_answers_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = participant.SuggestFaqAnswersRequest()
-
         assert args[0] == request_msg
 
 
@@ -6749,7 +7146,6 @@ def test_suggest_smart_replies_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = participant.SuggestSmartRepliesRequest()
-
         assert args[0] == request_msg
 
 
@@ -6772,7 +7168,6 @@ def test_suggest_knowledge_assist_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = participant.SuggestKnowledgeAssistRequest()
-
         assert args[0] == request_msg
 
 
@@ -6819,7 +7214,6 @@ async def test_create_participant_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcd_participant.CreateParticipantRequest()
-
         assert args[0] == request_msg
 
 
@@ -6850,7 +7244,6 @@ async def test_get_participant_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = participant.GetParticipantRequest()
-
         assert args[0] == request_msg
 
 
@@ -6879,7 +7272,6 @@ async def test_list_participants_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = participant.ListParticipantsRequest()
-
         assert args[0] == request_msg
 
 
@@ -6912,7 +7304,6 @@ async def test_update_participant_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcd_participant.UpdateParticipantRequest()
-
         assert args[0] == request_msg
 
 
@@ -6939,7 +7330,6 @@ async def test_analyze_content_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcd_participant.AnalyzeContentRequest()
-
         assert args[0] == request_msg
 
 
@@ -6967,7 +7357,6 @@ async def test_suggest_articles_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = participant.SuggestArticlesRequest()
-
         assert args[0] == request_msg
 
 
@@ -6997,7 +7386,6 @@ async def test_suggest_faq_answers_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = participant.SuggestFaqAnswersRequest()
-
         assert args[0] == request_msg
 
 
@@ -7027,7 +7415,6 @@ async def test_suggest_smart_replies_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = participant.SuggestSmartRepliesRequest()
-
         assert args[0] == request_msg
 
 
@@ -7057,7 +7444,6 @@ async def test_suggest_knowledge_assist_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = participant.SuggestKnowledgeAssistRequest()
-
         assert args[0] == request_msg
 
 
@@ -7946,6 +8332,32 @@ def test_streaming_analyze_content_rest_error():
     )
 
 
+def test_bidi_streaming_analyze_content_rest_error():
+    client = ParticipantsClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    with pytest.raises(NotImplementedError) as not_implemented_error:
+        client.bidi_streaming_analyze_content({})
+    assert (
+        "Method BidiStreamingAnalyzeContent is not available over REST transport"
+        in str(not_implemented_error.value)
+    )
+
+
+def test_streaming_reactive_companion_suggestions_rest_error():
+    client = ParticipantsClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    with pytest.raises(NotImplementedError) as not_implemented_error:
+        client.streaming_reactive_companion_suggestions({})
+    assert (
+        "Method StreamingReactiveCompanionSuggestions is not available over REST transport"
+        in str(not_implemented_error.value)
+    )
+
+
 def test_suggest_articles_rest_bad_request(
     request_type=participant.SuggestArticlesRequest,
 ):
@@ -8575,6 +8987,34 @@ def test_get_location_rest(request_type):
     assert isinstance(response, locations_pb2.Location)
 
 
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_get_location_empty_call_rest(request_val):
+    client = ParticipantsClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_location),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.get_location(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == locations_pb2.GetLocationRequest()
+
+
 def test_list_locations_rest_bad_request(
     request_type=locations_pb2.ListLocationsRequest,
 ):
@@ -8634,6 +9074,34 @@ def test_list_locations_rest(request_type):
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, locations_pb2.ListLocationsResponse)
+
+
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_list_locations_empty_call_rest(request_val):
+    client = ParticipantsClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_locations),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.list_locations(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == locations_pb2.ListLocationsRequest()
 
 
 def test_cancel_operation_rest_bad_request(
@@ -8699,6 +9167,34 @@ def test_cancel_operation_rest(request_type):
     assert response is None
 
 
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_cancel_operation_empty_call_rest(request_val):
+    client = ParticipantsClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.cancel_operation),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.cancel_operation(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == operations_pb2.CancelOperationRequest()
+
+
 def test_get_operation_rest_bad_request(
     request_type=operations_pb2.GetOperationRequest,
 ):
@@ -8762,6 +9258,34 @@ def test_get_operation_rest(request_type):
     assert isinstance(response, operations_pb2.Operation)
 
 
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_get_operation_empty_call_rest(request_val):
+    client = ParticipantsClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_operation),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.get_operation(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == operations_pb2.GetOperationRequest()
+
+
 def test_list_operations_rest_bad_request(
     request_type=operations_pb2.ListOperationsRequest,
 ):
@@ -8823,6 +9347,34 @@ def test_list_operations_rest(request_type):
     assert isinstance(response, operations_pb2.ListOperationsResponse)
 
 
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_list_operations_empty_call_rest(request_val):
+    client = ParticipantsClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_operations),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.list_operations(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == operations_pb2.ListOperationsRequest()
+
+
 def test_initialize_client_w_rest():
     client = ParticipantsClient(
         credentials=ga_credentials.AnonymousCredentials(), transport="rest"
@@ -8848,7 +9400,6 @@ def test_create_participant_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcd_participant.CreateParticipantRequest()
-
         assert args[0] == request_msg
 
 
@@ -8868,7 +9419,6 @@ def test_get_participant_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = participant.GetParticipantRequest()
-
         assert args[0] == request_msg
 
 
@@ -8890,7 +9440,6 @@ def test_list_participants_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = participant.ListParticipantsRequest()
-
         assert args[0] == request_msg
 
 
@@ -8912,7 +9461,6 @@ def test_update_participant_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcd_participant.UpdateParticipantRequest()
-
         assert args[0] == request_msg
 
 
@@ -8932,7 +9480,6 @@ def test_analyze_content_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcd_participant.AnalyzeContentRequest()
-
         assert args[0] == request_msg
 
 
@@ -8952,7 +9499,6 @@ def test_suggest_articles_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = participant.SuggestArticlesRequest()
-
         assert args[0] == request_msg
 
 
@@ -8974,7 +9520,6 @@ def test_suggest_faq_answers_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = participant.SuggestFaqAnswersRequest()
-
         assert args[0] == request_msg
 
 
@@ -8996,7 +9541,6 @@ def test_suggest_smart_replies_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = participant.SuggestSmartRepliesRequest()
-
         assert args[0] == request_msg
 
 
@@ -9018,7 +9562,6 @@ def test_suggest_knowledge_assist_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = participant.SuggestKnowledgeAssistRequest()
-
         assert args[0] == request_msg
 
 
@@ -9061,6 +9604,8 @@ def test_participants_base_transport():
         "update_participant",
         "analyze_content",
         "streaming_analyze_content",
+        "bidi_streaming_analyze_content",
+        "streaming_reactive_companion_suggestions",
         "suggest_articles",
         "suggest_faq_answers",
         "suggest_smart_replies",
@@ -9126,6 +9671,36 @@ def test_participants_base_transport_with_adc():
         adc.return_value = (ga_credentials.AnonymousCredentials(), None)
         transport = transports.ParticipantsTransport()
         adc.assert_called_once()
+
+
+# Test _ignore_credentials=True skips Application Default Credentials (ADC)
+# and a host without a port defaults to :443.
+
+
+@pytest.mark.parametrize(
+    "host,expected_host",
+    [
+        pytest.param(
+            "squid.clam.whelk",
+            "squid.clam.whelk:443",
+            id="host_without_port_defaults_to_443",
+        ),
+        pytest.param(
+            "squid.clam.whelk:8080",
+            "squid.clam.whelk:8080",
+            id="host_with_port_preserved",
+        ),
+    ],
+)
+def test_participants_base_transport_ignore_credentials(host, expected_host):
+    class IgnoreCredsTransport(transports.ParticipantsTransport):
+        _ignore_credentials = True
+
+    with mock.patch.object(google.auth, "default", autospec=True, spec_set=True) as adc:
+        transport = IgnoreCredsTransport(host=host)
+        adc.assert_not_called()
+        assert transport._credentials is None
+        assert transport.host == expected_host
 
 
 def test_participants_auth_adc():
@@ -9362,6 +9937,12 @@ def test_participants_client_transport_session_collision(transport_name):
     session1 = client1.transport.streaming_analyze_content._session
     session2 = client2.transport.streaming_analyze_content._session
     assert session1 != session2
+    session1 = client1.transport.bidi_streaming_analyze_content._session
+    session2 = client2.transport.bidi_streaming_analyze_content._session
+    assert session1 != session2
+    session1 = client1.transport.streaming_reactive_companion_suggestions._session
+    session2 = client2.transport.streaming_reactive_companion_suggestions._session
+    assert session1 != session2
     session1 = client1.transport.suggest_articles._session
     session2 = client2.transport.suggest_articles._session
     assert session1 != session2
@@ -9387,6 +9968,8 @@ def test_participants_grpc_transport_channel():
     assert transport.grpc_channel == channel
     assert transport._host == "squid.clam.whelk:443"
     assert transport._ssl_channel_credentials == None
+    assert transport._user_provided_channel is True
+    assert transport._default_host is None
 
 
 def test_participants_grpc_asyncio_transport_channel():
@@ -9400,6 +9983,8 @@ def test_participants_grpc_asyncio_transport_channel():
     assert transport.grpc_channel == channel
     assert transport._host == "squid.clam.whelk:443"
     assert transport._ssl_channel_credentials == None
+    assert transport._user_provided_channel is True
+    assert transport._default_host is None
 
 
 # Remove this test when deprecated arguments (api_mtls_endpoint, client_cert_source) are
@@ -9518,10 +10103,65 @@ def test_parse_answer_record_path():
     assert expected == actual
 
 
-def test_context_path():
+def test_app_path():
     project = "oyster"
-    session = "nudibranch"
-    context = "cuttlefish"
+    location = "nudibranch"
+    app = "cuttlefish"
+    expected = "projects/{project}/locations/{location}/apps/{app}".format(
+        project=project,
+        location=location,
+        app=app,
+    )
+    actual = ParticipantsClient.app_path(project, location, app)
+    assert expected == actual
+
+
+def test_parse_app_path():
+    expected = {
+        "project": "mussel",
+        "location": "winkle",
+        "app": "nautilus",
+    }
+    path = ParticipantsClient.app_path(**expected)
+
+    # Check that the path construction is reversible.
+    actual = ParticipantsClient.parse_app_path(path)
+    assert expected == actual
+
+
+def test_ces_tool_path():
+    project = "scallop"
+    location = "abalone"
+    app = "squid"
+    tool = "clam"
+    expected = "projects/{project}/locations/{location}/apps/{app}/tools/{tool}".format(
+        project=project,
+        location=location,
+        app=app,
+        tool=tool,
+    )
+    actual = ParticipantsClient.ces_tool_path(project, location, app, tool)
+    assert expected == actual
+
+
+def test_parse_ces_tool_path():
+    expected = {
+        "project": "whelk",
+        "location": "octopus",
+        "app": "oyster",
+        "tool": "nudibranch",
+    }
+    path = ParticipantsClient.ces_tool_path(**expected)
+
+    # Check that the path construction is reversible.
+    actual = ParticipantsClient.parse_ces_tool_path(path)
+    assert expected == actual
+
+
+def test_context_path():
+    project = "cuttlefish"
+    session = "mussel"
+    context = "winkle"
     expected = "projects/{project}/agent/sessions/{session}/contexts/{context}".format(
         project=project,
         session=session,
@@ -9533,9 +10173,9 @@ def test_context_path():
 
 def test_parse_context_path():
     expected = {
-        "project": "mussel",
-        "session": "winkle",
-        "context": "nautilus",
+        "project": "nautilus",
+        "session": "scallop",
+        "context": "abalone",
     }
     path = ParticipantsClient.context_path(**expected)
 
@@ -9545,8 +10185,8 @@ def test_parse_context_path():
 
 
 def test_intent_path():
-    project = "scallop"
-    intent = "abalone"
+    project = "squid"
+    intent = "clam"
     expected = "projects/{project}/agent/intents/{intent}".format(
         project=project,
         intent=intent,
@@ -9557,8 +10197,8 @@ def test_intent_path():
 
 def test_parse_intent_path():
     expected = {
-        "project": "squid",
-        "intent": "clam",
+        "project": "whelk",
+        "intent": "octopus",
     }
     path = ParticipantsClient.intent_path(**expected)
 
@@ -9568,9 +10208,9 @@ def test_parse_intent_path():
 
 
 def test_message_path():
-    project = "whelk"
-    conversation = "octopus"
-    message = "oyster"
+    project = "oyster"
+    conversation = "nudibranch"
+    message = "cuttlefish"
     expected = (
         "projects/{project}/conversations/{conversation}/messages/{message}".format(
             project=project,
@@ -9584,9 +10224,9 @@ def test_message_path():
 
 def test_parse_message_path():
     expected = {
-        "project": "nudibranch",
-        "conversation": "cuttlefish",
-        "message": "mussel",
+        "project": "mussel",
+        "conversation": "winkle",
+        "message": "nautilus",
     }
     path = ParticipantsClient.message_path(**expected)
 
@@ -9596,9 +10236,9 @@ def test_parse_message_path():
 
 
 def test_participant_path():
-    project = "winkle"
-    conversation = "nautilus"
-    participant = "scallop"
+    project = "scallop"
+    conversation = "abalone"
+    participant = "squid"
     expected = "projects/{project}/conversations/{conversation}/participants/{participant}".format(
         project=project,
         conversation=conversation,
@@ -9610,9 +10250,9 @@ def test_participant_path():
 
 def test_parse_participant_path():
     expected = {
-        "project": "abalone",
-        "conversation": "squid",
-        "participant": "clam",
+        "project": "clam",
+        "conversation": "whelk",
+        "participant": "octopus",
     }
     path = ParticipantsClient.participant_path(**expected)
 
@@ -9622,9 +10262,9 @@ def test_parse_participant_path():
 
 
 def test_phrase_set_path():
-    project = "whelk"
-    location = "octopus"
-    phrase_set = "oyster"
+    project = "oyster"
+    location = "nudibranch"
+    phrase_set = "cuttlefish"
     expected = "projects/{project}/locations/{location}/phraseSets/{phrase_set}".format(
         project=project,
         location=location,
@@ -9636,9 +10276,9 @@ def test_phrase_set_path():
 
 def test_parse_phrase_set_path():
     expected = {
-        "project": "nudibranch",
-        "location": "cuttlefish",
-        "phrase_set": "mussel",
+        "project": "mussel",
+        "location": "winkle",
+        "phrase_set": "nautilus",
     }
     path = ParticipantsClient.phrase_set_path(**expected)
 
@@ -9648,9 +10288,9 @@ def test_parse_phrase_set_path():
 
 
 def test_session_entity_type_path():
-    project = "winkle"
-    session = "nautilus"
-    entity_type = "scallop"
+    project = "scallop"
+    session = "abalone"
+    entity_type = "squid"
     expected = (
         "projects/{project}/agent/sessions/{session}/entityTypes/{entity_type}".format(
             project=project,
@@ -9664,9 +10304,9 @@ def test_session_entity_type_path():
 
 def test_parse_session_entity_type_path():
     expected = {
-        "project": "abalone",
-        "session": "squid",
-        "entity_type": "clam",
+        "project": "clam",
+        "session": "whelk",
+        "entity_type": "octopus",
     }
     path = ParticipantsClient.session_entity_type_path(**expected)
 
@@ -9676,9 +10316,9 @@ def test_parse_session_entity_type_path():
 
 
 def test_tool_path():
-    project = "whelk"
-    location = "octopus"
-    tool = "oyster"
+    project = "oyster"
+    location = "nudibranch"
+    tool = "cuttlefish"
     expected = "projects/{project}/locations/{location}/tools/{tool}".format(
         project=project,
         location=location,
@@ -9690,9 +10330,9 @@ def test_tool_path():
 
 def test_parse_tool_path():
     expected = {
-        "project": "nudibranch",
-        "location": "cuttlefish",
-        "tool": "mussel",
+        "project": "mussel",
+        "location": "winkle",
+        "tool": "nautilus",
     }
     path = ParticipantsClient.tool_path(**expected)
 
@@ -9701,8 +10341,39 @@ def test_parse_tool_path():
     assert expected == actual
 
 
+def test_toolset_path():
+    project = "scallop"
+    location = "abalone"
+    app = "squid"
+    toolset = "clam"
+    expected = (
+        "projects/{project}/locations/{location}/apps/{app}/toolsets/{toolset}".format(
+            project=project,
+            location=location,
+            app=app,
+            toolset=toolset,
+        )
+    )
+    actual = ParticipantsClient.toolset_path(project, location, app, toolset)
+    assert expected == actual
+
+
+def test_parse_toolset_path():
+    expected = {
+        "project": "whelk",
+        "location": "octopus",
+        "app": "oyster",
+        "toolset": "nudibranch",
+    }
+    path = ParticipantsClient.toolset_path(**expected)
+
+    # Check that the path construction is reversible.
+    actual = ParticipantsClient.parse_toolset_path(path)
+    assert expected == actual
+
+
 def test_common_billing_account_path():
-    billing_account = "winkle"
+    billing_account = "cuttlefish"
     expected = "billingAccounts/{billing_account}".format(
         billing_account=billing_account,
     )
@@ -9712,7 +10383,7 @@ def test_common_billing_account_path():
 
 def test_parse_common_billing_account_path():
     expected = {
-        "billing_account": "nautilus",
+        "billing_account": "mussel",
     }
     path = ParticipantsClient.common_billing_account_path(**expected)
 
@@ -9722,7 +10393,7 @@ def test_parse_common_billing_account_path():
 
 
 def test_common_folder_path():
-    folder = "scallop"
+    folder = "winkle"
     expected = "folders/{folder}".format(
         folder=folder,
     )
@@ -9732,7 +10403,7 @@ def test_common_folder_path():
 
 def test_parse_common_folder_path():
     expected = {
-        "folder": "abalone",
+        "folder": "nautilus",
     }
     path = ParticipantsClient.common_folder_path(**expected)
 
@@ -9742,7 +10413,7 @@ def test_parse_common_folder_path():
 
 
 def test_common_organization_path():
-    organization = "squid"
+    organization = "scallop"
     expected = "organizations/{organization}".format(
         organization=organization,
     )
@@ -9752,7 +10423,7 @@ def test_common_organization_path():
 
 def test_parse_common_organization_path():
     expected = {
-        "organization": "clam",
+        "organization": "abalone",
     }
     path = ParticipantsClient.common_organization_path(**expected)
 
@@ -9762,7 +10433,7 @@ def test_parse_common_organization_path():
 
 
 def test_common_project_path():
-    project = "whelk"
+    project = "squid"
     expected = "projects/{project}".format(
         project=project,
     )
@@ -9772,7 +10443,7 @@ def test_common_project_path():
 
 def test_parse_common_project_path():
     expected = {
-        "project": "octopus",
+        "project": "clam",
     }
     path = ParticipantsClient.common_project_path(**expected)
 
@@ -9782,8 +10453,8 @@ def test_parse_common_project_path():
 
 
 def test_common_location_path():
-    project = "oyster"
-    location = "nudibranch"
+    project = "whelk"
+    location = "octopus"
     expected = "projects/{project}/locations/{location}".format(
         project=project,
         location=location,
@@ -9794,8 +10465,8 @@ def test_common_location_path():
 
 def test_parse_common_location_path():
     expected = {
-        "project": "cuttlefish",
-        "location": "mussel",
+        "project": "oyster",
+        "location": "nudibranch",
     }
     path = ParticipantsClient.common_location_path(**expected)
 
@@ -10795,3 +11466,344 @@ def test_api_key_credentials(client_class, transport_class):
                 always_use_jwt_access=True,
                 api_audience=None,
             )
+
+
+@pytest.mark.parametrize(
+    "supports_default_host,is_concrete,expected_kind,expected_has_default_host",
+    [
+        pytest.param(
+            True,
+            True,
+            "grpc",
+            True,
+            id="concrete_transport_supports_default_host",
+        ),
+        pytest.param(
+            False,
+            False,
+            None,
+            False,
+            id="base_transport_no_default_host",
+        ),
+    ],
+)
+def test_participants_base_transport_wrap_method_modern_api_core(
+    monkeypatch,
+    supports_default_host,
+    is_concrete,
+    expected_kind,
+    expected_has_default_host,
+):
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_TRACING", True)
+    monkeypatch.setattr(
+        transports.base, "_SUPPORTS_DEFAULT_HOST", supports_default_host
+    )
+    transport_cls = (
+        transports.ParticipantsGrpcTransport
+        if is_concrete
+        else transports.ParticipantsTransport
+    )
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        transport = transport_cls(credentials=ga_credentials.AnonymousCredentials())
+        func = mock.MagicMock()
+        transport._wrap_method(func)
+        if expected_kind:
+            assert mock_wrap.call_args.kwargs["kind"] == expected_kind
+        else:
+            assert "kind" not in mock_wrap.call_args.kwargs
+        assert "client_options" in mock_wrap.call_args.kwargs
+        if expected_has_default_host:
+            assert mock_wrap.call_args.kwargs["default_host"] == transport._default_host
+        else:
+            assert "default_host" not in mock_wrap.call_args.kwargs
+
+
+def test_participants_base_transport_client_options_none():
+    transport = transports.ParticipantsTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=None,
+    )
+    assert transport._client_options is None
+    assert transport._default_host == "default.example.com:443"
+
+
+@pytest.mark.parametrize(
+    "initial_endpoint",
+    [
+        pytest.param(None, id="unset_api_endpoint"),
+        pytest.param("custom.example.com:443", id="explicit_api_endpoint"),
+    ],
+)
+def test_participants_base_transport_client_options_object(
+    initial_endpoint,
+):
+    options = client_options.ClientOptions(api_endpoint=initial_endpoint)
+    transport = transports.ParticipantsTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.api_endpoint == initial_endpoint
+    assert transport._user_provided_channel is False
+    assert transport._default_host == "default.example.com:443"
+
+
+@pytest.mark.parametrize(
+    "initial_options,expected_endpoint",
+    [
+        pytest.param(
+            {},
+            None,
+            id="unset_api_endpoint",
+        ),
+        pytest.param(
+            {"api_endpoint": "custom.example.com:443"},
+            "custom.example.com:443",
+            id="explicit_api_endpoint",
+        ),
+    ],
+)
+def test_participants_base_transport_client_options_dict(
+    initial_options, expected_endpoint
+):
+    options = dict(initial_options)
+    transport = transports.ParticipantsTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.get("api_endpoint") == expected_endpoint
+    assert transport._user_provided_channel is False
+    assert transport._default_host == "default.example.com:443"
+    assert options == initial_options
+
+
+def test_participants_base_transport_default_host_ignored_when_custom_grpc_channel():
+    class _CustomChannelTransport(transports.ParticipantsTransport):
+        def __init__(self, **kwargs):
+            self._ignore_credentials = True
+            self._user_provided_channel = True
+            super().__init__(**kwargs)
+
+    options = client_options.ClientOptions()
+    transport = _CustomChannelTransport(
+        host="default.example.com:443",
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.api_endpoint is None
+    assert transport._user_provided_channel is True
+    assert transport._default_host is None
+
+
+def test_participants_base_transport_wrap_method_older_api_core_fallbacks(monkeypatch):
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_TRACING", False)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method"):
+        transport = transports.ParticipantsGrpcTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+
+    # Era 1: Ancient google-api-core (< 2.29.0: can be removed once google-api-core < 2.29.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_KIND", False)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        base_transport = transports.ParticipantsTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    # Era 2: Intermediate google-api-core (>= 2.29.0, < 2.36.0: can be removed once google-api-core < 2.36.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_KIND", True)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert kwargs.get("kind") == "grpc"
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        base_transport = transports.ParticipantsTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+
+@pytest.mark.parametrize(
+    "supports_default_host,is_concrete,expected_kind,expected_has_default_host",
+    [
+        pytest.param(
+            True,
+            True,
+            "grpc_asyncio",
+            True,
+            id="concrete_transport_supports_default_host",
+        ),
+        pytest.param(
+            False,
+            False,
+            None,
+            False,
+            id="base_transport_no_default_host",
+        ),
+    ],
+)
+def test_participants_base_transport_wrap_async_method_modern_api_core(
+    monkeypatch,
+    supports_default_host,
+    is_concrete,
+    expected_kind,
+    expected_has_default_host,
+):
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_TRACING", True)
+    monkeypatch.setattr(
+        transports.base, "_SUPPORTS_DEFAULT_HOST", supports_default_host
+    )
+    transport_cls = (
+        transports.ParticipantsGrpcAsyncIOTransport
+        if is_concrete
+        else transports.ParticipantsTransport
+    )
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        transport = transport_cls(credentials=ga_credentials.AnonymousCredentials())
+        func = mock.MagicMock()
+        transport._wrap_async_method(func)
+        if expected_kind:
+            assert mock_wrap.call_args.kwargs["kind"] == expected_kind
+        else:
+            assert "kind" not in mock_wrap.call_args.kwargs
+        assert "client_options" in mock_wrap.call_args.kwargs
+        if expected_has_default_host:
+            assert mock_wrap.call_args.kwargs["default_host"] == transport._default_host
+        else:
+            assert "default_host" not in mock_wrap.call_args.kwargs
+
+
+def test_participants_base_transport_wrap_async_method_older_api_core_fallbacks(
+    monkeypatch,
+):
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_TRACING", False)
+    with mock.patch.object(transports.base.gapic_v1.method_async, "wrap_method"):
+        transport = transports.ParticipantsGrpcAsyncIOTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+
+    # Era 1: Ancient google-api-core (< 2.29.0: can be removed once google-api-core < 2.29.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_KIND", False)
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        base_transport = transports.ParticipantsTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    # Era 2: Intermediate google-api-core (>= 2.29.0, < 2.36.0: can be removed once google-api-core < 2.36.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_KIND", True)
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert kwargs.get("kind") == "grpc_asyncio"
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        base_transport = transports.ParticipantsTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs

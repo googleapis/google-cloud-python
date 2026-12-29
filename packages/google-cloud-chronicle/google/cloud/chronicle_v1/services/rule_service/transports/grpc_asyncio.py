@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -13,17 +13,26 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-import inspect
 import json
 import logging as std_logging
 import pickle
 import warnings
-from typing import Awaitable, Callable, Dict, Optional, Sequence, Tuple, Union
+from typing import (
+    TYPE_CHECKING,
+    Awaitable,
+    Callable,
+    Dict,
+    Optional,
+    Sequence,
+    Tuple,
+    Union,
+)
 
 import google.protobuf.empty_pb2 as empty_pb2  # type: ignore
 import google.protobuf.message
 import grpc  # type: ignore
 import proto  # type: ignore
+from google.api_core import client_options as client_options_lib
 from google.api_core import exceptions as core_exceptions
 from google.api_core import gapic_v1, grpc_helpers_async, operations_v1
 from google.api_core import retry_async as retries
@@ -33,6 +42,13 @@ from google.longrunning import operations_pb2  # type: ignore
 from google.protobuf.json_format import MessageToJson
 from grpc.experimental import aio  # type: ignore
 
+from google.cloud.chronicle_v1._compat import (
+    SUPPORTS_DEFAULT_HOST as _SUPPORTS_DEFAULT_HOST,
+)
+from google.cloud.chronicle_v1._compat import (
+    _observability,
+    apply_async_channel_interceptors,
+)
 from google.cloud.chronicle_v1.types import rule
 from google.cloud.chronicle_v1.types import rule as gcc_rule
 
@@ -191,6 +207,10 @@ class RuleServiceGrpcAsyncIOTransport(RuleServiceTransport):
         client_info: gapic_v1.client_info.ClientInfo = DEFAULT_CLIENT_INFO,
         always_use_jwt_access: Optional[bool] = False,
         api_audience: Optional[str] = None,
+        interceptors: Optional[
+            Sequence[Union[aio.ClientInterceptor, Callable[..., aio.ClientInterceptor]]]
+        ] = None,
+        client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None,
     ) -> None:
         """Instantiate the transport.
 
@@ -242,6 +262,12 @@ class RuleServiceGrpcAsyncIOTransport(RuleServiceTransport):
                 to the service that will be set when using certain 3rd party
                 authentication flows. Audience is typically a resource identifier.
                 If not set, the host value will be used as a default.
+            interceptors (Optional[Sequence[Union[aio.ClientInterceptor, Callable[..., aio.ClientInterceptor]]]]):
+                Additional interceptors (or callables that apply interceptors) to apply to the
+                gRPC channel.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
 
         Raises:
             google.auth.exceptions.MutualTlsChannelError: If mutual TLS transport
@@ -265,6 +291,7 @@ class RuleServiceGrpcAsyncIOTransport(RuleServiceTransport):
             self._ignore_credentials = True
             # If a channel was explicitly provided, set it.
             self._grpc_channel = channel
+            self._user_provided_channel = True
             self._ssl_channel_credentials = None
         else:
             if api_mtls_endpoint:
@@ -297,6 +324,7 @@ class RuleServiceGrpcAsyncIOTransport(RuleServiceTransport):
             client_info=client_info,
             always_use_jwt_access=always_use_jwt_access,
             api_audience=api_audience,
+            client_options=client_options,
         )
 
         if not self._grpc_channel:
@@ -318,12 +346,29 @@ class RuleServiceGrpcAsyncIOTransport(RuleServiceTransport):
                 ],
             )
 
+        # Wrap channel with user-specified and logging interceptors.
+        channel_interceptors = list(interceptors) if interceptors else []
         self._interceptor = _LoggingClientAIOInterceptor()
-        self._grpc_channel._unary_unary_interceptors.append(self._interceptor)
-        self._logged_channel = self._grpc_channel
-        self._wrap_with_kind = (
-            "kind" in inspect.signature(gapic_v1.method_async.wrap_method).parameters
+        channel_interceptors.append(self._interceptor)
+        self._grpc_channel = apply_async_channel_interceptors(
+            self._grpc_channel, channel_interceptors
         )
+
+        # Configure OpenTelemetry tracing and span suppression on the channel.
+        if _observability is not None and hasattr(
+            _observability, "apply_otel_async_channel_interceptors"
+        ):
+            # NOTE: Coverage tool ignores async interceptors in environments running
+            # legacy google-api-core (< 2.36.0) where OpenTelemetry is unavailable.
+            # TODO (Issue #18657): Remove once lowest constraints require google-api-core >= v2.43.0.
+            _otel_interceptor_kwargs = (
+                {"default_host": self._default_host} if _SUPPORTS_DEFAULT_HOST else {}
+            )  # pragma: NO COVER
+            self._grpc_channel = _observability.apply_otel_async_channel_interceptors(
+                self._grpc_channel, self._client_options, **_otel_interceptor_kwargs
+            )  # pragma: NO COVER
+
+        self._logged_channel = self._grpc_channel
         # Wrap messages. This must be done after self._logged_channel exists
         self._prep_wrapped_messages(client_info)
 
@@ -480,6 +525,32 @@ class RuleServiceGrpcAsyncIOTransport(RuleServiceTransport):
                 response_deserializer=empty_pb2.Empty.FromString,
             )
         return self._stubs["delete_rule"]
+
+    @property
+    def verify_rule_text(
+        self,
+    ) -> Callable[[rule.VerifyRuleTextRequest], Awaitable[rule.VerifyRuleTextResponse]]:
+        r"""Return a callable for the verify rule text method over gRPC.
+
+        Verifies the given rule text.
+
+        Returns:
+            Callable[[~.VerifyRuleTextRequest],
+                    Awaitable[~.VerifyRuleTextResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "verify_rule_text" not in self._stubs:
+            self._stubs["verify_rule_text"] = self._logged_channel.unary_unary(
+                "/google.cloud.chronicle.v1.RuleService/VerifyRuleText",
+                request_serializer=rule.VerifyRuleTextRequest.serialize,
+                response_deserializer=rule.VerifyRuleTextResponse.deserialize,
+            )
+        return self._stubs["verify_rule_text"]
 
     @property
     def list_rule_revisions(
@@ -672,14 +743,18 @@ class RuleServiceGrpcAsyncIOTransport(RuleServiceTransport):
         return self._stubs["update_rule_deployment"]
 
     def _prep_wrapped_messages(self, client_info):
-        """Precompute the wrapped methods, overriding the base class method to use async wrappers."""
+        """Precompute and cache wrapped methods for async RPC dispatch.
+
+        Overrides the base class method to use asynchronous wrappers and retries.
+        """
         self._wrapped_methods = {
-            self.create_rule: self._wrap_method(
+            self.create_rule: self._wrap_async_method(
                 self.create_rule,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.chronicle.v1.RuleService/CreateRule",
             ),
-            self.get_rule: self._wrap_method(
+            self.get_rule: self._wrap_async_method(
                 self.get_rule,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -692,8 +767,9 @@ class RuleServiceGrpcAsyncIOTransport(RuleServiceTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.chronicle.v1.RuleService/GetRule",
             ),
-            self.list_rules: self._wrap_method(
+            self.list_rules: self._wrap_async_method(
                 self.list_rules,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -706,18 +782,36 @@ class RuleServiceGrpcAsyncIOTransport(RuleServiceTransport):
                 ),
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.chronicle.v1.RuleService/ListRules",
             ),
-            self.update_rule: self._wrap_method(
+            self.update_rule: self._wrap_async_method(
                 self.update_rule,
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.chronicle.v1.RuleService/UpdateRule",
             ),
-            self.delete_rule: self._wrap_method(
+            self.delete_rule: self._wrap_async_method(
                 self.delete_rule,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.chronicle.v1.RuleService/DeleteRule",
             ),
-            self.list_rule_revisions: self._wrap_method(
+            self.verify_rule_text: self._wrap_async_method(
+                self.verify_rule_text,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=60.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+                method_name="google.cloud.chronicle.v1.RuleService/VerifyRuleText",
+            ),
+            self.list_rule_revisions: self._wrap_async_method(
                 self.list_rule_revisions,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -730,13 +824,15 @@ class RuleServiceGrpcAsyncIOTransport(RuleServiceTransport):
                 ),
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.chronicle.v1.RuleService/ListRuleRevisions",
             ),
-            self.create_retrohunt: self._wrap_method(
+            self.create_retrohunt: self._wrap_async_method(
                 self.create_retrohunt,
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.chronicle.v1.RuleService/CreateRetrohunt",
             ),
-            self.get_retrohunt: self._wrap_method(
+            self.get_retrohunt: self._wrap_async_method(
                 self.get_retrohunt,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -749,8 +845,9 @@ class RuleServiceGrpcAsyncIOTransport(RuleServiceTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.chronicle.v1.RuleService/GetRetrohunt",
             ),
-            self.list_retrohunts: self._wrap_method(
+            self.list_retrohunts: self._wrap_async_method(
                 self.list_retrohunts,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -763,8 +860,9 @@ class RuleServiceGrpcAsyncIOTransport(RuleServiceTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.chronicle.v1.RuleService/ListRetrohunts",
             ),
-            self.get_rule_deployment: self._wrap_method(
+            self.get_rule_deployment: self._wrap_async_method(
                 self.get_rule_deployment,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -777,8 +875,9 @@ class RuleServiceGrpcAsyncIOTransport(RuleServiceTransport):
                 ),
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.chronicle.v1.RuleService/GetRuleDeployment",
             ),
-            self.list_rule_deployments: self._wrap_method(
+            self.list_rule_deployments: self._wrap_async_method(
                 self.list_rule_deployments,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -791,38 +890,39 @@ class RuleServiceGrpcAsyncIOTransport(RuleServiceTransport):
                 ),
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.chronicle.v1.RuleService/ListRuleDeployments",
             ),
-            self.update_rule_deployment: self._wrap_method(
+            self.update_rule_deployment: self._wrap_async_method(
                 self.update_rule_deployment,
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.chronicle.v1.RuleService/UpdateRuleDeployment",
             ),
-            self.cancel_operation: self._wrap_method(
+            self.cancel_operation: self._wrap_async_method(
                 self.cancel_operation,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/CancelOperation",
             ),
-            self.delete_operation: self._wrap_method(
+            self.delete_operation: self._wrap_async_method(
                 self.delete_operation,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/DeleteOperation",
             ),
-            self.get_operation: self._wrap_method(
+            self.get_operation: self._wrap_async_method(
                 self.get_operation,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/GetOperation",
             ),
-            self.list_operations: self._wrap_method(
+            self.list_operations: self._wrap_async_method(
                 self.list_operations,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/ListOperations",
             ),
         }
-
-    def _wrap_method(self, func, *args, **kwargs):
-        if self._wrap_with_kind:  # pragma: NO COVER
-            kwargs["kind"] = self.kind
-        return gapic_v1.method_async.wrap_method(func, *args, **kwargs)
 
     def close(self):
         return self._logged_channel.close()

@@ -17,6 +17,7 @@
 from google.api_core import page_iterator
 from google.cloud._helpers import _rfc3339_to_datetime
 from google.cloud.exceptions import NotFound
+
 from google.cloud.dns.changes import Changes
 from google.cloud.dns.resource_record_set import ResourceRecordSet
 
@@ -72,7 +73,7 @@ class ManagedZone(object):
         dns_name = resource.get("dnsName")
         if name is None or dns_name is None:
             raise KeyError(
-                "Resource lacks required identity information:" '["name"]["dnsName"]'
+                'Resource lacks required identity information:["name"]["dnsName"]'
             )
         zone = cls(name, dns_name, client=client)
         zone._set_properties(resource)

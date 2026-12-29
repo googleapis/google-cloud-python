@@ -35,7 +35,7 @@ from google.cloud.storage.retry import (
 )
 
 
-def _create_signing_credentials():
+def _create_signing_credentials(universe_domain=None):
     import google.auth.credentials
 
     class _SigningCredentials(
@@ -43,9 +43,10 @@ def _create_signing_credentials():
     ):
         pass
 
-    credentials = mock.Mock(spec=_SigningCredentials)
+    if universe_domain is None:
+        return mock.Mock(spec=_SigningCredentials)
 
-    return credentials
+    return mock.Mock(spec=_SigningCredentials, universe_domain=universe_domain)
 
 
 class Test__blobs_page_start(unittest.TestCase):
@@ -423,6 +424,7 @@ class Test_IAMConfiguration(unittest.TestCase):
 
         config = self._make_one(bucket)
 
+        self.assertEqual(dict(config), {})
         self.assertIs(config.bucket, bucket)
         self.assertFalse(config.uniform_bucket_level_access_enabled)
         self.assertIsNone(config.uniform_bucket_level_access_locked_time)
@@ -462,6 +464,10 @@ class Test_IAMConfiguration(unittest.TestCase):
         self.assertFalse(config.uniform_bucket_level_access_enabled)
         self.assertEqual(
             config.public_access_prevention, PUBLIC_ACCESS_PREVENTION_ENFORCED
+        )
+        self.assertEqual(
+            dict(config),
+            {"publicAccessPrevention": PUBLIC_ACCESS_PREVENTION_ENFORCED},
         )
 
         config.public_access_prevention = PUBLIC_ACCESS_PREVENTION_INHERITED
@@ -1221,6 +1227,7 @@ class Test_Bucket(unittest.TestCase):
         expected_include_folders_as_prefixes = None
         soft_deleted = None
         page_size = None
+        filter_ = None
         client.list_blobs.assert_called_once_with(
             bucket,
             max_results=expected_max_results,
@@ -1239,6 +1246,7 @@ class Test_Bucket(unittest.TestCase):
             include_folders_as_prefixes=expected_include_folders_as_prefixes,
             soft_deleted=soft_deleted,
             page_size=page_size,
+            filter_=filter_,
         )
 
     def test_list_blobs_w_explicit(self):
@@ -1299,6 +1307,7 @@ class Test_Bucket(unittest.TestCase):
         expected_include_folders_as_prefixes = include_folders_as_prefixes
         expected_soft_deleted = soft_deleted
         expected_page_size = page_size
+        expected_filter = None
         other_client.list_blobs.assert_called_once_with(
             bucket,
             max_results=expected_max_results,
@@ -1317,6 +1326,54 @@ class Test_Bucket(unittest.TestCase):
             include_folders_as_prefixes=expected_include_folders_as_prefixes,
             soft_deleted=expected_soft_deleted,
             page_size=expected_page_size,
+            filter_=expected_filter,
+        )
+
+    def test_list_blobs_w_filter(self):
+        name = "name"
+        filter_ = 'contexts."foo"="bar"'
+        bucket = self._make_one(client=None, name=name)
+        other_client = self._make_client()
+        other_client.list_blobs = mock.Mock(spec=[])
+
+        iterator = bucket.list_blobs(filter_=filter_, client=other_client)
+
+        self.assertIs(iterator, other_client.list_blobs.return_value)
+
+        expected_page_token = None
+        expected_max_results = None
+        expected_prefix = None
+        expected_delimiter = None
+        expected_match_glob = None
+        expected_start_offset = None
+        expected_end_offset = None
+        expected_include_trailing_delimiter = None
+        expected_versions = None
+        expected_projection = "noAcl"
+        expected_fields = None
+        expected_include_folders_as_prefixes = None
+        expected_soft_deleted = None
+        expected_page_size = None
+        expected_filter = filter_
+        other_client.list_blobs.assert_called_once_with(
+            bucket,
+            max_results=expected_max_results,
+            page_token=expected_page_token,
+            prefix=expected_prefix,
+            delimiter=expected_delimiter,
+            start_offset=expected_start_offset,
+            end_offset=expected_end_offset,
+            include_trailing_delimiter=expected_include_trailing_delimiter,
+            versions=expected_versions,
+            projection=expected_projection,
+            fields=expected_fields,
+            timeout=self._get_default_timeout(),
+            retry=DEFAULT_RETRY,
+            match_glob=expected_match_glob,
+            include_folders_as_prefixes=expected_include_folders_as_prefixes,
+            soft_deleted=expected_soft_deleted,
+            page_size=expected_page_size,
+            filter_=expected_filter,
         )
 
     def test_list_notifications_w_defaults(self):
@@ -1482,6 +1539,27 @@ class Test_Bucket(unittest.TestCase):
         client._delete_resource.assert_called_once_with(
             bucket.path,
             query_params=expected_query_params,
+            timeout=self._get_default_timeout(),
+            retry=DEFAULT_RETRY,
+            _target_object=None,
+        )
+
+    def test_delete_hit_evicts_from_cache(self):
+        name = "bucket-to-delete"
+        client = mock.Mock(spec=["_delete_resource", "_bucket_metadata_cache"])
+        cache = mock.Mock()
+        client._bucket_metadata_cache = cache
+        client._delete_resource.return_value = None
+        bucket = self._make_one(client=client, name=name)
+
+        result = bucket.delete()
+
+        self.assertIsNone(result)
+        cache.evict.assert_called_once_with(name)
+
+        client._delete_resource.assert_called_once_with(
+            bucket.path,
+            query_params={},
             timeout=self._get_default_timeout(),
             retry=DEFAULT_RETRY,
             _target_object=None,
@@ -2005,6 +2083,30 @@ class Test_Bucket(unittest.TestCase):
             _target_object=bucket,
         )
 
+    def test_reload_forbidden_sync_cache_fallback(self):
+        from google.api_core.exceptions import Forbidden
+
+        from google.cloud.storage._bucket_metadata_cache import BucketMetadataCache
+
+        name = "forbidden-bucket"
+        client = mock.Mock(spec=["_get_resource", "_bucket_metadata_cache"])
+        client._bucket_metadata_cache = BucketMetadataCache(client)
+        client._get_resource.side_effect = Forbidden("forbidden")
+        bucket = self._make_one(client, name=name)
+
+        # Ensure cache is clear
+        client._bucket_metadata_cache.clear()
+
+        with self.assertRaises(Forbidden):
+            bucket.reload()
+
+        # Assert cache was synchronously populated with fallback
+        cached = client._bucket_metadata_cache.get(name)
+        self.assertIsNotNone(cached)
+        dest_id, loc = cached
+        self.assertEqual(dest_id, f"//storage.googleapis.com/projects/_/buckets/{name}")
+        self.assertEqual(loc, "global")
+
     def test_reload_w_metageneration_match(self):
         name = "name"
         metageneration_number = 9
@@ -2296,6 +2398,51 @@ class Test_Bucket(unittest.TestCase):
             _target_object=new_blob,
         )
 
+    def test_copy_blob_w_destination_contexts(self):
+        from google.cloud.storage.blob import (
+            ObjectContexts,
+            ObjectCustomContextPayload,
+        )
+
+        source_name = "source"
+        dest_name = "dest"
+        blob_name = "blob-name"
+        new_name = "new_name"
+        api_response = {"contexts": {"custom": {"foo": {"value": "bar"}}}}
+        client = mock.Mock(spec=["_post_resource"])
+        client._post_resource.return_value = api_response
+        source = self._make_one(client=client, name=source_name)
+        dest = self._make_one(client=client, name=dest_name)
+        blob = self._make_blob(source_name, blob_name)
+
+        payload = ObjectCustomContextPayload(value="bar")
+        contexts = ObjectContexts(None, custom={"foo": payload})
+
+        new_blob = source.copy_blob(
+            blob,
+            dest,
+            new_name,
+            destination_contexts=contexts,
+        )
+
+        self.assertIs(new_blob.bucket, dest)
+        self.assertEqual(new_blob.name, new_name)
+        self.assertEqual(new_blob.contexts.custom["foo"].value, "bar")
+
+        expected_path = "/b/{}/o/{}/copyTo/b/{}/o/{}".format(
+            source_name, blob_name, dest_name, new_name
+        )
+        expected_data = {"contexts": {"custom": {"foo": {"value": "bar"}}}}
+        expected_query_params = {}
+        client._post_resource.assert_called_once_with(
+            expected_path,
+            expected_data,
+            query_params=expected_query_params,
+            timeout=self._get_default_timeout(),
+            retry=DEFAULT_RETRY_IF_GENERATION_SPECIFIED,
+            _target_object=new_blob,
+        )
+
     def test_move_blob_w_no_retry_timeout_and_generation_match(self):
         source_name = "source"
         blob_name = "blob-name"
@@ -2553,6 +2700,38 @@ class Test_Bucket(unittest.TestCase):
         self.assertIs(config.bucket, bucket)
         self.assertTrue(config.uniform_bucket_level_access_enabled)
         self.assertEqual(config.uniform_bucket_level_access_locked_time, now)
+
+    def test_iam_configuration_public_access_prevention_setter(self):
+        NAME = "name"
+        bucket = self._make_one(name=NAME)
+
+        bucket.iam_configuration.public_access_prevention = (
+            PUBLIC_ACCESS_PREVENTION_ENFORCED
+        )
+
+        self.assertIn("iamConfiguration", bucket._changes)
+        self.assertEqual(
+            bucket._properties["iamConfiguration"],
+            {"publicAccessPrevention": PUBLIC_ACCESS_PREVENTION_ENFORCED},
+        )
+        self.assertNotIn(
+            "uniformBucketLevelAccess", bucket._properties["iamConfiguration"]
+        )
+
+    def test_iam_configuration_uniform_bucket_level_access_setter(self):
+        NAME = "name"
+        bucket = self._make_one(name=NAME)
+
+        bucket.iam_configuration.uniform_bucket_level_access_enabled = True
+
+        self.assertIn("iamConfiguration", bucket._changes)
+        self.assertEqual(
+            bucket._properties["iamConfiguration"],
+            {"uniformBucketLevelAccess": {"enabled": True}},
+        )
+        self.assertNotIn(
+            "publicAccessPrevention", bucket._properties["iamConfiguration"]
+        )
 
     @mock.patch("warnings.warn")
     def test_lifecycle_rules_getter_unknown_action_type(self, mock_warn):
@@ -3136,6 +3315,42 @@ class Test_Bucket(unittest.TestCase):
         bucket = self._make_one(name=NAME)
         bucket.storage_class = STANDARD_STORAGE_CLASS
         self.assertEqual(bucket.storage_class, STANDARD_STORAGE_CLASS)
+        self.assertTrue("storageClass" in bucket._changes)
+
+    def test_storage_class_setter_STANDARD_ENTERPRISE(self):
+        from google.cloud.storage.constants import STANDARD_ENTERPRISE_STORAGE_CLASS
+
+        NAME = "name"
+        bucket = self._make_one(name=NAME)
+        self.assertIn(STANDARD_ENTERPRISE_STORAGE_CLASS, bucket.STORAGE_CLASSES)
+        bucket.storage_class = STANDARD_ENTERPRISE_STORAGE_CLASS
+        self.assertEqual(bucket.storage_class, STANDARD_ENTERPRISE_STORAGE_CLASS)
+        self.assertTrue("storageClass" in bucket._changes)
+
+    def test_storage_class_setter_STANDARD_FLEXBACKUP_ENTERPRISE(self):
+        from google.cloud.storage.constants import (
+            STANDARD_FLEXBACKUP_ENTERPRISE_STORAGE_CLASS,
+        )
+
+        NAME = "name"
+        bucket = self._make_one(name=NAME)
+        self.assertIn(
+            STANDARD_FLEXBACKUP_ENTERPRISE_STORAGE_CLASS, bucket.STORAGE_CLASSES
+        )
+        bucket.storage_class = STANDARD_FLEXBACKUP_ENTERPRISE_STORAGE_CLASS
+        self.assertEqual(
+            bucket.storage_class, STANDARD_FLEXBACKUP_ENTERPRISE_STORAGE_CLASS
+        )
+        self.assertTrue("storageClass" in bucket._changes)
+
+    def test_storage_class_setter_LR_STANDARD_ENTERPRISE(self):
+        from google.cloud.storage.constants import LR_STANDARD_ENTERPRISE_STORAGE_CLASS
+
+        NAME = "name"
+        bucket = self._make_one(name=NAME)
+        self.assertIn(LR_STANDARD_ENTERPRISE_STORAGE_CLASS, bucket.STORAGE_CLASSES)
+        bucket.storage_class = LR_STANDARD_ENTERPRISE_STORAGE_CLASS
+        self.assertEqual(bucket.storage_class, LR_STANDARD_ENTERPRISE_STORAGE_CLASS)
         self.assertTrue("storageClass" in bucket._changes)
 
     def test_storage_class_setter_NEARLINE(self):
@@ -4704,6 +4919,22 @@ class Test_Bucket(unittest.TestCase):
                 virtual_hosted_style=True, bucket_bound_hostname="cdn.example.com"
             )
 
+    def test_generate_signed_url_w_credentials_universe_domain_wo_client(self):
+        # A bucket without a client can sign with an explicit endpoint.
+        bucket = self._get_target_class()(None, name="bucket-name")
+        credentials = _create_signing_credentials("example.com")
+        expiration = _NOW(_UTC) + datetime.timedelta(hours=1)
+
+        with mock.patch("google.cloud.storage.bucket.generate_signed_url_v4") as signer:
+            signed_uri = bucket.generate_signed_url(
+                expiration=expiration,
+                api_access_endpoint="https://storage.googleapis.com",
+                credentials=credentials,
+                version="v4",
+            )
+
+        self.assertEqual(signed_uri, signer.return_value)
+
     def test_ip_filter_getter_unset(self):
         """Test that ip_filter is None when not set."""
         bucket = self._make_one()
@@ -4751,6 +4982,200 @@ class Test_Bucket(unittest.TestCase):
 
         self.assertIn(_IP_FILTER_PROPERTY, bucket._changes)
         self.assertIsNone(bucket._properties.get(_IP_FILTER_PROPERTY))
+
+
+@pytest.mark.parametrize("version", ["v2", "v4"])
+class Test_Bucket_generate_signed_url_universe_domain:
+    """Checks of per-call signing credentials against the client's universe domain.
+
+    ``Test_Bucket`` is a ``unittest.TestCase``, which does not support
+    ``pytest.mark.parametrize``, so these tests are in their own class.
+    """
+
+    @staticmethod
+    def _make_client(universe_domain, api_endpoint=None):
+        if api_endpoint is None:
+            api_endpoint = f"https://storage.{universe_domain}"
+
+        return Test_Bucket._make_client(
+            _credentials=object(),
+            universe_domain=universe_domain,
+            api_endpoint=api_endpoint,
+        )
+
+    @staticmethod
+    def _make_target(client):
+        return Test_Bucket._get_target_class()(client, name="bucket-name")
+
+    def _generate_signed_url(
+        self,
+        version,
+        client_universe_domain="example.com",
+        credentials_universe_domain="other.example.com",
+        client_api_endpoint=None,
+        raises=False,
+        **kw,
+    ):
+        client = self._make_client(client_universe_domain, client_api_endpoint)
+        credentials = _create_signing_credentials(credentials_universe_domain)
+        target = self._make_target(client)
+        expiration = _NOW(_UTC) + datetime.timedelta(hours=1)
+        to_patch = f"google.cloud.storage.bucket.generate_signed_url_{version}"
+
+        with mock.patch(to_patch) as signer:
+            if raises:
+                with pytest.raises(ValueError, match="signing credentials"):
+                    target.generate_signed_url(
+                        expiration=expiration,
+                        credentials=credentials,
+                        version=version,
+                        **kw,
+                    )
+            else:
+                signed_uri = target.generate_signed_url(
+                    expiration=expiration,
+                    credentials=credentials,
+                    version=version,
+                    **kw,
+                )
+
+        if raises:
+            signer.assert_not_called()
+            return None
+
+        assert signed_uri == signer.return_value
+        signer.assert_called_once()
+        assert signer.call_args.args[0] is credentials
+        return signer.call_args.kwargs
+
+    @pytest.mark.parametrize(
+        "client_universe_domain, credentials_universe_domain, kw",
+        [
+            pytest.param("example.com", "other.example.com", {}, id="path_style"),
+            pytest.param(
+                "example.com",
+                "other.example.com",
+                {"virtual_hosted_style": True},
+                id="virtual_hosted_style",
+            ),
+            pytest.param(
+                "example.com",
+                "other.example.com",
+                {"api_access_endpoint": "https://storage.example.com"},
+                id="explicit_default_endpoint",
+            ),
+            pytest.param(
+                "googleapis.com", "example.com", {}, id="default_universe_path_style"
+            ),
+            pytest.param(
+                "googleapis.com",
+                "example.com",
+                {"virtual_hosted_style": True},
+                id="default_universe_virtual_hosted_style",
+            ),
+            pytest.param(
+                "googleapis.com",
+                "example.com",
+                {"api_access_endpoint": "https://storage.googleapis.com"},
+                id="default_universe_explicit_default_endpoint",
+            ),
+        ],
+    )
+    def test_w_credentials_universe_domain_mismatch(
+        self, version, client_universe_domain, credentials_universe_domain, kw
+    ):
+        self._generate_signed_url(
+            version,
+            client_universe_domain=client_universe_domain,
+            credentials_universe_domain=credentials_universe_domain,
+            raises=True,
+            **kw,
+        )
+
+    def test_w_credentials_universe_domain_match(self, version):
+        kwargs = self._generate_signed_url(
+            version,
+            client_universe_domain="example.com",
+            credentials_universe_domain="example.com",
+        )
+
+        assert kwargs["api_access_endpoint"] == "https://storage.example.com"
+
+    @pytest.mark.parametrize(
+        "case",
+        [
+            # The URL does not use the default endpoint of the client.
+            pytest.param(
+                {"api_access_endpoint": "https://storage.other.example.com"},
+                id="other_api_access_endpoint",
+            ),
+            pytest.param(
+                {"api_access_endpoint": "https://storage.googleapis.com"},
+                id="default_universe_api_access_endpoint",
+            ),
+            pytest.param(
+                {"bucket_bound_hostname": "cdn.example.com"},
+                id="bucket_bound_hostname",
+            ),
+            pytest.param(
+                {"client_api_endpoint": "https://storage.custom.example.com"},
+                id="custom_client_endpoint",
+            ),
+            pytest.param(
+                {"client_api_endpoint": "http://localhost:8080"},
+                id="local_client_endpoint",
+            ),
+            pytest.param(
+                {
+                    "client_api_endpoint": "https://storage.custom.example.com",
+                    "virtual_hosted_style": True,
+                },
+                id="custom_client_endpoint_virtual_hosted_style",
+            ),
+            # Credentials report the default universe domain when none is set.
+            pytest.param(
+                {"credentials_universe_domain": "googleapis.com"},
+                id="default_universe_credentials",
+            ),
+        ],
+    )
+    def test_w_credentials_universe_domain_not_checked(self, version, case):
+        self._generate_signed_url(version, **case)
+
+    def test_w_client_passed_for_call(self, version):
+        # The client passed for the call is the one that is compared.
+        other_client = self._make_client("other.example.com")
+
+        kwargs = self._generate_signed_url(version, client=other_client)
+
+        assert kwargs["api_access_endpoint"] == "https://storage.other.example.com"
+
+    def test_w_client_passed_for_call_and_universe_domain_mismatch(self, version):
+        other_client = self._make_client("other.example.com")
+
+        self._generate_signed_url(
+            version,
+            credentials_universe_domain="example.com",
+            client=other_client,
+            raises=True,
+        )
+
+    def test_w_non_signing_credentials(self, version):
+        import google.auth.credentials
+
+        # Credentials that cannot sign keep raising AttributeError.
+        client = self._make_client("example.com")
+        credentials = mock.Mock(
+            spec=google.auth.credentials.Credentials,
+            universe_domain="other.example.com",
+        )
+        target = self._make_target(client)
+        expiration = _NOW(_UTC) + datetime.timedelta(hours=1)
+
+        with pytest.raises(AttributeError, match="private key"):
+            target.generate_signed_url(
+                expiration=expiration, credentials=credentials, version=version
+            )
 
 
 class Test__item_to_notification(unittest.TestCase):

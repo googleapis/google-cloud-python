@@ -14,37 +14,51 @@
 # limitations under the License.
 #
 
+import inspect
 import json
-from typing import Any, Callable, Coroutine, Dict, Optional, Sequence, Tuple
 import warnings
+from typing import Any, Callable, Coroutine, Dict, Optional, Sequence, Tuple
 
 from google.auth import __version__ as auth_version
 
 try:
-    from google.auth.aio.transport.sessions import AsyncAuthorizedSession  # type: ignore
+    from google.auth.aio.transport.sessions import (
+        AsyncAuthorizedSession,  # type: ignore
+    )
 except ImportError as e:  # pragma: NO COVER
     raise ImportError(
         "The `async_rest` extra of `google-api-core` is required to use long-running operations.  Install it by running "
         "`pip install google-api-core[async_rest]`."
     ) from e
 
-from google.api_core import exceptions as core_exceptions  # type: ignore
-from google.api_core import gapic_v1  # type: ignore
-from google.api_core import general_helpers
-from google.api_core import path_template  # type: ignore
-from google.api_core import rest_helpers  # type: ignore
-from google.api_core import retry_async as retries_async  # type: ignore
 from google.auth.aio import credentials as ga_credentials_async  # type: ignore
 from google.longrunning import operations_pb2  # type: ignore
-from google.protobuf import empty_pb2  # type: ignore
-from google.protobuf import json_format  # type: ignore
+from google.protobuf import (
+    empty_pb2,  # type: ignore
+    json_format,  # type: ignore
+)
 
-from .base import DEFAULT_CLIENT_INFO as BASE_DEFAULT_CLIENT_INFO, OperationsTransport
+from google.api_core import exceptions as core_exceptions  # type: ignore
+from google.api_core import (
+    gapic_v1,  # type: ignore
+    general_helpers,
+    path_template,  # type: ignore
+    rest_helpers,  # type: ignore
+)
+from google.api_core import retry_async as retries_async  # type: ignore
+
+from .base import DEFAULT_CLIENT_INFO as BASE_DEFAULT_CLIENT_INFO
+from .base import OperationsTransport
 
 DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(
     gapic_version=BASE_DEFAULT_CLIENT_INFO.gapic_version,
     grpc_version=None,
     rest_version=f"google-auth@{auth_version}",
+)
+
+# Older google-auth releases do not accept ``default_host`` in AsyncAuthorizedSession.
+_ASYNC_SESSION_SUPPORTS_DEFAULT_HOST = (
+    "default_host" in inspect.signature(AsyncAuthorizedSession.__init__).parameters
 )
 
 
@@ -162,11 +176,10 @@ class AsyncOperationsRestTransport(OperationsTransport):
             # TODO(https://github.com/googleapis/python-api-core/issues/725): Set always_use_jwt_access token when supported.
             always_use_jwt_access=False,
         )
-        # TODO(https://github.com/googleapis/python-api-core/issues/708): add support for
-        # `default_host` in AsyncAuthorizedSession for feature parity with the synchronous
-        # code.
-        # TODO(https://github.com/googleapis/python-api-core/issues/709): Remove `type: ignore` when the linked issue is resolved.
-        self._session = AsyncAuthorizedSession(self._credentials)  # type: ignore
+        session_kwargs: Dict[str, Any] = {}
+        if _ASYNC_SESSION_SUPPORTS_DEFAULT_HOST:
+            session_kwargs["default_host"] = self._canonical_host
+        self._session = AsyncAuthorizedSession(self._credentials, **session_kwargs)
         # TODO(https://github.com/googleapis/python-api-core/issues/720): Add wrap logic directly to the property methods for callables.
         self._prep_wrapped_messages(client_info)
         self._http_options = http_options or {}
@@ -307,7 +320,9 @@ class AsyncOperationsRestTransport(OperationsTransport):
         if response.status_code >= 400:
             payload = json.loads(content.decode("utf-8"))
             request_url = "{host}{uri}".format(host=self._host, uri=uri)
-            raise core_exceptions.format_http_response_error(response, method, request_url, payload)  # type: ignore
+            raise core_exceptions.format_http_response_error(
+                response, method, request_url, payload
+            )  # type: ignore
 
         # Return the response
         api_response = operations_pb2.ListOperationsResponse()
@@ -385,7 +400,9 @@ class AsyncOperationsRestTransport(OperationsTransport):
         if response.status_code >= 400:
             payload = json.loads(content.decode("utf-8"))
             request_url = "{host}{uri}".format(host=self._host, uri=uri)
-            raise core_exceptions.format_http_response_error(response, method, request_url, payload)  # type: ignore
+            raise core_exceptions.format_http_response_error(
+                response, method, request_url, payload
+            )  # type: ignore
 
         # Return the response
         api_response = operations_pb2.Operation()
@@ -459,7 +476,9 @@ class AsyncOperationsRestTransport(OperationsTransport):
             content = await response.read()
             payload = json.loads(content.decode("utf-8"))
             request_url = "{host}{uri}".format(host=self._host, uri=uri)
-            raise core_exceptions.format_http_response_error(response, method, request_url, payload)  # type: ignore
+            raise core_exceptions.format_http_response_error(
+                response, method, request_url, payload
+            )  # type: ignore
 
         return empty_pb2.Empty()
 
@@ -539,7 +558,9 @@ class AsyncOperationsRestTransport(OperationsTransport):
             content = await response.read()
             payload = json.loads(content.decode("utf-8"))
             request_url = "{host}{uri}".format(host=self._host, uri=uri)
-            raise core_exceptions.format_http_response_error(response, method, request_url, payload)  # type: ignore
+            raise core_exceptions.format_http_response_error(
+                response, method, request_url, payload
+            )  # type: ignore
 
         return empty_pb2.Empty()
 

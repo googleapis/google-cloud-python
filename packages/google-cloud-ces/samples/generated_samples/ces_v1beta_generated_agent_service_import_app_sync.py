@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -41,6 +41,7 @@ def sample_import_app():
     # Initialize request argument(s)
     request = ces_v1beta.ImportAppRequest(
         gcs_uri="gcs_uri_value",
+        json_patch_content="json_patch_content_value",
         parent="parent_value",
     )
 

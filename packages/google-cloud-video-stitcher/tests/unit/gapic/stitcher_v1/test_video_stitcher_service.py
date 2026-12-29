@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -13,18 +13,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-import os
-
-# try/except added for compatibility with python < 3.8
-try:
-    from unittest import mock
-    from unittest.mock import AsyncMock  # pragma: NO COVER
-except ImportError:  # pragma: NO COVER
-    import mock
-
+import asyncio
 import json
 import math
+import os
 from collections.abc import AsyncIterable, Iterable, Mapping, Sequence
+from unittest import mock
+from unittest.mock import AsyncMock
 
 import grpc
 import pytest
@@ -71,6 +66,9 @@ from google.cloud.video.stitcher_v1.services.video_stitcher_service import (
     pagers,
     transports,
 )
+from google.cloud.video.stitcher_v1.services.video_stitcher_service.client import (
+    _observability,
+)
 from google.cloud.video.stitcher_v1.types import (
     ad_tag_details,
     cdn_keys,
@@ -91,6 +89,18 @@ CRED_INFO_JSON = {
     "principal": "service-account@example.com",
 }
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
+
+
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
 
 
 async def mock_async_gen(data, chunk_size=1):
@@ -133,213 +143,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-    custom_endpoint = ".custom"
-
-    assert VideoStitcherServiceClient._get_default_mtls_endpoint(None) is None
-    assert (
-        VideoStitcherServiceClient._get_default_mtls_endpoint(api_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        VideoStitcherServiceClient._get_default_mtls_endpoint(api_mtls_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        VideoStitcherServiceClient._get_default_mtls_endpoint(sandbox_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        VideoStitcherServiceClient._get_default_mtls_endpoint(sandbox_mtls_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        VideoStitcherServiceClient._get_default_mtls_endpoint(non_googleapi)
-        == non_googleapi
-    )
-    assert (
-        VideoStitcherServiceClient._get_default_mtls_endpoint(custom_endpoint)
-        == custom_endpoint
-    )
-
-
-def test__read_environment_variables():
-    assert VideoStitcherServiceClient._read_environment_variables() == (
-        False,
-        "auto",
-        None,
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert VideoStitcherServiceClient._read_environment_variables() == (
-            True,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert VideoStitcherServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                VideoStitcherServiceClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert VideoStitcherServiceClient._read_environment_variables() == (
-                False,
-                "auto",
-                None,
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert VideoStitcherServiceClient._read_environment_variables() == (
-            False,
-            "never",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert VideoStitcherServiceClient._read_environment_variables() == (
-            False,
-            "always",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert VideoStitcherServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            VideoStitcherServiceClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert VideoStitcherServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            "foo.com",
-        )
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert VideoStitcherServiceClient._use_client_cert_effective() is True
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert VideoStitcherServiceClient._use_client_cert_effective() is False
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert VideoStitcherServiceClient._use_client_cert_effective() is True
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert VideoStitcherServiceClient._use_client_cert_effective() is False
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert VideoStitcherServiceClient._use_client_cert_effective() is True
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert VideoStitcherServiceClient._use_client_cert_effective() is False
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert VideoStitcherServiceClient._use_client_cert_effective() is True
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert VideoStitcherServiceClient._use_client_cert_effective() is False
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert VideoStitcherServiceClient._use_client_cert_effective() is False
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                VideoStitcherServiceClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert VideoStitcherServiceClient._use_client_cert_effective() is False
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert VideoStitcherServiceClient._use_client_cert_effective() is False
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -377,103 +193,6 @@ def test__get_client_cert_source():
                 )
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    VideoStitcherServiceClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(VideoStitcherServiceClient),
-)
-@mock.patch.object(
-    VideoStitcherServiceAsyncClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(VideoStitcherServiceAsyncClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = VideoStitcherServiceClient._DEFAULT_UNIVERSE
-    default_endpoint = VideoStitcherServiceClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=default_universe
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = VideoStitcherServiceClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=mock_universe
-    )
-
-    assert (
-        VideoStitcherServiceClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        VideoStitcherServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == VideoStitcherServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        VideoStitcherServiceClient._get_api_endpoint(
-            None, None, default_universe, "auto"
-        )
-        == default_endpoint
-    )
-    assert (
-        VideoStitcherServiceClient._get_api_endpoint(
-            None, None, default_universe, "always"
-        )
-        == VideoStitcherServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        VideoStitcherServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == VideoStitcherServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        VideoStitcherServiceClient._get_api_endpoint(None, None, mock_universe, "never")
-        == mock_endpoint
-    )
-    assert (
-        VideoStitcherServiceClient._get_api_endpoint(
-            None, None, default_universe, "never"
-        )
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        VideoStitcherServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        VideoStitcherServiceClient._get_universe_domain(
-            client_universe_domain, universe_domain_env
-        )
-        == client_universe_domain
-    )
-    assert (
-        VideoStitcherServiceClient._get_universe_domain(None, universe_domain_env)
-        == universe_domain_env
-    )
-    assert (
-        VideoStitcherServiceClient._get_universe_domain(None, None)
-        == VideoStitcherServiceClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        VideoStitcherServiceClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -1009,11 +728,19 @@ def test_video_stitcher_service_client_get_mtls_endpoint_and_cert_source(client_
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1056,11 +783,19 @@ def test_video_stitcher_service_client_get_mtls_endpoint_and_cert_source(client_
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1324,6 +1059,210 @@ def test_video_stitcher_service_client_client_options_from_dict():
         )
 
 
+@pytest.mark.skipif(
+    _observability is None,
+    reason="Requires google-api-core with OpenTelemetry support (>= 2.36.0)",
+)
+@pytest.mark.parametrize(
+    "capabilities_enabled, expected_options_injected",
+    [
+        pytest.param(True, True, id="otel_injection_enabled"),
+        pytest.param(False, False, id="otel_injection_disabled"),
+    ],
+)
+def test_video_stitcher_service_client_otel_channel_injection(
+    capabilities_enabled, expected_options_injected
+):
+    with (
+        mock.patch.object(
+            _observability,
+            "is_otel_capabilities_enabled",
+            return_value=capabilities_enabled,
+            autospec=True,
+        ) as mock_is_otel_enabled,
+        mock.patch.object(
+            transports.VideoStitcherServiceGrpcTransport, "__init__", return_value=None
+        ) as patched_transport_init,
+    ):
+        client = VideoStitcherServiceClient(transport="grpc")
+
+        mock_is_otel_enabled.assert_called_once_with(client._client_options)
+        called_kwargs = patched_transport_init.call_args.kwargs
+        if expected_options_injected:
+            assert called_kwargs.get("client_options") == client._client_options
+        else:
+            assert not called_kwargs.get("client_options")
+
+
+def test_video_stitcher_service_grpc_transport_channel_interceptors():
+    mock_interceptor = mock.Mock()
+    mock_channel = mock.Mock()
+
+    with (
+        mock.patch.object(
+            transports.VideoStitcherServiceGrpcTransport,
+            "create_channel",
+            return_value=mock_channel,
+        ),
+        mock.patch.object(
+            grpc_helpers,
+            "apply_channel_interceptors",
+            return_value=mock_channel,
+            create=True,
+        ) as mock_apply_interceptors,
+    ):
+        transport = transports.VideoStitcherServiceGrpcTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            interceptors=[mock_interceptor],
+        )
+
+        mock_apply_interceptors.assert_called_once_with(
+            mock_channel, [mock_interceptor]
+        )
+        assert transport.grpc_channel == mock_channel
+
+
+@pytest.mark.skipif(
+    _observability is None,
+    reason="Requires google-api-core with OpenTelemetry support (>= 2.36.0)",
+)
+def test_video_stitcher_service_grpc_transport_otel_channel_interceptor():
+    mock_otel_interceptor = mock.Mock()
+    mock_channel = mock.Mock()
+
+    with (
+        mock.patch.object(
+            _observability,
+            "get_otel_interceptor",
+            return_value=mock_otel_interceptor,
+        ) as mock_get_interceptor,
+        mock.patch.object(
+            transports.VideoStitcherServiceGrpcTransport,
+            "create_channel",
+            return_value=mock_channel,
+        ),
+        mock.patch.object(
+            grpc_helpers,
+            "apply_channel_interceptors",
+            return_value=mock_channel,
+            create=True,
+        ) as mock_apply_interceptors,
+    ):
+        options = client_options.ClientOptions()
+        transport = transports.VideoStitcherServiceGrpcTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            client_options=options,
+        )
+
+        expected_kwargs = (
+            {"default_host": transport._default_host}
+            if transports.grpc._SUPPORTS_DEFAULT_HOST
+            else {}
+        )
+        mock_get_interceptor.assert_called_once_with(
+            transport._client_options, **expected_kwargs
+        )
+        mock_apply_interceptors.assert_called_once_with(
+            mock_channel, [mock_otel_interceptor]
+        )
+        assert transport.grpc_channel == mock_channel
+
+
+def test_video_stitcher_service_grpc_transport_custom_channel_interceptors():
+    mock_interceptor = mock.Mock()
+    mock_custom_channel = mock.Mock(spec=grpc.Channel)
+
+    with mock.patch.object(
+        grpc_helpers,
+        "apply_channel_interceptors",
+        return_value=mock_custom_channel,
+        create=True,
+    ) as mock_apply_interceptors:
+        transport = transports.VideoStitcherServiceGrpcTransport(
+            channel=mock_custom_channel,
+            interceptors=[mock_interceptor],
+        )
+
+        mock_apply_interceptors.assert_called_once_with(
+            mock_custom_channel, [mock_interceptor]
+        )
+        assert transport.grpc_channel == mock_custom_channel
+
+
+def test_video_stitcher_service_grpc_asyncio_transport_channel_interceptors():
+    mock_interceptor = mock.Mock()
+    mock_channel = mock.Mock()
+    mock_channel._unary_unary_interceptors = []
+
+    with mock.patch.object(
+        transports.VideoStitcherServiceGrpcAsyncIOTransport,
+        "create_channel",
+        return_value=mock_channel,
+    ) as mock_create_channel:
+        transport = transports.VideoStitcherServiceGrpcAsyncIOTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            interceptors=[mock_interceptor],
+        )
+
+        assert mock_create_channel.call_count == 1
+        assert mock_interceptor in transport.grpc_channel._unary_unary_interceptors
+        assert transport.grpc_channel == mock_channel
+
+
+@pytest.mark.skipif(
+    _observability is None
+    or not hasattr(_observability, "apply_otel_async_channel_interceptors"),
+    reason="Requires google-api-core with OpenTelemetry async channel interceptors support (>= v2.43.0)",
+)
+def test_video_stitcher_service_grpc_asyncio_transport_otel_channel_interceptor():
+    mock_channel = mock.Mock()
+    mock_channel._unary_unary_interceptors = []
+
+    with (
+        mock.patch.object(
+            _observability,
+            "apply_otel_async_channel_interceptors",
+            return_value=mock_channel,
+        ) as mock_apply_async_interceptors,
+        mock.patch.object(
+            transports.VideoStitcherServiceGrpcAsyncIOTransport,
+            "create_channel",
+            return_value=mock_channel,
+        ) as mock_create_channel,
+    ):
+        options = client_options.ClientOptions()
+        transport = transports.VideoStitcherServiceGrpcAsyncIOTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            client_options=options,
+        )
+
+        expected_kwargs = (
+            {"default_host": transport._default_host}
+            if transports.grpc_asyncio._SUPPORTS_DEFAULT_HOST
+            else {}
+        )
+        mock_apply_async_interceptors.assert_called_once_with(
+            mock_channel, transport._client_options, **expected_kwargs
+        )
+        assert mock_create_channel.call_count == 1
+        assert transport.grpc_channel == mock_channel
+
+
+def test_video_stitcher_service_grpc_asyncio_transport_custom_channel():
+    mock_custom_channel = mock.Mock(spec=aio.Channel)
+
+    with mock.patch.object(
+        transports.VideoStitcherServiceGrpcAsyncIOTransport,
+        "create_channel",
+    ) as mock_create_channel:
+        transport = transports.VideoStitcherServiceGrpcAsyncIOTransport(
+            channel=mock_custom_channel,
+        )
+
+        assert mock_create_channel.call_count == 0
+        assert transport.grpc_channel == mock_custom_channel
+
+
 @pytest.mark.parametrize(
     "client_class,transport_class,transport_name,grpc_helpers",
     [
@@ -1396,8 +1335,8 @@ def test_video_stitcher_service_client_create_channel_credentials_file(
 @pytest.mark.parametrize(
     "request_type",
     [
-        video_stitcher_service.CreateCdnKeyRequest,
-        dict,
+        video_stitcher_service.CreateCdnKeyRequest(),
+        {},
     ],
 )
 def test_create_cdn_key(request_type, transport: str = "grpc"):
@@ -1408,7 +1347,7 @@ def test_create_cdn_key(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_cdn_key), "__call__") as call:
@@ -1450,10 +1389,11 @@ def test_create_cdn_key_non_empty_request_with_auto_populated_field():
         client.create_cdn_key(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == video_stitcher_service.CreateCdnKeyRequest(
+        request_msg = video_stitcher_service.CreateCdnKeyRequest(
             parent="parent_value",
             cdn_key_id="cdn_key_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_cdn_key_use_cached_wrapped_rpc():
@@ -1544,10 +1484,14 @@ async def test_create_cdn_key_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_cdn_key_async(
-    transport: str = "grpc_asyncio",
-    request_type=video_stitcher_service.CreateCdnKeyRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        video_stitcher_service.CreateCdnKeyRequest(),
+        {},
+    ],
+)
+async def test_create_cdn_key_async(request_type, transport: str = "grpc_asyncio"):
     client = VideoStitcherServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1555,7 +1499,7 @@ async def test_create_cdn_key_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_cdn_key), "__call__") as call:
@@ -1573,11 +1517,6 @@ async def test_create_cdn_key_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_cdn_key_async_from_dict():
-    await test_create_cdn_key_async(request_type=dict)
 
 
 def test_create_cdn_key_field_headers():
@@ -1758,8 +1697,8 @@ async def test_create_cdn_key_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        video_stitcher_service.ListCdnKeysRequest,
-        dict,
+        video_stitcher_service.ListCdnKeysRequest(),
+        {},
     ],
 )
 def test_list_cdn_keys(request_type, transport: str = "grpc"):
@@ -1770,7 +1709,7 @@ def test_list_cdn_keys(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_cdn_keys), "__call__") as call:
@@ -1819,12 +1758,13 @@ def test_list_cdn_keys_non_empty_request_with_auto_populated_field():
         client.list_cdn_keys(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == video_stitcher_service.ListCdnKeysRequest(
+        request_msg = video_stitcher_service.ListCdnKeysRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_cdn_keys_use_cached_wrapped_rpc():
@@ -1905,10 +1845,14 @@ async def test_list_cdn_keys_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_cdn_keys_async(
-    transport: str = "grpc_asyncio",
-    request_type=video_stitcher_service.ListCdnKeysRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        video_stitcher_service.ListCdnKeysRequest(),
+        {},
+    ],
+)
+async def test_list_cdn_keys_async(request_type, transport: str = "grpc_asyncio"):
     client = VideoStitcherServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1916,7 +1860,7 @@ async def test_list_cdn_keys_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_cdn_keys), "__call__") as call:
@@ -1939,11 +1883,6 @@ async def test_list_cdn_keys_async(
     assert isinstance(response, pagers.ListCdnKeysAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_cdn_keys_async_from_dict():
-    await test_list_cdn_keys_async(request_type=dict)
 
 
 def test_list_cdn_keys_field_headers():
@@ -2138,6 +2077,9 @@ def test_list_cdn_keys_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, cdn_keys.CdnKey) for i in results)
@@ -2226,6 +2168,8 @@ async def test_list_cdn_keys_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -2273,11 +2217,7 @@ async def test_list_cdn_keys_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_cdn_keys(request={})
-        ).pages:
+        async for page_ in (await client.list_cdn_keys(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -2286,8 +2226,8 @@ async def test_list_cdn_keys_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        video_stitcher_service.GetCdnKeyRequest,
-        dict,
+        video_stitcher_service.GetCdnKeyRequest(),
+        {},
     ],
 )
 def test_get_cdn_key(request_type, transport: str = "grpc"):
@@ -2298,7 +2238,7 @@ def test_get_cdn_key(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_cdn_key), "__call__") as call:
@@ -2344,9 +2284,10 @@ def test_get_cdn_key_non_empty_request_with_auto_populated_field():
         client.get_cdn_key(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == video_stitcher_service.GetCdnKeyRequest(
+        request_msg = video_stitcher_service.GetCdnKeyRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_cdn_key_use_cached_wrapped_rpc():
@@ -2427,10 +2368,14 @@ async def test_get_cdn_key_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_cdn_key_async(
-    transport: str = "grpc_asyncio",
-    request_type=video_stitcher_service.GetCdnKeyRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        video_stitcher_service.GetCdnKeyRequest(),
+        {},
+    ],
+)
+async def test_get_cdn_key_async(request_type, transport: str = "grpc_asyncio"):
     client = VideoStitcherServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2438,7 +2383,7 @@ async def test_get_cdn_key_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_cdn_key), "__call__") as call:
@@ -2461,11 +2406,6 @@ async def test_get_cdn_key_async(
     assert isinstance(response, cdn_keys.CdnKey)
     assert response.name == "name_value"
     assert response.hostname == "hostname_value"
-
-
-@pytest.mark.asyncio
-async def test_get_cdn_key_async_from_dict():
-    await test_get_cdn_key_async(request_type=dict)
 
 
 def test_get_cdn_key_field_headers():
@@ -2610,8 +2550,8 @@ async def test_get_cdn_key_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        video_stitcher_service.DeleteCdnKeyRequest,
-        dict,
+        video_stitcher_service.DeleteCdnKeyRequest(),
+        {},
     ],
 )
 def test_delete_cdn_key(request_type, transport: str = "grpc"):
@@ -2622,7 +2562,7 @@ def test_delete_cdn_key(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_cdn_key), "__call__") as call:
@@ -2663,9 +2603,10 @@ def test_delete_cdn_key_non_empty_request_with_auto_populated_field():
         client.delete_cdn_key(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == video_stitcher_service.DeleteCdnKeyRequest(
+        request_msg = video_stitcher_service.DeleteCdnKeyRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_cdn_key_use_cached_wrapped_rpc():
@@ -2756,10 +2697,14 @@ async def test_delete_cdn_key_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_cdn_key_async(
-    transport: str = "grpc_asyncio",
-    request_type=video_stitcher_service.DeleteCdnKeyRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        video_stitcher_service.DeleteCdnKeyRequest(),
+        {},
+    ],
+)
+async def test_delete_cdn_key_async(request_type, transport: str = "grpc_asyncio"):
     client = VideoStitcherServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2767,7 +2712,7 @@ async def test_delete_cdn_key_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_cdn_key), "__call__") as call:
@@ -2785,11 +2730,6 @@ async def test_delete_cdn_key_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_cdn_key_async_from_dict():
-    await test_delete_cdn_key_async(request_type=dict)
 
 
 def test_delete_cdn_key_field_headers():
@@ -2938,8 +2878,8 @@ async def test_delete_cdn_key_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        video_stitcher_service.UpdateCdnKeyRequest,
-        dict,
+        video_stitcher_service.UpdateCdnKeyRequest(),
+        {},
     ],
 )
 def test_update_cdn_key(request_type, transport: str = "grpc"):
@@ -2950,7 +2890,7 @@ def test_update_cdn_key(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_cdn_key), "__call__") as call:
@@ -2989,7 +2929,8 @@ def test_update_cdn_key_non_empty_request_with_auto_populated_field():
         client.update_cdn_key(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == video_stitcher_service.UpdateCdnKeyRequest()
+        request_msg = video_stitcher_service.UpdateCdnKeyRequest()
+        assert args[0] == request_msg
 
 
 def test_update_cdn_key_use_cached_wrapped_rpc():
@@ -3080,10 +3021,14 @@ async def test_update_cdn_key_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_cdn_key_async(
-    transport: str = "grpc_asyncio",
-    request_type=video_stitcher_service.UpdateCdnKeyRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        video_stitcher_service.UpdateCdnKeyRequest(),
+        {},
+    ],
+)
+async def test_update_cdn_key_async(request_type, transport: str = "grpc_asyncio"):
     client = VideoStitcherServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3091,7 +3036,7 @@ async def test_update_cdn_key_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_cdn_key), "__call__") as call:
@@ -3109,11 +3054,6 @@ async def test_update_cdn_key_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_cdn_key_async_from_dict():
-    await test_update_cdn_key_async(request_type=dict)
 
 
 def test_update_cdn_key_field_headers():
@@ -3284,8 +3224,8 @@ async def test_update_cdn_key_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        video_stitcher_service.CreateVodSessionRequest,
-        dict,
+        video_stitcher_service.CreateVodSessionRequest(),
+        {},
     ],
 )
 def test_create_vod_session(request_type, transport: str = "grpc"):
@@ -3296,7 +3236,7 @@ def test_create_vod_session(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3356,9 +3296,10 @@ def test_create_vod_session_non_empty_request_with_auto_populated_field():
         client.create_vod_session(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == video_stitcher_service.CreateVodSessionRequest(
+        request_msg = video_stitcher_service.CreateVodSessionRequest(
             parent="parent_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_vod_session_use_cached_wrapped_rpc():
@@ -3443,10 +3384,14 @@ async def test_create_vod_session_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_vod_session_async(
-    transport: str = "grpc_asyncio",
-    request_type=video_stitcher_service.CreateVodSessionRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        video_stitcher_service.CreateVodSessionRequest(),
+        {},
+    ],
+)
+async def test_create_vod_session_async(request_type, transport: str = "grpc_asyncio"):
     client = VideoStitcherServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3454,7 +3399,7 @@ async def test_create_vod_session_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3489,11 +3434,6 @@ async def test_create_vod_session_async(
     assert response.asset_id == "asset_id_value"
     assert response.ad_tracking == live_configs.AdTracking.CLIENT
     assert response.vod_config == "vod_config_value"
-
-
-@pytest.mark.asyncio
-async def test_create_vod_session_async_from_dict():
-    await test_create_vod_session_async(request_type=dict)
 
 
 def test_create_vod_session_field_headers():
@@ -3656,8 +3596,8 @@ async def test_create_vod_session_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        video_stitcher_service.GetVodSessionRequest,
-        dict,
+        video_stitcher_service.GetVodSessionRequest(),
+        {},
     ],
 )
 def test_get_vod_session(request_type, transport: str = "grpc"):
@@ -3668,7 +3608,7 @@ def test_get_vod_session(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_vod_session), "__call__") as call:
@@ -3724,9 +3664,10 @@ def test_get_vod_session_non_empty_request_with_auto_populated_field():
         client.get_vod_session(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == video_stitcher_service.GetVodSessionRequest(
+        request_msg = video_stitcher_service.GetVodSessionRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_vod_session_use_cached_wrapped_rpc():
@@ -3807,10 +3748,14 @@ async def test_get_vod_session_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_vod_session_async(
-    transport: str = "grpc_asyncio",
-    request_type=video_stitcher_service.GetVodSessionRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        video_stitcher_service.GetVodSessionRequest(),
+        {},
+    ],
+)
+async def test_get_vod_session_async(request_type, transport: str = "grpc_asyncio"):
     client = VideoStitcherServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3818,7 +3763,7 @@ async def test_get_vod_session_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_vod_session), "__call__") as call:
@@ -3851,11 +3796,6 @@ async def test_get_vod_session_async(
     assert response.asset_id == "asset_id_value"
     assert response.ad_tracking == live_configs.AdTracking.CLIENT
     assert response.vod_config == "vod_config_value"
-
-
-@pytest.mark.asyncio
-async def test_get_vod_session_async_from_dict():
-    await test_get_vod_session_async(request_type=dict)
 
 
 def test_get_vod_session_field_headers():
@@ -4000,8 +3940,8 @@ async def test_get_vod_session_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        video_stitcher_service.ListVodStitchDetailsRequest,
-        dict,
+        video_stitcher_service.ListVodStitchDetailsRequest(),
+        {},
     ],
 )
 def test_list_vod_stitch_details(request_type, transport: str = "grpc"):
@@ -4012,7 +3952,7 @@ def test_list_vod_stitch_details(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4061,10 +4001,11 @@ def test_list_vod_stitch_details_non_empty_request_with_auto_populated_field():
         client.list_vod_stitch_details(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == video_stitcher_service.ListVodStitchDetailsRequest(
+        request_msg = video_stitcher_service.ListVodStitchDetailsRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_vod_stitch_details_use_cached_wrapped_rpc():
@@ -4150,9 +4091,15 @@ async def test_list_vod_stitch_details_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        video_stitcher_service.ListVodStitchDetailsRequest(),
+        {},
+    ],
+)
 async def test_list_vod_stitch_details_async(
-    transport: str = "grpc_asyncio",
-    request_type=video_stitcher_service.ListVodStitchDetailsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = VideoStitcherServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -4161,7 +4108,7 @@ async def test_list_vod_stitch_details_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4184,11 +4131,6 @@ async def test_list_vod_stitch_details_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListVodStitchDetailsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_vod_stitch_details_async_from_dict():
-    await test_list_vod_stitch_details_async(request_type=dict)
 
 
 def test_list_vod_stitch_details_field_headers():
@@ -4393,6 +4335,9 @@ def test_list_vod_stitch_details_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, stitch_details.VodStitchDetail) for i in results)
@@ -4485,6 +4430,8 @@ async def test_list_vod_stitch_details_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -4534,11 +4481,7 @@ async def test_list_vod_stitch_details_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_vod_stitch_details(request={})
-        ).pages:
+        async for page_ in (await client.list_vod_stitch_details(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -4547,8 +4490,8 @@ async def test_list_vod_stitch_details_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        video_stitcher_service.GetVodStitchDetailRequest,
-        dict,
+        video_stitcher_service.GetVodStitchDetailRequest(),
+        {},
     ],
 )
 def test_get_vod_stitch_detail(request_type, transport: str = "grpc"):
@@ -4559,7 +4502,7 @@ def test_get_vod_stitch_detail(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4607,9 +4550,10 @@ def test_get_vod_stitch_detail_non_empty_request_with_auto_populated_field():
         client.get_vod_stitch_detail(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == video_stitcher_service.GetVodStitchDetailRequest(
+        request_msg = video_stitcher_service.GetVodStitchDetailRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_vod_stitch_detail_use_cached_wrapped_rpc():
@@ -4695,9 +4639,15 @@ async def test_get_vod_stitch_detail_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        video_stitcher_service.GetVodStitchDetailRequest(),
+        {},
+    ],
+)
 async def test_get_vod_stitch_detail_async(
-    transport: str = "grpc_asyncio",
-    request_type=video_stitcher_service.GetVodStitchDetailRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = VideoStitcherServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -4706,7 +4656,7 @@ async def test_get_vod_stitch_detail_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4729,11 +4679,6 @@ async def test_get_vod_stitch_detail_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, stitch_details.VodStitchDetail)
     assert response.name == "name_value"
-
-
-@pytest.mark.asyncio
-async def test_get_vod_stitch_detail_async_from_dict():
-    await test_get_vod_stitch_detail_async(request_type=dict)
 
 
 def test_get_vod_stitch_detail_field_headers():
@@ -4890,8 +4835,8 @@ async def test_get_vod_stitch_detail_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        video_stitcher_service.ListVodAdTagDetailsRequest,
-        dict,
+        video_stitcher_service.ListVodAdTagDetailsRequest(),
+        {},
     ],
 )
 def test_list_vod_ad_tag_details(request_type, transport: str = "grpc"):
@@ -4902,7 +4847,7 @@ def test_list_vod_ad_tag_details(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4951,10 +4896,11 @@ def test_list_vod_ad_tag_details_non_empty_request_with_auto_populated_field():
         client.list_vod_ad_tag_details(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == video_stitcher_service.ListVodAdTagDetailsRequest(
+        request_msg = video_stitcher_service.ListVodAdTagDetailsRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_vod_ad_tag_details_use_cached_wrapped_rpc():
@@ -5040,9 +4986,15 @@ async def test_list_vod_ad_tag_details_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        video_stitcher_service.ListVodAdTagDetailsRequest(),
+        {},
+    ],
+)
 async def test_list_vod_ad_tag_details_async(
-    transport: str = "grpc_asyncio",
-    request_type=video_stitcher_service.ListVodAdTagDetailsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = VideoStitcherServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -5051,7 +5003,7 @@ async def test_list_vod_ad_tag_details_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5074,11 +5026,6 @@ async def test_list_vod_ad_tag_details_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListVodAdTagDetailsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_vod_ad_tag_details_async_from_dict():
-    await test_list_vod_ad_tag_details_async(request_type=dict)
 
 
 def test_list_vod_ad_tag_details_field_headers():
@@ -5283,6 +5230,9 @@ def test_list_vod_ad_tag_details_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, ad_tag_details.VodAdTagDetail) for i in results)
@@ -5375,6 +5325,8 @@ async def test_list_vod_ad_tag_details_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -5424,11 +5376,7 @@ async def test_list_vod_ad_tag_details_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_vod_ad_tag_details(request={})
-        ).pages:
+        async for page_ in (await client.list_vod_ad_tag_details(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -5437,8 +5385,8 @@ async def test_list_vod_ad_tag_details_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        video_stitcher_service.GetVodAdTagDetailRequest,
-        dict,
+        video_stitcher_service.GetVodAdTagDetailRequest(),
+        {},
     ],
 )
 def test_get_vod_ad_tag_detail(request_type, transport: str = "grpc"):
@@ -5449,7 +5397,7 @@ def test_get_vod_ad_tag_detail(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5497,9 +5445,10 @@ def test_get_vod_ad_tag_detail_non_empty_request_with_auto_populated_field():
         client.get_vod_ad_tag_detail(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == video_stitcher_service.GetVodAdTagDetailRequest(
+        request_msg = video_stitcher_service.GetVodAdTagDetailRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_vod_ad_tag_detail_use_cached_wrapped_rpc():
@@ -5585,9 +5534,15 @@ async def test_get_vod_ad_tag_detail_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        video_stitcher_service.GetVodAdTagDetailRequest(),
+        {},
+    ],
+)
 async def test_get_vod_ad_tag_detail_async(
-    transport: str = "grpc_asyncio",
-    request_type=video_stitcher_service.GetVodAdTagDetailRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = VideoStitcherServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -5596,7 +5551,7 @@ async def test_get_vod_ad_tag_detail_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5619,11 +5574,6 @@ async def test_get_vod_ad_tag_detail_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, ad_tag_details.VodAdTagDetail)
     assert response.name == "name_value"
-
-
-@pytest.mark.asyncio
-async def test_get_vod_ad_tag_detail_async_from_dict():
-    await test_get_vod_ad_tag_detail_async(request_type=dict)
 
 
 def test_get_vod_ad_tag_detail_field_headers():
@@ -5780,8 +5730,8 @@ async def test_get_vod_ad_tag_detail_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        video_stitcher_service.ListLiveAdTagDetailsRequest,
-        dict,
+        video_stitcher_service.ListLiveAdTagDetailsRequest(),
+        {},
     ],
 )
 def test_list_live_ad_tag_details(request_type, transport: str = "grpc"):
@@ -5792,7 +5742,7 @@ def test_list_live_ad_tag_details(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5841,10 +5791,11 @@ def test_list_live_ad_tag_details_non_empty_request_with_auto_populated_field():
         client.list_live_ad_tag_details(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == video_stitcher_service.ListLiveAdTagDetailsRequest(
+        request_msg = video_stitcher_service.ListLiveAdTagDetailsRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_live_ad_tag_details_use_cached_wrapped_rpc():
@@ -5930,9 +5881,15 @@ async def test_list_live_ad_tag_details_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        video_stitcher_service.ListLiveAdTagDetailsRequest(),
+        {},
+    ],
+)
 async def test_list_live_ad_tag_details_async(
-    transport: str = "grpc_asyncio",
-    request_type=video_stitcher_service.ListLiveAdTagDetailsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = VideoStitcherServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -5941,7 +5898,7 @@ async def test_list_live_ad_tag_details_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5964,11 +5921,6 @@ async def test_list_live_ad_tag_details_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListLiveAdTagDetailsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_live_ad_tag_details_async_from_dict():
-    await test_list_live_ad_tag_details_async(request_type=dict)
 
 
 def test_list_live_ad_tag_details_field_headers():
@@ -6175,6 +6127,9 @@ def test_list_live_ad_tag_details_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, ad_tag_details.LiveAdTagDetail) for i in results)
@@ -6267,6 +6222,8 @@ async def test_list_live_ad_tag_details_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -6316,11 +6273,7 @@ async def test_list_live_ad_tag_details_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_live_ad_tag_details(request={})
-        ).pages:
+        async for page_ in (await client.list_live_ad_tag_details(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -6329,8 +6282,8 @@ async def test_list_live_ad_tag_details_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        video_stitcher_service.GetLiveAdTagDetailRequest,
-        dict,
+        video_stitcher_service.GetLiveAdTagDetailRequest(),
+        {},
     ],
 )
 def test_get_live_ad_tag_detail(request_type, transport: str = "grpc"):
@@ -6341,7 +6294,7 @@ def test_get_live_ad_tag_detail(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6389,9 +6342,10 @@ def test_get_live_ad_tag_detail_non_empty_request_with_auto_populated_field():
         client.get_live_ad_tag_detail(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == video_stitcher_service.GetLiveAdTagDetailRequest(
+        request_msg = video_stitcher_service.GetLiveAdTagDetailRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_live_ad_tag_detail_use_cached_wrapped_rpc():
@@ -6477,9 +6431,15 @@ async def test_get_live_ad_tag_detail_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        video_stitcher_service.GetLiveAdTagDetailRequest(),
+        {},
+    ],
+)
 async def test_get_live_ad_tag_detail_async(
-    transport: str = "grpc_asyncio",
-    request_type=video_stitcher_service.GetLiveAdTagDetailRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = VideoStitcherServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -6488,7 +6448,7 @@ async def test_get_live_ad_tag_detail_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6511,11 +6471,6 @@ async def test_get_live_ad_tag_detail_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, ad_tag_details.LiveAdTagDetail)
     assert response.name == "name_value"
-
-
-@pytest.mark.asyncio
-async def test_get_live_ad_tag_detail_async_from_dict():
-    await test_get_live_ad_tag_detail_async(request_type=dict)
 
 
 def test_get_live_ad_tag_detail_field_headers():
@@ -6672,8 +6627,8 @@ async def test_get_live_ad_tag_detail_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        video_stitcher_service.CreateSlateRequest,
-        dict,
+        video_stitcher_service.CreateSlateRequest(),
+        {},
     ],
 )
 def test_create_slate(request_type, transport: str = "grpc"):
@@ -6684,7 +6639,7 @@ def test_create_slate(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_slate), "__call__") as call:
@@ -6727,11 +6682,12 @@ def test_create_slate_non_empty_request_with_auto_populated_field():
         client.create_slate(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == video_stitcher_service.CreateSlateRequest(
+        request_msg = video_stitcher_service.CreateSlateRequest(
             parent="parent_value",
             slate_id="slate_id_value",
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_slate_use_cached_wrapped_rpc():
@@ -6822,10 +6778,14 @@ async def test_create_slate_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_slate_async(
-    transport: str = "grpc_asyncio",
-    request_type=video_stitcher_service.CreateSlateRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        video_stitcher_service.CreateSlateRequest(),
+        {},
+    ],
+)
+async def test_create_slate_async(request_type, transport: str = "grpc_asyncio"):
     client = VideoStitcherServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -6833,7 +6793,7 @@ async def test_create_slate_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_slate), "__call__") as call:
@@ -6851,11 +6811,6 @@ async def test_create_slate_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_slate_async_from_dict():
-    await test_create_slate_async(request_type=dict)
 
 
 def test_create_slate_field_headers():
@@ -7024,8 +6979,8 @@ async def test_create_slate_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        video_stitcher_service.ListSlatesRequest,
-        dict,
+        video_stitcher_service.ListSlatesRequest(),
+        {},
     ],
 )
 def test_list_slates(request_type, transport: str = "grpc"):
@@ -7036,7 +6991,7 @@ def test_list_slates(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_slates), "__call__") as call:
@@ -7085,12 +7040,13 @@ def test_list_slates_non_empty_request_with_auto_populated_field():
         client.list_slates(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == video_stitcher_service.ListSlatesRequest(
+        request_msg = video_stitcher_service.ListSlatesRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_slates_use_cached_wrapped_rpc():
@@ -7171,10 +7127,14 @@ async def test_list_slates_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_slates_async(
-    transport: str = "grpc_asyncio",
-    request_type=video_stitcher_service.ListSlatesRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        video_stitcher_service.ListSlatesRequest(),
+        {},
+    ],
+)
+async def test_list_slates_async(request_type, transport: str = "grpc_asyncio"):
     client = VideoStitcherServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -7182,7 +7142,7 @@ async def test_list_slates_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_slates), "__call__") as call:
@@ -7205,11 +7165,6 @@ async def test_list_slates_async(
     assert isinstance(response, pagers.ListSlatesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_slates_async_from_dict():
-    await test_list_slates_async(request_type=dict)
 
 
 def test_list_slates_field_headers():
@@ -7404,6 +7359,9 @@ def test_list_slates_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, slates.Slate) for i in results)
@@ -7492,6 +7450,8 @@ async def test_list_slates_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -7539,11 +7499,7 @@ async def test_list_slates_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_slates(request={})
-        ).pages:
+        async for page_ in (await client.list_slates(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -7552,8 +7508,8 @@ async def test_list_slates_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        video_stitcher_service.GetSlateRequest,
-        dict,
+        video_stitcher_service.GetSlateRequest(),
+        {},
     ],
 )
 def test_get_slate(request_type, transport: str = "grpc"):
@@ -7564,7 +7520,7 @@ def test_get_slate(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_slate), "__call__") as call:
@@ -7610,9 +7566,10 @@ def test_get_slate_non_empty_request_with_auto_populated_field():
         client.get_slate(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == video_stitcher_service.GetSlateRequest(
+        request_msg = video_stitcher_service.GetSlateRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_slate_use_cached_wrapped_rpc():
@@ -7691,9 +7648,14 @@ async def test_get_slate_async_use_cached_wrapped_rpc(transport: str = "grpc_asy
 
 
 @pytest.mark.asyncio
-async def test_get_slate_async(
-    transport: str = "grpc_asyncio", request_type=video_stitcher_service.GetSlateRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        video_stitcher_service.GetSlateRequest(),
+        {},
+    ],
+)
+async def test_get_slate_async(request_type, transport: str = "grpc_asyncio"):
     client = VideoStitcherServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -7701,7 +7663,7 @@ async def test_get_slate_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_slate), "__call__") as call:
@@ -7724,11 +7686,6 @@ async def test_get_slate_async(
     assert isinstance(response, slates.Slate)
     assert response.name == "name_value"
     assert response.uri == "uri_value"
-
-
-@pytest.mark.asyncio
-async def test_get_slate_async_from_dict():
-    await test_get_slate_async(request_type=dict)
 
 
 def test_get_slate_field_headers():
@@ -7873,8 +7830,8 @@ async def test_get_slate_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        video_stitcher_service.UpdateSlateRequest,
-        dict,
+        video_stitcher_service.UpdateSlateRequest(),
+        {},
     ],
 )
 def test_update_slate(request_type, transport: str = "grpc"):
@@ -7885,7 +7842,7 @@ def test_update_slate(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_slate), "__call__") as call:
@@ -7924,7 +7881,8 @@ def test_update_slate_non_empty_request_with_auto_populated_field():
         client.update_slate(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == video_stitcher_service.UpdateSlateRequest()
+        request_msg = video_stitcher_service.UpdateSlateRequest()
+        assert args[0] == request_msg
 
 
 def test_update_slate_use_cached_wrapped_rpc():
@@ -8015,10 +7973,14 @@ async def test_update_slate_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_slate_async(
-    transport: str = "grpc_asyncio",
-    request_type=video_stitcher_service.UpdateSlateRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        video_stitcher_service.UpdateSlateRequest(),
+        {},
+    ],
+)
+async def test_update_slate_async(request_type, transport: str = "grpc_asyncio"):
     client = VideoStitcherServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -8026,7 +7988,7 @@ async def test_update_slate_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_slate), "__call__") as call:
@@ -8044,11 +8006,6 @@ async def test_update_slate_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_slate_async_from_dict():
-    await test_update_slate_async(request_type=dict)
 
 
 def test_update_slate_field_headers():
@@ -8207,8 +8164,8 @@ async def test_update_slate_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        video_stitcher_service.DeleteSlateRequest,
-        dict,
+        video_stitcher_service.DeleteSlateRequest(),
+        {},
     ],
 )
 def test_delete_slate(request_type, transport: str = "grpc"):
@@ -8219,7 +8176,7 @@ def test_delete_slate(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_slate), "__call__") as call:
@@ -8260,9 +8217,10 @@ def test_delete_slate_non_empty_request_with_auto_populated_field():
         client.delete_slate(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == video_stitcher_service.DeleteSlateRequest(
+        request_msg = video_stitcher_service.DeleteSlateRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_slate_use_cached_wrapped_rpc():
@@ -8353,10 +8311,14 @@ async def test_delete_slate_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_slate_async(
-    transport: str = "grpc_asyncio",
-    request_type=video_stitcher_service.DeleteSlateRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        video_stitcher_service.DeleteSlateRequest(),
+        {},
+    ],
+)
+async def test_delete_slate_async(request_type, transport: str = "grpc_asyncio"):
     client = VideoStitcherServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -8364,7 +8326,7 @@ async def test_delete_slate_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_slate), "__call__") as call:
@@ -8382,11 +8344,6 @@ async def test_delete_slate_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_slate_async_from_dict():
-    await test_delete_slate_async(request_type=dict)
 
 
 def test_delete_slate_field_headers():
@@ -8535,8 +8492,8 @@ async def test_delete_slate_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        video_stitcher_service.CreateLiveSessionRequest,
-        dict,
+        video_stitcher_service.CreateLiveSessionRequest(),
+        {},
     ],
 )
 def test_create_live_session(request_type, transport: str = "grpc"):
@@ -8547,7 +8504,7 @@ def test_create_live_session(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -8601,9 +8558,10 @@ def test_create_live_session_non_empty_request_with_auto_populated_field():
         client.create_live_session(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == video_stitcher_service.CreateLiveSessionRequest(
+        request_msg = video_stitcher_service.CreateLiveSessionRequest(
             parent="parent_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_live_session_use_cached_wrapped_rpc():
@@ -8688,10 +8646,14 @@ async def test_create_live_session_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_live_session_async(
-    transport: str = "grpc_asyncio",
-    request_type=video_stitcher_service.CreateLiveSessionRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        video_stitcher_service.CreateLiveSessionRequest(),
+        {},
+    ],
+)
+async def test_create_live_session_async(request_type, transport: str = "grpc_asyncio"):
     client = VideoStitcherServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -8699,7 +8661,7 @@ async def test_create_live_session_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -8728,11 +8690,6 @@ async def test_create_live_session_async(
     assert response.play_uri == "play_uri_value"
     assert response.live_config == "live_config_value"
     assert response.ad_tracking == live_configs.AdTracking.CLIENT
-
-
-@pytest.mark.asyncio
-async def test_create_live_session_async_from_dict():
-    await test_create_live_session_async(request_type=dict)
 
 
 def test_create_live_session_field_headers():
@@ -8899,8 +8856,8 @@ async def test_create_live_session_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        video_stitcher_service.GetLiveSessionRequest,
-        dict,
+        video_stitcher_service.GetLiveSessionRequest(),
+        {},
     ],
 )
 def test_get_live_session(request_type, transport: str = "grpc"):
@@ -8911,7 +8868,7 @@ def test_get_live_session(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_live_session), "__call__") as call:
@@ -8961,9 +8918,10 @@ def test_get_live_session_non_empty_request_with_auto_populated_field():
         client.get_live_session(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == video_stitcher_service.GetLiveSessionRequest(
+        request_msg = video_stitcher_service.GetLiveSessionRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_live_session_use_cached_wrapped_rpc():
@@ -9046,10 +9004,14 @@ async def test_get_live_session_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_live_session_async(
-    transport: str = "grpc_asyncio",
-    request_type=video_stitcher_service.GetLiveSessionRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        video_stitcher_service.GetLiveSessionRequest(),
+        {},
+    ],
+)
+async def test_get_live_session_async(request_type, transport: str = "grpc_asyncio"):
     client = VideoStitcherServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -9057,7 +9019,7 @@ async def test_get_live_session_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_live_session), "__call__") as call:
@@ -9084,11 +9046,6 @@ async def test_get_live_session_async(
     assert response.play_uri == "play_uri_value"
     assert response.live_config == "live_config_value"
     assert response.ad_tracking == live_configs.AdTracking.CLIENT
-
-
-@pytest.mark.asyncio
-async def test_get_live_session_async_from_dict():
-    await test_get_live_session_async(request_type=dict)
 
 
 def test_get_live_session_field_headers():
@@ -9237,8 +9194,8 @@ async def test_get_live_session_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        video_stitcher_service.CreateLiveConfigRequest,
-        dict,
+        video_stitcher_service.CreateLiveConfigRequest(),
+        {},
     ],
 )
 def test_create_live_config(request_type, transport: str = "grpc"):
@@ -9249,7 +9206,7 @@ def test_create_live_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9296,11 +9253,12 @@ def test_create_live_config_non_empty_request_with_auto_populated_field():
         client.create_live_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == video_stitcher_service.CreateLiveConfigRequest(
+        request_msg = video_stitcher_service.CreateLiveConfigRequest(
             parent="parent_value",
             live_config_id="live_config_id_value",
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_live_config_use_cached_wrapped_rpc():
@@ -9395,10 +9353,14 @@ async def test_create_live_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_live_config_async(
-    transport: str = "grpc_asyncio",
-    request_type=video_stitcher_service.CreateLiveConfigRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        video_stitcher_service.CreateLiveConfigRequest(),
+        {},
+    ],
+)
+async def test_create_live_config_async(request_type, transport: str = "grpc_asyncio"):
     client = VideoStitcherServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -9406,7 +9368,7 @@ async def test_create_live_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9426,11 +9388,6 @@ async def test_create_live_config_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_live_config_async_from_dict():
-    await test_create_live_config_async(request_type=dict)
 
 
 def test_create_live_config_field_headers():
@@ -9607,8 +9564,8 @@ async def test_create_live_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        video_stitcher_service.ListLiveConfigsRequest,
-        dict,
+        video_stitcher_service.ListLiveConfigsRequest(),
+        {},
     ],
 )
 def test_list_live_configs(request_type, transport: str = "grpc"):
@@ -9619,7 +9576,7 @@ def test_list_live_configs(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9672,12 +9629,13 @@ def test_list_live_configs_non_empty_request_with_auto_populated_field():
         client.list_live_configs(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == video_stitcher_service.ListLiveConfigsRequest(
+        request_msg = video_stitcher_service.ListLiveConfigsRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_live_configs_use_cached_wrapped_rpc():
@@ -9760,10 +9718,14 @@ async def test_list_live_configs_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_live_configs_async(
-    transport: str = "grpc_asyncio",
-    request_type=video_stitcher_service.ListLiveConfigsRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        video_stitcher_service.ListLiveConfigsRequest(),
+        {},
+    ],
+)
+async def test_list_live_configs_async(request_type, transport: str = "grpc_asyncio"):
     client = VideoStitcherServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -9771,7 +9733,7 @@ async def test_list_live_configs_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9796,11 +9758,6 @@ async def test_list_live_configs_async(
     assert isinstance(response, pagers.ListLiveConfigsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_live_configs_async_from_dict():
-    await test_list_live_configs_async(request_type=dict)
 
 
 def test_list_live_configs_field_headers():
@@ -10005,6 +9962,9 @@ def test_list_live_configs_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, live_configs.LiveConfig) for i in results)
@@ -10097,6 +10057,8 @@ async def test_list_live_configs_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -10146,11 +10108,7 @@ async def test_list_live_configs_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_live_configs(request={})
-        ).pages:
+        async for page_ in (await client.list_live_configs(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -10159,8 +10117,8 @@ async def test_list_live_configs_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        video_stitcher_service.GetLiveConfigRequest,
-        dict,
+        video_stitcher_service.GetLiveConfigRequest(),
+        {},
     ],
 )
 def test_get_live_config(request_type, transport: str = "grpc"):
@@ -10171,7 +10129,7 @@ def test_get_live_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_live_config), "__call__") as call:
@@ -10229,9 +10187,10 @@ def test_get_live_config_non_empty_request_with_auto_populated_field():
         client.get_live_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == video_stitcher_service.GetLiveConfigRequest(
+        request_msg = video_stitcher_service.GetLiveConfigRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_live_config_use_cached_wrapped_rpc():
@@ -10312,10 +10271,14 @@ async def test_get_live_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_live_config_async(
-    transport: str = "grpc_asyncio",
-    request_type=video_stitcher_service.GetLiveConfigRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        video_stitcher_service.GetLiveConfigRequest(),
+        {},
+    ],
+)
+async def test_get_live_config_async(request_type, transport: str = "grpc_asyncio"):
     client = VideoStitcherServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -10323,7 +10286,7 @@ async def test_get_live_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_live_config), "__call__") as call:
@@ -10358,11 +10321,6 @@ async def test_get_live_config_async(
     assert (
         response.stitching_policy == live_configs.LiveConfig.StitchingPolicy.CUT_CURRENT
     )
-
-
-@pytest.mark.asyncio
-async def test_get_live_config_async_from_dict():
-    await test_get_live_config_async(request_type=dict)
 
 
 def test_get_live_config_field_headers():
@@ -10511,8 +10469,8 @@ async def test_get_live_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        video_stitcher_service.DeleteLiveConfigRequest,
-        dict,
+        video_stitcher_service.DeleteLiveConfigRequest(),
+        {},
     ],
 )
 def test_delete_live_config(request_type, transport: str = "grpc"):
@@ -10523,7 +10481,7 @@ def test_delete_live_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -10568,9 +10526,10 @@ def test_delete_live_config_non_empty_request_with_auto_populated_field():
         client.delete_live_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == video_stitcher_service.DeleteLiveConfigRequest(
+        request_msg = video_stitcher_service.DeleteLiveConfigRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_live_config_use_cached_wrapped_rpc():
@@ -10665,10 +10624,14 @@ async def test_delete_live_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_live_config_async(
-    transport: str = "grpc_asyncio",
-    request_type=video_stitcher_service.DeleteLiveConfigRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        video_stitcher_service.DeleteLiveConfigRequest(),
+        {},
+    ],
+)
+async def test_delete_live_config_async(request_type, transport: str = "grpc_asyncio"):
     client = VideoStitcherServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -10676,7 +10639,7 @@ async def test_delete_live_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -10696,11 +10659,6 @@ async def test_delete_live_config_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_live_config_async_from_dict():
-    await test_delete_live_config_async(request_type=dict)
 
 
 def test_delete_live_config_field_headers():
@@ -10857,8 +10815,8 @@ async def test_delete_live_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        video_stitcher_service.UpdateLiveConfigRequest,
-        dict,
+        video_stitcher_service.UpdateLiveConfigRequest(),
+        {},
     ],
 )
 def test_update_live_config(request_type, transport: str = "grpc"):
@@ -10869,7 +10827,7 @@ def test_update_live_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -10912,7 +10870,8 @@ def test_update_live_config_non_empty_request_with_auto_populated_field():
         client.update_live_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == video_stitcher_service.UpdateLiveConfigRequest()
+        request_msg = video_stitcher_service.UpdateLiveConfigRequest()
+        assert args[0] == request_msg
 
 
 def test_update_live_config_use_cached_wrapped_rpc():
@@ -11007,10 +10966,14 @@ async def test_update_live_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_live_config_async(
-    transport: str = "grpc_asyncio",
-    request_type=video_stitcher_service.UpdateLiveConfigRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        video_stitcher_service.UpdateLiveConfigRequest(),
+        {},
+    ],
+)
+async def test_update_live_config_async(request_type, transport: str = "grpc_asyncio"):
     client = VideoStitcherServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -11018,7 +10981,7 @@ async def test_update_live_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -11038,11 +11001,6 @@ async def test_update_live_config_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_live_config_async_from_dict():
-    await test_update_live_config_async(request_type=dict)
 
 
 def test_update_live_config_field_headers():
@@ -11209,8 +11167,8 @@ async def test_update_live_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        video_stitcher_service.CreateVodConfigRequest,
-        dict,
+        video_stitcher_service.CreateVodConfigRequest(),
+        {},
     ],
 )
 def test_create_vod_config(request_type, transport: str = "grpc"):
@@ -11221,7 +11179,7 @@ def test_create_vod_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -11268,11 +11226,12 @@ def test_create_vod_config_non_empty_request_with_auto_populated_field():
         client.create_vod_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == video_stitcher_service.CreateVodConfigRequest(
+        request_msg = video_stitcher_service.CreateVodConfigRequest(
             parent="parent_value",
             vod_config_id="vod_config_id_value",
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_vod_config_use_cached_wrapped_rpc():
@@ -11365,10 +11324,14 @@ async def test_create_vod_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_vod_config_async(
-    transport: str = "grpc_asyncio",
-    request_type=video_stitcher_service.CreateVodConfigRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        video_stitcher_service.CreateVodConfigRequest(),
+        {},
+    ],
+)
+async def test_create_vod_config_async(request_type, transport: str = "grpc_asyncio"):
     client = VideoStitcherServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -11376,7 +11339,7 @@ async def test_create_vod_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -11396,11 +11359,6 @@ async def test_create_vod_config_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_vod_config_async_from_dict():
-    await test_create_vod_config_async(request_type=dict)
 
 
 def test_create_vod_config_field_headers():
@@ -11577,8 +11535,8 @@ async def test_create_vod_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        video_stitcher_service.ListVodConfigsRequest,
-        dict,
+        video_stitcher_service.ListVodConfigsRequest(),
+        {},
     ],
 )
 def test_list_vod_configs(request_type, transport: str = "grpc"):
@@ -11589,7 +11547,7 @@ def test_list_vod_configs(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_vod_configs), "__call__") as call:
@@ -11638,12 +11596,13 @@ def test_list_vod_configs_non_empty_request_with_auto_populated_field():
         client.list_vod_configs(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == video_stitcher_service.ListVodConfigsRequest(
+        request_msg = video_stitcher_service.ListVodConfigsRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_vod_configs_use_cached_wrapped_rpc():
@@ -11726,10 +11685,14 @@ async def test_list_vod_configs_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_vod_configs_async(
-    transport: str = "grpc_asyncio",
-    request_type=video_stitcher_service.ListVodConfigsRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        video_stitcher_service.ListVodConfigsRequest(),
+        {},
+    ],
+)
+async def test_list_vod_configs_async(request_type, transport: str = "grpc_asyncio"):
     client = VideoStitcherServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -11737,7 +11700,7 @@ async def test_list_vod_configs_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_vod_configs), "__call__") as call:
@@ -11760,11 +11723,6 @@ async def test_list_vod_configs_async(
     assert isinstance(response, pagers.ListVodConfigsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_vod_configs_async_from_dict():
-    await test_list_vod_configs_async(request_type=dict)
 
 
 def test_list_vod_configs_field_headers():
@@ -11959,6 +11917,9 @@ def test_list_vod_configs_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, vod_configs.VodConfig) for i in results)
@@ -12047,6 +12008,8 @@ async def test_list_vod_configs_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -12094,11 +12057,7 @@ async def test_list_vod_configs_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_vod_configs(request={})
-        ).pages:
+        async for page_ in (await client.list_vod_configs(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -12107,8 +12066,8 @@ async def test_list_vod_configs_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        video_stitcher_service.GetVodConfigRequest,
-        dict,
+        video_stitcher_service.GetVodConfigRequest(),
+        {},
     ],
 )
 def test_get_vod_config(request_type, transport: str = "grpc"):
@@ -12119,7 +12078,7 @@ def test_get_vod_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_vod_config), "__call__") as call:
@@ -12169,9 +12128,10 @@ def test_get_vod_config_non_empty_request_with_auto_populated_field():
         client.get_vod_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == video_stitcher_service.GetVodConfigRequest(
+        request_msg = video_stitcher_service.GetVodConfigRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_vod_config_use_cached_wrapped_rpc():
@@ -12252,10 +12212,14 @@ async def test_get_vod_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_vod_config_async(
-    transport: str = "grpc_asyncio",
-    request_type=video_stitcher_service.GetVodConfigRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        video_stitcher_service.GetVodConfigRequest(),
+        {},
+    ],
+)
+async def test_get_vod_config_async(request_type, transport: str = "grpc_asyncio"):
     client = VideoStitcherServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -12263,7 +12227,7 @@ async def test_get_vod_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_vod_config), "__call__") as call:
@@ -12290,11 +12254,6 @@ async def test_get_vod_config_async(
     assert response.source_uri == "source_uri_value"
     assert response.ad_tag_uri == "ad_tag_uri_value"
     assert response.state == vod_configs.VodConfig.State.CREATING
-
-
-@pytest.mark.asyncio
-async def test_get_vod_config_async_from_dict():
-    await test_get_vod_config_async(request_type=dict)
 
 
 def test_get_vod_config_field_headers():
@@ -12443,8 +12402,8 @@ async def test_get_vod_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        video_stitcher_service.DeleteVodConfigRequest,
-        dict,
+        video_stitcher_service.DeleteVodConfigRequest(),
+        {},
     ],
 )
 def test_delete_vod_config(request_type, transport: str = "grpc"):
@@ -12455,7 +12414,7 @@ def test_delete_vod_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -12500,9 +12459,10 @@ def test_delete_vod_config_non_empty_request_with_auto_populated_field():
         client.delete_vod_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == video_stitcher_service.DeleteVodConfigRequest(
+        request_msg = video_stitcher_service.DeleteVodConfigRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_vod_config_use_cached_wrapped_rpc():
@@ -12595,10 +12555,14 @@ async def test_delete_vod_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_vod_config_async(
-    transport: str = "grpc_asyncio",
-    request_type=video_stitcher_service.DeleteVodConfigRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        video_stitcher_service.DeleteVodConfigRequest(),
+        {},
+    ],
+)
+async def test_delete_vod_config_async(request_type, transport: str = "grpc_asyncio"):
     client = VideoStitcherServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -12606,7 +12570,7 @@ async def test_delete_vod_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -12626,11 +12590,6 @@ async def test_delete_vod_config_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_vod_config_async_from_dict():
-    await test_delete_vod_config_async(request_type=dict)
 
 
 def test_delete_vod_config_field_headers():
@@ -12787,8 +12746,8 @@ async def test_delete_vod_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        video_stitcher_service.UpdateVodConfigRequest,
-        dict,
+        video_stitcher_service.UpdateVodConfigRequest(),
+        {},
     ],
 )
 def test_update_vod_config(request_type, transport: str = "grpc"):
@@ -12799,7 +12758,7 @@ def test_update_vod_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -12842,7 +12801,8 @@ def test_update_vod_config_non_empty_request_with_auto_populated_field():
         client.update_vod_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == video_stitcher_service.UpdateVodConfigRequest()
+        request_msg = video_stitcher_service.UpdateVodConfigRequest()
+        assert args[0] == request_msg
 
 
 def test_update_vod_config_use_cached_wrapped_rpc():
@@ -12935,10 +12895,14 @@ async def test_update_vod_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_vod_config_async(
-    transport: str = "grpc_asyncio",
-    request_type=video_stitcher_service.UpdateVodConfigRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        video_stitcher_service.UpdateVodConfigRequest(),
+        {},
+    ],
+)
+async def test_update_vod_config_async(request_type, transport: str = "grpc_asyncio"):
     client = VideoStitcherServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -12946,7 +12910,7 @@ async def test_update_vod_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -12966,11 +12930,6 @@ async def test_update_vod_config_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_vod_config_async_from_dict():
-    await test_update_vod_config_async(request_type=dict)
 
 
 def test_update_vod_config_field_headers():
@@ -13191,9 +13150,14 @@ def test_create_cdn_key_rest_required_fields(
     # verify fields with default values are dropped
     assert "cdnKeyId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_cdn_key._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateCdnKey,
+        "_BaseCreateCdnKey__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -13203,12 +13167,8 @@ def test_create_cdn_key_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["cdnKeyId"] = "cdn_key_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_cdn_key._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("cdn_key_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("cdnKeyId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -13259,25 +13219,7 @@ def test_create_cdn_key_rest_required_fields(
                 ("$alt", "json;enum-encoding=int"),
             ]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_create_cdn_key_rest_unset_required_fields():
-    transport = transports.VideoStitcherServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_cdn_key._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("cdnKeyId",))
-        & set(
-            (
-                "parent",
-                "cdnKey",
-                "cdnKeyId",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_create_cdn_key_rest_flattened():
@@ -13394,28 +13336,29 @@ def test_list_cdn_keys_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_cdn_keys._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListCdnKeys,
+        "_BaseListCdnKeys__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_cdn_keys._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -13460,26 +13403,7 @@ def test_list_cdn_keys_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_cdn_keys_rest_unset_required_fields():
-    transport = transports.VideoStitcherServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_cdn_keys._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_cdn_keys_rest_flattened():
@@ -13593,6 +13517,9 @@ def test_list_cdn_keys_rest_pager(transport: str = "rest"):
 
         pager = client.list_cdn_keys(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, cdn_keys.CdnKey) for i in results)
@@ -13653,19 +13580,19 @@ def test_get_cdn_key_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_cdn_key._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetCdnKey,
+        "_BaseGetCdnKey__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_cdn_key._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -13710,16 +13637,7 @@ def test_get_cdn_key_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_cdn_key_rest_unset_required_fields():
-    transport = transports.VideoStitcherServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_cdn_key._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_cdn_key_rest_flattened():
@@ -13834,19 +13752,19 @@ def test_delete_cdn_key_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_cdn_key._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteCdnKey,
+        "_BaseDeleteCdnKey__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_cdn_key._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -13888,16 +13806,7 @@ def test_delete_cdn_key_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_delete_cdn_key_rest_unset_required_fields():
-    transport = transports.VideoStitcherServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_cdn_key._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_delete_cdn_key_rest_flattened():
@@ -14009,19 +13918,20 @@ def test_update_cdn_key_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_cdn_key._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateCdnKey,
+        "_BaseUpdateCdnKey__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_cdn_key._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -14062,24 +13972,7 @@ def test_update_cdn_key_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_update_cdn_key_rest_unset_required_fields():
-    transport = transports.VideoStitcherServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_cdn_key._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("updateMask",))
-        & set(
-            (
-                "cdnKey",
-                "updateMask",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_update_cdn_key_rest_flattened():
@@ -14201,19 +14094,19 @@ def test_create_vod_session_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_vod_session._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateVodSession,
+        "_BaseCreateVodSession__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_vod_session._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -14259,24 +14152,7 @@ def test_create_vod_session_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_create_vod_session_rest_unset_required_fields():
-    transport = transports.VideoStitcherServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_vod_session._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "parent",
-                "vodSession",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_create_vod_session_rest_flattened():
@@ -14390,19 +14266,19 @@ def test_get_vod_session_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_vod_session._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetVodSession,
+        "_BaseGetVodSession__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_vod_session._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -14447,16 +14323,7 @@ def test_get_vod_session_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_vod_session_rest_unset_required_fields():
-    transport = transports.VideoStitcherServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_vod_session._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_vod_session_rest_flattened():
@@ -14575,26 +14442,27 @@ def test_list_vod_stitch_details_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_vod_stitch_details._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListVodStitchDetails,
+        "_BaseListVodStitchDetails__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_vod_stitch_details._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -14641,24 +14509,7 @@ def test_list_vod_stitch_details_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_vod_stitch_details_rest_unset_required_fields():
-    transport = transports.VideoStitcherServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_vod_stitch_details._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_vod_stitch_details_rest_flattened():
@@ -14780,6 +14631,9 @@ def test_list_vod_stitch_details_rest_pager(transport: str = "rest"):
 
         pager = client.list_vod_stitch_details(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, stitch_details.VodStitchDetail) for i in results)
@@ -14845,19 +14699,19 @@ def test_get_vod_stitch_detail_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_vod_stitch_detail._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetVodStitchDetail,
+        "_BaseGetVodStitchDetail__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_vod_stitch_detail._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -14902,16 +14756,7 @@ def test_get_vod_stitch_detail_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_vod_stitch_detail_rest_unset_required_fields():
-    transport = transports.VideoStitcherServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_vod_stitch_detail._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_vod_stitch_detail_rest_flattened():
@@ -15030,26 +14875,27 @@ def test_list_vod_ad_tag_details_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_vod_ad_tag_details._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListVodAdTagDetails,
+        "_BaseListVodAdTagDetails__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_vod_ad_tag_details._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -15096,24 +14942,7 @@ def test_list_vod_ad_tag_details_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_vod_ad_tag_details_rest_unset_required_fields():
-    transport = transports.VideoStitcherServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_vod_ad_tag_details._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_vod_ad_tag_details_rest_flattened():
@@ -15235,6 +15064,9 @@ def test_list_vod_ad_tag_details_rest_pager(transport: str = "rest"):
 
         pager = client.list_vod_ad_tag_details(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, ad_tag_details.VodAdTagDetail) for i in results)
@@ -15300,19 +15132,19 @@ def test_get_vod_ad_tag_detail_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_vod_ad_tag_detail._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetVodAdTagDetail,
+        "_BaseGetVodAdTagDetail__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_vod_ad_tag_detail._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -15357,16 +15189,7 @@ def test_get_vod_ad_tag_detail_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_vod_ad_tag_detail_rest_unset_required_fields():
-    transport = transports.VideoStitcherServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_vod_ad_tag_detail._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_vod_ad_tag_detail_rest_flattened():
@@ -15485,26 +15308,27 @@ def test_list_live_ad_tag_details_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_live_ad_tag_details._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListLiveAdTagDetails,
+        "_BaseListLiveAdTagDetails__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_live_ad_tag_details._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -15551,24 +15375,7 @@ def test_list_live_ad_tag_details_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_live_ad_tag_details_rest_unset_required_fields():
-    transport = transports.VideoStitcherServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_live_ad_tag_details._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_live_ad_tag_details_rest_flattened():
@@ -15690,6 +15497,9 @@ def test_list_live_ad_tag_details_rest_pager(transport: str = "rest"):
 
         pager = client.list_live_ad_tag_details(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, ad_tag_details.LiveAdTagDetail) for i in results)
@@ -15755,19 +15565,19 @@ def test_get_live_ad_tag_detail_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_live_ad_tag_detail._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetLiveAdTagDetail,
+        "_BaseGetLiveAdTagDetail__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_live_ad_tag_detail._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -15812,16 +15622,7 @@ def test_get_live_ad_tag_detail_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_live_ad_tag_detail_rest_unset_required_fields():
-    transport = transports.VideoStitcherServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_live_ad_tag_detail._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_live_ad_tag_detail_rest_flattened():
@@ -15941,9 +15742,14 @@ def test_create_slate_rest_required_fields(
     # verify fields with default values are dropped
     assert "slateId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_slate._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateSlate,
+        "_BaseCreateSlate__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -15953,17 +15759,13 @@ def test_create_slate_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["slateId"] = "slate_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_slate._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "request_id",
-            "slate_id",
+            "requestId",
+            "slateId",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -16014,30 +15816,7 @@ def test_create_slate_rest_required_fields(
                 ("$alt", "json;enum-encoding=int"),
             ]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_create_slate_rest_unset_required_fields():
-    transport = transports.VideoStitcherServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_slate._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "requestId",
-                "slateId",
-            )
-        )
-        & set(
-            (
-                "parent",
-                "slateId",
-                "slate",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_create_slate_rest_flattened():
@@ -16150,28 +15929,29 @@ def test_list_slates_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_slates._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListSlates,
+        "_BaseListSlates__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_slates._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -16216,26 +15996,7 @@ def test_list_slates_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_slates_rest_unset_required_fields():
-    transport = transports.VideoStitcherServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_slates._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_slates_rest_flattened():
@@ -16349,6 +16110,9 @@ def test_list_slates_rest_pager(transport: str = "rest"):
 
         pager = client.list_slates(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, slates.Slate) for i in results)
@@ -16409,19 +16173,19 @@ def test_get_slate_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_slate._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetSlate,
+        "_BaseGetSlate__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_slate._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -16466,16 +16230,7 @@ def test_get_slate_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_slate_rest_unset_required_fields():
-    transport = transports.VideoStitcherServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_slate._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_slate_rest_flattened():
@@ -16589,19 +16344,20 @@ def test_update_slate_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_slate._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateSlate,
+        "_BaseUpdateSlate__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_slate._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -16642,24 +16398,7 @@ def test_update_slate_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_update_slate_rest_unset_required_fields():
-    transport = transports.VideoStitcherServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_slate._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("updateMask",))
-        & set(
-            (
-                "slate",
-                "updateMask",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_update_slate_rest_flattened():
@@ -16777,19 +16516,19 @@ def test_delete_slate_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_slate._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteSlate,
+        "_BaseDeleteSlate__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_slate._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -16831,16 +16570,7 @@ def test_delete_slate_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_delete_slate_rest_unset_required_fields():
-    transport = transports.VideoStitcherServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_slate._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_delete_slate_rest_flattened():
@@ -16953,19 +16683,19 @@ def test_create_live_session_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_live_session._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateLiveSession,
+        "_BaseCreateLiveSession__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_live_session._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -17011,24 +16741,7 @@ def test_create_live_session_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_create_live_session_rest_unset_required_fields():
-    transport = transports.VideoStitcherServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_live_session._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "parent",
-                "liveSession",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_create_live_session_rest_flattened():
@@ -17144,19 +16857,19 @@ def test_get_live_session_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_live_session._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetLiveSession,
+        "_BaseGetLiveSession__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_live_session._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -17201,16 +16914,7 @@ def test_get_live_session_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_live_session_rest_unset_required_fields():
-    transport = transports.VideoStitcherServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_live_session._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_live_session_rest_flattened():
@@ -17334,9 +17038,14 @@ def test_create_live_config_rest_required_fields(
     # verify fields with default values are dropped
     assert "liveConfigId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_live_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateLiveConfig,
+        "_BaseCreateLiveConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -17346,17 +17055,13 @@ def test_create_live_config_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["liveConfigId"] = "live_config_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_live_config._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "live_config_id",
-            "request_id",
+            "liveConfigId",
+            "requestId",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -17407,30 +17112,7 @@ def test_create_live_config_rest_required_fields(
                 ("$alt", "json;enum-encoding=int"),
             ]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_create_live_config_rest_unset_required_fields():
-    transport = transports.VideoStitcherServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_live_config._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "liveConfigId",
-                "requestId",
-            )
-        )
-        & set(
-            (
-                "parent",
-                "liveConfigId",
-                "liveConfig",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_create_live_config_rest_flattened():
@@ -17546,28 +17228,29 @@ def test_list_live_configs_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_live_configs._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListLiveConfigs,
+        "_BaseListLiveConfigs__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_live_configs._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -17614,26 +17297,7 @@ def test_list_live_configs_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_live_configs_rest_unset_required_fields():
-    transport = transports.VideoStitcherServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_live_configs._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_live_configs_rest_flattened():
@@ -17748,6 +17412,9 @@ def test_list_live_configs_rest_pager(transport: str = "rest"):
 
         pager = client.list_live_configs(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, live_configs.LiveConfig) for i in results)
@@ -17808,19 +17475,19 @@ def test_get_live_config_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_live_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetLiveConfig,
+        "_BaseGetLiveConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_live_config._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -17865,16 +17532,7 @@ def test_get_live_config_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_live_config_rest_unset_required_fields():
-    transport = transports.VideoStitcherServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_live_config._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_live_config_rest_flattened():
@@ -17996,19 +17654,19 @@ def test_delete_live_config_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_live_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteLiveConfig,
+        "_BaseDeleteLiveConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_live_config._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -18050,16 +17708,7 @@ def test_delete_live_config_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_delete_live_config_rest_unset_required_fields():
-    transport = transports.VideoStitcherServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_live_config._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_delete_live_config_rest_flattened():
@@ -18178,19 +17827,20 @@ def test_update_live_config_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_live_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateLiveConfig,
+        "_BaseUpdateLiveConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_live_config._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -18231,24 +17881,7 @@ def test_update_live_config_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_update_live_config_rest_unset_required_fields():
-    transport = transports.VideoStitcherServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_live_config._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("updateMask",))
-        & set(
-            (
-                "liveConfig",
-                "updateMask",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_update_live_config_rest_flattened():
@@ -18372,9 +18005,14 @@ def test_create_vod_config_rest_required_fields(
     # verify fields with default values are dropped
     assert "vodConfigId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_vod_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateVodConfig,
+        "_BaseCreateVodConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -18384,17 +18022,13 @@ def test_create_vod_config_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["vodConfigId"] = "vod_config_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_vod_config._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "request_id",
-            "vod_config_id",
+            "requestId",
+            "vodConfigId",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -18445,30 +18079,7 @@ def test_create_vod_config_rest_required_fields(
                 ("$alt", "json;enum-encoding=int"),
             ]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_create_vod_config_rest_unset_required_fields():
-    transport = transports.VideoStitcherServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_vod_config._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "requestId",
-                "vodConfigId",
-            )
-        )
-        & set(
-            (
-                "parent",
-                "vodConfigId",
-                "vodConfig",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_create_vod_config_rest_flattened():
@@ -18583,28 +18194,29 @@ def test_list_vod_configs_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_vod_configs._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListVodConfigs,
+        "_BaseListVodConfigs__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_vod_configs._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -18651,26 +18263,7 @@ def test_list_vod_configs_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_vod_configs_rest_unset_required_fields():
-    transport = transports.VideoStitcherServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_vod_configs._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_vod_configs_rest_flattened():
@@ -18784,6 +18377,9 @@ def test_list_vod_configs_rest_pager(transport: str = "rest"):
 
         pager = client.list_vod_configs(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, vod_configs.VodConfig) for i in results)
@@ -18844,19 +18440,19 @@ def test_get_vod_config_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_vod_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetVodConfig,
+        "_BaseGetVodConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_vod_config._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -18901,16 +18497,7 @@ def test_get_vod_config_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_vod_config_rest_unset_required_fields():
-    transport = transports.VideoStitcherServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_vod_config._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_vod_config_rest_flattened():
@@ -19029,19 +18616,19 @@ def test_delete_vod_config_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_vod_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteVodConfig,
+        "_BaseDeleteVodConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_vod_config._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -19083,16 +18670,7 @@ def test_delete_vod_config_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_delete_vod_config_rest_unset_required_fields():
-    transport = transports.VideoStitcherServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_vod_config._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_delete_vod_config_rest_flattened():
@@ -19208,19 +18786,20 @@ def test_update_vod_config_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_vod_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateVodConfig,
+        "_BaseUpdateVodConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_vod_config._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -19261,24 +18840,7 @@ def test_update_vod_config_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_update_vod_config_rest_unset_required_fields():
-    transport = transports.VideoStitcherServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_vod_config._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("updateMask",))
-        & set(
-            (
-                "vodConfig",
-                "updateMask",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_update_vod_config_rest_flattened():
@@ -19466,7 +19028,6 @@ def test_create_cdn_key_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.CreateCdnKeyRequest()
-
         assert args[0] == request_msg
 
 
@@ -19487,7 +19048,6 @@ def test_list_cdn_keys_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.ListCdnKeysRequest()
-
         assert args[0] == request_msg
 
 
@@ -19508,7 +19068,6 @@ def test_get_cdn_key_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.GetCdnKeyRequest()
-
         assert args[0] == request_msg
 
 
@@ -19529,7 +19088,6 @@ def test_delete_cdn_key_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.DeleteCdnKeyRequest()
-
         assert args[0] == request_msg
 
 
@@ -19550,7 +19108,6 @@ def test_update_cdn_key_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.UpdateCdnKeyRequest()
-
         assert args[0] == request_msg
 
 
@@ -19573,7 +19130,6 @@ def test_create_vod_session_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.CreateVodSessionRequest()
-
         assert args[0] == request_msg
 
 
@@ -19594,7 +19150,6 @@ def test_get_vod_session_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.GetVodSessionRequest()
-
         assert args[0] == request_msg
 
 
@@ -19617,7 +19172,6 @@ def test_list_vod_stitch_details_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.ListVodStitchDetailsRequest()
-
         assert args[0] == request_msg
 
 
@@ -19640,7 +19194,6 @@ def test_get_vod_stitch_detail_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.GetVodStitchDetailRequest()
-
         assert args[0] == request_msg
 
 
@@ -19663,7 +19216,6 @@ def test_list_vod_ad_tag_details_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.ListVodAdTagDetailsRequest()
-
         assert args[0] == request_msg
 
 
@@ -19686,7 +19238,6 @@ def test_get_vod_ad_tag_detail_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.GetVodAdTagDetailRequest()
-
         assert args[0] == request_msg
 
 
@@ -19709,7 +19260,6 @@ def test_list_live_ad_tag_details_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.ListLiveAdTagDetailsRequest()
-
         assert args[0] == request_msg
 
 
@@ -19732,7 +19282,6 @@ def test_get_live_ad_tag_detail_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.GetLiveAdTagDetailRequest()
-
         assert args[0] == request_msg
 
 
@@ -19753,7 +19302,6 @@ def test_create_slate_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.CreateSlateRequest()
-
         assert args[0] == request_msg
 
 
@@ -19774,7 +19322,6 @@ def test_list_slates_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.ListSlatesRequest()
-
         assert args[0] == request_msg
 
 
@@ -19795,7 +19342,6 @@ def test_get_slate_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.GetSlateRequest()
-
         assert args[0] == request_msg
 
 
@@ -19816,7 +19362,6 @@ def test_update_slate_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.UpdateSlateRequest()
-
         assert args[0] == request_msg
 
 
@@ -19837,7 +19382,6 @@ def test_delete_slate_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.DeleteSlateRequest()
-
         assert args[0] == request_msg
 
 
@@ -19860,7 +19404,6 @@ def test_create_live_session_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.CreateLiveSessionRequest()
-
         assert args[0] == request_msg
 
 
@@ -19881,7 +19424,6 @@ def test_get_live_session_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.GetLiveSessionRequest()
-
         assert args[0] == request_msg
 
 
@@ -19904,7 +19446,6 @@ def test_create_live_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.CreateLiveConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -19927,7 +19468,6 @@ def test_list_live_configs_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.ListLiveConfigsRequest()
-
         assert args[0] == request_msg
 
 
@@ -19948,7 +19488,6 @@ def test_get_live_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.GetLiveConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -19971,7 +19510,6 @@ def test_delete_live_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.DeleteLiveConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -19994,7 +19532,6 @@ def test_update_live_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.UpdateLiveConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -20017,7 +19554,6 @@ def test_create_vod_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.CreateVodConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -20038,7 +19574,6 @@ def test_list_vod_configs_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.ListVodConfigsRequest()
-
         assert args[0] == request_msg
 
 
@@ -20059,7 +19594,6 @@ def test_get_vod_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.GetVodConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -20082,7 +19616,6 @@ def test_delete_vod_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.DeleteVodConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -20105,7 +19638,6 @@ def test_update_vod_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.UpdateVodConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -20144,7 +19676,6 @@ async def test_create_cdn_key_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.CreateCdnKeyRequest()
-
         assert args[0] == request_msg
 
 
@@ -20172,7 +19703,6 @@ async def test_list_cdn_keys_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.ListCdnKeysRequest()
-
         assert args[0] == request_msg
 
 
@@ -20200,7 +19730,6 @@ async def test_get_cdn_key_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.GetCdnKeyRequest()
-
         assert args[0] == request_msg
 
 
@@ -20225,7 +19754,6 @@ async def test_delete_cdn_key_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.DeleteCdnKeyRequest()
-
         assert args[0] == request_msg
 
 
@@ -20250,7 +19778,6 @@ async def test_update_cdn_key_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.UpdateCdnKeyRequest()
-
         assert args[0] == request_msg
 
 
@@ -20285,7 +19812,6 @@ async def test_create_vod_session_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.CreateVodSessionRequest()
-
         assert args[0] == request_msg
 
 
@@ -20318,7 +19844,6 @@ async def test_get_vod_session_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.GetVodSessionRequest()
-
         assert args[0] == request_msg
 
 
@@ -20347,7 +19872,6 @@ async def test_list_vod_stitch_details_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.ListVodStitchDetailsRequest()
-
         assert args[0] == request_msg
 
 
@@ -20376,7 +19900,6 @@ async def test_get_vod_stitch_detail_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.GetVodStitchDetailRequest()
-
         assert args[0] == request_msg
 
 
@@ -20405,7 +19928,6 @@ async def test_list_vod_ad_tag_details_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.ListVodAdTagDetailsRequest()
-
         assert args[0] == request_msg
 
 
@@ -20434,7 +19956,6 @@ async def test_get_vod_ad_tag_detail_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.GetVodAdTagDetailRequest()
-
         assert args[0] == request_msg
 
 
@@ -20463,7 +19984,6 @@ async def test_list_live_ad_tag_details_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.ListLiveAdTagDetailsRequest()
-
         assert args[0] == request_msg
 
 
@@ -20492,7 +20012,6 @@ async def test_get_live_ad_tag_detail_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.GetLiveAdTagDetailRequest()
-
         assert args[0] == request_msg
 
 
@@ -20517,7 +20036,6 @@ async def test_create_slate_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.CreateSlateRequest()
-
         assert args[0] == request_msg
 
 
@@ -20545,7 +20063,6 @@ async def test_list_slates_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.ListSlatesRequest()
-
         assert args[0] == request_msg
 
 
@@ -20573,7 +20090,6 @@ async def test_get_slate_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.GetSlateRequest()
-
         assert args[0] == request_msg
 
 
@@ -20598,7 +20114,6 @@ async def test_update_slate_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.UpdateSlateRequest()
-
         assert args[0] == request_msg
 
 
@@ -20623,7 +20138,6 @@ async def test_delete_slate_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.DeleteSlateRequest()
-
         assert args[0] == request_msg
 
 
@@ -20655,7 +20169,6 @@ async def test_create_live_session_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.CreateLiveSessionRequest()
-
         assert args[0] == request_msg
 
 
@@ -20685,7 +20198,6 @@ async def test_get_live_session_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.GetLiveSessionRequest()
-
         assert args[0] == request_msg
 
 
@@ -20712,7 +20224,6 @@ async def test_create_live_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.CreateLiveConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -20742,7 +20253,6 @@ async def test_list_live_configs_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.ListLiveConfigsRequest()
-
         assert args[0] == request_msg
 
 
@@ -20775,7 +20285,6 @@ async def test_get_live_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.GetLiveConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -20802,7 +20311,6 @@ async def test_delete_live_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.DeleteLiveConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -20829,7 +20337,6 @@ async def test_update_live_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.UpdateLiveConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -20856,7 +20363,6 @@ async def test_create_vod_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.CreateVodConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -20884,7 +20390,6 @@ async def test_list_vod_configs_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.ListVodConfigsRequest()
-
         assert args[0] == request_msg
 
 
@@ -20914,7 +20419,6 @@ async def test_get_vod_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.GetVodConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -20941,7 +20445,6 @@ async def test_delete_vod_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.DeleteVodConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -20968,7 +20471,6 @@ async def test_update_vod_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.UpdateVodConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -25918,6 +25420,34 @@ def test_cancel_operation_rest(request_type):
     assert response is None
 
 
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_cancel_operation_empty_call_rest(request_val):
+    client = VideoStitcherServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.cancel_operation),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.cancel_operation(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == operations_pb2.CancelOperationRequest()
+
+
 def test_delete_operation_rest_bad_request(
     request_type=operations_pb2.DeleteOperationRequest,
 ):
@@ -25979,6 +25509,34 @@ def test_delete_operation_rest(request_type):
 
     # Establish that the response is the type that we expect.
     assert response is None
+
+
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_delete_operation_empty_call_rest(request_val):
+    client = VideoStitcherServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_operation),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.delete_operation(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == operations_pb2.DeleteOperationRequest()
 
 
 def test_get_operation_rest_bad_request(
@@ -26044,6 +25602,34 @@ def test_get_operation_rest(request_type):
     assert isinstance(response, operations_pb2.Operation)
 
 
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_get_operation_empty_call_rest(request_val):
+    client = VideoStitcherServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_operation),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.get_operation(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == operations_pb2.GetOperationRequest()
+
+
 def test_list_operations_rest_bad_request(
     request_type=operations_pb2.ListOperationsRequest,
 ):
@@ -26107,6 +25693,34 @@ def test_list_operations_rest(request_type):
     assert isinstance(response, operations_pb2.ListOperationsResponse)
 
 
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_list_operations_empty_call_rest(request_val):
+    client = VideoStitcherServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_operations),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.list_operations(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == operations_pb2.ListOperationsRequest()
+
+
 def test_initialize_client_w_rest():
     client = VideoStitcherServiceClient(
         credentials=ga_credentials.AnonymousCredentials(), transport="rest"
@@ -26130,7 +25744,6 @@ def test_create_cdn_key_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.CreateCdnKeyRequest()
-
         assert args[0] == request_msg
 
 
@@ -26150,7 +25763,6 @@ def test_list_cdn_keys_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.ListCdnKeysRequest()
-
         assert args[0] == request_msg
 
 
@@ -26170,7 +25782,6 @@ def test_get_cdn_key_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.GetCdnKeyRequest()
-
         assert args[0] == request_msg
 
 
@@ -26190,7 +25801,6 @@ def test_delete_cdn_key_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.DeleteCdnKeyRequest()
-
         assert args[0] == request_msg
 
 
@@ -26210,7 +25820,6 @@ def test_update_cdn_key_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.UpdateCdnKeyRequest()
-
         assert args[0] == request_msg
 
 
@@ -26232,7 +25841,6 @@ def test_create_vod_session_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.CreateVodSessionRequest()
-
         assert args[0] == request_msg
 
 
@@ -26252,7 +25860,6 @@ def test_get_vod_session_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.GetVodSessionRequest()
-
         assert args[0] == request_msg
 
 
@@ -26274,7 +25881,6 @@ def test_list_vod_stitch_details_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.ListVodStitchDetailsRequest()
-
         assert args[0] == request_msg
 
 
@@ -26296,7 +25902,6 @@ def test_get_vod_stitch_detail_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.GetVodStitchDetailRequest()
-
         assert args[0] == request_msg
 
 
@@ -26318,7 +25923,6 @@ def test_list_vod_ad_tag_details_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.ListVodAdTagDetailsRequest()
-
         assert args[0] == request_msg
 
 
@@ -26340,7 +25944,6 @@ def test_get_vod_ad_tag_detail_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.GetVodAdTagDetailRequest()
-
         assert args[0] == request_msg
 
 
@@ -26362,7 +25965,6 @@ def test_list_live_ad_tag_details_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.ListLiveAdTagDetailsRequest()
-
         assert args[0] == request_msg
 
 
@@ -26384,7 +25986,6 @@ def test_get_live_ad_tag_detail_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.GetLiveAdTagDetailRequest()
-
         assert args[0] == request_msg
 
 
@@ -26404,7 +26005,6 @@ def test_create_slate_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.CreateSlateRequest()
-
         assert args[0] == request_msg
 
 
@@ -26424,7 +26024,6 @@ def test_list_slates_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.ListSlatesRequest()
-
         assert args[0] == request_msg
 
 
@@ -26444,7 +26043,6 @@ def test_get_slate_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.GetSlateRequest()
-
         assert args[0] == request_msg
 
 
@@ -26464,7 +26062,6 @@ def test_update_slate_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.UpdateSlateRequest()
-
         assert args[0] == request_msg
 
 
@@ -26484,7 +26081,6 @@ def test_delete_slate_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.DeleteSlateRequest()
-
         assert args[0] == request_msg
 
 
@@ -26506,7 +26102,6 @@ def test_create_live_session_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.CreateLiveSessionRequest()
-
         assert args[0] == request_msg
 
 
@@ -26526,7 +26121,6 @@ def test_get_live_session_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.GetLiveSessionRequest()
-
         assert args[0] == request_msg
 
 
@@ -26548,7 +26142,6 @@ def test_create_live_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.CreateLiveConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -26570,7 +26163,6 @@ def test_list_live_configs_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.ListLiveConfigsRequest()
-
         assert args[0] == request_msg
 
 
@@ -26590,7 +26182,6 @@ def test_get_live_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.GetLiveConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -26612,7 +26203,6 @@ def test_delete_live_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.DeleteLiveConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -26634,7 +26224,6 @@ def test_update_live_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.UpdateLiveConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -26656,7 +26245,6 @@ def test_create_vod_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.CreateVodConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -26676,7 +26264,6 @@ def test_list_vod_configs_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.ListVodConfigsRequest()
-
         assert args[0] == request_msg
 
 
@@ -26696,7 +26283,6 @@ def test_get_vod_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.GetVodConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -26718,7 +26304,6 @@ def test_delete_vod_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.DeleteVodConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -26740,7 +26325,6 @@ def test_update_vod_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = video_stitcher_service.UpdateVodConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -26886,6 +26470,36 @@ def test_video_stitcher_service_base_transport_with_adc():
         adc.return_value = (ga_credentials.AnonymousCredentials(), None)
         transport = transports.VideoStitcherServiceTransport()
         adc.assert_called_once()
+
+
+# Test _ignore_credentials=True skips Application Default Credentials (ADC)
+# and a host without a port defaults to :443.
+
+
+@pytest.mark.parametrize(
+    "host,expected_host",
+    [
+        pytest.param(
+            "squid.clam.whelk",
+            "squid.clam.whelk:443",
+            id="host_without_port_defaults_to_443",
+        ),
+        pytest.param(
+            "squid.clam.whelk:8080",
+            "squid.clam.whelk:8080",
+            id="host_with_port_preserved",
+        ),
+    ],
+)
+def test_video_stitcher_service_base_transport_ignore_credentials(host, expected_host):
+    class IgnoreCredsTransport(transports.VideoStitcherServiceTransport):
+        _ignore_credentials = True
+
+    with mock.patch.object(google.auth, "default", autospec=True, spec_set=True) as adc:
+        transport = IgnoreCredsTransport(host=host)
+        adc.assert_not_called()
+        assert transport._credentials is None
+        assert transport.host == expected_host
 
 
 def test_video_stitcher_service_auth_adc():
@@ -27203,6 +26817,8 @@ def test_video_stitcher_service_grpc_transport_channel():
     assert transport.grpc_channel == channel
     assert transport._host == "squid.clam.whelk:443"
     assert transport._ssl_channel_credentials == None
+    assert transport._user_provided_channel is True
+    assert transport._default_host is None
 
 
 def test_video_stitcher_service_grpc_asyncio_transport_channel():
@@ -27216,6 +26832,8 @@ def test_video_stitcher_service_grpc_asyncio_transport_channel():
     assert transport.grpc_channel == channel
     assert transport._host == "squid.clam.whelk:443"
     assert transport._ssl_channel_credentials == None
+    assert transport._user_provided_channel is True
+    assert transport._default_host is None
 
 
 # Remove this test when deprecated arguments (api_mtls_endpoint, client_cert_source) are
@@ -28524,3 +28142,346 @@ def test_api_key_credentials(client_class, transport_class):
                 always_use_jwt_access=True,
                 api_audience=None,
             )
+
+
+@pytest.mark.parametrize(
+    "supports_default_host,is_concrete,expected_kind,expected_has_default_host",
+    [
+        pytest.param(
+            True,
+            True,
+            "grpc",
+            True,
+            id="concrete_transport_supports_default_host",
+        ),
+        pytest.param(
+            False,
+            False,
+            None,
+            False,
+            id="base_transport_no_default_host",
+        ),
+    ],
+)
+def test_video_stitcher_service_base_transport_wrap_method_modern_api_core(
+    monkeypatch,
+    supports_default_host,
+    is_concrete,
+    expected_kind,
+    expected_has_default_host,
+):
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_TRACING", True)
+    monkeypatch.setattr(
+        transports.base, "_SUPPORTS_DEFAULT_HOST", supports_default_host
+    )
+    transport_cls = (
+        transports.VideoStitcherServiceGrpcTransport
+        if is_concrete
+        else transports.VideoStitcherServiceTransport
+    )
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        transport = transport_cls(credentials=ga_credentials.AnonymousCredentials())
+        func = mock.MagicMock()
+        transport._wrap_method(func)
+        if expected_kind:
+            assert mock_wrap.call_args.kwargs["kind"] == expected_kind
+        else:
+            assert "kind" not in mock_wrap.call_args.kwargs
+        assert "client_options" in mock_wrap.call_args.kwargs
+        if expected_has_default_host:
+            assert mock_wrap.call_args.kwargs["default_host"] == transport._default_host
+        else:
+            assert "default_host" not in mock_wrap.call_args.kwargs
+
+
+def test_video_stitcher_service_base_transport_client_options_none():
+    transport = transports.VideoStitcherServiceTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=None,
+    )
+    assert transport._client_options is None
+    assert transport._default_host == "default.example.com:443"
+
+
+@pytest.mark.parametrize(
+    "initial_endpoint",
+    [
+        pytest.param(None, id="unset_api_endpoint"),
+        pytest.param("custom.example.com:443", id="explicit_api_endpoint"),
+    ],
+)
+def test_video_stitcher_service_base_transport_client_options_object(
+    initial_endpoint,
+):
+    options = client_options.ClientOptions(api_endpoint=initial_endpoint)
+    transport = transports.VideoStitcherServiceTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.api_endpoint == initial_endpoint
+    assert transport._user_provided_channel is False
+    assert transport._default_host == "default.example.com:443"
+
+
+@pytest.mark.parametrize(
+    "initial_options,expected_endpoint",
+    [
+        pytest.param(
+            {},
+            None,
+            id="unset_api_endpoint",
+        ),
+        pytest.param(
+            {"api_endpoint": "custom.example.com:443"},
+            "custom.example.com:443",
+            id="explicit_api_endpoint",
+        ),
+    ],
+)
+def test_video_stitcher_service_base_transport_client_options_dict(
+    initial_options, expected_endpoint
+):
+    options = dict(initial_options)
+    transport = transports.VideoStitcherServiceTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.get("api_endpoint") == expected_endpoint
+    assert transport._user_provided_channel is False
+    assert transport._default_host == "default.example.com:443"
+    assert options == initial_options
+
+
+def test_video_stitcher_service_base_transport_default_host_ignored_when_custom_grpc_channel():
+    class _CustomChannelTransport(transports.VideoStitcherServiceTransport):
+        def __init__(self, **kwargs):
+            self._ignore_credentials = True
+            self._user_provided_channel = True
+            super().__init__(**kwargs)
+
+    options = client_options.ClientOptions()
+    transport = _CustomChannelTransport(
+        host="default.example.com:443",
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.api_endpoint is None
+    assert transport._user_provided_channel is True
+    assert transport._default_host is None
+
+
+def test_video_stitcher_service_base_transport_wrap_method_older_api_core_fallbacks(
+    monkeypatch,
+):
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_TRACING", False)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method"):
+        transport = transports.VideoStitcherServiceGrpcTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+
+    # Era 1: Ancient google-api-core (< 2.29.0: can be removed once google-api-core < 2.29.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_KIND", False)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        base_transport = transports.VideoStitcherServiceTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    # Era 2: Intermediate google-api-core (>= 2.29.0, < 2.36.0: can be removed once google-api-core < 2.36.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_KIND", True)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert kwargs.get("kind") == "grpc"
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        base_transport = transports.VideoStitcherServiceTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+
+@pytest.mark.parametrize(
+    "supports_default_host,is_concrete,expected_kind,expected_has_default_host",
+    [
+        pytest.param(
+            True,
+            True,
+            "grpc_asyncio",
+            True,
+            id="concrete_transport_supports_default_host",
+        ),
+        pytest.param(
+            False,
+            False,
+            None,
+            False,
+            id="base_transport_no_default_host",
+        ),
+    ],
+)
+def test_video_stitcher_service_base_transport_wrap_async_method_modern_api_core(
+    monkeypatch,
+    supports_default_host,
+    is_concrete,
+    expected_kind,
+    expected_has_default_host,
+):
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_TRACING", True)
+    monkeypatch.setattr(
+        transports.base, "_SUPPORTS_DEFAULT_HOST", supports_default_host
+    )
+    transport_cls = (
+        transports.VideoStitcherServiceGrpcAsyncIOTransport
+        if is_concrete
+        else transports.VideoStitcherServiceTransport
+    )
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        transport = transport_cls(credentials=ga_credentials.AnonymousCredentials())
+        func = mock.MagicMock()
+        transport._wrap_async_method(func)
+        if expected_kind:
+            assert mock_wrap.call_args.kwargs["kind"] == expected_kind
+        else:
+            assert "kind" not in mock_wrap.call_args.kwargs
+        assert "client_options" in mock_wrap.call_args.kwargs
+        if expected_has_default_host:
+            assert mock_wrap.call_args.kwargs["default_host"] == transport._default_host
+        else:
+            assert "default_host" not in mock_wrap.call_args.kwargs
+
+
+def test_video_stitcher_service_base_transport_wrap_async_method_older_api_core_fallbacks(
+    monkeypatch,
+):
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_TRACING", False)
+    with mock.patch.object(transports.base.gapic_v1.method_async, "wrap_method"):
+        transport = transports.VideoStitcherServiceGrpcAsyncIOTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+
+    # Era 1: Ancient google-api-core (< 2.29.0: can be removed once google-api-core < 2.29.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_KIND", False)
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        base_transport = transports.VideoStitcherServiceTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    # Era 2: Intermediate google-api-core (>= 2.29.0, < 2.36.0: can be removed once google-api-core < 2.36.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_KIND", True)
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert kwargs.get("kind") == "grpc_asyncio"
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        base_transport = transports.VideoStitcherServiceTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs

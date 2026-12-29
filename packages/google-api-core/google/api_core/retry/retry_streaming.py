@@ -15,35 +15,32 @@
 """
 Generator wrapper for retryable streaming RPCs.
 """
+
 from __future__ import annotations
 
+import functools
+import time
 from typing import (
-    Callable,
-    Optional,
-    List,
-    Tuple,
-    Iterable,
-    Generator,
-    TypeVar,
-    Any,
     TYPE_CHECKING,
+    Any,
+    Callable,
+    Generator,
+    Iterable,
+    List,
+    Optional,
+    Tuple,
+    TypeVar,
 )
 
-import sys
-import time
-import functools
-
-from google.api_core.retry.retry_base import _BaseRetry
-from google.api_core.retry.retry_base import _retry_error_helper
-from google.api_core.retry import exponential_sleep_generator
-from google.api_core.retry import build_retry_error
-from google.api_core.retry import RetryFailureReason
+from google.api_core.retry import (
+    RetryFailureReason,
+    build_retry_error,
+    exponential_sleep_generator,
+)
+from google.api_core.retry.retry_base import _BaseRetry, _retry_error_helper
 
 if TYPE_CHECKING:
-    if sys.version_info >= (3, 10):
-        from typing import ParamSpec
-    else:
-        from typing_extensions import ParamSpec
+    from typing import ParamSpec
 
     _P = ParamSpec("_P")  # target function call parameters
     _Y = TypeVar("_Y")  # yielded values

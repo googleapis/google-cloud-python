@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -13,18 +13,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-import os
-
-# try/except added for compatibility with python < 3.8
-try:
-    from unittest import mock
-    from unittest.mock import AsyncMock  # pragma: NO COVER
-except ImportError:  # pragma: NO COVER
-    import mock
-
+import asyncio
 import json
 import math
+import os
 from collections.abc import Mapping, Sequence
+from unittest import mock
+from unittest.mock import AsyncMock
 
 import grpc
 import pytest
@@ -69,6 +64,7 @@ from google.cloud._storage_v2.services.storage import (
     pagers,
     transports,
 )
+from google.cloud._storage_v2.services.storage.client import _observability
 from google.cloud._storage_v2.types import storage
 
 CRED_INFO_JSON = {
@@ -77,6 +73,18 @@ CRED_INFO_JSON = {
     "principal": "service-account@example.com",
 }
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
+
+
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
 
 
 async def mock_async_gen(data, chunk_size=1):
@@ -119,175 +127,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-    custom_endpoint = ".custom"
-
-    assert StorageClient._get_default_mtls_endpoint(None) is None
-    assert StorageClient._get_default_mtls_endpoint(api_endpoint) == api_mtls_endpoint
-    assert (
-        StorageClient._get_default_mtls_endpoint(api_mtls_endpoint) == api_mtls_endpoint
-    )
-    assert (
-        StorageClient._get_default_mtls_endpoint(sandbox_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        StorageClient._get_default_mtls_endpoint(sandbox_mtls_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert StorageClient._get_default_mtls_endpoint(non_googleapi) == non_googleapi
-    assert StorageClient._get_default_mtls_endpoint(custom_endpoint) == custom_endpoint
-
-
-def test__read_environment_variables():
-    assert StorageClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert StorageClient._read_environment_variables() == (True, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert StorageClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                StorageClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert StorageClient._read_environment_variables() == (
-                False,
-                "auto",
-                None,
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert StorageClient._read_environment_variables() == (False, "never", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert StorageClient._read_environment_variables() == (False, "always", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert StorageClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            StorageClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert StorageClient._read_environment_variables() == (False, "auto", "foo.com")
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert StorageClient._use_client_cert_effective() is True
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert StorageClient._use_client_cert_effective() is False
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert StorageClient._use_client_cert_effective() is True
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert StorageClient._use_client_cert_effective() is False
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert StorageClient._use_client_cert_effective() is True
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert StorageClient._use_client_cert_effective() is False
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert StorageClient._use_client_cert_effective() is True
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert StorageClient._use_client_cert_effective() is False
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert StorageClient._use_client_cert_effective() is False
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                StorageClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert StorageClient._use_client_cert_effective() is False
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert StorageClient._use_client_cert_effective() is False
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -318,95 +170,6 @@ def test__get_client_cert_source():
                 StorageClient._get_client_cert_source(mock_provided_cert_source, "true")
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    StorageClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(StorageClient),
-)
-@mock.patch.object(
-    StorageAsyncClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(StorageAsyncClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = StorageClient._DEFAULT_UNIVERSE
-    default_endpoint = StorageClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=default_universe
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = StorageClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=mock_universe
-    )
-
-    assert (
-        StorageClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        StorageClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == StorageClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        StorageClient._get_api_endpoint(None, None, default_universe, "auto")
-        == default_endpoint
-    )
-    assert (
-        StorageClient._get_api_endpoint(None, None, default_universe, "always")
-        == StorageClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        StorageClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == StorageClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        StorageClient._get_api_endpoint(None, None, mock_universe, "never")
-        == mock_endpoint
-    )
-    assert (
-        StorageClient._get_api_endpoint(None, None, default_universe, "never")
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        StorageClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        StorageClient._get_universe_domain(client_universe_domain, universe_domain_env)
-        == client_universe_domain
-    )
-    assert (
-        StorageClient._get_universe_domain(None, universe_domain_env)
-        == universe_domain_env
-    )
-    assert (
-        StorageClient._get_universe_domain(None, None)
-        == StorageClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        StorageClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -881,11 +644,19 @@ def test_storage_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -928,11 +699,19 @@ def test_storage_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1168,6 +947,210 @@ def test_storage_client_client_options_from_dict():
         )
 
 
+@pytest.mark.skipif(
+    _observability is None,
+    reason="Requires google-api-core with OpenTelemetry support (>= 2.36.0)",
+)
+@pytest.mark.parametrize(
+    "capabilities_enabled, expected_options_injected",
+    [
+        pytest.param(True, True, id="otel_injection_enabled"),
+        pytest.param(False, False, id="otel_injection_disabled"),
+    ],
+)
+def test_storage_client_otel_channel_injection(
+    capabilities_enabled, expected_options_injected
+):
+    with (
+        mock.patch.object(
+            _observability,
+            "is_otel_capabilities_enabled",
+            return_value=capabilities_enabled,
+            autospec=True,
+        ) as mock_is_otel_enabled,
+        mock.patch.object(
+            transports.StorageGrpcTransport, "__init__", return_value=None
+        ) as patched_transport_init,
+    ):
+        client = StorageClient(transport="grpc")
+
+        mock_is_otel_enabled.assert_called_once_with(client._client_options)
+        called_kwargs = patched_transport_init.call_args.kwargs
+        if expected_options_injected:
+            assert called_kwargs.get("client_options") == client._client_options
+        else:
+            assert not called_kwargs.get("client_options")
+
+
+def test_storage_grpc_transport_channel_interceptors():
+    mock_interceptor = mock.Mock()
+    mock_channel = mock.Mock()
+
+    with (
+        mock.patch.object(
+            transports.StorageGrpcTransport,
+            "create_channel",
+            return_value=mock_channel,
+        ),
+        mock.patch.object(
+            grpc_helpers,
+            "apply_channel_interceptors",
+            return_value=mock_channel,
+            create=True,
+        ) as mock_apply_interceptors,
+    ):
+        transport = transports.StorageGrpcTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            interceptors=[mock_interceptor],
+        )
+
+        mock_apply_interceptors.assert_called_once_with(
+            mock_channel, [mock_interceptor]
+        )
+        assert transport.grpc_channel == mock_channel
+
+
+@pytest.mark.skipif(
+    _observability is None,
+    reason="Requires google-api-core with OpenTelemetry support (>= 2.36.0)",
+)
+def test_storage_grpc_transport_otel_channel_interceptor():
+    mock_otel_interceptor = mock.Mock()
+    mock_channel = mock.Mock()
+
+    with (
+        mock.patch.object(
+            _observability,
+            "get_otel_interceptor",
+            return_value=mock_otel_interceptor,
+        ) as mock_get_interceptor,
+        mock.patch.object(
+            transports.StorageGrpcTransport,
+            "create_channel",
+            return_value=mock_channel,
+        ),
+        mock.patch.object(
+            grpc_helpers,
+            "apply_channel_interceptors",
+            return_value=mock_channel,
+            create=True,
+        ) as mock_apply_interceptors,
+    ):
+        options = client_options.ClientOptions()
+        transport = transports.StorageGrpcTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            client_options=options,
+        )
+
+        expected_kwargs = (
+            {"default_host": transport._default_host}
+            if transports.grpc._SUPPORTS_DEFAULT_HOST
+            else {}
+        )
+        mock_get_interceptor.assert_called_once_with(
+            transport._client_options, **expected_kwargs
+        )
+        mock_apply_interceptors.assert_called_once_with(
+            mock_channel, [mock_otel_interceptor]
+        )
+        assert transport.grpc_channel == mock_channel
+
+
+def test_storage_grpc_transport_custom_channel_interceptors():
+    mock_interceptor = mock.Mock()
+    mock_custom_channel = mock.Mock(spec=grpc.Channel)
+
+    with mock.patch.object(
+        grpc_helpers,
+        "apply_channel_interceptors",
+        return_value=mock_custom_channel,
+        create=True,
+    ) as mock_apply_interceptors:
+        transport = transports.StorageGrpcTransport(
+            channel=mock_custom_channel,
+            interceptors=[mock_interceptor],
+        )
+
+        mock_apply_interceptors.assert_called_once_with(
+            mock_custom_channel, [mock_interceptor]
+        )
+        assert transport.grpc_channel == mock_custom_channel
+
+
+def test_storage_grpc_asyncio_transport_channel_interceptors():
+    mock_interceptor = mock.Mock()
+    mock_channel = mock.Mock()
+    mock_channel._unary_unary_interceptors = []
+
+    with mock.patch.object(
+        transports.StorageGrpcAsyncIOTransport,
+        "create_channel",
+        return_value=mock_channel,
+    ) as mock_create_channel:
+        transport = transports.StorageGrpcAsyncIOTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            interceptors=[mock_interceptor],
+        )
+
+        assert mock_create_channel.call_count == 1
+        assert mock_interceptor in transport.grpc_channel._unary_unary_interceptors
+        assert transport.grpc_channel == mock_channel
+
+
+@pytest.mark.skipif(
+    _observability is None
+    or not hasattr(_observability, "apply_otel_async_channel_interceptors"),
+    reason="Requires google-api-core with OpenTelemetry async channel interceptors support (>= v2.43.0)",
+)
+def test_storage_grpc_asyncio_transport_otel_channel_interceptor():
+    mock_channel = mock.Mock()
+    mock_channel._unary_unary_interceptors = []
+
+    with (
+        mock.patch.object(
+            _observability,
+            "apply_otel_async_channel_interceptors",
+            return_value=mock_channel,
+        ) as mock_apply_async_interceptors,
+        mock.patch.object(
+            transports.StorageGrpcAsyncIOTransport,
+            "create_channel",
+            return_value=mock_channel,
+        ) as mock_create_channel,
+    ):
+        options = client_options.ClientOptions()
+        transport = transports.StorageGrpcAsyncIOTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            client_options=options,
+        )
+
+        expected_kwargs = (
+            {"default_host": transport._default_host}
+            if transports.grpc_asyncio._SUPPORTS_DEFAULT_HOST
+            else {}
+        )
+        mock_apply_async_interceptors.assert_called_once_with(
+            mock_channel, transport._client_options, **expected_kwargs
+        )
+        assert mock_create_channel.call_count == 1
+        assert transport.grpc_channel == mock_channel
+
+
+def test_storage_grpc_asyncio_transport_custom_channel():
+    mock_custom_channel = mock.Mock(spec=aio.Channel)
+
+    with mock.patch.object(
+        transports.StorageGrpcAsyncIOTransport,
+        "create_channel",
+    ) as mock_create_channel:
+        transport = transports.StorageGrpcAsyncIOTransport(
+            channel=mock_custom_channel,
+        )
+
+        assert mock_create_channel.call_count == 0
+        assert transport.grpc_channel == mock_custom_channel
+
+
 @pytest.mark.parametrize(
     "client_class,transport_class,transport_name,grpc_helpers",
     [
@@ -1241,8 +1224,8 @@ def test_storage_client_create_channel_credentials_file(
 @pytest.mark.parametrize(
     "request_type",
     [
-        storage.DeleteBucketRequest,
-        dict,
+        storage.DeleteBucketRequest(),
+        {},
     ],
 )
 def test_delete_bucket(request_type, transport: str = "grpc"):
@@ -1253,7 +1236,7 @@ def test_delete_bucket(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_bucket), "__call__") as call:
@@ -1294,9 +1277,10 @@ def test_delete_bucket_non_empty_request_with_auto_populated_field():
         client.delete_bucket(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == storage.DeleteBucketRequest(
+        request_msg = storage.DeleteBucketRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_bucket_use_cached_wrapped_rpc():
@@ -1377,9 +1361,14 @@ async def test_delete_bucket_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_bucket_async(
-    transport: str = "grpc_asyncio", request_type=storage.DeleteBucketRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        storage.DeleteBucketRequest(),
+        {},
+    ],
+)
+async def test_delete_bucket_async(request_type, transport: str = "grpc_asyncio"):
     client = StorageAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1387,7 +1376,7 @@ async def test_delete_bucket_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_bucket), "__call__") as call:
@@ -1403,11 +1392,6 @@ async def test_delete_bucket_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_bucket_async_from_dict():
-    await test_delete_bucket_async(request_type=dict)
 
 
 def test_delete_bucket_flattened():
@@ -1493,8 +1477,8 @@ async def test_delete_bucket_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        storage.GetBucketRequest,
-        dict,
+        storage.GetBucketRequest(),
+        {},
     ],
 )
 def test_get_bucket(request_type, transport: str = "grpc"):
@@ -1505,7 +1489,7 @@ def test_get_bucket(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_bucket), "__call__") as call:
@@ -1569,9 +1553,10 @@ def test_get_bucket_non_empty_request_with_auto_populated_field():
         client.get_bucket(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == storage.GetBucketRequest(
+        request_msg = storage.GetBucketRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_bucket_use_cached_wrapped_rpc():
@@ -1650,9 +1635,14 @@ async def test_get_bucket_async_use_cached_wrapped_rpc(transport: str = "grpc_as
 
 
 @pytest.mark.asyncio
-async def test_get_bucket_async(
-    transport: str = "grpc_asyncio", request_type=storage.GetBucketRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        storage.GetBucketRequest(),
+        {},
+    ],
+)
+async def test_get_bucket_async(request_type, transport: str = "grpc_asyncio"):
     client = StorageAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1660,7 +1650,7 @@ async def test_get_bucket_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_bucket), "__call__") as call:
@@ -1701,11 +1691,6 @@ async def test_get_bucket_async(
     assert response.rpo == "rpo_value"
     assert response.default_event_based_hold is True
     assert response.satisfies_pzs is True
-
-
-@pytest.mark.asyncio
-async def test_get_bucket_async_from_dict():
-    await test_get_bucket_async(request_type=dict)
 
 
 def test_get_bucket_flattened():
@@ -1791,8 +1776,8 @@ async def test_get_bucket_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        storage.CreateBucketRequest,
-        dict,
+        storage.CreateBucketRequest(),
+        {},
     ],
 )
 def test_create_bucket(request_type, transport: str = "grpc"):
@@ -1803,7 +1788,7 @@ def test_create_bucket(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_bucket), "__call__") as call:
@@ -1870,12 +1855,13 @@ def test_create_bucket_non_empty_request_with_auto_populated_field():
         client.create_bucket(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == storage.CreateBucketRequest(
+        request_msg = storage.CreateBucketRequest(
             parent="parent_value",
             bucket_id="bucket_id_value",
             predefined_acl="predefined_acl_value",
             predefined_default_object_acl="predefined_default_object_acl_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_bucket_use_cached_wrapped_rpc():
@@ -1956,9 +1942,14 @@ async def test_create_bucket_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_bucket_async(
-    transport: str = "grpc_asyncio", request_type=storage.CreateBucketRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        storage.CreateBucketRequest(),
+        {},
+    ],
+)
+async def test_create_bucket_async(request_type, transport: str = "grpc_asyncio"):
     client = StorageAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1966,7 +1957,7 @@ async def test_create_bucket_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_bucket), "__call__") as call:
@@ -2007,11 +1998,6 @@ async def test_create_bucket_async(
     assert response.rpo == "rpo_value"
     assert response.default_event_based_hold is True
     assert response.satisfies_pzs is True
-
-
-@pytest.mark.asyncio
-async def test_create_bucket_async_from_dict():
-    await test_create_bucket_async(request_type=dict)
 
 
 def test_create_bucket_flattened():
@@ -2117,8 +2103,8 @@ async def test_create_bucket_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        storage.ListBucketsRequest,
-        dict,
+        storage.ListBucketsRequest(),
+        {},
     ],
 )
 def test_list_buckets(request_type, transport: str = "grpc"):
@@ -2129,7 +2115,7 @@ def test_list_buckets(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_buckets), "__call__") as call:
@@ -2177,11 +2163,12 @@ def test_list_buckets_non_empty_request_with_auto_populated_field():
         client.list_buckets(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == storage.ListBucketsRequest(
+        request_msg = storage.ListBucketsRequest(
             parent="parent_value",
             page_token="page_token_value",
             prefix="prefix_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_buckets_use_cached_wrapped_rpc():
@@ -2262,9 +2249,14 @@ async def test_list_buckets_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_buckets_async(
-    transport: str = "grpc_asyncio", request_type=storage.ListBucketsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        storage.ListBucketsRequest(),
+        {},
+    ],
+)
+async def test_list_buckets_async(request_type, transport: str = "grpc_asyncio"):
     client = StorageAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2272,7 +2264,7 @@ async def test_list_buckets_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_buckets), "__call__") as call:
@@ -2295,11 +2287,6 @@ async def test_list_buckets_async(
     assert isinstance(response, pagers.ListBucketsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_buckets_async_from_dict():
-    await test_list_buckets_async(request_type=dict)
 
 
 def test_list_buckets_flattened():
@@ -2430,6 +2417,9 @@ def test_list_buckets_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, storage.Bucket) for i in results)
@@ -2518,6 +2508,8 @@ async def test_list_buckets_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -2565,11 +2557,7 @@ async def test_list_buckets_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_buckets(request={})
-        ).pages:
+        async for page_ in (await client.list_buckets(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -2578,8 +2566,8 @@ async def test_list_buckets_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        storage.LockBucketRetentionPolicyRequest,
-        dict,
+        storage.LockBucketRetentionPolicyRequest(),
+        {},
     ],
 )
 def test_lock_bucket_retention_policy(request_type, transport: str = "grpc"):
@@ -2590,7 +2578,7 @@ def test_lock_bucket_retention_policy(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2658,9 +2646,10 @@ def test_lock_bucket_retention_policy_non_empty_request_with_auto_populated_fiel
         client.lock_bucket_retention_policy(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == storage.LockBucketRetentionPolicyRequest(
+        request_msg = storage.LockBucketRetentionPolicyRequest(
             bucket="bucket_value",
         )
+        assert args[0] == request_msg
 
 
 def test_lock_bucket_retention_policy_use_cached_wrapped_rpc():
@@ -2746,9 +2735,15 @@ async def test_lock_bucket_retention_policy_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        storage.LockBucketRetentionPolicyRequest(),
+        {},
+    ],
+)
 async def test_lock_bucket_retention_policy_async(
-    transport: str = "grpc_asyncio",
-    request_type=storage.LockBucketRetentionPolicyRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = StorageAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -2757,7 +2752,7 @@ async def test_lock_bucket_retention_policy_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2800,11 +2795,6 @@ async def test_lock_bucket_retention_policy_async(
     assert response.rpo == "rpo_value"
     assert response.default_event_based_hold is True
     assert response.satisfies_pzs is True
-
-
-@pytest.mark.asyncio
-async def test_lock_bucket_retention_policy_async_from_dict():
-    await test_lock_bucket_retention_policy_async(request_type=dict)
 
 
 def test_lock_bucket_retention_policy_flattened():
@@ -2894,8 +2884,8 @@ async def test_lock_bucket_retention_policy_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        iam_policy_pb2.GetIamPolicyRequest,
-        dict,
+        iam_policy_pb2.GetIamPolicyRequest(),
+        {},
     ],
 )
 def test_get_iam_policy(request_type, transport: str = "grpc"):
@@ -2906,7 +2896,7 @@ def test_get_iam_policy(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_iam_policy), "__call__") as call:
@@ -2952,9 +2942,10 @@ def test_get_iam_policy_non_empty_request_with_auto_populated_field():
         client.get_iam_policy(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == iam_policy_pb2.GetIamPolicyRequest(
+        request_msg = iam_policy_pb2.GetIamPolicyRequest(
             resource="resource_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_iam_policy_use_cached_wrapped_rpc():
@@ -3035,9 +3026,14 @@ async def test_get_iam_policy_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_iam_policy_async(
-    transport: str = "grpc_asyncio", request_type=iam_policy_pb2.GetIamPolicyRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        iam_policy_pb2.GetIamPolicyRequest(),
+        {},
+    ],
+)
+async def test_get_iam_policy_async(request_type, transport: str = "grpc_asyncio"):
     client = StorageAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3045,7 +3041,7 @@ async def test_get_iam_policy_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_iam_policy), "__call__") as call:
@@ -3068,11 +3064,6 @@ async def test_get_iam_policy_async(
     assert isinstance(response, policy_pb2.Policy)
     assert response.version == 774
     assert response.etag == b"etag_blob"
-
-
-@pytest.mark.asyncio
-async def test_get_iam_policy_async_from_dict():
-    await test_get_iam_policy_async(request_type=dict)
 
 
 def test_get_iam_policy_from_dict_foreign():
@@ -3175,8 +3166,8 @@ async def test_get_iam_policy_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        iam_policy_pb2.SetIamPolicyRequest,
-        dict,
+        iam_policy_pb2.SetIamPolicyRequest(),
+        {},
     ],
 )
 def test_set_iam_policy(request_type, transport: str = "grpc"):
@@ -3187,7 +3178,7 @@ def test_set_iam_policy(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.set_iam_policy), "__call__") as call:
@@ -3233,9 +3224,10 @@ def test_set_iam_policy_non_empty_request_with_auto_populated_field():
         client.set_iam_policy(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == iam_policy_pb2.SetIamPolicyRequest(
+        request_msg = iam_policy_pb2.SetIamPolicyRequest(
             resource="resource_value",
         )
+        assert args[0] == request_msg
 
 
 def test_set_iam_policy_use_cached_wrapped_rpc():
@@ -3316,9 +3308,14 @@ async def test_set_iam_policy_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_set_iam_policy_async(
-    transport: str = "grpc_asyncio", request_type=iam_policy_pb2.SetIamPolicyRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        iam_policy_pb2.SetIamPolicyRequest(),
+        {},
+    ],
+)
+async def test_set_iam_policy_async(request_type, transport: str = "grpc_asyncio"):
     client = StorageAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3326,7 +3323,7 @@ async def test_set_iam_policy_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.set_iam_policy), "__call__") as call:
@@ -3349,11 +3346,6 @@ async def test_set_iam_policy_async(
     assert isinstance(response, policy_pb2.Policy)
     assert response.version == 774
     assert response.etag == b"etag_blob"
-
-
-@pytest.mark.asyncio
-async def test_set_iam_policy_async_from_dict():
-    await test_set_iam_policy_async(request_type=dict)
 
 
 def test_set_iam_policy_from_dict_foreign():
@@ -3457,8 +3449,8 @@ async def test_set_iam_policy_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        iam_policy_pb2.TestIamPermissionsRequest,
-        dict,
+        iam_policy_pb2.TestIamPermissionsRequest(),
+        {},
     ],
 )
 def test_test_iam_permissions(request_type, transport: str = "grpc"):
@@ -3469,7 +3461,7 @@ def test_test_iam_permissions(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3517,9 +3509,10 @@ def test_test_iam_permissions_non_empty_request_with_auto_populated_field():
         client.test_iam_permissions(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == iam_policy_pb2.TestIamPermissionsRequest(
+        request_msg = iam_policy_pb2.TestIamPermissionsRequest(
             resource="resource_value",
         )
+        assert args[0] == request_msg
 
 
 def test_test_iam_permissions_use_cached_wrapped_rpc():
@@ -3604,9 +3597,15 @@ async def test_test_iam_permissions_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        iam_policy_pb2.TestIamPermissionsRequest(),
+        {},
+    ],
+)
 async def test_test_iam_permissions_async(
-    transport: str = "grpc_asyncio",
-    request_type=iam_policy_pb2.TestIamPermissionsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = StorageAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -3615,7 +3614,7 @@ async def test_test_iam_permissions_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3638,11 +3637,6 @@ async def test_test_iam_permissions_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, iam_policy_pb2.TestIamPermissionsResponse)
     assert response.permissions == ["permissions_value"]
-
-
-@pytest.mark.asyncio
-async def test_test_iam_permissions_async_from_dict():
-    await test_test_iam_permissions_async(request_type=dict)
 
 
 def test_test_iam_permissions_from_dict_foreign():
@@ -3763,8 +3757,8 @@ async def test_test_iam_permissions_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        storage.UpdateBucketRequest,
-        dict,
+        storage.UpdateBucketRequest(),
+        {},
     ],
 )
 def test_update_bucket(request_type, transport: str = "grpc"):
@@ -3775,7 +3769,7 @@ def test_update_bucket(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_bucket), "__call__") as call:
@@ -3840,10 +3834,11 @@ def test_update_bucket_non_empty_request_with_auto_populated_field():
         client.update_bucket(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == storage.UpdateBucketRequest(
+        request_msg = storage.UpdateBucketRequest(
             predefined_acl="predefined_acl_value",
             predefined_default_object_acl="predefined_default_object_acl_value",
         )
+        assert args[0] == request_msg
 
 
 def test_update_bucket_use_cached_wrapped_rpc():
@@ -3924,9 +3919,14 @@ async def test_update_bucket_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_bucket_async(
-    transport: str = "grpc_asyncio", request_type=storage.UpdateBucketRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        storage.UpdateBucketRequest(),
+        {},
+    ],
+)
+async def test_update_bucket_async(request_type, transport: str = "grpc_asyncio"):
     client = StorageAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3934,7 +3934,7 @@ async def test_update_bucket_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_bucket), "__call__") as call:
@@ -3975,11 +3975,6 @@ async def test_update_bucket_async(
     assert response.rpo == "rpo_value"
     assert response.default_event_based_hold is True
     assert response.satisfies_pzs is True
-
-
-@pytest.mark.asyncio
-async def test_update_bucket_async_from_dict():
-    await test_update_bucket_async(request_type=dict)
 
 
 def test_update_bucket_flattened():
@@ -4075,8 +4070,8 @@ async def test_update_bucket_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        storage.ComposeObjectRequest,
-        dict,
+        storage.ComposeObjectRequest(),
+        {},
     ],
 )
 def test_compose_object(request_type, transport: str = "grpc"):
@@ -4087,7 +4082,7 @@ def test_compose_object(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.compose_object), "__call__") as call:
@@ -4164,10 +4159,11 @@ def test_compose_object_non_empty_request_with_auto_populated_field():
         client.compose_object(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == storage.ComposeObjectRequest(
+        request_msg = storage.ComposeObjectRequest(
             destination_predefined_acl="destination_predefined_acl_value",
             kms_key="kms_key_value",
         )
+        assert args[0] == request_msg
 
 
 def test_compose_object_use_cached_wrapped_rpc():
@@ -4248,9 +4244,14 @@ async def test_compose_object_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_compose_object_async(
-    transport: str = "grpc_asyncio", request_type=storage.ComposeObjectRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        storage.ComposeObjectRequest(),
+        {},
+    ],
+)
+async def test_compose_object_async(request_type, transport: str = "grpc_asyncio"):
     client = StorageAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4258,7 +4259,7 @@ async def test_compose_object_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.compose_object), "__call__") as call:
@@ -4313,16 +4314,11 @@ async def test_compose_object_async(
     assert response.event_based_hold is True
 
 
-@pytest.mark.asyncio
-async def test_compose_object_async_from_dict():
-    await test_compose_object_async(request_type=dict)
-
-
 @pytest.mark.parametrize(
     "request_type",
     [
-        storage.DeleteObjectRequest,
-        dict,
+        storage.DeleteObjectRequest(),
+        {},
     ],
 )
 def test_delete_object(request_type, transport: str = "grpc"):
@@ -4333,7 +4329,7 @@ def test_delete_object(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_object), "__call__") as call:
@@ -4375,10 +4371,11 @@ def test_delete_object_non_empty_request_with_auto_populated_field():
         client.delete_object(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == storage.DeleteObjectRequest(
+        request_msg = storage.DeleteObjectRequest(
             bucket="bucket_value",
             object_="object__value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_object_use_cached_wrapped_rpc():
@@ -4459,9 +4456,14 @@ async def test_delete_object_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_object_async(
-    transport: str = "grpc_asyncio", request_type=storage.DeleteObjectRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        storage.DeleteObjectRequest(),
+        {},
+    ],
+)
+async def test_delete_object_async(request_type, transport: str = "grpc_asyncio"):
     client = StorageAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4469,7 +4471,7 @@ async def test_delete_object_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_object), "__call__") as call:
@@ -4485,11 +4487,6 @@ async def test_delete_object_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_object_async_from_dict():
-    await test_delete_object_async(request_type=dict)
 
 
 def test_delete_object_flattened():
@@ -4595,8 +4592,8 @@ async def test_delete_object_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        storage.RestoreObjectRequest,
-        dict,
+        storage.RestoreObjectRequest(),
+        {},
     ],
 )
 def test_restore_object(request_type, transport: str = "grpc"):
@@ -4607,7 +4604,7 @@ def test_restore_object(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.restore_object), "__call__") as call:
@@ -4685,11 +4682,12 @@ def test_restore_object_non_empty_request_with_auto_populated_field():
         client.restore_object(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == storage.RestoreObjectRequest(
+        request_msg = storage.RestoreObjectRequest(
             bucket="bucket_value",
             object_="object__value",
             restore_token="restore_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_restore_object_use_cached_wrapped_rpc():
@@ -4770,9 +4768,14 @@ async def test_restore_object_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_restore_object_async(
-    transport: str = "grpc_asyncio", request_type=storage.RestoreObjectRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        storage.RestoreObjectRequest(),
+        {},
+    ],
+)
+async def test_restore_object_async(request_type, transport: str = "grpc_asyncio"):
     client = StorageAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4780,7 +4783,7 @@ async def test_restore_object_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.restore_object), "__call__") as call:
@@ -4833,11 +4836,6 @@ async def test_restore_object_async(
     assert response.kms_key == "kms_key_value"
     assert response.temporary_hold is True
     assert response.event_based_hold is True
-
-
-@pytest.mark.asyncio
-async def test_restore_object_async_from_dict():
-    await test_restore_object_async(request_type=dict)
 
 
 def test_restore_object_flattened():
@@ -4943,8 +4941,8 @@ async def test_restore_object_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        storage.CancelResumableWriteRequest,
-        dict,
+        storage.CancelResumableWriteRequest(),
+        {},
     ],
 )
 def test_cancel_resumable_write(request_type, transport: str = "grpc"):
@@ -4955,7 +4953,7 @@ def test_cancel_resumable_write(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5000,9 +4998,10 @@ def test_cancel_resumable_write_non_empty_request_with_auto_populated_field():
         client.cancel_resumable_write(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == storage.CancelResumableWriteRequest(
+        request_msg = storage.CancelResumableWriteRequest(
             upload_id="upload_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_cancel_resumable_write_use_cached_wrapped_rpc():
@@ -5088,8 +5087,15 @@ async def test_cancel_resumable_write_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        storage.CancelResumableWriteRequest(),
+        {},
+    ],
+)
 async def test_cancel_resumable_write_async(
-    transport: str = "grpc_asyncio", request_type=storage.CancelResumableWriteRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = StorageAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -5098,7 +5104,7 @@ async def test_cancel_resumable_write_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5118,11 +5124,6 @@ async def test_cancel_resumable_write_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, storage.CancelResumableWriteResponse)
-
-
-@pytest.mark.asyncio
-async def test_cancel_resumable_write_async_from_dict():
-    await test_cancel_resumable_write_async(request_type=dict)
 
 
 def test_cancel_resumable_write_flattened():
@@ -5214,8 +5215,8 @@ async def test_cancel_resumable_write_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        storage.GetObjectRequest,
-        dict,
+        storage.GetObjectRequest(),
+        {},
     ],
 )
 def test_get_object(request_type, transport: str = "grpc"):
@@ -5226,7 +5227,7 @@ def test_get_object(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_object), "__call__") as call:
@@ -5304,11 +5305,12 @@ def test_get_object_non_empty_request_with_auto_populated_field():
         client.get_object(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == storage.GetObjectRequest(
+        request_msg = storage.GetObjectRequest(
             bucket="bucket_value",
             object_="object__value",
             restore_token="restore_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_object_use_cached_wrapped_rpc():
@@ -5387,9 +5389,14 @@ async def test_get_object_async_use_cached_wrapped_rpc(transport: str = "grpc_as
 
 
 @pytest.mark.asyncio
-async def test_get_object_async(
-    transport: str = "grpc_asyncio", request_type=storage.GetObjectRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        storage.GetObjectRequest(),
+        {},
+    ],
+)
+async def test_get_object_async(request_type, transport: str = "grpc_asyncio"):
     client = StorageAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -5397,7 +5404,7 @@ async def test_get_object_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_object), "__call__") as call:
@@ -5450,11 +5457,6 @@ async def test_get_object_async(
     assert response.kms_key == "kms_key_value"
     assert response.temporary_hold is True
     assert response.event_based_hold is True
-
-
-@pytest.mark.asyncio
-async def test_get_object_async_from_dict():
-    await test_get_object_async(request_type=dict)
 
 
 def test_get_object_flattened():
@@ -5560,8 +5562,8 @@ async def test_get_object_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        storage.ReadObjectRequest,
-        dict,
+        storage.ReadObjectRequest(),
+        {},
     ],
 )
 def test_read_object(request_type, transport: str = "grpc"):
@@ -5572,7 +5574,7 @@ def test_read_object(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.read_object), "__call__") as call:
@@ -5615,10 +5617,11 @@ def test_read_object_non_empty_request_with_auto_populated_field():
         client.read_object(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == storage.ReadObjectRequest(
+        request_msg = storage.ReadObjectRequest(
             bucket="bucket_value",
             object_="object__value",
         )
+        assert args[0] == request_msg
 
 
 def test_read_object_use_cached_wrapped_rpc():
@@ -5699,9 +5702,14 @@ async def test_read_object_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_read_object_async(
-    transport: str = "grpc_asyncio", request_type=storage.ReadObjectRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        storage.ReadObjectRequest(),
+        {},
+    ],
+)
+async def test_read_object_async(request_type, transport: str = "grpc_asyncio"):
     client = StorageAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -5709,7 +5717,7 @@ async def test_read_object_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.read_object), "__call__") as call:
@@ -5729,11 +5737,6 @@ async def test_read_object_async(
     # Establish that the response is the type that we expect.
     message = await response.read()
     assert isinstance(message, storage.ReadObjectResponse)
-
-
-@pytest.mark.asyncio
-async def test_read_object_async_from_dict():
-    await test_read_object_async(request_type=dict)
 
 
 def test_read_object_flattened():
@@ -5839,8 +5842,8 @@ async def test_read_object_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        storage.BidiReadObjectRequest,
-        dict,
+        storage.BidiReadObjectRequest(),
+        {},
     ],
 )
 def test_bidi_read_object(request_type, transport: str = "grpc"):
@@ -5851,7 +5854,7 @@ def test_bidi_read_object(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
     requests = [request]
 
     # Mock the actual call within the gRPC stub, and fake the request.
@@ -5950,9 +5953,14 @@ async def test_bidi_read_object_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_bidi_read_object_async(
-    transport: str = "grpc_asyncio", request_type=storage.BidiReadObjectRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        storage.BidiReadObjectRequest(),
+        {},
+    ],
+)
+async def test_bidi_read_object_async(request_type, transport: str = "grpc_asyncio"):
     client = StorageAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -5960,7 +5968,7 @@ async def test_bidi_read_object_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
     requests = [request]
 
     # Mock the actual call within the gRPC stub, and fake the request.
@@ -5982,16 +5990,11 @@ async def test_bidi_read_object_async(
     assert isinstance(message, storage.BidiReadObjectResponse)
 
 
-@pytest.mark.asyncio
-async def test_bidi_read_object_async_from_dict():
-    await test_bidi_read_object_async(request_type=dict)
-
-
 @pytest.mark.parametrize(
     "request_type",
     [
-        storage.UpdateObjectRequest,
-        dict,
+        storage.UpdateObjectRequest(),
+        {},
     ],
 )
 def test_update_object(request_type, transport: str = "grpc"):
@@ -6002,7 +6005,7 @@ def test_update_object(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_object), "__call__") as call:
@@ -6078,9 +6081,10 @@ def test_update_object_non_empty_request_with_auto_populated_field():
         client.update_object(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == storage.UpdateObjectRequest(
+        request_msg = storage.UpdateObjectRequest(
             predefined_acl="predefined_acl_value",
         )
+        assert args[0] == request_msg
 
 
 def test_update_object_use_cached_wrapped_rpc():
@@ -6161,9 +6165,14 @@ async def test_update_object_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_object_async(
-    transport: str = "grpc_asyncio", request_type=storage.UpdateObjectRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        storage.UpdateObjectRequest(),
+        {},
+    ],
+)
+async def test_update_object_async(request_type, transport: str = "grpc_asyncio"):
     client = StorageAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -6171,7 +6180,7 @@ async def test_update_object_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_object), "__call__") as call:
@@ -6224,11 +6233,6 @@ async def test_update_object_async(
     assert response.kms_key == "kms_key_value"
     assert response.temporary_hold is True
     assert response.event_based_hold is True
-
-
-@pytest.mark.asyncio
-async def test_update_object_async_from_dict():
-    await test_update_object_async(request_type=dict)
 
 
 def test_update_object_flattened():
@@ -6324,8 +6328,8 @@ async def test_update_object_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        storage.WriteObjectRequest,
-        dict,
+        storage.WriteObjectRequest(),
+        {},
     ],
 )
 def test_write_object(request_type, transport: str = "grpc"):
@@ -6336,7 +6340,7 @@ def test_write_object(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
     requests = [request]
 
     # Mock the actual call within the gRPC stub, and fake the request.
@@ -6434,9 +6438,14 @@ async def test_write_object_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_write_object_async(
-    transport: str = "grpc_asyncio", request_type=storage.WriteObjectRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        storage.WriteObjectRequest(),
+        {},
+    ],
+)
+async def test_write_object_async(request_type, transport: str = "grpc_asyncio"):
     client = StorageAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -6444,7 +6453,7 @@ async def test_write_object_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
     requests = [request]
 
     # Mock the actual call within the gRPC stub, and fake the request.
@@ -6464,16 +6473,11 @@ async def test_write_object_async(
     assert isinstance(response, storage.WriteObjectResponse)
 
 
-@pytest.mark.asyncio
-async def test_write_object_async_from_dict():
-    await test_write_object_async(request_type=dict)
-
-
 @pytest.mark.parametrize(
     "request_type",
     [
-        storage.BidiWriteObjectRequest,
-        dict,
+        storage.BidiWriteObjectRequest(),
+        {},
     ],
 )
 def test_bidi_write_object(request_type, transport: str = "grpc"):
@@ -6484,7 +6488,7 @@ def test_bidi_write_object(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
     requests = [request]
 
     # Mock the actual call within the gRPC stub, and fake the request.
@@ -6585,9 +6589,14 @@ async def test_bidi_write_object_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_bidi_write_object_async(
-    transport: str = "grpc_asyncio", request_type=storage.BidiWriteObjectRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        storage.BidiWriteObjectRequest(),
+        {},
+    ],
+)
+async def test_bidi_write_object_async(request_type, transport: str = "grpc_asyncio"):
     client = StorageAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -6595,7 +6604,7 @@ async def test_bidi_write_object_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
     requests = [request]
 
     # Mock the actual call within the gRPC stub, and fake the request.
@@ -6619,16 +6628,11 @@ async def test_bidi_write_object_async(
     assert isinstance(message, storage.BidiWriteObjectResponse)
 
 
-@pytest.mark.asyncio
-async def test_bidi_write_object_async_from_dict():
-    await test_bidi_write_object_async(request_type=dict)
-
-
 @pytest.mark.parametrize(
     "request_type",
     [
-        storage.ListObjectsRequest,
-        dict,
+        storage.ListObjectsRequest(),
+        {},
     ],
 )
 def test_list_objects(request_type, transport: str = "grpc"):
@@ -6639,7 +6643,7 @@ def test_list_objects(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_objects), "__call__") as call:
@@ -6692,7 +6696,7 @@ def test_list_objects_non_empty_request_with_auto_populated_field():
         client.list_objects(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == storage.ListObjectsRequest(
+        request_msg = storage.ListObjectsRequest(
             parent="parent_value",
             page_token="page_token_value",
             delimiter="delimiter_value",
@@ -6702,6 +6706,7 @@ def test_list_objects_non_empty_request_with_auto_populated_field():
             match_glob="match_glob_value",
             filter="filter_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_objects_use_cached_wrapped_rpc():
@@ -6782,9 +6787,14 @@ async def test_list_objects_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_objects_async(
-    transport: str = "grpc_asyncio", request_type=storage.ListObjectsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        storage.ListObjectsRequest(),
+        {},
+    ],
+)
+async def test_list_objects_async(request_type, transport: str = "grpc_asyncio"):
     client = StorageAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -6792,7 +6802,7 @@ async def test_list_objects_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_objects), "__call__") as call:
@@ -6815,11 +6825,6 @@ async def test_list_objects_async(
     assert isinstance(response, pagers.ListObjectsAsyncPager)
     assert response.prefixes == ["prefixes_value"]
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_objects_async_from_dict():
-    await test_list_objects_async(request_type=dict)
 
 
 def test_list_objects_flattened():
@@ -6950,6 +6955,9 @@ def test_list_objects_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, storage.Object) for i in results)
@@ -7038,6 +7046,8 @@ async def test_list_objects_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -7085,11 +7095,7 @@ async def test_list_objects_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_objects(request={})
-        ).pages:
+        async for page_ in (await client.list_objects(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -7098,8 +7104,8 @@ async def test_list_objects_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        storage.RewriteObjectRequest,
-        dict,
+        storage.RewriteObjectRequest(),
+        {},
     ],
 )
 def test_rewrite_object(request_type, transport: str = "grpc"):
@@ -7110,7 +7116,7 @@ def test_rewrite_object(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.rewrite_object), "__call__") as call:
@@ -7167,7 +7173,7 @@ def test_rewrite_object_non_empty_request_with_auto_populated_field():
         client.rewrite_object(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == storage.RewriteObjectRequest(
+        request_msg = storage.RewriteObjectRequest(
             destination_name="destination_name_value",
             destination_bucket="destination_bucket_value",
             destination_kms_key="destination_kms_key_value",
@@ -7177,6 +7183,7 @@ def test_rewrite_object_non_empty_request_with_auto_populated_field():
             destination_predefined_acl="destination_predefined_acl_value",
             copy_source_encryption_algorithm="copy_source_encryption_algorithm_value",
         )
+        assert args[0] == request_msg
 
 
 def test_rewrite_object_use_cached_wrapped_rpc():
@@ -7257,9 +7264,14 @@ async def test_rewrite_object_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_rewrite_object_async(
-    transport: str = "grpc_asyncio", request_type=storage.RewriteObjectRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        storage.RewriteObjectRequest(),
+        {},
+    ],
+)
+async def test_rewrite_object_async(request_type, transport: str = "grpc_asyncio"):
     client = StorageAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -7267,7 +7279,7 @@ async def test_rewrite_object_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.rewrite_object), "__call__") as call:
@@ -7296,16 +7308,11 @@ async def test_rewrite_object_async(
     assert response.rewrite_token == "rewrite_token_value"
 
 
-@pytest.mark.asyncio
-async def test_rewrite_object_async_from_dict():
-    await test_rewrite_object_async(request_type=dict)
-
-
 @pytest.mark.parametrize(
     "request_type",
     [
-        storage.StartResumableWriteRequest,
-        dict,
+        storage.StartResumableWriteRequest(),
+        {},
     ],
 )
 def test_start_resumable_write(request_type, transport: str = "grpc"):
@@ -7316,7 +7323,7 @@ def test_start_resumable_write(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7362,7 +7369,8 @@ def test_start_resumable_write_non_empty_request_with_auto_populated_field():
         client.start_resumable_write(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == storage.StartResumableWriteRequest()
+        request_msg = storage.StartResumableWriteRequest()
+        assert args[0] == request_msg
 
 
 def test_start_resumable_write_use_cached_wrapped_rpc():
@@ -7448,8 +7456,15 @@ async def test_start_resumable_write_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        storage.StartResumableWriteRequest(),
+        {},
+    ],
+)
 async def test_start_resumable_write_async(
-    transport: str = "grpc_asyncio", request_type=storage.StartResumableWriteRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = StorageAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -7458,7 +7473,7 @@ async def test_start_resumable_write_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7483,16 +7498,11 @@ async def test_start_resumable_write_async(
     assert response.upload_id == "upload_id_value"
 
 
-@pytest.mark.asyncio
-async def test_start_resumable_write_async_from_dict():
-    await test_start_resumable_write_async(request_type=dict)
-
-
 @pytest.mark.parametrize(
     "request_type",
     [
-        storage.QueryWriteStatusRequest,
-        dict,
+        storage.QueryWriteStatusRequest(),
+        {},
     ],
 )
 def test_query_write_status(request_type, transport: str = "grpc"):
@@ -7503,7 +7513,7 @@ def test_query_write_status(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7550,9 +7560,10 @@ def test_query_write_status_non_empty_request_with_auto_populated_field():
         client.query_write_status(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == storage.QueryWriteStatusRequest(
+        request_msg = storage.QueryWriteStatusRequest(
             upload_id="upload_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_query_write_status_use_cached_wrapped_rpc():
@@ -7637,9 +7648,14 @@ async def test_query_write_status_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_query_write_status_async(
-    transport: str = "grpc_asyncio", request_type=storage.QueryWriteStatusRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        storage.QueryWriteStatusRequest(),
+        {},
+    ],
+)
+async def test_query_write_status_async(request_type, transport: str = "grpc_asyncio"):
     client = StorageAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -7647,7 +7663,7 @@ async def test_query_write_status_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7667,11 +7683,6 @@ async def test_query_write_status_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, storage.QueryWriteStatusResponse)
-
-
-@pytest.mark.asyncio
-async def test_query_write_status_async_from_dict():
-    await test_query_write_status_async(request_type=dict)
 
 
 def test_query_write_status_flattened():
@@ -7763,8 +7774,8 @@ async def test_query_write_status_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        storage.MoveObjectRequest,
-        dict,
+        storage.MoveObjectRequest(),
+        {},
     ],
 )
 def test_move_object(request_type, transport: str = "grpc"):
@@ -7775,7 +7786,7 @@ def test_move_object(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.move_object), "__call__") as call:
@@ -7853,11 +7864,12 @@ def test_move_object_non_empty_request_with_auto_populated_field():
         client.move_object(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == storage.MoveObjectRequest(
+        request_msg = storage.MoveObjectRequest(
             bucket="bucket_value",
             source_object="source_object_value",
             destination_object="destination_object_value",
         )
+        assert args[0] == request_msg
 
 
 def test_move_object_use_cached_wrapped_rpc():
@@ -7938,9 +7950,14 @@ async def test_move_object_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_move_object_async(
-    transport: str = "grpc_asyncio", request_type=storage.MoveObjectRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        storage.MoveObjectRequest(),
+        {},
+    ],
+)
+async def test_move_object_async(request_type, transport: str = "grpc_asyncio"):
     client = StorageAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -7948,7 +7965,7 @@ async def test_move_object_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.move_object), "__call__") as call:
@@ -8001,11 +8018,6 @@ async def test_move_object_async(
     assert response.kms_key == "kms_key_value"
     assert response.temporary_hold is True
     assert response.event_based_hold is True
-
-
-@pytest.mark.asyncio
-async def test_move_object_async_from_dict():
-    await test_move_object_async(request_type=dict)
 
 
 def test_move_object_flattened():
@@ -8230,7 +8242,6 @@ def test_delete_bucket_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storage.DeleteBucketRequest()
-
         assert args[0] == request_msg
 
 
@@ -8251,7 +8262,6 @@ def test_get_bucket_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storage.GetBucketRequest()
-
         assert args[0] == request_msg
 
 
@@ -8272,7 +8282,6 @@ def test_create_bucket_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storage.CreateBucketRequest()
-
         assert args[0] == request_msg
 
 
@@ -8293,7 +8302,6 @@ def test_list_buckets_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storage.ListBucketsRequest()
-
         assert args[0] == request_msg
 
 
@@ -8316,7 +8324,6 @@ def test_lock_bucket_retention_policy_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storage.LockBucketRetentionPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -8337,7 +8344,6 @@ def test_get_iam_policy_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = iam_policy_pb2.GetIamPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -8358,7 +8364,6 @@ def test_set_iam_policy_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = iam_policy_pb2.SetIamPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -8381,7 +8386,6 @@ def test_test_iam_permissions_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = iam_policy_pb2.TestIamPermissionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -8402,7 +8406,6 @@ def test_update_bucket_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storage.UpdateBucketRequest()
-
         assert args[0] == request_msg
 
 
@@ -8423,7 +8426,6 @@ def test_compose_object_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storage.ComposeObjectRequest()
-
         assert args[0] == request_msg
 
 
@@ -8444,7 +8446,6 @@ def test_delete_object_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storage.DeleteObjectRequest()
-
         assert args[0] == request_msg
 
 
@@ -8465,7 +8466,6 @@ def test_restore_object_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storage.RestoreObjectRequest()
-
         assert args[0] == request_msg
 
 
@@ -8488,7 +8488,6 @@ def test_cancel_resumable_write_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storage.CancelResumableWriteRequest()
-
         assert args[0] == request_msg
 
 
@@ -8509,7 +8508,6 @@ def test_get_object_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storage.GetObjectRequest()
-
         assert args[0] == request_msg
 
 
@@ -8530,7 +8528,6 @@ def test_read_object_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storage.ReadObjectRequest()
-
         assert args[0] == request_msg
 
 
@@ -8551,7 +8548,6 @@ def test_update_object_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storage.UpdateObjectRequest()
-
         assert args[0] == request_msg
 
 
@@ -8572,7 +8568,6 @@ def test_list_objects_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storage.ListObjectsRequest()
-
         assert args[0] == request_msg
 
 
@@ -8593,7 +8588,6 @@ def test_rewrite_object_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storage.RewriteObjectRequest()
-
         assert args[0] == request_msg
 
 
@@ -8616,7 +8610,6 @@ def test_start_resumable_write_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storage.StartResumableWriteRequest()
-
         assert args[0] == request_msg
 
 
@@ -8639,7 +8632,6 @@ def test_query_write_status_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storage.QueryWriteStatusRequest()
-
         assert args[0] == request_msg
 
 
@@ -8660,7 +8652,6 @@ def test_move_object_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storage.MoveObjectRequest()
-
         assert args[0] == request_msg
 
 
@@ -8679,7 +8670,6 @@ def test_delete_bucket_routing_parameters_request_1_grpc():
         call.assert_called()
         _, args, kw = call.mock_calls[0]
         request_msg = storage.DeleteBucketRequest(**{"name": "sample1"})
-
         assert args[0] == request_msg
 
         expected_headers = {"bucket": "sample1"}
@@ -8703,7 +8693,6 @@ def test_get_bucket_routing_parameters_request_1_grpc():
         call.assert_called()
         _, args, kw = call.mock_calls[0]
         request_msg = storage.GetBucketRequest(**{"name": "sample1"})
-
         assert args[0] == request_msg
 
         expected_headers = {"bucket": "sample1"}
@@ -8727,7 +8716,6 @@ def test_create_bucket_routing_parameters_request_1_grpc():
         call.assert_called()
         _, args, kw = call.mock_calls[0]
         request_msg = storage.CreateBucketRequest(**{"parent": "sample1"})
-
         assert args[0] == request_msg
 
         expected_headers = {"project": "sample1"}
@@ -8751,7 +8739,6 @@ def test_create_bucket_routing_parameters_request_2_grpc():
         call.assert_called()
         _, args, kw = call.mock_calls[0]
         request_msg = storage.CreateBucketRequest(**{"bucket": {"project": "sample1"}})
-
         assert args[0] == request_msg
 
         expected_headers = {"project": "sample1"}
@@ -8775,7 +8762,6 @@ def test_list_buckets_routing_parameters_request_1_grpc():
         call.assert_called()
         _, args, kw = call.mock_calls[0]
         request_msg = storage.ListBucketsRequest(**{"parent": "sample1"})
-
         assert args[0] == request_msg
 
         expected_headers = {"project": "sample1"}
@@ -8801,7 +8787,6 @@ def test_lock_bucket_retention_policy_routing_parameters_request_1_grpc():
         call.assert_called()
         _, args, kw = call.mock_calls[0]
         request_msg = storage.LockBucketRetentionPolicyRequest(**{"bucket": "sample1"})
-
         assert args[0] == request_msg
 
         expected_headers = {"bucket": "sample1"}
@@ -8825,7 +8810,6 @@ def test_get_iam_policy_routing_parameters_request_1_grpc():
         call.assert_called()
         _, args, kw = call.mock_calls[0]
         request_msg = iam_policy_pb2.GetIamPolicyRequest(**{"resource": "sample1"})
-
         assert args[0] == request_msg
 
         expected_headers = {"bucket": "sample1"}
@@ -8853,7 +8837,6 @@ def test_get_iam_policy_routing_parameters_request_2_grpc():
         request_msg = iam_policy_pb2.GetIamPolicyRequest(
             **{"resource": "projects/sample1/buckets/sample2/sample3"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"bucket": "projects/sample1/buckets/sample2"}
@@ -8877,7 +8860,6 @@ def test_set_iam_policy_routing_parameters_request_1_grpc():
         call.assert_called()
         _, args, kw = call.mock_calls[0]
         request_msg = iam_policy_pb2.SetIamPolicyRequest(**{"resource": "sample1"})
-
         assert args[0] == request_msg
 
         expected_headers = {"bucket": "sample1"}
@@ -8905,7 +8887,6 @@ def test_set_iam_policy_routing_parameters_request_2_grpc():
         request_msg = iam_policy_pb2.SetIamPolicyRequest(
             **{"resource": "projects/sample1/buckets/sample2/sample3"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"bucket": "projects/sample1/buckets/sample2"}
@@ -8933,7 +8914,6 @@ def test_test_iam_permissions_routing_parameters_request_1_grpc():
         request_msg = iam_policy_pb2.TestIamPermissionsRequest(
             **{"resource": "sample1"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"bucket": "sample1"}
@@ -8963,7 +8943,6 @@ def test_test_iam_permissions_routing_parameters_request_2_grpc():
         request_msg = iam_policy_pb2.TestIamPermissionsRequest(
             **{"resource": "projects/sample1/buckets/sample2/objects/sample3"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"bucket": "projects/sample1/buckets/sample2"}
@@ -8995,7 +8974,6 @@ def test_test_iam_permissions_routing_parameters_request_3_grpc():
         request_msg = iam_policy_pb2.TestIamPermissionsRequest(
             **{"resource": "projects/sample1/buckets/sample2/managedFolders/sample3"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"bucket": "projects/sample1/buckets/sample2"}
@@ -9019,7 +8997,6 @@ def test_update_bucket_routing_parameters_request_1_grpc():
         call.assert_called()
         _, args, kw = call.mock_calls[0]
         request_msg = storage.UpdateBucketRequest(**{"bucket": {"name": "sample1"}})
-
         assert args[0] == request_msg
 
         expected_headers = {"bucket": "sample1"}
@@ -9045,7 +9022,6 @@ def test_compose_object_routing_parameters_request_1_grpc():
         request_msg = storage.ComposeObjectRequest(
             **{"destination": {"bucket": "sample1"}}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"bucket": "sample1"}
@@ -9069,7 +9045,6 @@ def test_delete_object_routing_parameters_request_1_grpc():
         call.assert_called()
         _, args, kw = call.mock_calls[0]
         request_msg = storage.DeleteObjectRequest(**{"bucket": "sample1"})
-
         assert args[0] == request_msg
 
         expected_headers = {"bucket": "sample1"}
@@ -9093,7 +9068,6 @@ def test_restore_object_routing_parameters_request_1_grpc():
         call.assert_called()
         _, args, kw = call.mock_calls[0]
         request_msg = storage.RestoreObjectRequest(**{"bucket": "sample1"})
-
         assert args[0] == request_msg
 
         expected_headers = {"bucket": "sample1"}
@@ -9123,7 +9097,6 @@ def test_cancel_resumable_write_routing_parameters_request_1_grpc():
         request_msg = storage.CancelResumableWriteRequest(
             **{"upload_id": "projects/sample1/buckets/sample2/sample3"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"bucket": "projects/sample1/buckets/sample2"}
@@ -9147,7 +9120,6 @@ def test_get_object_routing_parameters_request_1_grpc():
         call.assert_called()
         _, args, kw = call.mock_calls[0]
         request_msg = storage.GetObjectRequest(**{"bucket": "sample1"})
-
         assert args[0] == request_msg
 
         expected_headers = {"bucket": "sample1"}
@@ -9171,7 +9143,6 @@ def test_read_object_routing_parameters_request_1_grpc():
         call.assert_called()
         _, args, kw = call.mock_calls[0]
         request_msg = storage.ReadObjectRequest(**{"bucket": "sample1"})
-
         assert args[0] == request_msg
 
         expected_headers = {"bucket": "sample1"}
@@ -9195,7 +9166,6 @@ def test_update_object_routing_parameters_request_1_grpc():
         call.assert_called()
         _, args, kw = call.mock_calls[0]
         request_msg = storage.UpdateObjectRequest(**{"object": {"bucket": "sample1"}})
-
         assert args[0] == request_msg
 
         expected_headers = {"bucket": "sample1"}
@@ -9219,7 +9189,6 @@ def test_list_objects_routing_parameters_request_1_grpc():
         call.assert_called()
         _, args, kw = call.mock_calls[0]
         request_msg = storage.ListObjectsRequest(**{"parent": "sample1"})
-
         assert args[0] == request_msg
 
         expected_headers = {"bucket": "sample1"}
@@ -9243,7 +9212,6 @@ def test_rewrite_object_routing_parameters_request_1_grpc():
         call.assert_called()
         _, args, kw = call.mock_calls[0]
         request_msg = storage.RewriteObjectRequest(**{"source_bucket": "sample1"})
-
         assert args[0] == request_msg
 
         expected_headers = {"source_bucket": "sample1"}
@@ -9267,7 +9235,6 @@ def test_rewrite_object_routing_parameters_request_2_grpc():
         call.assert_called()
         _, args, kw = call.mock_calls[0]
         request_msg = storage.RewriteObjectRequest(**{"destination_bucket": "sample1"})
-
         assert args[0] == request_msg
 
         expected_headers = {"bucket": "sample1"}
@@ -9297,7 +9264,6 @@ def test_start_resumable_write_routing_parameters_request_1_grpc():
         request_msg = storage.StartResumableWriteRequest(
             **{"write_object_spec": {"resource": {"bucket": "sample1"}}}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"bucket": "sample1"}
@@ -9327,7 +9293,6 @@ def test_query_write_status_routing_parameters_request_1_grpc():
         request_msg = storage.QueryWriteStatusRequest(
             **{"upload_id": "projects/sample1/buckets/sample2/sample3"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"bucket": "projects/sample1/buckets/sample2"}
@@ -9351,7 +9316,6 @@ def test_move_object_routing_parameters_request_1_grpc():
         call.assert_called()
         _, args, kw = call.mock_calls[0]
         request_msg = storage.MoveObjectRequest(**{"bucket": "sample1"})
-
         assert args[0] == request_msg
 
         expected_headers = {"bucket": "sample1"}
@@ -9393,7 +9357,6 @@ async def test_delete_bucket_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storage.DeleteBucketRequest()
-
         assert args[0] == request_msg
 
 
@@ -9430,7 +9393,6 @@ async def test_get_bucket_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storage.GetBucketRequest()
-
         assert args[0] == request_msg
 
 
@@ -9467,7 +9429,6 @@ async def test_create_bucket_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storage.CreateBucketRequest()
-
         assert args[0] == request_msg
 
 
@@ -9495,7 +9456,6 @@ async def test_list_buckets_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storage.ListBucketsRequest()
-
         assert args[0] == request_msg
 
 
@@ -9534,7 +9494,6 @@ async def test_lock_bucket_retention_policy_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storage.LockBucketRetentionPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -9562,7 +9521,6 @@ async def test_get_iam_policy_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = iam_policy_pb2.GetIamPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -9590,7 +9548,6 @@ async def test_set_iam_policy_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = iam_policy_pb2.SetIamPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -9619,7 +9576,6 @@ async def test_test_iam_permissions_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = iam_policy_pb2.TestIamPermissionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -9656,7 +9612,6 @@ async def test_update_bucket_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storage.UpdateBucketRequest()
-
         assert args[0] == request_msg
 
 
@@ -9699,7 +9654,6 @@ async def test_compose_object_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storage.ComposeObjectRequest()
-
         assert args[0] == request_msg
 
 
@@ -9722,7 +9676,6 @@ async def test_delete_object_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storage.DeleteObjectRequest()
-
         assert args[0] == request_msg
 
 
@@ -9765,7 +9718,6 @@ async def test_restore_object_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storage.RestoreObjectRequest()
-
         assert args[0] == request_msg
 
 
@@ -9792,7 +9744,6 @@ async def test_cancel_resumable_write_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storage.CancelResumableWriteRequest()
-
         assert args[0] == request_msg
 
 
@@ -9835,7 +9786,6 @@ async def test_get_object_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storage.GetObjectRequest()
-
         assert args[0] == request_msg
 
 
@@ -9861,7 +9811,6 @@ async def test_read_object_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storage.ReadObjectRequest()
-
         assert args[0] == request_msg
 
 
@@ -9904,7 +9853,6 @@ async def test_update_object_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storage.UpdateObjectRequest()
-
         assert args[0] == request_msg
 
 
@@ -9932,7 +9880,6 @@ async def test_list_objects_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storage.ListObjectsRequest()
-
         assert args[0] == request_msg
 
 
@@ -9962,7 +9909,6 @@ async def test_rewrite_object_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storage.RewriteObjectRequest()
-
         assert args[0] == request_msg
 
 
@@ -9991,7 +9937,6 @@ async def test_start_resumable_write_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storage.StartResumableWriteRequest()
-
         assert args[0] == request_msg
 
 
@@ -10018,7 +9963,6 @@ async def test_query_write_status_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storage.QueryWriteStatusRequest()
-
         assert args[0] == request_msg
 
 
@@ -10061,7 +10005,6 @@ async def test_move_object_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storage.MoveObjectRequest()
-
         assert args[0] == request_msg
 
 
@@ -10082,7 +10025,6 @@ async def test_delete_bucket_routing_parameters_request_1_grpc_asyncio():
         call.assert_called()
         _, args, kw = call.mock_calls[0]
         request_msg = storage.DeleteBucketRequest(**{"name": "sample1"})
-
         assert args[0] == request_msg
 
         expected_headers = {"bucket": "sample1"}
@@ -10122,7 +10064,6 @@ async def test_get_bucket_routing_parameters_request_1_grpc_asyncio():
         call.assert_called()
         _, args, kw = call.mock_calls[0]
         request_msg = storage.GetBucketRequest(**{"name": "sample1"})
-
         assert args[0] == request_msg
 
         expected_headers = {"bucket": "sample1"}
@@ -10162,7 +10103,6 @@ async def test_create_bucket_routing_parameters_request_1_grpc_asyncio():
         call.assert_called()
         _, args, kw = call.mock_calls[0]
         request_msg = storage.CreateBucketRequest(**{"parent": "sample1"})
-
         assert args[0] == request_msg
 
         expected_headers = {"project": "sample1"}
@@ -10202,7 +10142,6 @@ async def test_create_bucket_routing_parameters_request_2_grpc_asyncio():
         call.assert_called()
         _, args, kw = call.mock_calls[0]
         request_msg = storage.CreateBucketRequest(**{"bucket": {"project": "sample1"}})
-
         assert args[0] == request_msg
 
         expected_headers = {"project": "sample1"}
@@ -10233,7 +10172,6 @@ async def test_list_buckets_routing_parameters_request_1_grpc_asyncio():
         call.assert_called()
         _, args, kw = call.mock_calls[0]
         request_msg = storage.ListBucketsRequest(**{"parent": "sample1"})
-
         assert args[0] == request_msg
 
         expected_headers = {"project": "sample1"}
@@ -10275,7 +10213,6 @@ async def test_lock_bucket_retention_policy_routing_parameters_request_1_grpc_as
         call.assert_called()
         _, args, kw = call.mock_calls[0]
         request_msg = storage.LockBucketRetentionPolicyRequest(**{"bucket": "sample1"})
-
         assert args[0] == request_msg
 
         expected_headers = {"bucket": "sample1"}
@@ -10306,7 +10243,6 @@ async def test_get_iam_policy_routing_parameters_request_1_grpc_asyncio():
         call.assert_called()
         _, args, kw = call.mock_calls[0]
         request_msg = iam_policy_pb2.GetIamPolicyRequest(**{"resource": "sample1"})
-
         assert args[0] == request_msg
 
         expected_headers = {"bucket": "sample1"}
@@ -10341,7 +10277,6 @@ async def test_get_iam_policy_routing_parameters_request_2_grpc_asyncio():
         request_msg = iam_policy_pb2.GetIamPolicyRequest(
             **{"resource": "projects/sample1/buckets/sample2/sample3"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"bucket": "projects/sample1/buckets/sample2"}
@@ -10372,7 +10307,6 @@ async def test_set_iam_policy_routing_parameters_request_1_grpc_asyncio():
         call.assert_called()
         _, args, kw = call.mock_calls[0]
         request_msg = iam_policy_pb2.SetIamPolicyRequest(**{"resource": "sample1"})
-
         assert args[0] == request_msg
 
         expected_headers = {"bucket": "sample1"}
@@ -10407,7 +10341,6 @@ async def test_set_iam_policy_routing_parameters_request_2_grpc_asyncio():
         request_msg = iam_policy_pb2.SetIamPolicyRequest(
             **{"resource": "projects/sample1/buckets/sample2/sample3"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"bucket": "projects/sample1/buckets/sample2"}
@@ -10441,7 +10374,6 @@ async def test_test_iam_permissions_routing_parameters_request_1_grpc_asyncio():
         request_msg = iam_policy_pb2.TestIamPermissionsRequest(
             **{"resource": "sample1"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"bucket": "sample1"}
@@ -10477,7 +10409,6 @@ async def test_test_iam_permissions_routing_parameters_request_2_grpc_asyncio():
         request_msg = iam_policy_pb2.TestIamPermissionsRequest(
             **{"resource": "projects/sample1/buckets/sample2/objects/sample3"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"bucket": "projects/sample1/buckets/sample2"}
@@ -10515,7 +10446,6 @@ async def test_test_iam_permissions_routing_parameters_request_3_grpc_asyncio():
         request_msg = iam_policy_pb2.TestIamPermissionsRequest(
             **{"resource": "projects/sample1/buckets/sample2/managedFolders/sample3"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"bucket": "projects/sample1/buckets/sample2"}
@@ -10555,7 +10485,6 @@ async def test_update_bucket_routing_parameters_request_1_grpc_asyncio():
         call.assert_called()
         _, args, kw = call.mock_calls[0]
         request_msg = storage.UpdateBucketRequest(**{"bucket": {"name": "sample1"}})
-
         assert args[0] == request_msg
 
         expected_headers = {"bucket": "sample1"}
@@ -10603,7 +10532,6 @@ async def test_compose_object_routing_parameters_request_1_grpc_asyncio():
         request_msg = storage.ComposeObjectRequest(
             **{"destination": {"bucket": "sample1"}}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"bucket": "sample1"}
@@ -10629,7 +10557,6 @@ async def test_delete_object_routing_parameters_request_1_grpc_asyncio():
         call.assert_called()
         _, args, kw = call.mock_calls[0]
         request_msg = storage.DeleteObjectRequest(**{"bucket": "sample1"})
-
         assert args[0] == request_msg
 
         expected_headers = {"bucket": "sample1"}
@@ -10675,7 +10602,6 @@ async def test_restore_object_routing_parameters_request_1_grpc_asyncio():
         call.assert_called()
         _, args, kw = call.mock_calls[0]
         request_msg = storage.RestoreObjectRequest(**{"bucket": "sample1"})
-
         assert args[0] == request_msg
 
         expected_headers = {"bucket": "sample1"}
@@ -10709,7 +10635,6 @@ async def test_cancel_resumable_write_routing_parameters_request_1_grpc_asyncio(
         request_msg = storage.CancelResumableWriteRequest(
             **{"upload_id": "projects/sample1/buckets/sample2/sample3"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"bucket": "projects/sample1/buckets/sample2"}
@@ -10755,7 +10680,6 @@ async def test_get_object_routing_parameters_request_1_grpc_asyncio():
         call.assert_called()
         _, args, kw = call.mock_calls[0]
         request_msg = storage.GetObjectRequest(**{"bucket": "sample1"})
-
         assert args[0] == request_msg
 
         expected_headers = {"bucket": "sample1"}
@@ -10784,7 +10708,6 @@ async def test_read_object_routing_parameters_request_1_grpc_asyncio():
         call.assert_called()
         _, args, kw = call.mock_calls[0]
         request_msg = storage.ReadObjectRequest(**{"bucket": "sample1"})
-
         assert args[0] == request_msg
 
         expected_headers = {"bucket": "sample1"}
@@ -10830,7 +10753,6 @@ async def test_update_object_routing_parameters_request_1_grpc_asyncio():
         call.assert_called()
         _, args, kw = call.mock_calls[0]
         request_msg = storage.UpdateObjectRequest(**{"object": {"bucket": "sample1"}})
-
         assert args[0] == request_msg
 
         expected_headers = {"bucket": "sample1"}
@@ -10861,7 +10783,6 @@ async def test_list_objects_routing_parameters_request_1_grpc_asyncio():
         call.assert_called()
         _, args, kw = call.mock_calls[0]
         request_msg = storage.ListObjectsRequest(**{"parent": "sample1"})
-
         assert args[0] == request_msg
 
         expected_headers = {"bucket": "sample1"}
@@ -10894,7 +10815,6 @@ async def test_rewrite_object_routing_parameters_request_1_grpc_asyncio():
         call.assert_called()
         _, args, kw = call.mock_calls[0]
         request_msg = storage.RewriteObjectRequest(**{"source_bucket": "sample1"})
-
         assert args[0] == request_msg
 
         expected_headers = {"source_bucket": "sample1"}
@@ -10927,7 +10847,6 @@ async def test_rewrite_object_routing_parameters_request_2_grpc_asyncio():
         call.assert_called()
         _, args, kw = call.mock_calls[0]
         request_msg = storage.RewriteObjectRequest(**{"destination_bucket": "sample1"})
-
         assert args[0] == request_msg
 
         expected_headers = {"bucket": "sample1"}
@@ -10963,7 +10882,6 @@ async def test_start_resumable_write_routing_parameters_request_1_grpc_asyncio()
         request_msg = storage.StartResumableWriteRequest(
             **{"write_object_spec": {"resource": {"bucket": "sample1"}}}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"bucket": "sample1"}
@@ -10997,7 +10915,6 @@ async def test_query_write_status_routing_parameters_request_1_grpc_asyncio():
         request_msg = storage.QueryWriteStatusRequest(
             **{"upload_id": "projects/sample1/buckets/sample2/sample3"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"bucket": "projects/sample1/buckets/sample2"}
@@ -11043,7 +10960,6 @@ async def test_move_object_routing_parameters_request_1_grpc_asyncio():
         call.assert_called()
         _, args, kw = call.mock_calls[0]
         request_msg = storage.MoveObjectRequest(**{"bucket": "sample1"})
-
         assert args[0] == request_msg
 
         expected_headers = {"bucket": "sample1"}
@@ -11168,6 +11084,36 @@ def test_storage_base_transport_with_adc():
         adc.return_value = (ga_credentials.AnonymousCredentials(), None)
         transport = transports.StorageTransport()
         adc.assert_called_once()
+
+
+# Test _ignore_credentials=True skips Application Default Credentials (ADC)
+# and a host without a port defaults to :443.
+
+
+@pytest.mark.parametrize(
+    "host,expected_host",
+    [
+        pytest.param(
+            "squid.clam.whelk",
+            "squid.clam.whelk:443",
+            id="host_without_port_defaults_to_443",
+        ),
+        pytest.param(
+            "squid.clam.whelk:8080",
+            "squid.clam.whelk:8080",
+            id="host_with_port_preserved",
+        ),
+    ],
+)
+def test_storage_base_transport_ignore_credentials(host, expected_host):
+    class IgnoreCredsTransport(transports.StorageTransport):
+        _ignore_credentials = True
+
+    with mock.patch.object(google.auth, "default", autospec=True, spec_set=True) as adc:
+        transport = IgnoreCredsTransport(host=host)
+        adc.assert_not_called()
+        assert transport._credentials is None
+        assert transport.host == expected_host
 
 
 def test_storage_auth_adc():
@@ -11367,6 +11313,8 @@ def test_storage_grpc_transport_channel():
     assert transport.grpc_channel == channel
     assert transport._host == "squid.clam.whelk:443"
     assert transport._ssl_channel_credentials == None
+    assert transport._user_provided_channel is True
+    assert transport._default_host is None
 
 
 def test_storage_grpc_asyncio_transport_channel():
@@ -11380,6 +11328,8 @@ def test_storage_grpc_asyncio_transport_channel():
     assert transport.grpc_channel == channel
     assert transport._host == "squid.clam.whelk:443"
     assert transport._ssl_channel_credentials == None
+    assert transport._user_provided_channel is True
+    assert transport._default_host is None
 
 
 # Remove this test when deprecated arguments (api_mtls_endpoint, client_cert_source) are
@@ -11725,3 +11675,338 @@ def test_api_key_credentials(client_class, transport_class):
                 always_use_jwt_access=True,
                 api_audience=None,
             )
+
+
+@pytest.mark.parametrize(
+    "supports_default_host,is_concrete,expected_kind,expected_has_default_host",
+    [
+        pytest.param(
+            True,
+            True,
+            "grpc",
+            True,
+            id="concrete_transport_supports_default_host",
+        ),
+        pytest.param(
+            False,
+            False,
+            None,
+            False,
+            id="base_transport_no_default_host",
+        ),
+    ],
+)
+def test_storage_base_transport_wrap_method_modern_api_core(
+    monkeypatch,
+    supports_default_host,
+    is_concrete,
+    expected_kind,
+    expected_has_default_host,
+):
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_TRACING", True)
+    monkeypatch.setattr(
+        transports.base, "_SUPPORTS_DEFAULT_HOST", supports_default_host
+    )
+    transport_cls = (
+        transports.StorageGrpcTransport if is_concrete else transports.StorageTransport
+    )
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        transport = transport_cls(credentials=ga_credentials.AnonymousCredentials())
+        func = mock.MagicMock()
+        transport._wrap_method(func)
+        if expected_kind:
+            assert mock_wrap.call_args.kwargs["kind"] == expected_kind
+        else:
+            assert "kind" not in mock_wrap.call_args.kwargs
+        assert "client_options" in mock_wrap.call_args.kwargs
+        if expected_has_default_host:
+            assert mock_wrap.call_args.kwargs["default_host"] == transport._default_host
+        else:
+            assert "default_host" not in mock_wrap.call_args.kwargs
+
+
+def test_storage_base_transport_client_options_none():
+    transport = transports.StorageTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=None,
+    )
+    assert transport._client_options is None
+    assert transport._default_host == "default.example.com:443"
+
+
+@pytest.mark.parametrize(
+    "initial_endpoint",
+    [
+        pytest.param(None, id="unset_api_endpoint"),
+        pytest.param("custom.example.com:443", id="explicit_api_endpoint"),
+    ],
+)
+def test_storage_base_transport_client_options_object(
+    initial_endpoint,
+):
+    options = client_options.ClientOptions(api_endpoint=initial_endpoint)
+    transport = transports.StorageTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.api_endpoint == initial_endpoint
+    assert transport._user_provided_channel is False
+    assert transport._default_host == "default.example.com:443"
+
+
+@pytest.mark.parametrize(
+    "initial_options,expected_endpoint",
+    [
+        pytest.param(
+            {},
+            None,
+            id="unset_api_endpoint",
+        ),
+        pytest.param(
+            {"api_endpoint": "custom.example.com:443"},
+            "custom.example.com:443",
+            id="explicit_api_endpoint",
+        ),
+    ],
+)
+def test_storage_base_transport_client_options_dict(initial_options, expected_endpoint):
+    options = dict(initial_options)
+    transport = transports.StorageTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.get("api_endpoint") == expected_endpoint
+    assert transport._user_provided_channel is False
+    assert transport._default_host == "default.example.com:443"
+    assert options == initial_options
+
+
+def test_storage_base_transport_default_host_ignored_when_custom_grpc_channel():
+    class _CustomChannelTransport(transports.StorageTransport):
+        def __init__(self, **kwargs):
+            self._ignore_credentials = True
+            self._user_provided_channel = True
+            super().__init__(**kwargs)
+
+    options = client_options.ClientOptions()
+    transport = _CustomChannelTransport(
+        host="default.example.com:443",
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.api_endpoint is None
+    assert transport._user_provided_channel is True
+    assert transport._default_host is None
+
+
+def test_storage_base_transport_wrap_method_older_api_core_fallbacks(monkeypatch):
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_TRACING", False)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method"):
+        transport = transports.StorageGrpcTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+
+    # Era 1: Ancient google-api-core (< 2.29.0: can be removed once google-api-core < 2.29.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_KIND", False)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        base_transport = transports.StorageTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    # Era 2: Intermediate google-api-core (>= 2.29.0, < 2.36.0: can be removed once google-api-core < 2.36.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_KIND", True)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert kwargs.get("kind") == "grpc"
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        base_transport = transports.StorageTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+
+@pytest.mark.parametrize(
+    "supports_default_host,is_concrete,expected_kind,expected_has_default_host",
+    [
+        pytest.param(
+            True,
+            True,
+            "grpc_asyncio",
+            True,
+            id="concrete_transport_supports_default_host",
+        ),
+        pytest.param(
+            False,
+            False,
+            None,
+            False,
+            id="base_transport_no_default_host",
+        ),
+    ],
+)
+def test_storage_base_transport_wrap_async_method_modern_api_core(
+    monkeypatch,
+    supports_default_host,
+    is_concrete,
+    expected_kind,
+    expected_has_default_host,
+):
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_TRACING", True)
+    monkeypatch.setattr(
+        transports.base, "_SUPPORTS_DEFAULT_HOST", supports_default_host
+    )
+    transport_cls = (
+        transports.StorageGrpcAsyncIOTransport
+        if is_concrete
+        else transports.StorageTransport
+    )
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        transport = transport_cls(credentials=ga_credentials.AnonymousCredentials())
+        func = mock.MagicMock()
+        transport._wrap_async_method(func)
+        if expected_kind:
+            assert mock_wrap.call_args.kwargs["kind"] == expected_kind
+        else:
+            assert "kind" not in mock_wrap.call_args.kwargs
+        assert "client_options" in mock_wrap.call_args.kwargs
+        if expected_has_default_host:
+            assert mock_wrap.call_args.kwargs["default_host"] == transport._default_host
+        else:
+            assert "default_host" not in mock_wrap.call_args.kwargs
+
+
+def test_storage_base_transport_wrap_async_method_older_api_core_fallbacks(monkeypatch):
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_TRACING", False)
+    with mock.patch.object(transports.base.gapic_v1.method_async, "wrap_method"):
+        transport = transports.StorageGrpcAsyncIOTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+
+    # Era 1: Ancient google-api-core (< 2.29.0: can be removed once google-api-core < 2.29.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_KIND", False)
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        base_transport = transports.StorageTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    # Era 2: Intermediate google-api-core (>= 2.29.0, < 2.36.0: can be removed once google-api-core < 2.36.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_KIND", True)
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert kwargs.get("kind") == "grpc_asyncio"
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        base_transport = transports.StorageTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs

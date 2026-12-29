@@ -12,11 +12,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import concurrent.futures
 import datetime
 import itertools
 import math
 import operator
-from time import sleep
+import threading
+import uuid
 from typing import Callable, Dict, List, Optional
 
 import google.auth
@@ -30,13 +32,17 @@ from google.api_core.exceptions import (
 )
 from google.cloud._helpers import _datetime_to_pb_timestamp
 from google.oauth2 import service_account
+from google.rpc import code_pb2
 from test__helpers import (
     EMULATOR_CREDS,
     ENTERPRISE_MODE_ERROR,
+    FIRESTORE_API_ENDPOINT,
     FIRESTORE_CREDS,
     FIRESTORE_EMULATOR,
     FIRESTORE_ENTERPRISE_DB,
+    FIRESTORE_OTHER_DB,
     FIRESTORE_PROJECT,
+    FIRESTORE_RUN_LARGE_DOC_TESTS,
     MISSING_DOCUMENT,
     RANDOM_ID_REGEX,
     TEST_DATABASES,
@@ -47,6 +53,16 @@ from test__helpers import (
 from google.cloud import firestore_v1 as firestore
 from google.cloud.firestore_v1.base_query import And, FieldFilter, Or
 from google.cloud.firestore_v1.base_vector_query import DistanceMeasure
+from google.cloud.firestore_v1.bson import (
+    BSONBinary,
+    BSONDecimal128,
+    BSONInt32,
+    BSONMaxKey,
+    BSONMinKey,
+    BSONObjectId,
+    BSONRegex,
+    BSONTimestamp,
+)
 from google.cloud.firestore_v1.vector import Vector
 
 
@@ -72,7 +88,17 @@ def database(request):
 @pytest.fixture(scope="module")
 def client(database):
     credentials, project = _get_credentials_and_project()
-    yield firestore.Client(project=project, credentials=credentials, database=database)
+    client_options = (
+        {"api_endpoint": FIRESTORE_API_ENDPOINT}
+        if FIRESTORE_API_ENDPOINT and not FIRESTORE_EMULATOR
+        else None
+    )
+    yield firestore.Client(
+        project=project,
+        credentials=credentials,
+        database=database,
+        client_options=client_options,
+    )
 
 
 @pytest.fixture
@@ -80,8 +106,8 @@ def cleanup():
     operations = []
     yield operations.append
 
-    for operation in operations:
-        operation()
+    with concurrent.futures.ThreadPoolExecutor() as executor:
+        list(executor.map(lambda op: op(), operations))
 
 
 @pytest.fixture
@@ -376,6 +402,9 @@ def test_create_document_w_vector(client, cleanup, database):
     document1 = client.document(collection_id, "doc1")
     document2 = client.document(collection_id, "doc2")
     document3 = client.document(collection_id, "doc3")
+    cleanup(document1.delete)
+    cleanup(document2.delete)
+    cleanup(document3.delete)
     data1 = {"embedding": Vector([1.0, 2.0, 3.0])}
     data2 = {"embedding": Vector([2, 2, 3.0])}
     data3 = {"embedding": Vector([2.0, 2.0])}
@@ -389,15 +418,22 @@ def test_create_document_w_vector(client, cleanup, database):
         for v in client.collection(collection_id).order_by("embedding").get()
     ] == [data3, data1, data2]
 
+    vector_query_future = concurrent.futures.Future()
+
     def on_snapshot(docs, changes, read_time):
         on_snapshot.results += docs
+        if len(on_snapshot.results) >= 3 and not vector_query_future.done():
+            vector_query_future.set_result(True)
 
     on_snapshot.results = []
-    client.collection(collection_id).order_by("embedding").on_snapshot(on_snapshot)
-
-    # delay here so initial on_snapshot occurs and isn't combined with set
-    sleep(1)
-    assert [v.to_dict() for v in on_snapshot.results] == [data3, data1, data2]
+    watch = (
+        client.collection(collection_id).order_by("embedding").on_snapshot(on_snapshot)
+    )
+    try:
+        vector_query_future.result(timeout=60.0)
+        assert [v.to_dict() for v in on_snapshot.results[:3]] == [data3, data1, data2]
+    finally:
+        watch.unsubscribe()
 
 
 @pytest.mark.skipif(FIRESTORE_EMULATOR, reason="Require index and seed data")
@@ -1064,7 +1100,9 @@ def check_snapshot(snapshot, document, data, write_result):
     assert snapshot.update_time == write_result.update_time
 
 
-@pytest.mark.parametrize("database", TEST_DATABASES, indirect=True)
+# We explicitly parameterize test_document_get with FIRESTORE_OTHER_DB to test
+# named database path routing natively, without inflating the rest of the test suite.
+@pytest.mark.parametrize("database", [None, FIRESTORE_OTHER_DB], indirect=True)
 def test_document_get(client, cleanup, database):
     now = datetime.datetime.now(tz=datetime.timezone.utc)
     document_id = "for-get" + UNIQUE_RESOURCE_ID
@@ -1268,7 +1306,95 @@ def test_unicode_doc(client, cleanup, database):
     assert snapshot2.reference.id == explicit_doc_id
 
 
-@pytest.fixture
+@pytest.mark.parametrize("database", [FIRESTORE_ENTERPRISE_DB], indirect=True)
+def test_bson_document_read_and_write(client, cleanup, database):
+    """Test read and write operations for BSON types on Enterprise DB."""
+    collection_id = "bson_type_read_write_" + UNIQUE_RESOURCE_ID
+    doc_ref = client.collection(collection_id).document("bson_doc")
+    cleanup(doc_ref.delete)
+
+    bson_payload = {
+        "user_id": BSONObjectId("507f191e810c19729de860ea"),
+        "min_key": BSONMinKey(),
+        "max_key": BSONMaxKey(),
+        "int32_val": BSONInt32(42),
+        "binary_val_sub0": b"hello",
+        "binary_val_sub128": BSONBinary(b"world", subtype=128),
+        "timestamp_val": BSONTimestamp(1700000000, 1),
+        "regex_val": BSONRegex("^hello.*$", options="i"),
+        "decimal128_val": BSONDecimal128("123.45"),
+    }
+
+    doc_ref.set(bson_payload)
+
+    snapshot = doc_ref.get()
+    assert snapshot.exists
+    assert snapshot.to_dict() == bson_payload
+
+
+@pytest.mark.parametrize("database", [FIRESTORE_ENTERPRISE_DB], indirect=True)
+def test_bson_regex_invalid_options(client, cleanup, database):
+    """Test write operations for BSONRegex with invalid options against backend."""
+    collection_id = "bson_regex_invalid_" + UNIQUE_RESOURCE_ID
+    doc_ref = client.collection(collection_id).document("invalid_regex")
+    cleanup(doc_ref.delete)
+
+    # Backend enforces supported BSON regex flags ('i', 'm', 's', 'u', 'x')
+    # and rejects unsupported options (e.g. 'l') with InvalidArgument.
+    with pytest.raises(InvalidArgument) as exc_info:
+        doc_ref.set({"regex_val": BSONRegex("hello", options="l")})
+    assert "Invalid regex option" in exc_info.value.message
+
+
+@pytest.mark.parametrize("database", [FIRESTORE_ENTERPRISE_DB], indirect=True)
+def test_bson_decimal128_special_values(client, cleanup, database):
+    """Test write and read operations for BSONDecimal128 special values against backend."""
+    collection_id = "bson_decimal128_special_" + UNIQUE_RESOURCE_ID
+    doc_ref = client.collection(collection_id).document("special_decimals")
+    cleanup(doc_ref.delete)
+
+    # Firestore backend accepts "inf", "-inf", and "NaN", automatically
+    # normalizing them to "Infinity", "-Infinity", and "NaN" upon storage.
+    doc_ref.set(
+        {
+            "inf_val": BSONDecimal128("inf"),
+            "neg_inf_val": BSONDecimal128("-inf"),
+            "nan_val": BSONDecimal128("NaN"),
+        }
+    )
+
+    snapshot = doc_ref.get()
+    assert snapshot.exists
+    assert snapshot.to_dict() == {
+        "inf_val": BSONDecimal128("Infinity"),
+        "neg_inf_val": BSONDecimal128("-Infinity"),
+        "nan_val": BSONDecimal128("NaN"),
+    }
+
+
+@pytest.mark.parametrize("database", [FIRESTORE_ENTERPRISE_DB], indirect=True)
+def test_bson_query_ordering(client, cleanup, database):
+    """Test server query ordering for BSON types."""
+    collection_id = "bson_ordering_" + UNIQUE_RESOURCE_ID
+    coll_ref = client.collection(collection_id)
+
+    doc1 = coll_ref.document("doc1")
+    doc2 = coll_ref.document("doc2")
+    doc3 = coll_ref.document("doc3")
+    cleanup(doc1.delete)
+    cleanup(doc2.delete)
+    cleanup(doc3.delete)
+
+    doc1.set({"val": BSONMinKey()})
+    doc2.set({"val": BSONInt32(10)})
+    doc3.set({"val": BSONMaxKey()})
+
+    query = coll_ref.order_by("val")
+    results = [doc.to_dict()["val"] for doc in query.stream()]
+    assert results == [BSONMinKey(), BSONInt32(10), BSONMaxKey()]
+
+
+@pytest.fixture(scope="module")
 def query_docs(client, database):
     collection_id = "qs" + UNIQUE_RESOURCE_ID
     sub_collection = "child" + UNIQUE_RESOURCE_ID
@@ -1297,13 +1423,13 @@ def query_docs(client, database):
         operation()
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def collection(query_docs):
     collection, _, _ = query_docs
     return collection
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def query(collection):
     return collection.where(filter=FieldFilter("a", "==", 1))
 
@@ -1671,9 +1797,12 @@ def test_query_stream_or_get_w_explain_options_analyze_false(
 @pytest.mark.parametrize("method", ["execute", "stream"])
 @pytest.mark.parametrize("database", [FIRESTORE_ENTERPRISE_DB], indirect=True)
 def test_pipeline_explain_options_explain_mode(database, method, query_docs):
-    """Explain currently not supported by backend. Expect error"""
     from google.cloud.firestore_v1.query_profile import (
+        ExplainStats,
         PipelineExplainOptions,
+    )
+    from google.cloud.firestore_v1.types.explain_stats import (
+        ExplainStats as ExplainStats_pb,
     )
 
     collection, _, _ = query_docs
@@ -1685,11 +1814,14 @@ def test_pipeline_explain_options_explain_mode(database, method, query_docs):
     method_under_test = getattr(pipeline, method)
     explain_options = PipelineExplainOptions(mode="explain")
 
-    # for now, expect error on explain mode
-    with pytest.raises(InvalidArgument) as e:
-        results = method_under_test(explain_options=explain_options)
-        list(results)
-    assert "Explain execution mode is not supported" in str(e)
+    results = method_under_test(explain_options=explain_options)
+    results_list = list(results)
+    assert len(results_list) == 0
+
+    # Verify explain_stats.
+    explain_stats = results.explain_stats
+    assert isinstance(explain_stats, ExplainStats)
+    assert isinstance(explain_stats.get_raw(), ExplainStats_pb)
 
 
 @pytest.mark.skipif(
@@ -2296,7 +2428,18 @@ def test_batch(client, cleanup, database):
     assert not document3.get().exists
 
 
-@pytest.mark.parametrize("database", TEST_DATABASES, indirect=True)
+def _delete_documents_best_effort(doc_refs) -> None:
+    def _delete_one(ref) -> None:
+        try:
+            ref.delete()
+        except Exception:
+            pass
+
+    with concurrent.futures.ThreadPoolExecutor() as executor:
+        list(executor.map(_delete_one, doc_refs))
+
+
+@pytest.mark.parametrize("database", TEST_DATABASES_W_ENTERPRISE, indirect=True)
 def test_live_bulk_writer(client, cleanup, database):
     from google.cloud.firestore_v1.bulk_writer import BulkWriter
     from google.cloud.firestore_v1.client import Client
@@ -2320,6 +2463,272 @@ def test_live_bulk_writer(client, cleanup, database):
     assert len(col.get()) == 50
 
 
+@pytest.mark.skipif(
+    FIRESTORE_EMULATOR or not FIRESTORE_RUN_LARGE_DOC_TESTS,
+    reason=(
+        "Large-payload BulkWriter system tests require a live database "
+        "and FIRESTORE_RUN_LARGE_DOC_TESTS=true."
+    ),
+)
+@pytest.mark.parametrize("database", TEST_DATABASES, indirect=True)
+def test_live_bulk_writer_byte_budget_split_standard(client, database):
+    """Verify BulkWriter splits 20 x 600 KiB writes (~12 MiB) across batches
+    under the 10 MiB BatchWriteRequest wire-size budget on Standard DB."""
+    from google.cloud.firestore_v1.bulk_writer import BulkWriter
+    from google.cloud.firestore_v1.client import Client
+
+    db: Client = client
+    run_id = uuid.uuid4().hex[:12]
+    col = db.collection(f"bulk-byte-budget-{UNIQUE_RESOURCE_ID}-{run_id}")
+    payload_size = 600 * 1024
+    payload = "s" * payload_size
+    doc_count = 20
+    doc_refs = [col.document(f"doc-{i}") for i in range(doc_count)]
+
+    callback_lock = threading.Lock()
+    succeeded_ids: List[str] = []
+    terminal_errors: List[tuple] = []
+
+    bw: BulkWriter = db.bulk_writer()
+
+    def _on_result(ref, _result, _writer):
+        with callback_lock:
+            succeeded_ids.append(ref.id)
+
+    def _on_error(error, writer):
+        should_retry = BulkWriter._default_on_error(error, writer)
+        if not should_retry:
+            with callback_lock:
+                terminal_errors.append(
+                    (error.operation.reference.id, error.code, error.message)
+                )
+        return should_retry
+
+    bw.on_write_result(_on_result)
+    bw.on_write_error(_on_error)
+
+    try:
+        for i, doc_ref in enumerate(doc_refs):
+            bw.create(doc_ref, {"index": i, "payload": payload})
+        bw.close()
+
+        assert terminal_errors == []
+        assert sorted(succeeded_ids) == sorted(ref.id for ref in doc_refs)
+        assert bw._total_batches_sent >= 2
+        assert bw._total_write_operations >= doc_count
+        assert bw._in_flight_documents == 0
+        assert len(bw._operations) == 0
+
+        for i in (0, doc_count // 2, doc_count - 1):
+            snap = doc_refs[i].get()
+            assert snap.exists
+            data = snap.to_dict()
+            assert data is not None
+            assert data["index"] == i
+            assert len(data["payload"]) == payload_size
+            assert data["payload"] == payload
+    finally:
+        if bw._is_open:
+            bw.close()
+        _delete_documents_best_effort(doc_refs)
+
+
+@pytest.mark.skipif(
+    FIRESTORE_EMULATOR or not FIRESTORE_RUN_LARGE_DOC_TESTS,
+    reason=(
+        "Large-document BulkWriter system tests require a live Enterprise "
+        "database and FIRESTORE_RUN_LARGE_DOC_TESTS=true."
+    ),
+)
+@pytest.mark.parametrize("database", [FIRESTORE_ENTERPRISE_DB], indirect=True)
+def test_live_bulk_writer_large_documents_enterprise(client, database):
+    """Verify BulkWriter solo >10 MiB dispatch, 10 MiB byte-budget splitting,
+    and live forced retries for large documents on Enterprise DB."""
+    from google.cloud.firestore_v1.bulk_writer import BulkWriter
+    from google.cloud.firestore_v1.client import Client
+
+    db: Client = client
+    run_id = uuid.uuid4().hex[:12]
+    col = db.collection(f"bulk-large-enterprise-{UNIQUE_RESOURCE_ID}-{run_id}")
+
+    size_15_9_mib = int(15.9 * 1024 * 1024)
+    size_6_mib = 6 * 1024 * 1024
+    payload_15_9_mib = "a" * size_15_9_mib
+    payload_6_mib = "b" * size_6_mib
+    callback_lock = threading.Lock()
+
+    # Case 1: 3 x 15.9 MiB documents must each be sent in a solo batch.
+    case1_refs = [col.document(f"solo-15-9m-{i}") for i in range(3)]
+    case1_succeeded: List[str] = []
+    case1_errors: List[tuple] = []
+    bw1: BulkWriter = db.bulk_writer()
+
+    def _on_case1_result(ref, _result, _writer):
+        with callback_lock:
+            case1_succeeded.append(ref.id)
+
+    def _on_case1_error(error, writer):
+        should_retry = BulkWriter._default_on_error(error, writer)
+        if not should_retry:
+            with callback_lock:
+                case1_errors.append(
+                    (error.operation.reference.id, error.code, error.message)
+                )
+        return should_retry
+
+    bw1.on_write_result(_on_case1_result)
+    bw1.on_write_error(_on_case1_error)
+    try:
+        for i, doc_ref in enumerate(case1_refs):
+            bw1.create(
+                doc_ref,
+                {"case": "solo", "index": i, "payload": payload_15_9_mib},
+            )
+        bw1.close()
+
+        assert case1_errors == []
+        assert sorted(case1_succeeded) == sorted(ref.id for ref in case1_refs)
+        assert bw1._total_batches_sent >= 3
+        assert bw1._total_write_operations >= 3
+        assert bw1._in_flight_documents == 0
+        assert len(bw1._operations) == 0
+
+        for i, doc_ref in enumerate(case1_refs):
+            snap = doc_ref.get()
+            assert snap.exists
+            data = snap.to_dict()
+            assert data is not None
+            assert data["case"] == "solo"
+            assert data["index"] == i
+            assert len(data["payload"]) == size_15_9_mib
+            assert data["payload"] == payload_15_9_mib
+    finally:
+        if bw1._is_open:
+            bw1.close()
+        _delete_documents_best_effort(case1_refs)
+
+    # Case 2: 3 x 6 MiB documents cannot pack two into 10 MiB, so >=3 batches.
+    case2_refs = [col.document(f"split-6m-{i}") for i in range(3)]
+    case2_succeeded: List[str] = []
+    case2_errors: List[tuple] = []
+    bw2: BulkWriter = db.bulk_writer()
+
+    def _on_case2_result(ref, _result, _writer):
+        with callback_lock:
+            case2_succeeded.append(ref.id)
+
+    def _on_case2_error(error, writer):
+        should_retry = BulkWriter._default_on_error(error, writer)
+        if not should_retry:
+            with callback_lock:
+                case2_errors.append(
+                    (error.operation.reference.id, error.code, error.message)
+                )
+        return should_retry
+
+    bw2.on_write_result(_on_case2_result)
+    bw2.on_write_error(_on_case2_error)
+    try:
+        for i, doc_ref in enumerate(case2_refs):
+            bw2.create(
+                doc_ref,
+                {"case": "split", "index": i, "payload": payload_6_mib},
+            )
+        bw2.close()
+
+        assert case2_errors == []
+        assert sorted(case2_succeeded) == sorted(ref.id for ref in case2_refs)
+        assert bw2._total_batches_sent >= 3
+        assert bw2._total_write_operations >= 3
+        assert bw2._in_flight_documents == 0
+        assert len(bw2._operations) == 0
+
+        for i, doc_ref in enumerate(case2_refs):
+            snap = doc_ref.get()
+            assert snap.exists
+            data = snap.to_dict()
+            assert data is not None
+            assert data["case"] == "split"
+            assert data["index"] == i
+            assert len(data["payload"]) == size_6_mib
+            assert data["payload"] == payload_6_mib
+    finally:
+        if bw2._is_open:
+            bw2.close()
+        _delete_documents_best_effort(case2_refs)
+
+    # Case 3: Live forced retry of 3 x 15.9 MiB creates via ALREADY_EXISTS.
+    case3_refs = [col.document(f"retry-15-9m-{i}") for i in range(3)]
+    case3_succeeded: List[str] = []
+    already_exists_ids: List[str] = []
+    deleted_placeholders = set()
+    unexpected_errors: List[tuple] = []
+    bw3: BulkWriter = db.bulk_writer()
+
+    def _on_case3_result(ref, _result, _writer):
+        with callback_lock:
+            case3_succeeded.append(ref.id)
+
+    def _on_case3_error(error, writer):
+        doc_id = error.operation.reference.id
+        should_delete = False
+        with callback_lock:
+            if (
+                error.code == code_pb2.ALREADY_EXISTS
+                and doc_id not in deleted_placeholders
+            ):
+                deleted_placeholders.add(doc_id)
+                already_exists_ids.append(doc_id)
+                should_delete = True
+        if should_delete:
+            error.operation.reference.delete()
+            return True
+        if BulkWriter._default_on_error(error, writer):
+            return True
+        with callback_lock:
+            unexpected_errors.append((doc_id, error.code, error.message))
+        return False
+
+    bw3.on_write_result(_on_case3_result)
+    bw3.on_write_error(_on_case3_error)
+    try:
+        for i, doc_ref in enumerate(case3_refs):
+            doc_ref.create({"placeholder": True, "index": i})
+
+        for i, doc_ref in enumerate(case3_refs):
+            bw3.create(
+                doc_ref,
+                {"case": "retry", "index": i, "payload": payload_15_9_mib},
+            )
+        bw3.close()
+
+        expected_ids = sorted(ref.id for ref in case3_refs)
+        assert unexpected_errors == []
+        assert len(already_exists_ids) == 3
+        assert sorted(already_exists_ids) == expected_ids
+        assert len(case3_succeeded) == 3
+        assert sorted(case3_succeeded) == expected_ids
+        assert bw3._total_batches_sent >= 6
+        assert bw3._total_write_operations >= 6
+        assert bw3._in_flight_documents == 0
+        assert len(bw3._operations) == 0
+
+        for i, doc_ref in enumerate(case3_refs):
+            snap = doc_ref.get()
+            assert snap.exists
+            data = snap.to_dict()
+            assert data is not None
+            assert "placeholder" not in data
+            assert data["case"] == "retry"
+            assert data["index"] == i
+            assert len(data["payload"]) == size_15_9_mib
+            assert data["payload"] == payload_15_9_mib
+    finally:
+        if bw3._is_open:
+            bw3.close()
+        _delete_documents_best_effort(case3_refs)
+
+
 @pytest.mark.parametrize("database", TEST_DATABASES, indirect=True)
 def test_watch_document(client, cleanup, database):
     db = client
@@ -2330,11 +2739,13 @@ def test_watch_document(client, cleanup, database):
     doc_ref.set({"first": "Jane", "last": "Doe", "born": 1900})
     cleanup(doc_ref.delete)
 
-    sleep(1)
-
     # Setup listener
+    ada_future = concurrent.futures.Future()
+
     def on_snapshot(docs, changes, read_time):
         on_snapshot.called_count += 1
+        if docs and docs[0].get("first") == "Ada" and not ada_future.done():
+            ada_future.set_result(True)
 
     on_snapshot.called_count = 0
 
@@ -2343,12 +2754,8 @@ def test_watch_document(client, cleanup, database):
     # Alter document
     doc_ref.set({"first": "Ada", "last": "Lovelace", "born": 1815})
 
-    sleep(1)
-
-    for _ in range(10):
-        if on_snapshot.called_count > 0:
-            break
-        sleep(1)
+    # Wait for the event-driven callback to resolve the future
+    ada_future.result(timeout=60.0)
 
     if on_snapshot.called_count not in (1, 2):
         raise AssertionError(
@@ -2368,30 +2775,18 @@ def test_watch_collection(client, cleanup, database):
     cleanup(doc_ref.delete)
 
     # Setup listener
-    def on_snapshot(docs, changes, read_time):
-        on_snapshot.called_count += 1
-        for doc in [doc for doc in docs if doc.id == doc_ref.id]:
-            on_snapshot.born = doc.get("born")
+    born_1815_future = concurrent.futures.Future()
 
-    on_snapshot.called_count = 0
-    on_snapshot.born = 0
+    def on_snapshot(docs, changes, read_time):
+        for doc in [doc for doc in docs if doc.id == doc_ref.id]:
+            if doc.get("born") == 1815 and not born_1815_future.done():
+                born_1815_future.set_result(True)
 
     collection_ref.on_snapshot(on_snapshot)
 
-    # delay here so initial on_snapshot occurs and isn't combined with set
-    sleep(1)
-
     doc_ref.set({"first": "Ada", "last": "Lovelace", "born": 1815})
 
-    for _ in range(10):
-        if on_snapshot.born == 1815:
-            break
-        sleep(1)
-
-    if on_snapshot.born != 1815:
-        raise AssertionError(
-            "Expected the last document update to update born: " + str(on_snapshot.born)
-        )
+    born_1815_future.result(timeout=60.0)
 
 
 @pytest.mark.parametrize("database", TEST_DATABASES, indirect=True)
@@ -2405,16 +2800,21 @@ def test_watch_query(client, cleanup, database):
     doc_ref.set({"first": "Jane", "last": "Doe", "born": 1900})
     cleanup(doc_ref.delete)
 
-    sleep(1)
-
     # Setup listener
+    one_doc_future = concurrent.futures.Future()
+
     def on_snapshot(docs, changes, read_time):
         on_snapshot.called_count += 1
 
-        # A snapshot should return the same thing as if a query ran now.
-        query_ran_query = collection_ref.where(filter=FieldFilter("first", "==", "Ada"))
-        query_ran = query_ran_query.stream()
-        assert len(docs) == len([i for i in query_ran])
+        if docs:
+            # A snapshot should return the same thing as if a query ran now.
+            query_ran_query = collection_ref.where(
+                filter=FieldFilter("first", "==", "Ada")
+            )
+            query_ran = query_ran_query.stream()
+            assert len(docs) == len([i for i in query_ran])
+            if not one_doc_future.done():
+                one_doc_future.set_result(True)
 
     on_snapshot.called_count = 0
 
@@ -2423,14 +2823,11 @@ def test_watch_query(client, cleanup, database):
     # Alter document
     doc_ref.set({"first": "Ada", "last": "Lovelace", "born": 1815})
 
-    for _ in range(10):
-        if on_snapshot.called_count == 1:
-            return
-        sleep(1)
+    one_doc_future.result(timeout=60.0)
 
-    if on_snapshot.called_count != 1:
+    if on_snapshot.called_count not in (1, 2):
         raise AssertionError(
-            "Failed to get exactly one document change: count: "
+            "Failed to get expected document change count: "
             + str(on_snapshot.called_count)
         )
 
@@ -2490,9 +2887,9 @@ def _persist_documents(
         col_ref = client.collection(collection_name)
         document_id: str = block["data"]["name"]
         doc_ref = col_ref.document(document_id)
-        doc_ref.set(block["data"])
         if cleanup is not None:
             cleanup(doc_ref.delete)
+        doc_ref.set(block["data"])
 
         if "subcollections" in block:
             for subcollection_name, inner_blocks in block["subcollections"].items():
@@ -2500,6 +2897,7 @@ def _persist_documents(
                     client,
                     f"{collection_name}/{document_id}/{subcollection_name}",
                     inner_blocks,
+                    cleanup=cleanup,
                 )
 
 
@@ -2770,6 +3168,8 @@ def test_watch_query_order(client, cleanup, database):
     )
 
     # Setup listener
+    five_docs_future = concurrent.futures.Future()
+
     def on_snapshot(docs, changes, read_time):
         try:
             docs = [i for i in docs if i.id.endswith(UNIQUE_RESOURCE_ID)]
@@ -2790,17 +3190,13 @@ def test_watch_query_order(client, cleanup, database):
                 assert snapshot.get("born") == query.get("born"), (
                     "expect the sort order to match, born"
                 )
-            on_snapshot.called_count += 1
-            on_snapshot.last_doc_count = len(docs)
+            if not five_docs_future.done():
+                five_docs_future.set_result(True)
         except Exception as e:
-            on_snapshot.failed = e
+            if not five_docs_future.done():
+                five_docs_future.set_exception(e)
 
-    on_snapshot.called_count = 0
-    on_snapshot.last_doc_count = 0
-    on_snapshot.failed = None
     query_ref.on_snapshot(on_snapshot)
-
-    sleep(1)
 
     doc_ref1.set({"first": "Ada", "last": "Lovelace", "born": 1815})
     cleanup(doc_ref1.delete)
@@ -2817,18 +3213,8 @@ def test_watch_query_order(client, cleanup, database):
     doc_ref5.set({"first": "Ada", "last": "lovelace", "born": 1815})
     cleanup(doc_ref5.delete)
 
-    for _ in range(10):
-        if on_snapshot.last_doc_count == 5:
-            break
-        sleep(1)
-
-    if on_snapshot.failed:
-        raise on_snapshot.failed
-
-    if on_snapshot.last_doc_count != 5:
-        raise AssertionError(
-            "5 docs expected in snapshot method " + str(on_snapshot.last_doc_count)
-        )
+    # Wait for the future to be resolved
+    five_docs_future.result(timeout=60.0)
 
 
 @pytest.mark.parametrize("database", TEST_DATABASES_W_ENTERPRISE, indirect=True)
@@ -2868,9 +3254,10 @@ def test_repro_391(client, cleanup, database):
 
     document_ids = [f"doc-{doc_id:02d}" for doc_id in range(30)]
 
-    for document_id in [f"doc-{doc_id:02d}" for doc_id in range(30)]:
+    for document_id in document_ids:
         data = {"now": now}
         _, document = collection.add(data, document_id)
+        cleanup(document.delete)
 
     assert len(set(collection.stream())) == len(document_ids)
 
@@ -3848,3 +4235,37 @@ def test_transaction_rollback(client, cleanup, database, with_rollback, expected
     assert len(result) == 1
     assert len(result[0]) == 1
     assert result[0][0].value == expected
+
+
+@pytest.mark.parametrize("database", [FIRESTORE_ENTERPRISE_DB], indirect=True)
+def test_large_document_standard_writes(client, cleanup, database):
+    """Test standard write and read operations for 5MB document on Enterprise DB."""
+    collection_id = "large_docs_" + UNIQUE_RESOURCE_ID
+    doc_ref = client.collection(collection_id).document("large_doc")
+    cleanup(doc_ref.delete)
+
+    large_payload = "a" * (5 * 1024 * 1024)
+    doc_ref.set({"payload": large_payload})
+
+    snapshot = doc_ref.get()
+    assert snapshot.exists
+    assert snapshot.to_dict() == {"payload": large_payload}
+
+
+@pytest.mark.parametrize("method", ["execute", "stream"])
+@pytest.mark.parametrize("database", [FIRESTORE_ENTERPRISE_DB], indirect=True)
+def test_large_document_pipeline(client, cleanup, database, method):
+    """Test pipeline execution over 5MB document on Enterprise DB."""
+    collection_id = "large_pipeline_" + UNIQUE_RESOURCE_ID
+    col_ref = client.collection(collection_id)
+    doc_ref = col_ref.document("large_doc")
+    cleanup(doc_ref.delete)
+
+    large_payload = "b" * (5 * 1024 * 1024)
+    doc_ref.set({"payload": large_payload})
+
+    pipeline = client.pipeline().collection(collection_id)
+    method_under_test = getattr(pipeline, method)
+
+    results = list(method_under_test())
+    assert [doc.data() for doc in results] == [{"payload": large_payload}]

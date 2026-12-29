@@ -18,12 +18,12 @@ This module provides base classes for all errors raised by libraries based
 on :mod:`google.api_core`, including both HTTP and gRPC clients.
 """
 
-from __future__ import absolute_import
-from __future__ import unicode_literals
+from __future__ import absolute_import, unicode_literals
 
+import http
 import http.client
-from typing import Optional, Dict
 import warnings
+from typing import Dict, Optional
 
 from google.rpc import error_details_pb2
 
@@ -93,6 +93,12 @@ class RetryError(GoogleAPIError):
 
     def __str__(self):
         return "{}, last exception: {}".format(self.message, self.cause)
+
+    def __reduce__(self):
+        # ``cause`` is a required constructor argument that isn't stored in
+        # ``self.args``, so the default ``BaseException.__reduce__`` can't
+        # rebuild the exception (e.g. when it's pickled across processes).
+        return (self.__class__, (self.message, self._cause), self.__dict__)
 
 
 class _GoogleAPICallErrorMeta(type):
@@ -172,7 +178,11 @@ class GoogleAPICallError(GoogleAPIError, metaclass=_GoogleAPICallErrorMeta):
         Returns:
             Union[str, None]: An optional string containing reason of the error.
         """
-        return self._error_info.reason if self._error_info else None
+        if not self._error_info:
+            return None
+        if isinstance(self._error_info, dict):
+            return self._error_info.get("reason")
+        return self._error_info.reason
 
     @property
     def domain(self):
@@ -184,7 +194,11 @@ class GoogleAPICallError(GoogleAPIError, metaclass=_GoogleAPICallErrorMeta):
         Returns:
             Union[str, None]: An optional string containing a logical grouping to which the "reason" belongs.
         """
-        return self._error_info.domain if self._error_info else None
+        if not self._error_info:
+            return None
+        if isinstance(self._error_info, dict):
+            return self._error_info.get("domain")
+        return self._error_info.domain
 
     @property
     def metadata(self):
@@ -196,7 +210,11 @@ class GoogleAPICallError(GoogleAPIError, metaclass=_GoogleAPICallErrorMeta):
         Returns:
             Union[Dict[str, str], None]: An optional object containing structured details about the error.
         """
-        return self._error_info.metadata if self._error_info else None
+        if not self._error_info:
+            return None
+        if isinstance(self._error_info, dict):
+            return self._error_info.get("metadata")
+        return self._error_info.metadata
 
     @property
     def errors(self):
@@ -447,6 +465,41 @@ class AsyncRestUnsupportedParameterError(NotImplementedError):
     pass
 
 
+class ResumableTransferError(GoogleAPICallError):
+    """Base class for resumable transfer errors."""
+
+    upload_url: Optional[str] = None
+    chunk_size: Optional[int] = None
+
+    def __init__(
+        self,
+        message: str,
+        *args,
+        upload_url: Optional[str] = None,
+        chunk_size: Optional[int] = None,
+        **kwargs,
+    ) -> None:
+        super().__init__(message, *args, **kwargs)
+        self.upload_url = upload_url
+        self.chunk_size = chunk_size
+
+
+class TransferStalledError(ResumableTransferError):
+    """Raised when upload throughput stays below minimum rate past stall timeout."""
+
+
+class UnseekableStreamError(ResumableTransferError):
+    """Raised when server recovery requires rewinding a non-seekable stream."""
+
+
+class UploadCancelledError(ResumableTransferError):
+    """Raised when the upload is cancelled by the client or server."""
+
+
+class MissingStatusHeaderError(ResumableTransferError):
+    """Raised when server response lacks the required X-Goog-Upload-Status header."""
+
+
 def exception_class_for_http_status(status_code):
     """Return the exception class for a specific HTTP status code.
 
@@ -511,6 +564,8 @@ def format_http_response_error(
             :class:`GoogleAPICallError`, with the message and errors populated
             from the response.
     """
+    if isinstance(payload, list):
+        payload = next((item for item in payload if isinstance(item, dict)), {})
     payload = {} if not payload else payload
     error_message = payload.get("error", {}).get("message", "unknown error")
     errors = payload.get("error", {}).get("errors", ())
@@ -595,6 +650,58 @@ def from_grpc_status(status_code, message, **kwargs):
     return error
 
 
+def _extract_status_code(exc: BaseException | None, default: str | None = None) -> str:
+    """Extract canonical status code name string from an exception.
+
+    Status code name strings are resolved by inspecting the following:
+    * Enum & code attributes: Inspects .grpc_status_code on GoogleAPICallError
+      or .code on gRPC/HTTP errors.
+    * Integer status codes: Maps raw gRPC integer status codes or HTTP status
+      codes to canonical enum names.
+    * Fallback: Uses ``default`` if provided, otherwise defaults to the
+      exception class name.
+
+    Args:
+        exc (BaseException | None): The exception to extract the status code
+            name from.
+        default (str | None): Optional fallback status code string when
+            ``exc`` carries no status code.
+
+    Returns:
+        str: The canonical status code name (e.g. "NOT_FOUND", "UNAVAILABLE",
+            "BAD_REQUEST") or class name.
+    """
+    if exc is None:
+        return default or ""
+
+    # Check enum & code attributes: .grpc_status_code enum or callable/non-callable .code
+    status = getattr(exc, "grpc_status_code", None)
+    if status is None and hasattr(exc, "code"):
+        try:
+            status = exc.code() if callable(exc.code) else exc.code
+        # Defensive fallback: observability status extraction must never raise
+        # if a third-party or mock exception implements a failing .code() method.
+        except Exception:
+            status = None
+
+    name = getattr(status, "name", None)
+    if name:
+        return str(name)
+
+    # Map raw gRPC integer codes or HTTP status codes to canonical names
+    if isinstance(status, int):
+        if status in _INT_TO_GRPC_CODE:
+            grpc_code = _INT_TO_GRPC_CODE[status]
+            return getattr(grpc_code, "name", str(grpc_code))
+        try:
+            return http.HTTPStatus(status).name
+        except ValueError:
+            return str(status)
+
+    # Default to explicit default or exception class name for standard Python errors
+    return default or exc.__class__.__name__
+
+
 def _is_informative_grpc_error(rpc_exc):
     return hasattr(rpc_exc, "code") and hasattr(rpc_exc, "details")
 
@@ -657,9 +764,20 @@ def from_grpc_error(rpc_exc):
         grpc is not None and isinstance(rpc_exc, grpc.Call)
     ) or _is_informative_grpc_error(rpc_exc):
         details, err_info = _parse_grpc_error_details(rpc_exc)
+        message = rpc_exc.details()
+        if (
+            grpc is not None
+            and rpc_exc.code() == grpc.StatusCode.UNIMPLEMENTED
+            and "Received http2 header with status: 404" in message
+        ):
+            message = (
+                f"{message}. This usually indicates that the 'api_endpoint' "
+                "configuration in ClientOptions is incorrect, contains a typo, "
+                "or is an invalid regional endpoint for this service."
+            )
         return from_grpc_status(
             rpc_exc.code(),
-            rpc_exc.details(),
+            message,
             errors=(rpc_exc,),
             details=details,
             response=rpc_exc,

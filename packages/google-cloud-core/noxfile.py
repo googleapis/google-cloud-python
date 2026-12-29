@@ -13,26 +13,38 @@
 # limitations under the License.
 
 from __future__ import absolute_import
+
 import os
+import pathlib
 import re
 import shutil
 
 import nox
 
-
 BLACK_VERSION = "black==23.7.0"
+RUFF_VERSION = "ruff==0.14.14"
+PYTEST_VERSION = "pytest"
 BLACK_PATHS = ["docs", "google", "tests", "noxfile.py", "setup.py"]
 
-DEFAULT_PYTHON_VERSION = "3.14"
+DEFAULT_PYTHON_VERSION = "3.15"
 UNIT_TEST_PYTHON_VERSIONS = [
-    "3.9",
-    "3.10",
     "3.11",
     "3.12",
     "3.13",
     "3.14",
+    "3.15",
 ]
-CURRENT_DIRECTORY = os.path.abspath(os.path.dirname(__file__))
+CURRENT_DIRECTORY = pathlib.Path(__file__).parent.absolute()
+# Path to the centralized mypy configuration file at the repository root.
+# Search upwards to support running nox from both monorepo packages and integration test goldens.
+MYPY_CONFIG_FILE = next(
+    (
+        str(p / "mypy.ini")
+        for p in CURRENT_DIRECTORY.parents
+        if (p / "mypy.ini").exists()
+    ),
+    str(CURRENT_DIRECTORY.parent.parent / "mypy.ini"),
+)
 
 # Error if a python version is missing
 nox.options.error_on_missing_interpreters = True
@@ -62,7 +74,14 @@ def mypy(session):
         "types-mock",
         "types-protobuf!=4.24.0.20240106",
     )
-    session.run("mypy", "-p", "google", "-p", "tests")
+    session.run(
+        "mypy",
+        f"--config-file={MYPY_CONFIG_FILE}",
+        "-p",
+        "google",
+        "-p",
+        "tests",
+    )
 
 
 @nox.session(python=DEFAULT_PYTHON_VERSION)
@@ -73,6 +92,36 @@ def blacken(session):
     """
     session.install(BLACK_VERSION)
     session.run("black", *BLACK_PATHS)
+
+
+@nox.session(python=DEFAULT_PYTHON_VERSION)
+def format(session):
+    """
+    Run ruff to sort imports and format code.
+    """
+    # 1. Install ruff (skipped automatically if you run with --no-venv)
+    session.install(RUFF_VERSION)
+
+    # 2. Run Ruff to fix imports
+    session.run(
+        "ruff",
+        "check",
+        "--select",
+        "I",
+        "--fix",
+        f"--target-version=py{UNIT_TEST_PYTHON_VERSIONS[0].replace('.', '')}",
+        "--line-length=88",
+        *BLACK_PATHS,
+    )
+
+    # 3. Run Ruff to format code
+    session.run(
+        "ruff",
+        "format",
+        f"--target-version=py{UNIT_TEST_PYTHON_VERSIONS[0].replace('.', '')}",
+        "--line-length=88",
+        *BLACK_PATHS,
+    )
 
 
 def default(session):
@@ -87,7 +136,7 @@ def default(session):
     )
 
     # Install all test dependencies, then install local packages in-place.
-    session.install("pytest", "pytest-cov", "-c", constraints_path)
+    session.install(PYTEST_VERSION, "pytest-cov", "-c", constraints_path)
     session.install("-e", ".[grpc]", "-c", constraints_path)
 
     # Run py.test against the unit tests.
@@ -131,9 +180,7 @@ def cover(session):
     session.run("coverage", "erase")
 
 
-# Keep docs session at Python 3.10 until
-# https://github.com/googleapis/sphinx-docfx-yaml/issues/345 is fixed
-@nox.session(python="3.10")
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def docs(session):
     """Build the docs for this library."""
 
@@ -149,7 +196,7 @@ def docs(session):
         "sphinxcontrib-htmlhelp==2.0.1",
         "sphinxcontrib-qthelp==1.0.3",
         "sphinxcontrib-serializinghtml==1.1.5",
-        "sphinx==4.5.0",
+        "sphinx==7.2.2",
         "alabaster",
         "recommonmark",
     )
@@ -169,9 +216,7 @@ def docs(session):
     )
 
 
-# Keep docfx session at Python 3.10 until
-# https://github.com/googleapis/sphinx-docfx-yaml/issues/345 is fixed
-@nox.session(python="3.10")
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def docfx(session):
     """Build the docfx yaml files for this library."""
 
@@ -226,7 +271,7 @@ def prerelease_deps(session, protobuf_implementation):
     """Run all tests with prerelease versions of dependencies installed."""
 
     # Install all test dependencies, then install local packages in-place.
-    session.install("pytest", "pytest-cov")
+    session.install(PYTEST_VERSION, "pytest-cov")
     session.install("-e", ".[grpc]")
 
     # Because we test minimum dependency versions on the minimum Python
@@ -313,7 +358,7 @@ def core_deps_from_source(session, protobuf_implementation):
     """
 
     # Install all test dependencies, then install local packages in-place.
-    session.install("pytest", "pytest-cov")
+    session.install(PYTEST_VERSION, "pytest-cov")
     session.install("-e", ".[grpc]")
 
     # Because we test minimum dependency versions on the minimum Python
@@ -342,7 +387,7 @@ def core_deps_from_source(session, protobuf_implementation):
         f"{CURRENT_DIRECTORY}/../google-api-core",
         f"{CURRENT_DIRECTORY}/../google-auth",
         f"{CURRENT_DIRECTORY}/../grpc-google-iam-v1",
-        f"{CURRENT_DIRECTORY}/../proto-plus"
+        f"{CURRENT_DIRECTORY}/../proto-plus",
     ]
 
     for dep in core_dependencies_from_source:

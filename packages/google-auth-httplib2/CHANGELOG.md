@@ -2,6 +2,41 @@
 
 [1]: https://pypi.org/project/google-auth-httplib2/#history
 
+## [0.4.4](https://github.com/googleapis/google-cloud-python/compare/google-auth-httplib2-v0.4.3...google-auth-httplib2-v0.4.4) (2026-10-01)
+
+
+### Bug Fixes
+
+* repair broken and stale repository URLs in package metadata ([#18498](https://github.com/googleapis/google-cloud-python/issues/18498)) ([54dbd12](https://github.com/googleapis/google-cloud-python/commit/54dbd12056abcfc007b5b76006751c3b11bea99f)), refs [#18497](https://github.com/googleapis/google-cloud-python/issues/18497)
+
+## [0.4.3](https://github.com/googleapis/google-cloud-python/compare/google-auth-httplib2-v0.4.2...google-auth-httplib2-v0.4.3) (2026-09-29)
+
+
+### Features
+
+* declare Python3.15 support ([05b0c34](https://github.com/googleapis/google-cloud-python/commit/05b0c342683b2b0e1b8dccd201ec86ec89612edc))
+
+## [0.4.2](https://github.com/googleapis/google-cloud-python/compare/google-auth-httplib2-v0.4.1...google-auth-httplib2-v0.4.2) (2026-08-21)
+
+
+### Documentation
+
+* **handwritten:** centralize CONTRIBUTING.rst pointers ([#17642](https://github.com/googleapis/google-cloud-python/issues/17642)) ([23b9499](https://github.com/googleapis/google-cloud-python/commit/23b94994bd5251493b81d91657d1f79a5d3c4b97))
+
+## [0.4.1](https://github.com/googleapis/google-cloud-python/compare/google-auth-httplib2-v0.4.0...google-auth-httplib2-v0.4.1) (2026-08-06)
+
+
+### Bug Fixes
+
+* require Protobuf 6.33.5+ ([#17743](https://github.com/googleapis/google-cloud-python/issues/17743)) ([d267342](https://github.com/googleapis/google-cloud-python/commit/d26734293c23f06ccce048f7d9b0fa365e813410))
+
+## [0.4.0](https://github.com/googleapis/google-cloud-python/compare/google-auth-httplib2-v0.3.1...google-auth-httplib2-v0.4.0) (2026-05-06)
+
+
+### Bug Fixes
+
+* Drop support for Python 3.7, 3.8, and 3.9 (#16937) ([b4fa220048f78a76da9d07c4c367e4cbc79360e6](https://github.com/googleapis/google-cloud-python/commit/b4fa220048f78a76da9d07c4c367e4cbc79360e6))
+
 ## [0.3.1](https://github.com/googleapis/google-cloud-python/compare/google-auth-httplib2-v0.3.0...google-auth-httplib2-v0.3.1) (2026-03-26)
 
 

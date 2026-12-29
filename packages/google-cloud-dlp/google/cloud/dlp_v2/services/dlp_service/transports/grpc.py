@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -17,22 +17,36 @@ import json
 import logging as std_logging
 import pickle
 import warnings
-from typing import Callable, Dict, Optional, Sequence, Tuple, Union
+from typing import TYPE_CHECKING, Callable, Dict, Optional, Sequence, Tuple, Union
 
 import google.auth  # type: ignore
 import google.protobuf.empty_pb2 as empty_pb2  # type: ignore
 import google.protobuf.message
 import grpc  # type: ignore
 import proto  # type: ignore
+from google.api_core import client_options as client_options_lib
 from google.api_core import gapic_v1, grpc_helpers
 from google.auth import credentials as ga_credentials  # type: ignore
 from google.auth.transport.grpc import SslCredentials  # type: ignore
 from google.cloud.location import locations_pb2  # type: ignore
 from google.protobuf.json_format import MessageToJson
 
+from google.cloud.dlp_v2._compat import (
+    SUPPORTS_DEFAULT_HOST as _SUPPORTS_DEFAULT_HOST,
+)
+from google.cloud.dlp_v2._compat import (
+    _observability,
+    apply_channel_interceptors,
+)
 from google.cloud.dlp_v2.types import dlp
 
 from .base import DEFAULT_CLIENT_INFO, DlpServiceTransport
+
+if TYPE_CHECKING:  # pragma: NO COVER
+    # ClientInterceptor was added in google-api-core 2.36.0+; ignore attribute-defined for older api-core versions during type checking
+    from google.api_core.grpc_helpers import (
+        ClientInterceptor,  # type: ignore[attr-defined]
+    )
 
 try:
     from google.api_core import client_logging  # type: ignore
@@ -117,7 +131,7 @@ class DlpServiceGrpcTransport(DlpServiceTransport):
     platform that works on text, images, and Google Cloud storage
     repositories. To learn more about concepts and find how-to
     guides see
-    https://cloud.google.com/sensitive-data-protection/docs/.
+    https://docs.cloud.google.com/sensitive-data-protection/docs/.
 
     This class defines the same methods as the primary client, so the
     primary client can load the underlying transport implementation
@@ -145,6 +159,10 @@ class DlpServiceGrpcTransport(DlpServiceTransport):
         client_info: gapic_v1.client_info.ClientInfo = DEFAULT_CLIENT_INFO,
         always_use_jwt_access: Optional[bool] = False,
         api_audience: Optional[str] = None,
+        interceptors: Optional[
+            Sequence[Union["ClientInterceptor", Callable[[grpc.Channel], grpc.Channel]]]
+        ] = None,
+        client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None,
     ) -> None:
         """Instantiate the transport.
 
@@ -195,6 +213,12 @@ class DlpServiceGrpcTransport(DlpServiceTransport):
                 to the service that will be set when using certain 3rd party
                 authentication flows. Audience is typically a resource identifier.
                 If not set, the host value will be used as a default.
+            interceptors (Optional[Sequence[Union[ClientInterceptor, Callable[[grpc.Channel], grpc.Channel]]]]):
+                Additional interceptors (or callables that apply interceptors) to apply to the
+                gRPC channel.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
 
         Raises:
           google.auth.exceptions.MutualTLSChannelError: If mutual TLS transport
@@ -217,6 +241,7 @@ class DlpServiceGrpcTransport(DlpServiceTransport):
             self._ignore_credentials = True
             # If a channel was explicitly provided, set it.
             self._grpc_channel = channel
+            self._user_provided_channel = True
             self._ssl_channel_credentials = None
 
         else:
@@ -250,6 +275,7 @@ class DlpServiceGrpcTransport(DlpServiceTransport):
             client_info=client_info,
             always_use_jwt_access=always_use_jwt_access,
             api_audience=api_audience,
+            client_options=client_options,
         )
 
         if not self._grpc_channel:
@@ -270,6 +296,30 @@ class DlpServiceGrpcTransport(DlpServiceTransport):
                     ("grpc.max_receive_message_length", -1),
                 ],
             )
+
+        channel_interceptors = list(interceptors) if interceptors else []
+        _otel_interceptor_kwargs = (
+            {"default_host": self._default_host} if _SUPPORTS_DEFAULT_HOST else {}
+        )
+        if (
+            _observability is not None
+            and (
+                otel_interceptor := _observability.get_otel_interceptor(
+                    self._client_options, **_otel_interceptor_kwargs
+                )
+            )
+            is not None
+            and otel_interceptor not in channel_interceptors
+            and not any(
+                getattr(i, "_is_otel_interceptor", None) is True
+                for i in channel_interceptors
+            )
+        ):
+            channel_interceptors.append(otel_interceptor)
+
+        self._grpc_channel = apply_channel_interceptors(
+            self._grpc_channel, channel_interceptors
+        )
 
         self._interceptor = _LoggingClientInterceptor()
         self._logged_channel = grpc.intercept_channel(
@@ -348,9 +398,9 @@ class DlpServiceGrpcTransport(DlpServiceTransport):
         may change over time as detectors are updated.
 
         For how to guides, see
-        https://cloud.google.com/sensitive-data-protection/docs/inspecting-images
+        https://docs.cloud.google.com/sensitive-data-protection/docs/inspecting-images
         and
-        https://cloud.google.com/sensitive-data-protection/docs/inspecting-text,
+        https://docs.cloud.google.com/sensitive-data-protection/docs/inspecting-text,
 
         Returns:
             Callable[[~.InspectContentRequest],
@@ -379,7 +429,7 @@ class DlpServiceGrpcTransport(DlpServiceTransport):
         Redacts potentially sensitive info from an image.
         This method has limits on input size, processing time,
         and output size. See
-        https://cloud.google.com/sensitive-data-protection/docs/redacting-sensitive-data-images
+        https://docs.cloud.google.com/sensitive-data-protection/docs/redacting-sensitive-data-images
         to learn more.
 
         When no InfoTypes or CustomInfoTypes are specified in
@@ -418,7 +468,7 @@ class DlpServiceGrpcTransport(DlpServiceTransport):
         De-identifies potentially sensitive info from a
         ContentItem. This method has limits on input size and
         output size. See
-        https://cloud.google.com/sensitive-data-protection/docs/deidentify-sensitive-data
+        https://docs.cloud.google.com/sensitive-data-protection/docs/deidentify-sensitive-data
         to learn more.
 
         When no InfoTypes or CustomInfoTypes are specified in
@@ -451,7 +501,7 @@ class DlpServiceGrpcTransport(DlpServiceTransport):
         r"""Return a callable for the reidentify content method over gRPC.
 
         Re-identifies content that has been de-identified. See
-        https://cloud.google.com/sensitive-data-protection/docs/pseudonymization#re-identification_in_free_text_code_example
+        https://docs.cloud.google.com/sensitive-data-protection/docs/pseudonymization#re-identification_in_free_text_code_example
         to learn more.
 
         Returns:
@@ -480,7 +530,7 @@ class DlpServiceGrpcTransport(DlpServiceTransport):
 
         Returns a list of the sensitive information types
         that the DLP API supports. See
-        https://cloud.google.com/sensitive-data-protection/docs/infotypes-reference
+        https://docs.cloud.google.com/sensitive-data-protection/docs/infotypes-reference
         to learn more.
 
         Returns:
@@ -510,7 +560,7 @@ class DlpServiceGrpcTransport(DlpServiceTransport):
         Creates an InspectTemplate for reusing frequently
         used configuration for inspecting content, images, and
         storage. See
-        https://cloud.google.com/sensitive-data-protection/docs/creating-templates
+        https://docs.cloud.google.com/sensitive-data-protection/docs/creating-templates
         to learn more.
 
         Returns:
@@ -539,7 +589,7 @@ class DlpServiceGrpcTransport(DlpServiceTransport):
 
         Updates the InspectTemplate.
         See
-        https://cloud.google.com/sensitive-data-protection/docs/creating-templates
+        https://docs.cloud.google.com/sensitive-data-protection/docs/creating-templates
         to learn more.
 
         Returns:
@@ -568,7 +618,7 @@ class DlpServiceGrpcTransport(DlpServiceTransport):
 
         Gets an InspectTemplate.
         See
-        https://cloud.google.com/sensitive-data-protection/docs/creating-templates
+        https://docs.cloud.google.com/sensitive-data-protection/docs/creating-templates
         to learn more.
 
         Returns:
@@ -597,7 +647,7 @@ class DlpServiceGrpcTransport(DlpServiceTransport):
 
         Lists InspectTemplates.
         See
-        https://cloud.google.com/sensitive-data-protection/docs/creating-templates
+        https://docs.cloud.google.com/sensitive-data-protection/docs/creating-templates
         to learn more.
 
         Returns:
@@ -626,7 +676,7 @@ class DlpServiceGrpcTransport(DlpServiceTransport):
 
         Deletes an InspectTemplate.
         See
-        https://cloud.google.com/sensitive-data-protection/docs/creating-templates
+        https://docs.cloud.google.com/sensitive-data-protection/docs/creating-templates
         to learn more.
 
         Returns:
@@ -656,7 +706,7 @@ class DlpServiceGrpcTransport(DlpServiceTransport):
         Creates a DeidentifyTemplate for reusing frequently
         used configuration for de-identifying content, images,
         and storage. See
-        https://cloud.google.com/sensitive-data-protection/docs/creating-templates-deid
+        https://docs.cloud.google.com/sensitive-data-protection/docs/creating-templates-deid
         to learn more.
 
         Returns:
@@ -687,7 +737,7 @@ class DlpServiceGrpcTransport(DlpServiceTransport):
 
         Updates the DeidentifyTemplate.
         See
-        https://cloud.google.com/sensitive-data-protection/docs/creating-templates-deid
+        https://docs.cloud.google.com/sensitive-data-protection/docs/creating-templates-deid
         to learn more.
 
         Returns:
@@ -718,7 +768,7 @@ class DlpServiceGrpcTransport(DlpServiceTransport):
 
         Gets a DeidentifyTemplate.
         See
-        https://cloud.google.com/sensitive-data-protection/docs/creating-templates-deid
+        https://docs.cloud.google.com/sensitive-data-protection/docs/creating-templates-deid
         to learn more.
 
         Returns:
@@ -749,7 +799,7 @@ class DlpServiceGrpcTransport(DlpServiceTransport):
 
         Lists DeidentifyTemplates.
         See
-        https://cloud.google.com/sensitive-data-protection/docs/creating-templates-deid
+        https://docs.cloud.google.com/sensitive-data-protection/docs/creating-templates-deid
         to learn more.
 
         Returns:
@@ -778,7 +828,7 @@ class DlpServiceGrpcTransport(DlpServiceTransport):
 
         Deletes a DeidentifyTemplate.
         See
-        https://cloud.google.com/sensitive-data-protection/docs/creating-templates-deid
+        https://docs.cloud.google.com/sensitive-data-protection/docs/creating-templates-deid
         to learn more.
 
         Returns:
@@ -810,7 +860,7 @@ class DlpServiceGrpcTransport(DlpServiceTransport):
         Creates a job trigger to run DLP actions such as
         scanning storage for sensitive information on a set
         schedule. See
-        https://cloud.google.com/sensitive-data-protection/docs/creating-job-triggers
+        https://docs.cloud.google.com/sensitive-data-protection/docs/creating-job-triggers
         to learn more.
 
         Returns:
@@ -839,7 +889,7 @@ class DlpServiceGrpcTransport(DlpServiceTransport):
 
         Updates a job trigger.
         See
-        https://cloud.google.com/sensitive-data-protection/docs/creating-job-triggers
+        https://docs.cloud.google.com/sensitive-data-protection/docs/creating-job-triggers
         to learn more.
 
         Returns:
@@ -897,7 +947,7 @@ class DlpServiceGrpcTransport(DlpServiceTransport):
 
         Gets a job trigger.
         See
-        https://cloud.google.com/sensitive-data-protection/docs/creating-job-triggers
+        https://docs.cloud.google.com/sensitive-data-protection/docs/creating-job-triggers
         to learn more.
 
         Returns:
@@ -926,7 +976,7 @@ class DlpServiceGrpcTransport(DlpServiceTransport):
 
         Lists job triggers.
         See
-        https://cloud.google.com/sensitive-data-protection/docs/creating-job-triggers
+        https://docs.cloud.google.com/sensitive-data-protection/docs/creating-job-triggers
         to learn more.
 
         Returns:
@@ -955,7 +1005,7 @@ class DlpServiceGrpcTransport(DlpServiceTransport):
 
         Deletes a job trigger.
         See
-        https://cloud.google.com/sensitive-data-protection/docs/creating-job-triggers
+        https://docs.cloud.google.com/sensitive-data-protection/docs/creating-job-triggers
         to learn more.
 
         Returns:
@@ -1141,9 +1191,9 @@ class DlpServiceGrpcTransport(DlpServiceTransport):
 
         Creates a new job to inspect storage or calculate
         risk metrics. See
-        https://cloud.google.com/sensitive-data-protection/docs/inspecting-storage
+        https://docs.cloud.google.com/sensitive-data-protection/docs/inspecting-storage
         and
-        https://cloud.google.com/sensitive-data-protection/docs/compute-risk-analysis
+        https://docs.cloud.google.com/sensitive-data-protection/docs/compute-risk-analysis
         to learn more.
 
         When no InfoTypes or CustomInfoTypes are specified in
@@ -1177,9 +1227,9 @@ class DlpServiceGrpcTransport(DlpServiceTransport):
 
         Lists DlpJobs that match the specified filter in the
         request. See
-        https://cloud.google.com/sensitive-data-protection/docs/inspecting-storage
+        https://docs.cloud.google.com/sensitive-data-protection/docs/inspecting-storage
         and
-        https://cloud.google.com/sensitive-data-protection/docs/compute-risk-analysis
+        https://docs.cloud.google.com/sensitive-data-protection/docs/compute-risk-analysis
         to learn more.
 
         Returns:
@@ -1206,9 +1256,9 @@ class DlpServiceGrpcTransport(DlpServiceTransport):
 
         Gets the latest state of a long-running DlpJob.
         See
-        https://cloud.google.com/sensitive-data-protection/docs/inspecting-storage
+        https://docs.cloud.google.com/sensitive-data-protection/docs/inspecting-storage
         and
-        https://cloud.google.com/sensitive-data-protection/docs/compute-risk-analysis
+        https://docs.cloud.google.com/sensitive-data-protection/docs/compute-risk-analysis
         to learn more.
 
         Returns:
@@ -1237,9 +1287,9 @@ class DlpServiceGrpcTransport(DlpServiceTransport):
         that the client is no longer interested in the DlpJob
         result. The job will be canceled if possible.
         See
-        https://cloud.google.com/sensitive-data-protection/docs/inspecting-storage
+        https://docs.cloud.google.com/sensitive-data-protection/docs/inspecting-storage
         and
-        https://cloud.google.com/sensitive-data-protection/docs/compute-risk-analysis
+        https://docs.cloud.google.com/sensitive-data-protection/docs/compute-risk-analysis
         to learn more.
 
         Returns:
@@ -1268,9 +1318,9 @@ class DlpServiceGrpcTransport(DlpServiceTransport):
         DlpJob. The server makes a best effort to cancel the
         DlpJob, but success is not guaranteed.
         See
-        https://cloud.google.com/sensitive-data-protection/docs/inspecting-storage
+        https://docs.cloud.google.com/sensitive-data-protection/docs/inspecting-storage
         and
-        https://cloud.google.com/sensitive-data-protection/docs/compute-risk-analysis
+        https://docs.cloud.google.com/sensitive-data-protection/docs/compute-risk-analysis
         to learn more.
 
         Returns:
@@ -1299,7 +1349,7 @@ class DlpServiceGrpcTransport(DlpServiceTransport):
 
         Creates a pre-built stored infoType to be used for
         inspection. See
-        https://cloud.google.com/sensitive-data-protection/docs/creating-stored-infotypes
+        https://docs.cloud.google.com/sensitive-data-protection/docs/creating-stored-infotypes
         to learn more.
 
         Returns:
@@ -1329,7 +1379,7 @@ class DlpServiceGrpcTransport(DlpServiceTransport):
         Updates the stored infoType by creating a new
         version. The existing version will continue to be used
         until the new version is ready. See
-        https://cloud.google.com/sensitive-data-protection/docs/creating-stored-infotypes
+        https://docs.cloud.google.com/sensitive-data-protection/docs/creating-stored-infotypes
         to learn more.
 
         Returns:
@@ -1358,7 +1408,7 @@ class DlpServiceGrpcTransport(DlpServiceTransport):
 
         Gets a stored infoType.
         See
-        https://cloud.google.com/sensitive-data-protection/docs/creating-stored-infotypes
+        https://docs.cloud.google.com/sensitive-data-protection/docs/creating-stored-infotypes
         to learn more.
 
         Returns:
@@ -1387,7 +1437,7 @@ class DlpServiceGrpcTransport(DlpServiceTransport):
 
         Lists stored infoTypes.
         See
-        https://cloud.google.com/sensitive-data-protection/docs/creating-stored-infotypes
+        https://docs.cloud.google.com/sensitive-data-protection/docs/creating-stored-infotypes
         to learn more.
 
         Returns:
@@ -1416,7 +1466,7 @@ class DlpServiceGrpcTransport(DlpServiceTransport):
 
         Deletes a stored infoType.
         See
-        https://cloud.google.com/sensitive-data-protection/docs/creating-stored-infotypes
+        https://docs.cloud.google.com/sensitive-data-protection/docs/creating-stored-infotypes
         to learn more.
 
         Returns:
@@ -1925,6 +1975,136 @@ class DlpServiceGrpcTransport(DlpServiceTransport):
                 response_deserializer=dlp.Connection.deserialize,
             )
         return self._stubs["update_connection"]
+
+    @property
+    def create_content_policy(
+        self,
+    ) -> Callable[[dlp.CreateContentPolicyRequest], dlp.ContentPolicy]:
+        r"""Return a callable for the create content policy method over gRPC.
+
+        Create a ContentPolicy.
+
+        Returns:
+            Callable[[~.CreateContentPolicyRequest],
+                    ~.ContentPolicy]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "create_content_policy" not in self._stubs:
+            self._stubs["create_content_policy"] = self._logged_channel.unary_unary(
+                "/google.privacy.dlp.v2.DlpService/CreateContentPolicy",
+                request_serializer=dlp.CreateContentPolicyRequest.serialize,
+                response_deserializer=dlp.ContentPolicy.deserialize,
+            )
+        return self._stubs["create_content_policy"]
+
+    @property
+    def update_content_policy(
+        self,
+    ) -> Callable[[dlp.UpdateContentPolicyRequest], dlp.ContentPolicy]:
+        r"""Return a callable for the update content policy method over gRPC.
+
+        Update a ContentPolicy.
+
+        Returns:
+            Callable[[~.UpdateContentPolicyRequest],
+                    ~.ContentPolicy]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "update_content_policy" not in self._stubs:
+            self._stubs["update_content_policy"] = self._logged_channel.unary_unary(
+                "/google.privacy.dlp.v2.DlpService/UpdateContentPolicy",
+                request_serializer=dlp.UpdateContentPolicyRequest.serialize,
+                response_deserializer=dlp.ContentPolicy.deserialize,
+            )
+        return self._stubs["update_content_policy"]
+
+    @property
+    def get_content_policy(
+        self,
+    ) -> Callable[[dlp.GetContentPolicyRequest], dlp.ContentPolicy]:
+        r"""Return a callable for the get content policy method over gRPC.
+
+        Get a ContentPolicy.
+
+        Returns:
+            Callable[[~.GetContentPolicyRequest],
+                    ~.ContentPolicy]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "get_content_policy" not in self._stubs:
+            self._stubs["get_content_policy"] = self._logged_channel.unary_unary(
+                "/google.privacy.dlp.v2.DlpService/GetContentPolicy",
+                request_serializer=dlp.GetContentPolicyRequest.serialize,
+                response_deserializer=dlp.ContentPolicy.deserialize,
+            )
+        return self._stubs["get_content_policy"]
+
+    @property
+    def list_content_policies(
+        self,
+    ) -> Callable[[dlp.ListContentPoliciesRequest], dlp.ListContentPoliciesResponse]:
+        r"""Return a callable for the list content policies method over gRPC.
+
+        Lists ContentPolicies in a parent.
+
+        Returns:
+            Callable[[~.ListContentPoliciesRequest],
+                    ~.ListContentPoliciesResponse]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "list_content_policies" not in self._stubs:
+            self._stubs["list_content_policies"] = self._logged_channel.unary_unary(
+                "/google.privacy.dlp.v2.DlpService/ListContentPolicies",
+                request_serializer=dlp.ListContentPoliciesRequest.serialize,
+                response_deserializer=dlp.ListContentPoliciesResponse.deserialize,
+            )
+        return self._stubs["list_content_policies"]
+
+    @property
+    def delete_content_policy(
+        self,
+    ) -> Callable[[dlp.DeleteContentPolicyRequest], empty_pb2.Empty]:
+        r"""Return a callable for the delete content policy method over gRPC.
+
+        Delete a ContentPolicy.
+
+        Returns:
+            Callable[[~.DeleteContentPolicyRequest],
+                    ~.Empty]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "delete_content_policy" not in self._stubs:
+            self._stubs["delete_content_policy"] = self._logged_channel.unary_unary(
+                "/google.privacy.dlp.v2.DlpService/DeleteContentPolicy",
+                request_serializer=dlp.DeleteContentPolicyRequest.serialize,
+                response_deserializer=empty_pb2.Empty.FromString,
+            )
+        return self._stubs["delete_content_policy"]
 
     def close(self):
         self._logged_channel.close()

@@ -12,6 +12,7 @@ import pandas
 import pandas.testing
 import pyarrow
 import pytest
+from google.cloud import datacatalog_v1
 
 pytest.importorskip("google.cloud.bigquery", minversion="1.24.0")
 
@@ -653,3 +654,49 @@ def test_dataframe_round_trip_with_bq_client(
     result = read_gbq_with_bq_client(table_id)
 
     pandas.testing.assert_frame_equal(result, df)
+
+
+@pytest.fixture
+def policy_tag(project_id, random_dataset_id):
+    client = datacatalog_v1.PolicyTagManagerClient()
+    taxonomy = client.create_taxonomy(
+        parent=f"projects/{project_id}/locations/us",
+        taxonomy=datacatalog_v1.Taxonomy(
+            # Unique for each test, like the dataset.
+            display_name=random_dataset_id,
+            activated_policy_types=[
+                datacatalog_v1.Taxonomy.PolicyType.FINE_GRAINED_ACCESS_CONTROL
+            ],
+        ),
+    )
+    try:
+        yield client.create_policy_tag(
+            parent=taxonomy.name,
+            policy_tag=datacatalog_v1.PolicyTag(display_name="Test policy tag"),
+        ).name
+    finally:
+        client.delete_taxonomy(name=taxonomy.name)
+
+
+def test_to_gbq_replace_sets_policy_tags(
+    method_under_test, bigquery_client, random_dataset_id, policy_tag
+):
+    table_id = (
+        f"{random_dataset_id}.replace_w_policy_tags_{random.randrange(1_000_000)}"
+    )
+    df = pandas.DataFrame({"ssn": ["123-45-6789"]})
+
+    # Create the table without a policy tag, so that only the load job that
+    # replaces it can set one.
+    method_under_test(df, table_id)
+    method_under_test(
+        df,
+        table_id,
+        if_exists="replace",
+        table_schema=[
+            {"name": "ssn", "type": "STRING", "policyTags": {"names": [policy_tag]}}
+        ],
+    )
+
+    table = bigquery_client.get_table(table_id)
+    assert table.schema[0].to_api_repr().get("policyTags") == {"names": [policy_tag]}

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -40,7 +40,6 @@ def sample_analyze_content():
 
     # Initialize request argument(s)
     text_input = dialogflow_v2.TextInput()
-    text_input.text = "text_value"
     text_input.language_code = "language_code_value"
 
     request = dialogflow_v2.AnalyzeContentRequest(

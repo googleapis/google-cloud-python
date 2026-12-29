@@ -579,3 +579,54 @@ def test_generate_signed_post_policy_v4_invalid_field(
     )
 
     assert list(bucket.list_blobs()) == []
+
+
+def _skip_unless_default_endpoint(client):
+    # Signing credentials are compared with the client only for the default
+    # storage endpoint.
+    if client.api_endpoint != "https://storage.googleapis.com":
+        pytest.skip("Test requires the default storage endpoint.")
+
+
+@pytest.mark.parametrize("version", ["v2", "v4"])
+def test_create_signed_read_url_w_credentials_universe_domain_mismatch(
+    storage_client, universe_domain_credential, version
+):
+    _skip_unless_default_endpoint(storage_client)
+    blob = storage_client.bucket("bucket-name").blob("blob-name")
+
+    with pytest.raises(ValueError, match="signing credentials"):
+        blob.generate_signed_url(
+            expiration=datetime.timedelta(minutes=10),
+            version=version,
+            credentials=universe_domain_credential,
+        )
+
+
+@pytest.mark.parametrize("version", ["v2", "v4"])
+def test_create_signed_list_blobs_url_w_credentials_universe_domain_mismatch(
+    storage_client, universe_domain_credential, version
+):
+    _skip_unless_default_endpoint(storage_client)
+    bucket = storage_client.bucket("bucket-name")
+
+    with pytest.raises(ValueError, match="signing credentials"):
+        bucket.generate_signed_url(
+            expiration=datetime.timedelta(minutes=10),
+            version=version,
+            credentials=universe_domain_credential,
+        )
+
+
+def test_generate_signed_post_policy_v4_w_credentials_universe_domain_mismatch(
+    storage_client, universe_domain_credential
+):
+    _skip_unless_default_endpoint(storage_client)
+
+    with pytest.raises(ValueError, match="signing credentials"):
+        storage_client.generate_signed_post_policy_v4(
+            "bucket-name",
+            "blob-name",
+            expiration=datetime.timedelta(minutes=10),
+            credentials=universe_domain_credential,
+        )

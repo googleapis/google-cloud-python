@@ -1,9 +1,9 @@
-Python Client for App Optimize API
-==================================
+Python Client for App Optimize
+==============================
 
 |preview| |pypi| |versions|
 
-`App Optimize API`_: The App Optimize API provides developers and platform teams with tools to
+`App Optimize`_: The App Optimize API provides developers and platform teams with tools to
 monitor, analyze, and improve the performance and cost-efficiency of their
 cloud applications.
 
@@ -16,7 +16,7 @@ cloud applications.
    :target: https://pypi.org/project/google-cloud-appoptimize/
 .. |versions| image:: https://img.shields.io/pypi/pyversions/google-cloud-appoptimize.svg
    :target: https://pypi.org/project/google-cloud-appoptimize/
-.. _App Optimize API: https://docs.cloud.google.com/app-optimize/overview
+.. _App Optimize: https://docs.cloud.google.com/app-optimize/overview
 .. _Client Library Documentation: https://cloud.google.com/python/docs/reference/google-cloud-appoptimize/latest/summary_overview
 .. _Product Documentation:  https://docs.cloud.google.com/app-optimize/overview
 
@@ -27,12 +27,12 @@ In order to use this library, you first need to go through the following steps:
 
 1. `Select or create a Cloud Platform project.`_
 2. `Enable billing for your project.`_
-3. `Enable the App Optimize API.`_
+3. `Enable the App Optimize.`_
 4. `Set up Authentication.`_
 
 .. _Select or create a Cloud Platform project.: https://console.cloud.google.com/project
 .. _Enable billing for your project.: https://cloud.google.com/billing/docs/how-to/modify-project#enable_billing_for_a_project
-.. _Enable the App Optimize API.:  https://docs.cloud.google.com/app-optimize/overview
+.. _Enable the App Optimize.:  https://docs.cloud.google.com/app-optimize/overview
 .. _Set up Authentication.: https://googleapis.dev/python/google-api-core/latest/auth.html
 
 Installation
@@ -57,26 +57,6 @@ Code samples and snippets live in the `samples/`_ folder.
 
 .. _samples/: https://github.com/googleapis/google-cloud-python/tree/main/packages/google-cloud-appoptimize/samples
 
-
-Supported Python Versions
-^^^^^^^^^^^^^^^^^^^^^^^^^
-Our client libraries are compatible with all current `active`_ and `maintenance`_ versions of
-Python.
-
-Python >= 3.9, including 3.14
-
-.. _active: https://devguide.python.org/devcycle/#in-development-main-branch
-.. _maintenance: https://devguide.python.org/devcycle/#maintenance-branches
-
-Unsupported Python Versions
-^^^^^^^^^^^^^^^^^^^^^^^^^^^
-Python <= 3.8
-
-If you are using an `end-of-life`_
-version of Python, we recommend that you update as soon as possible to an actively supported version.
-
-.. _end-of-life: https://devguide.python.org/devcycle/#end-of-life-branches
-
 Mac/Linux
 ^^^^^^^^^
 
@@ -99,14 +79,14 @@ Windows
 Next Steps
 ~~~~~~~~~~
 
--  Read the `Client Library Documentation`_ for App Optimize API
+-  Read the `Client Library Documentation`_ for App Optimize
    to see other available methods on the client.
--  Read the `App Optimize API Product documentation`_ to learn
+-  Read the `App Optimize Product documentation`_ to learn
    more about the product and see How-to Guides.
 -  View this `README`_ to see the full list of Cloud
    APIs that we cover.
 
-.. _App Optimize API Product documentation:  https://docs.cloud.google.com/app-optimize/overview
+.. _App Optimize Product documentation:  https://docs.cloud.google.com/app-optimize/overview
 .. _README: https://github.com/googleapis/google-cloud-python/blob/main/README.rst
 
 Logging

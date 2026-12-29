@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -345,7 +345,7 @@ class ControlServiceAsyncClient:
                 control.boost_action.filter = "filter_value"
                 control.boost_action.data_store = "data_store_value"
                 control.display_name = "display_name_value"
-                control.solution_type = "SOLUTION_TYPE_GENERATIVE_CHAT"
+                control.solution_type = "SOLUTION_TYPE_AI_MODE"
 
                 request = discoveryengine_v1.CreateControlRequest(
                     parent="parent_value",
@@ -598,7 +598,7 @@ class ControlServiceAsyncClient:
                 control.boost_action.filter = "filter_value"
                 control.boost_action.data_store = "data_store_value"
                 control.display_name = "display_name_value"
-                control.solution_type = "SOLUTION_TYPE_GENERATIVE_CHAT"
+                control.solution_type = "SOLUTION_TYPE_AI_MODE"
 
                 request = discoveryengine_v1.UpdateControlRequest(
                     control=control,
@@ -1130,9 +1130,7 @@ class ControlServiceAsyncClient:
 DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(
     gapic_version=package_version.__version__
 )
-
-if hasattr(DEFAULT_CLIENT_INFO, "protobuf_runtime_version"):  # pragma: NO COVER
-    DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
+DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
 
 
 __all__ = ("ControlServiceAsyncClient",)

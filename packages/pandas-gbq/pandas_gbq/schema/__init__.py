@@ -134,15 +134,21 @@ def add_default_nullable_mode(schema):
 
 
 def remove_policy_tags(schema):
-    """Manually create the schema objects, removing policyTags.
+    """Return a copy of the schema without policyTags, including nested fields.
 
-    Workaround for 403 error with policy tags, which are not required in a load
-    job: https://github.com/googleapis/python-bigquery/pull/557
+    Workaround for 403 error when a load job sends back the policy tags of the
+    table it appends to: https://github.com/googleapis/python-bigquery/pull/557
     """
     # Returns a copy rather than modifying the mutable arg,
     # per Issue #277
     result = copy.deepcopy(schema)
-    for field in result["fields"]:
+    _remove_policy_tags_from_fields(result["fields"])
+    return result
+
+
+def _remove_policy_tags_from_fields(fields):
+    for field in fields:
         if "policyTags" in field:
             del field["policyTags"]
-    return result
+        # A policy tag can also be set on a field of a RECORD column.
+        _remove_policy_tags_from_fields(field.get("fields") or [])

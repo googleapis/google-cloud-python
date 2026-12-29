@@ -12,8 +12,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import asyncio
 import unittest
 from unittest import mock
+
+from google.api_core.retry import retry_unary_async
 
 from google.cloud.spanner_v1._async.transaction import Transaction
 from google.cloud.spanner_v1._helpers import _make_value_pb
@@ -110,7 +113,6 @@ class TestTransactionExtra(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.db.spanner_api.commit.called)
 
     async def test_commit_retry_and_precommit_token(self):
-        # coverage for lines 332-339 (before_next_retry) and 351-367 (precommit_token)
         from google.api_core.exceptions import InternalServerError
 
         from google.cloud.spanner_v1.types import MultiplexedSessionPrecommitToken
@@ -118,11 +120,10 @@ class TestTransactionExtra(unittest.IsolatedAsyncioTestCase):
         txn = Transaction(self.session)
         txn._transaction_id = b"tid"
 
-        # Mock commit response with precommit_token
+        # Mock commit response with precommit_token to trigger a single follow-up commit.
         token_pb = MultiplexedSessionPrecommitToken(precommit_token=b"token", seq_num=1)
         resp_with_token = mock.MagicMock()
         resp_with_token.precommit_token = token_pb
-        # Sequence of HasField calls: first False (for initial commit), then True (to enter precommit retry block), then False (for final)
         resp_with_token._pb.HasField.return_value = True
 
         final_resp = mock.MagicMock()
@@ -135,8 +136,22 @@ class TestTransactionExtra(unittest.IsolatedAsyncioTestCase):
             final_resp,
         ]
 
-        await txn.commit()
+        sleep_mock = mock.AsyncMock()
+
+        class _ScopedAsyncio:
+            sleep = sleep_mock
+
+            def __getattr__(self, name):
+                return getattr(asyncio, name)
+
+        with mock.patch.object(retry_unary_async, "asyncio", _ScopedAsyncio()):
+            await txn.commit()
+
         self.assertEqual(self.db.spanner_api.commit.call_count, 3)
+        sleep_mock.assert_called_once()
+        for call_entry in self.db.spanner_api.commit.call_args_list:
+            self.assertIsNone(call_entry.kwargs["retry"])
+            self.assertIsNone(call_entry.kwargs["timeout"])
 
     async def test_execute_update_request_options_dict(self):
         # coverage for line 503

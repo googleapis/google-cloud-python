@@ -18,25 +18,21 @@ Pandas Data Types for SQL systems (BigQuery, Spanner)
 import datetime
 import re
 from typing import Optional, Union
-import warnings
 
 import numpy
 import pandas
 import pandas.api.extensions
-from pandas.errors import OutOfBoundsDatetime
 import pyarrow
 import pyarrow.compute
+from pandas.errors import OutOfBoundsDatetime
 
 from db_dtypes import core
 from db_dtypes.json import JSONArray, JSONArrowType, JSONDtype  # noqa: F401
 
-from . import _versions_helpers
-
 date_dtype_name = "dbdate"
 time_dtype_name = "dbtime"
 _EPOCH = datetime.datetime(1970, 1, 1)
-_NPEPOCH = numpy.datetime64(_EPOCH)
-_NP_DTYPE = "datetime64[ns]"
+_NPEPOCH = numpy.datetime64(_EPOCH, "ns")
 
 # Numpy converts datetime64 scalars to datetime.datetime only if microsecond or
 # smaller precision is used.
@@ -55,12 +51,13 @@ class TimeDtype(core.BaseDatetimeDtype):
     name = time_dtype_name
     type = datetime.time
 
-    def construct_array_type(self):
+    @classmethod
+    def construct_array_type(cls):
         return TimeArray
 
     @staticmethod
     def __from_arrow__(
-        array: Union[pyarrow.Array, pyarrow.ChunkedArray]
+        array: Union[pyarrow.Array, pyarrow.ChunkedArray],
     ) -> "TimeArray":
         """Convert to dbtime data from an Arrow array.
 
@@ -105,11 +102,8 @@ class TimeArray(core.BaseDatetimeArray):
             r"(?::(?P<seconds>\d+)"
             r"(?:\.(?P<fraction>\d*))?)?)?\s*$"
         ).match,
-    ) -> Optional[numpy.datetime64]:
-        if isinstance(scalar, numpy.datetime64):
-            return scalar
-
-        # Convert pyarrow values to datetime.time.
+    ) -> numpy.datetime64 | None:
+        # Convert pyarrow values to pandas.Timestamp (or None for nulls).
         if isinstance(scalar, (pyarrow.Time32Scalar, pyarrow.Time64Scalar)):
             scalar = (
                 scalar.cast(pyarrow.time64("ns"))
@@ -118,9 +112,16 @@ class TimeArray(core.BaseDatetimeArray):
                 .as_py()
             )
 
+        # Check isna before numpy.datetime64 so non-ns NaT values normalize to ns.
         if pandas.isna(scalar):
-            return numpy.datetime64("NaT")
-        if isinstance(scalar, datetime.time):
+            return numpy.datetime64("NaT", "ns")
+        if isinstance(scalar, numpy.datetime64):
+            scalar = pandas.Timestamp(scalar)
+        if isinstance(scalar, (datetime.time, pandas.Timestamp)):
+            # datetime.time lacks .nanosecond; rebuild on 1970-01-01 to strip dates.
+            nanosecond = (
+                scalar.nanosecond if isinstance(scalar, pandas.Timestamp) else 0
+            )
             return pandas.Timestamp(
                 year=1970,
                 month=1,
@@ -129,10 +130,9 @@ class TimeArray(core.BaseDatetimeArray):
                 minute=scalar.minute,
                 second=scalar.second,
                 microsecond=scalar.microsecond,
+                nanosecond=nanosecond,
             ).to_datetime64()
-        elif isinstance(scalar, pandas.Timestamp):
-            return scalar.to_datetime64()
-        elif isinstance(scalar, str):
+        if isinstance(scalar, str):
             # iso string
             parsed = match_fn(scalar)
             if not parsed:
@@ -169,7 +169,7 @@ class TimeArray(core.BaseDatetimeArray):
             )  # Integers are stored with nanosecond precision.
             return x.astype(_NP_BOX_DTYPE).item().time()
 
-    __return_deltas = {"timedelta", "timedelta64", "timedelta64[ns]", "<m8", _NP_DTYPE}
+    __return_deltas = {"timedelta", "timedelta64", "timedelta64[ns]", "<m8", "<m8[ns]"}
 
     def astype(self, dtype, copy=True):
         deltas = self._ndarray - _NPEPOCH
@@ -213,12 +213,13 @@ class DateDtype(core.BaseDatetimeDtype):
     name = date_dtype_name
     type = datetime.date
 
-    def construct_array_type(self):
+    @classmethod
+    def construct_array_type(cls):
         return DateArray
 
     @staticmethod
     def __from_arrow__(
-        array: Union[pyarrow.Array, pyarrow.ChunkedArray]
+        array: Union[pyarrow.Array, pyarrow.ChunkedArray],
     ) -> "DateArray":
         """Convert to dbdate data from an Arrow array.
 
@@ -249,7 +250,7 @@ class DateArray(core.BaseDatetimeArray):
             scalar = scalar.as_py()
 
         if pandas.isna(scalar):
-            return numpy.datetime64("NaT")
+            return numpy.datetime64("NaT", "D")
         elif isinstance(scalar, numpy.datetime64):
             dateObj = pandas.Timestamp(scalar)
         elif isinstance(scalar, datetime.date):
@@ -322,7 +323,7 @@ class DateArray(core.BaseDatetimeArray):
         if isinstance(other, TimeArray):
             return (other._ndarray - _NPEPOCH) + self._ndarray
 
-        return super().__add__(other)
+        return super().__add__(other)  # type: ignore[misc]
 
     def __radd__(self, other):
         return self.__add__(other)
@@ -334,25 +335,8 @@ class DateArray(core.BaseDatetimeArray):
         if isinstance(other, self.__class__):
             return self._ndarray - other._ndarray
 
-        return super().__sub__(other)
+        return super().__sub__(other)  # type: ignore[misc]
 
-
-def _check_python_version():
-    """Checks the runtime Python version and issues a warning if needed."""
-    sys_major, sys_minor, sys_micro = _versions_helpers.extract_runtime_version()
-    if sys_major == 3 and sys_minor in (7, 8):
-        warnings.warn(
-            "The python-bigquery library as well as the python-db-dtypes-pandas library no "
-            "longer supports Python 3.7 and Python 3.8. "
-            f"Your Python version is {sys_major}.{sys_minor}.{sys_micro}. We "
-            "recommend that you update soon to ensure ongoing support. For "
-            "more details, see: [Google Cloud Client Libraries Supported Python Versions policy](https://cloud.google.com/python/docs/supported-python-versions)",
-            FutureWarning,
-            stacklevel=2,  # Point warning to the caller of __init__
-        )
-
-
-_check_python_version()
 
 __all__ = [
     "__version__",

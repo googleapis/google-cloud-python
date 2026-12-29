@@ -15,6 +15,7 @@
 from unittest import mock
 
 import pytest
+
 from ..helpers import warn_deprecated_credentials_file
 
 try:
@@ -22,10 +23,10 @@ try:
 except ImportError:  # pragma: NO COVER
     pytest.skip("No GRPC", allow_module_level=True)
 
-from google.api_core import exceptions
-from google.api_core import grpc_helpers
 import google.auth.credentials
 from google.longrunning import operations_pb2
+
+from google.api_core import exceptions, grpc_helpers
 
 
 def test__patch_callable_name():
@@ -372,8 +373,13 @@ def test_wrap_errors_streaming(wrap_stream_errors):
     [
         (None, "example.com:443", "example.com:443"),
         (False, "example.com:443", "example.com:443"),
-        (True, "example.com:443", "google-c2p:///example.com"),
-        (True, "dns:///example.com", "google-c2p:///example.com"),
+        (True, "example.com:443", "example.com:443"),
+        (True, "example.googleapis.com:443", "google-c2p:///example.googleapis.com"),
+        (
+            True,
+            "dns:///example.googleapis.com",
+            "google-c2p:///example.googleapis.com",
+        ),
         (True, "another-c2p:///example.com", "another-c2p:///example.com"),
     ],
 )
@@ -414,8 +420,13 @@ def test_create_channel_implicit(
     [
         (None, "example.com:443", "example.com:443"),
         (False, "example.com:443", "example.com:443"),
-        (True, "example.com:443", "google-c2p:///example.com"),
-        (True, "dns:///example.com", "google-c2p:///example.com"),
+        (True, "example.com:443", "example.com:443"),
+        (True, "example.googleapis.com:443", "google-c2p:///example.googleapis.com"),
+        (
+            True,
+            "dns:///example.googleapis.com",
+            "google-c2p:///example.googleapis.com",
+        ),
         (True, "another-c2p:///example.com", "another-c2p:///example.com"),
     ],
 )
@@ -452,9 +463,15 @@ def test_create_channel_implicit_with_default_host(
     assert channel is grpc_secure_channel.return_value
 
     google_auth_default.assert_called_once_with(scopes=None, default_scopes=None)
-    auth_metadata_plugin.assert_called_once_with(
-        mock.sentinel.credentials, mock.sentinel.Request, default_host=default_host
+    assert auth_metadata_plugin.call_count == 1
+    assert auth_metadata_plugin.call_args.args == (
+        mock.sentinel.credentials,
+        mock.sentinel.Request,
     )
+    assert auth_metadata_plugin.call_args.kwargs["default_host"] == default_host
+    # google-auth >= 2.56.3 supports suppress_metrics_header; older versions omit it during fallback
+    if "suppress_metrics_header" in auth_metadata_plugin.call_args.kwargs:
+        assert auth_metadata_plugin.call_args.kwargs["suppress_metrics_header"] is True
 
     grpc_secure_channel.assert_called_once_with(
         expected_target, composite_creds, compression=None
@@ -496,8 +513,15 @@ def test_create_channel_implicit_with_ssl_creds(
     )
 
 
-def test_create_channel_implicit_with_ssl_creds_attempt_direct_path_true():
-    target = "example.com:443"
+@mock.patch(
+    "google.auth.default",
+    autospec=True,
+    return_value=(mock.sentinel.credentials, mock.sentinel.project),
+)
+def test_create_channel_implicit_with_ssl_creds_attempt_direct_path_true(
+    google_auth_default,
+):
+    target = "example.googleapis.com:443"
     ssl_creds = grpc.ssl_channel_credentials()
     with pytest.raises(
         ValueError, match="Using ssl_credentials with Direct Path is not supported"
@@ -505,6 +529,7 @@ def test_create_channel_implicit_with_ssl_creds_attempt_direct_path_true():
         grpc_helpers.create_channel(
             target, ssl_credentials=ssl_creds, attempt_direct_path=True
         )
+    google_auth_default.assert_called_once_with(scopes=None, default_scopes=None)
 
 
 @mock.patch("grpc.compute_engine_channel_credentials")
@@ -925,3 +950,920 @@ class TestChannelStub(object):
     def test_close(self):
         channel = grpc_helpers.ChannelStub()
         assert channel.close() is None
+
+
+@pytest.mark.parametrize("falsy_interceptors", [None, [], ()])
+def test_apply_channel_interceptors_passthrough(falsy_interceptors):
+    """Verify that falsy or empty interceptor sequences return the channel unmodified."""
+    mock_base_channel = mock.Mock(name="base_channel")
+    result = grpc_helpers.apply_channel_interceptors(
+        mock_base_channel, falsy_interceptors
+    )
+    assert result is mock_base_channel
+
+
+def test_apply_channel_interceptors_grpc_client_interceptors():
+    """Verify that standard gRPC ClientInterceptor instances are applied via grpc.intercept_channel."""
+
+    class DummyUnaryInterceptor(grpc.UnaryUnaryClientInterceptor):
+        def intercept_unary_unary(self, continuation, client_call_details, request):
+            return continuation(client_call_details, request)
+
+    class DummyStreamInterceptor(grpc.StreamStreamClientInterceptor):
+        def intercept_stream_stream(
+            self, continuation, client_call_details, request_iterator
+        ):
+            return continuation(client_call_details, request_iterator)
+
+    interceptor1 = DummyUnaryInterceptor()
+    interceptor2 = DummyStreamInterceptor()
+
+    mock_base_channel = mock.Mock(name="base_channel")
+    mock_chan_after_i2 = mock.Mock(name="chan_after_i2")
+    mock_chan_after_i1 = mock.Mock(name="chan_after_i1")
+
+    with mock.patch(
+        "grpc.intercept_channel",
+        side_effect=[mock_chan_after_i2, mock_chan_after_i1],
+    ) as mock_intercept:
+        result = grpc_helpers.apply_channel_interceptors(
+            mock_base_channel, [interceptor1, interceptor2]
+        )
+
+    assert result is mock_chan_after_i1
+    assert mock_intercept.call_count == 2
+    # Executed in reverse order so interceptor1 is outermost
+    mock_intercept.assert_has_calls(
+        [
+            mock.call(mock_base_channel, interceptor2),
+            mock.call(mock_chan_after_i2, interceptor1),
+        ]
+    )
+
+
+def test_apply_channel_interceptors_callables():
+    """Verify that channel-intercepting callables Callable[[Channel], Channel] are invoked in sequence."""
+    mock_base_channel = mock.Mock(name="base_channel")
+    mock_chan_1 = mock.Mock(name="chan_1")
+    mock_chan_2 = mock.Mock(name="chan_2")
+
+    interceptor1 = mock.Mock(side_effect=lambda ch: mock_chan_2)
+    interceptor2 = mock.Mock(side_effect=lambda ch: mock_chan_1)
+
+    result = grpc_helpers.apply_channel_interceptors(
+        mock_base_channel, [interceptor1, interceptor2]
+    )
+
+    assert result is mock_chan_2
+    # Executed in reverse order: interceptor2 runs first on base channel, then interceptor1
+    interceptor2.assert_called_once_with(mock_base_channel)
+    interceptor1.assert_called_once_with(mock_chan_1)
+
+
+def test_apply_channel_interceptors_interspersed():
+    """Verify that a mixed sequence of gRPC interceptors and interceptor callables are applied."""
+
+    class DummyUnaryInterceptor(grpc.UnaryUnaryClientInterceptor):
+        def intercept_unary_unary(self, continuation, client_call_details, request):
+            return continuation(client_call_details, request)
+
+    interceptor = DummyUnaryInterceptor()
+    mock_base_channel = mock.Mock(name="base_channel")
+    mock_chan_after_callable = mock.Mock(name="chan_after_callable")
+    mock_chan_after_interceptor = mock.Mock(name="chan_after_interceptor")
+
+    interceptor_callable = mock.Mock(return_value=mock_chan_after_callable)
+
+    with mock.patch(
+        "grpc.intercept_channel", return_value=mock_chan_after_interceptor
+    ) as mock_intercept:
+        result = grpc_helpers.apply_channel_interceptors(
+            mock_base_channel, [interceptor, interceptor_callable]
+        )
+
+    assert result is mock_chan_after_interceptor
+    interceptor_callable.assert_called_once_with(mock_base_channel)
+    mock_intercept.assert_called_once_with(mock_chan_after_callable, interceptor)
+
+
+def test_apply_channel_interceptors_invalid_type_raises():
+    """Verify that passing an invalid object that is neither an interceptor nor callable raises TypeError."""
+    mock_base_channel = mock.Mock(name="base_channel")
+    with pytest.raises(TypeError, match="Expected ClientInterceptor or Callable"):
+        grpc_helpers.apply_channel_interceptors(mock_base_channel, [12345])
+
+
+@pytest.mark.parametrize(
+    "env_value,attempt_interconnect,expected_result",
+    [
+        ("false", True, True),
+        ("FALSE", True, True),
+        ("0", True, True),
+        ("true", False, False),
+        ("TRUE", False, False),
+        ("1", False, False),
+        ("true", None, True),
+        ("TRUE", None, True),
+        (" True ", None, True),
+        ("1", None, True),
+        ("yes", None, True),
+        ("on", None, True),
+        ("false", None, False),
+        ("FALSE", None, False),
+        (" False ", None, False),
+        ("0", None, False),
+        ("no", None, False),
+        ("off", None, False),
+        (None, True, True),
+        (None, False, False),
+        (None, None, False),
+    ],
+)
+def test__resolve_direct_path_interconnect(
+    monkeypatch, env_value, attempt_interconnect, expected_result
+):
+    if env_value is None:
+        monkeypatch.delenv(grpc_helpers._DIRECT_PATH_INTERCONNECT_ENV, raising=False)
+    else:
+        monkeypatch.setenv(grpc_helpers._DIRECT_PATH_INTERCONNECT_ENV, env_value)
+    assert (
+        grpc_helpers._resolve_direct_path_interconnect(attempt_interconnect)
+        is expected_result
+    )
+
+
+@pytest.mark.parametrize("invalid_env_value", ["invalid", "   ", ""])
+def test__resolve_direct_path_interconnect_invalid_raises(
+    monkeypatch, invalid_env_value
+):
+    monkeypatch.setenv(grpc_helpers._DIRECT_PATH_INTERCONNECT_ENV, invalid_env_value)
+    with pytest.raises(
+        ValueError,
+        match=f"Invalid value for {grpc_helpers._DIRECT_PATH_INTERCONNECT_ENV}",
+    ):
+        grpc_helpers._resolve_direct_path_interconnect(None)
+
+
+@pytest.mark.parametrize(
+    "target,expected_host",
+    [
+        ("storage-direct.googleapis.com:443", "storage-direct.googleapis.com"),
+        ("dns:///storage-direct.googleapis.com:443", "storage-direct.googleapis.com"),
+        (
+            "https://storage-direct.googleapis.com:443/v1",
+            "storage-direct.googleapis.com",
+        ),
+        (
+            "http://storage-direct.googleapis.com:443/v1",
+            "storage-direct.googleapis.com",
+        ),
+        (
+            "google-c2p:///storage-direct.googleapis.com?force-xds",
+            "storage-direct.googleapis.com",
+        ),
+        ("[::1]:8080", "::1"),
+        ("[invalid_ipv6", "[invalid_ipv6"),
+        ("", ""),
+    ],
+)
+def test__extract_target_host(target, expected_host):
+    assert grpc_helpers._extract_target_host(target) == expected_host
+
+
+@pytest.mark.parametrize(
+    "target,attempt_interconnect,expected_target",
+    [
+        (
+            "storage-direct.googleapis.com:443",
+            True,
+            "google-c2p:///storage-direct.googleapis.com?force-xds",
+        ),
+        (
+            "dns:///storage-direct.googleapis.com:443",
+            True,
+            "google-c2p:///storage-direct.googleapis.com?force-xds",
+        ),
+        (
+            "https://storage-direct.googleapis.com:443",
+            True,
+            "google-c2p:///storage-direct.googleapis.com?force-xds",
+        ),
+        (
+            "http://storage-direct.googleapis.com:443/v1",
+            True,
+            "google-c2p:///storage-direct.googleapis.com?force-xds",
+        ),
+        (
+            "google-c2p:///storage-direct.googleapis.com",
+            True,
+            "google-c2p:///storage-direct.googleapis.com?force-xds",
+        ),
+        (
+            "google-c2p:///storage-direct.googleapis.com?force-xds",
+            True,
+            "google-c2p:///storage-direct.googleapis.com?force-xds",
+        ),
+        (
+            "google-c2p:///storage-direct.googleapis.com?force-xds",
+            False,
+            "google-c2p:///storage-direct.googleapis.com?force-xds",
+        ),
+        (
+            "storage-direct.googleapis.com:443?foo=bar",
+            True,
+            "google-c2p:///storage-direct.googleapis.com?foo=bar&force-xds",
+        ),
+        (
+            "dns:storage-direct.googleapis.com:443",
+            False,
+            "google-c2p:///storage-direct.googleapis.com",
+        ),
+        (
+            "HTTPS://storage-direct.googleapis.com:443/v1",
+            True,
+            "google-c2p:///storage-direct.googleapis.com?force-xds",
+        ),
+        (
+            "dns://8.8.8.8/storage-direct.googleapis.com:443",
+            True,
+            "dns://8.8.8.8/storage-direct.googleapis.com:443",
+        ),
+        (
+            "another-c2p:///storage-direct.googleapis.com",
+            True,
+            "another-c2p:///storage-direct.googleapis.com",
+        ),
+    ],
+)
+def test__modify_target_for_direct_path_interconnect(
+    target, attempt_interconnect, expected_target
+):
+    actual = grpc_helpers._modify_target_for_direct_path(
+        target,
+        attempt_direct_path_xds_over_interconnect=attempt_interconnect,
+    )
+    assert actual == expected_target
+
+
+@mock.patch("grpc.ssl_channel_credentials")
+@mock.patch("grpc.composite_channel_credentials")
+@mock.patch(
+    "google.auth.default",
+    autospec=True,
+    return_value=(mock.sentinel.credentials, mock.sentinel.project),
+)
+@mock.patch("grpc.secure_channel")
+def test_create_channel_attempt_direct_path_xds_over_interconnect_default_ssl(
+    grpc_secure_channel,
+    google_auth_default,
+    composite_creds_call,
+    ssl_creds_call,
+):
+    composite_creds = composite_creds_call.return_value
+    default_ssl_creds = ssl_creds_call.return_value
+
+    channel = grpc_helpers.create_channel(
+        "storage-direct.googleapis.com:443",
+        attempt_direct_path=True,
+        attempt_direct_path_xds_over_interconnect=True,
+    )
+
+    assert channel is grpc_secure_channel.return_value
+    ssl_creds_call.assert_called_once_with()
+    assert composite_creds_call.call_args.args[0] is default_ssl_creds
+    grpc_secure_channel.assert_called_once_with(
+        "google-c2p:///storage-direct.googleapis.com?force-xds",
+        composite_creds,
+        compression=None,
+        options=(("grpc.default_authority", "storage.googleapis.com"),),
+    )
+
+
+@mock.patch("grpc.composite_channel_credentials")
+@mock.patch(
+    "google.auth.default",
+    autospec=True,
+    return_value=(mock.sentinel.credentials, mock.sentinel.project),
+)
+@mock.patch("grpc.secure_channel")
+def test_create_channel_attempt_direct_path_xds_over_interconnect_custom_ssl(
+    grpc_secure_channel,
+    google_auth_default,
+    composite_creds_call,
+):
+    composite_creds = composite_creds_call.return_value
+    custom_ssl_creds = mock.sentinel.custom_ssl_creds
+
+    channel = grpc_helpers.create_channel(
+        "storage-direct.googleapis.com:443",
+        ssl_credentials=custom_ssl_creds,
+        attempt_direct_path=True,
+        attempt_direct_path_xds_over_interconnect=True,
+    )
+
+    assert channel is grpc_secure_channel.return_value
+    assert composite_creds_call.call_args.args[0] is custom_ssl_creds
+    grpc_secure_channel.assert_called_once_with(
+        "google-c2p:///storage-direct.googleapis.com?force-xds",
+        composite_creds,
+        compression=None,
+        options=(("grpc.default_authority", "storage.googleapis.com"),),
+    )
+
+
+@mock.patch("grpc.compute_engine_channel_credentials")
+@mock.patch(
+    "google.auth.default",
+    autospec=True,
+    return_value=(mock.sentinel.credentials, mock.sentinel.project),
+)
+@mock.patch("grpc.secure_channel")
+def test_create_channel_interconnect_fallback_rewrites_direct_host(
+    grpc_secure_channel,
+    google_auth_default,
+    composite_creds_call,
+):
+    composite_creds = composite_creds_call.return_value
+
+    channel = grpc_helpers.create_channel(
+        "storage-direct.googleapis.com:443",
+        attempt_direct_path=False,
+        attempt_direct_path_xds_over_interconnect=False,
+    )
+
+    assert channel is grpc_secure_channel.return_value
+    grpc_secure_channel.assert_called_once_with(
+        "storage.googleapis.com:443",
+        composite_creds,
+        compression=None,
+    )
+
+
+@mock.patch("grpc.compute_engine_channel_credentials")
+@mock.patch(
+    "google.auth.default",
+    autospec=True,
+    return_value=(mock.sentinel.credentials, mock.sentinel.project),
+)
+@mock.patch("grpc.secure_channel")
+def test_create_channel_interconnect_fallback_preserves_non_google_direct_host(
+    grpc_secure_channel,
+    google_auth_default,
+    composite_creds_call,
+):
+    composite_creds = composite_creds_call.return_value
+
+    channel = grpc_helpers.create_channel(
+        "my-direct.example.com:443",
+        attempt_direct_path=False,
+        attempt_direct_path_xds_over_interconnect=False,
+    )
+
+    assert channel is grpc_secure_channel.return_value
+    grpc_secure_channel.assert_called_once_with(
+        "my-direct.example.com:443",
+        composite_creds,
+        compression=None,
+    )
+
+    channel2 = grpc_helpers.create_channel(
+        "storage-direct.googleapis.com.example.com:443",
+        attempt_direct_path=False,
+        attempt_direct_path_xds_over_interconnect=False,
+    )
+    assert channel2 is grpc_secure_channel.return_value
+    grpc_secure_channel.assert_called_with(
+        "storage-direct.googleapis.com.example.com:443",
+        composite_creds,
+        compression=None,
+    )
+
+
+@pytest.mark.parametrize(
+    "target,expected_authority",
+    [
+        ("storage-direct.googleapis.com:443", "storage.googleapis.com"),
+        ("dns:///storage-direct.googleapis.com:443", "storage.googleapis.com"),
+        (
+            "google-c2p:///storage-direct.googleapis.com?force-xds",
+            "storage.googleapis.com",
+        ),
+        ("storage.googleapis.com:443", None),
+        ("my-direct.example.com:443", None),
+        ("storage-direct.googleapis.com.example.com:443", None),
+        ("-direct.googleapis.com:443", None),
+    ],
+)
+def test__extract_direct_path_authority(target, expected_authority):
+    assert grpc_helpers._extract_direct_path_authority(target) == expected_authority
+
+
+@mock.patch("grpc.ssl_channel_credentials")
+@mock.patch("grpc.composite_channel_credentials")
+@mock.patch(
+    "google.auth.default",
+    autospec=True,
+    return_value=(mock.sentinel.credentials, mock.sentinel.project),
+)
+@mock.patch("grpc.secure_channel")
+def test_create_channel_interconnect_authority_branches(
+    grpc_secure_channel,
+    google_auth_default,
+    composite_creds_call,
+    ssl_creds_call,
+):
+    composite_creds = composite_creds_call.return_value
+
+    # Authority is None (target does not contain -direct.googleapis.com)
+    grpc_helpers.create_channel(
+        "storage.googleapis.com:443",
+        attempt_direct_path_xds_over_interconnect=True,
+    )
+    grpc_secure_channel.assert_called_with(
+        "google-c2p:///storage.googleapis.com?force-xds",
+        composite_creds,
+        compression=None,
+    )
+
+    # Authority exists, but grpc.default_authority is already provided
+    custom_options_default = (("grpc.default_authority", "custom.googleapis.com"),)
+    grpc_helpers.create_channel(
+        "storage-direct.googleapis.com:443",
+        attempt_direct_path_xds_over_interconnect=True,
+        options=custom_options_default,
+    )
+    grpc_secure_channel.assert_called_with(
+        "google-c2p:///storage-direct.googleapis.com?force-xds",
+        composite_creds,
+        compression=None,
+        options=custom_options_default,
+    )
+
+    # Authority exists, but grpc.ssl_target_name_override is already provided
+    custom_options_ssl = (("grpc.ssl_target_name_override", "custom.googleapis.com"),)
+    grpc_helpers.create_channel(
+        "storage-direct.googleapis.com:443",
+        attempt_direct_path_xds_over_interconnect=True,
+        options=custom_options_ssl,
+    )
+    grpc_secure_channel.assert_called_with(
+        "google-c2p:///storage-direct.googleapis.com?force-xds",
+        composite_creds,
+        compression=None,
+        options=custom_options_ssl,
+    )
+
+
+@mock.patch("grpc.ssl_channel_credentials")
+@mock.patch("grpc.composite_channel_credentials")
+@mock.patch("grpc.compute_engine_channel_credentials")
+@mock.patch(
+    "google.auth.default",
+    autospec=True,
+    return_value=(mock.sentinel.credentials, mock.sentinel.project),
+)
+@mock.patch("grpc.secure_channel")
+def test_create_channel_interconnect_gated_by_attempt_direct_path(
+    grpc_secure_channel,
+    google_auth_default,
+    compute_engine_creds_call,
+    composite_creds_call,
+    ssl_creds_call,
+    monkeypatch,
+):
+    monkeypatch.setenv(grpc_helpers._DIRECT_PATH_INTERCONNECT_ENV, "true")
+    composite_creds = composite_creds_call.return_value
+    compute_creds = compute_engine_creds_call.return_value
+
+    # When attempt_direct_path is False (default), env var override is ignored
+    grpc_helpers.create_channel(
+        "storage-direct.googleapis.com:443",
+        attempt_direct_path=False,
+    )
+    # Target rewrites to standard fallback host instead of C2P
+    grpc_secure_channel.assert_called_with(
+        "storage.googleapis.com:443",
+        compute_creds,
+        compression=None,
+    )
+
+    # When attempt_direct_path is True, env var override activates DirectPath Interconnect
+    grpc_helpers.create_channel(
+        "storage-direct.googleapis.com:443",
+        attempt_direct_path=True,
+    )
+    grpc_secure_channel.assert_called_with(
+        "google-c2p:///storage-direct.googleapis.com?force-xds",
+        composite_creds,
+        compression=None,
+        options=(("grpc.default_authority", "storage.googleapis.com"),),
+    )
+
+    # When attempt_direct_path_xds_over_interconnect is True explicitly, Interconnect activates
+    grpc_helpers.create_channel(
+        "storage-direct.googleapis.com:443",
+        attempt_direct_path=False,
+        attempt_direct_path_xds_over_interconnect=True,
+    )
+    grpc_secure_channel.assert_called_with(
+        "google-c2p:///storage-direct.googleapis.com?force-xds",
+        composite_creds,
+        compression=None,
+        options=(("grpc.default_authority", "storage.googleapis.com"),),
+    )
+
+    # When target already starts with google-c2p:/// and attempt_direct_path=False, preserve target
+    grpc_helpers.create_channel(
+        "google-c2p:///storage-direct.googleapis.com",
+        attempt_direct_path=False,
+    )
+    grpc_secure_channel.assert_called_with(
+        "google-c2p:///storage-direct.googleapis.com",
+        compute_creds,
+        compression=None,
+    )
+
+
+@mock.patch("grpc.compute_engine_channel_credentials")
+@mock.patch("grpc.metadata_call_credentials")
+@mock.patch("google.auth.transport.grpc.AuthMetadataPlugin")
+@mock.patch(
+    "google.auth.transport.requests.Request",
+    autospec=True,
+    return_value=mock.sentinel.Request,
+)
+def test__compose_channel_credentials_legacy_auth_metadata_plugin(
+    request_cls,
+    auth_metadata_plugin,
+    metadata_call_creds,
+    compute_engine_creds,
+):
+    plugin_instance = mock.sentinel.plugin
+    auth_metadata_plugin.side_effect = [
+        TypeError("unexpected keyword argument 'suppress_metrics_header'"),
+        plugin_instance,
+    ]
+
+    result = grpc_helpers._compose_channel_credentials(
+        mock.sentinel.credentials, default_host="pubsub.googleapis.com"
+    )
+
+    assert result is compute_engine_creds.return_value
+    assert auth_metadata_plugin.call_count == 2
+    auth_metadata_plugin.assert_has_calls(
+        [
+            mock.call(
+                mock.sentinel.credentials,
+                mock.sentinel.Request,
+                default_host="pubsub.googleapis.com",
+                suppress_metrics_header=True,
+            ),
+            mock.call(
+                mock.sentinel.credentials,
+                mock.sentinel.Request,
+                default_host="pubsub.googleapis.com",
+            ),
+        ]
+    )
+    metadata_call_creds.assert_called_once_with(plugin_instance)
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        "storage.universe.domain:443",
+        "dns:///storage.universe.domain:443",
+        "dns://8.8.8.8/storage.googleapis.com:443",
+        "evilgoogleapis.com:443",
+        "storage.googleapis.com.universe.domain:443",
+    ],
+)
+@pytest.mark.parametrize(
+    "attempt_direct_path,attempt_interconnect,env_val",
+    [
+        (True, None, None),
+        (True, True, None),
+        (False, True, None),
+        (True, None, "true"),
+    ],
+)
+@mock.patch("grpc.ssl_channel_credentials")
+@mock.patch("grpc.compute_engine_channel_credentials")
+@mock.patch("grpc.secure_channel")
+def test_create_channel_disables_direct_path_for_non_googleapis_target(
+    grpc_secure_channel,
+    compute_engine_creds_call,
+    ssl_creds_call,
+    monkeypatch,
+    target,
+    attempt_direct_path,
+    attempt_interconnect,
+    env_val,
+):
+    if env_val is None:
+        monkeypatch.delenv(grpc_helpers._DIRECT_PATH_INTERCONNECT_ENV, raising=False)
+    else:
+        monkeypatch.setenv(grpc_helpers._DIRECT_PATH_INTERCONNECT_ENV, env_val)
+
+    creds = mock.create_autospec(google.auth.credentials.Credentials, instance=True)
+    creds.universe_domain = "googleapis.com"
+
+    grpc_helpers.create_channel(
+        target,
+        credentials=creds,
+        default_host="storage.googleapis.com",
+        attempt_direct_path=attempt_direct_path,
+        attempt_direct_path_xds_over_interconnect=attempt_interconnect,
+    )
+
+    ssl_creds_call.assert_not_called()
+    grpc_secure_channel.assert_called_once_with(
+        target,
+        compute_engine_creds_call.return_value,
+        compression=None,
+    )
+
+
+@mock.patch("grpc.composite_channel_credentials")
+@mock.patch("grpc.secure_channel")
+def test_create_channel_allows_ssl_creds_when_direct_path_gated_off_by_target(
+    grpc_secure_channel,
+    composite_creds_call,
+):
+    creds = mock.create_autospec(google.auth.credentials.Credentials, instance=True)
+    creds.universe_domain = "googleapis.com"
+    ssl_creds = mock.sentinel.ssl_creds
+
+    grpc_helpers.create_channel(
+        "storage.universe.domain:443",
+        credentials=creds,
+        ssl_credentials=ssl_creds,
+        attempt_direct_path=True,
+    )
+
+    composite_creds_call.assert_called_once_with(ssl_creds, mock.ANY)
+    grpc_secure_channel.assert_called_once_with(
+        "storage.universe.domain:443",
+        composite_creds_call.return_value,
+        compression=None,
+    )
+
+
+@pytest.mark.parametrize("universe_domain", ["universe.domain", None, ""])
+@pytest.mark.parametrize(
+    "target,expected_target",
+    [
+        ("storage.googleapis.com:443", "storage.googleapis.com:443"),
+        ("storage-direct.googleapis.com:443", "storage.googleapis.com:443"),
+    ],
+)
+@pytest.mark.parametrize(
+    "attempt_direct_path,attempt_interconnect,env_val",
+    [
+        (True, None, None),
+        (True, True, None),
+        (False, True, None),
+        (True, None, "true"),
+    ],
+)
+@mock.patch("grpc.ssl_channel_credentials")
+@mock.patch("grpc.compute_engine_channel_credentials")
+@mock.patch("grpc.secure_channel")
+def test_create_channel_disables_direct_path_for_non_gdu_explicit_credentials(
+    grpc_secure_channel,
+    compute_engine_creds_call,
+    ssl_creds_call,
+    monkeypatch,
+    universe_domain,
+    target,
+    expected_target,
+    attempt_direct_path,
+    attempt_interconnect,
+    env_val,
+):
+    if env_val is None:
+        monkeypatch.delenv(grpc_helpers._DIRECT_PATH_INTERCONNECT_ENV, raising=False)
+    else:
+        monkeypatch.setenv(grpc_helpers._DIRECT_PATH_INTERCONNECT_ENV, env_val)
+
+    creds = mock.create_autospec(google.auth.credentials.Credentials, instance=True)
+    creds.universe_domain = universe_domain
+
+    grpc_helpers.create_channel(
+        target,
+        credentials=creds,
+        attempt_direct_path=attempt_direct_path,
+        attempt_direct_path_xds_over_interconnect=attempt_interconnect,
+    )
+
+    ssl_creds_call.assert_not_called()
+    grpc_secure_channel.assert_called_once_with(
+        expected_target,
+        compute_engine_creds_call.return_value,
+        compression=None,
+    )
+
+
+@mock.patch("grpc.ssl_channel_credentials")
+@mock.patch("grpc.composite_channel_credentials")
+@mock.patch("grpc.compute_engine_channel_credentials")
+@mock.patch("google.auth.default", autospec=True)
+@mock.patch("grpc.secure_channel")
+def test_create_channel_disables_direct_path_for_non_gdu_adc_credentials(
+    grpc_secure_channel,
+    google_auth_default,
+    compute_engine_creds_call,
+    composite_creds_call,
+    ssl_creds_call,
+    monkeypatch,
+):
+    monkeypatch.setenv(grpc_helpers._DIRECT_PATH_INTERCONNECT_ENV, "true")
+    creds = mock.create_autospec(google.auth.credentials.Credentials, instance=True)
+    creds.universe_domain = "universe.domain"
+    google_auth_default.return_value = (creds, "test-project")
+
+    # 1. Without ssl_credentials: Interconnect and DirectPath are disabled,
+    # -direct.googleapis.com falls back to .googleapis.com, default called once
+    grpc_helpers.create_channel(
+        "storage-direct.googleapis.com:443",
+        attempt_direct_path=True,
+    )
+
+    google_auth_default.assert_called_once_with(scopes=None, default_scopes=None)
+    ssl_creds_call.assert_not_called()
+    grpc_secure_channel.assert_called_once_with(
+        "storage.googleapis.com:443",
+        compute_engine_creds_call.return_value,
+        compression=None,
+    )
+
+    # 2. With ssl_credentials and attempt_direct_path=True (Interconnect env unset):
+    # Does NOT raise ValueError because DirectPath is gated off for non-GDU ADC
+    monkeypatch.delenv(grpc_helpers._DIRECT_PATH_INTERCONNECT_ENV, raising=False)
+    custom_ssl = mock.sentinel.custom_ssl
+    grpc_helpers.create_channel(
+        "storage.googleapis.com:443",
+        ssl_credentials=custom_ssl,
+        attempt_direct_path=True,
+    )
+    composite_creds_call.assert_called_once_with(custom_ssl, mock.ANY)
+    grpc_secure_channel.assert_called_with(
+        "storage.googleapis.com:443",
+        composite_creds_call.return_value,
+        compression=None,
+    )
+
+
+@mock.patch("grpc.ssl_channel_credentials")
+@mock.patch("grpc.compute_engine_channel_credentials")
+@mock.patch("google.auth.load_credentials_from_file", autospec=True)
+@mock.patch("grpc.secure_channel")
+def test_create_channel_disables_direct_path_for_non_gdu_credentials_file(
+    grpc_secure_channel,
+    load_credentials_from_file,
+    compute_engine_creds_call,
+    ssl_creds_call,
+):
+    creds = mock.create_autospec(google.auth.credentials.Credentials, instance=True)
+    creds.universe_domain = "universe.domain"
+    load_credentials_from_file.return_value = (creds, "test-project")
+
+    with warn_deprecated_credentials_file():
+        grpc_helpers.create_channel(
+            "storage-direct.googleapis.com:443",
+            credentials_file="/path/to/creds.json",
+            attempt_direct_path=True,
+            attempt_direct_path_xds_over_interconnect=True,
+        )
+
+    load_credentials_from_file.assert_called_once_with(
+        "/path/to/creds.json", scopes=None, default_scopes=None
+    )
+    ssl_creds_call.assert_not_called()
+    grpc_secure_channel.assert_called_once_with(
+        "storage.googleapis.com:443",
+        compute_engine_creds_call.return_value,
+        compression=None,
+    )
+
+
+@mock.patch("grpc.compute_engine_channel_credentials")
+@mock.patch("grpc.secure_channel")
+def test_create_channel_enables_direct_path_for_gdu_explicit_and_legacy_credentials(
+    grpc_secure_channel,
+    compute_engine_creds_call,
+):
+    # Explicit credentials with universe_domain == "googleapis.com"
+    gdu_creds = mock.create_autospec(google.auth.credentials.Credentials, instance=True)
+    gdu_creds.universe_domain = "googleapis.com"
+
+    grpc_helpers.create_channel(
+        "storage.googleapis.com:443",
+        credentials=gdu_creds,
+        attempt_direct_path=True,
+    )
+    grpc_secure_channel.assert_called_once_with(
+        "google-c2p:///storage.googleapis.com",
+        compute_engine_creds_call.return_value,
+        compression=None,
+    )
+
+    # Legacy custom credentials without a universe_domain attribute default to GDU
+    class LegacyCreds:
+        requires_scopes = False
+
+    grpc_helpers.create_channel(
+        "storage.googleapis.com:443",
+        credentials=LegacyCreds(),
+        attempt_direct_path=True,
+    )
+    grpc_secure_channel.assert_called_with(
+        "google-c2p:///storage.googleapis.com",
+        compute_engine_creds_call.return_value,
+        compression=None,
+    )
+
+
+@mock.patch("grpc.compute_engine_channel_credentials")
+@mock.patch("grpc.secure_channel")
+def test_create_channel_does_not_access_universe_domain_when_unneeded(
+    grpc_secure_channel,
+    compute_engine_creds_call,
+):
+    class FailingUniverseCreds:
+        requires_scopes = False
+
+        @property
+        def universe_domain(self):  # pragma: NO COVER
+            raise AssertionError("universe_domain should not be accessed")
+
+    creds = FailingUniverseCreds()
+
+    # 1. DirectPath not requested -> universe_domain is never read
+    grpc_helpers.create_channel(
+        "storage.googleapis.com:443",
+        credentials=creds,
+        attempt_direct_path=False,
+    )
+    grpc_secure_channel.assert_called_once_with(
+        "storage.googleapis.com:443",
+        compute_engine_creds_call.return_value,
+        compression=None,
+    )
+
+    # 2. DirectPath requested on non-googleapis target -> short-circuits on host check
+    grpc_helpers.create_channel(
+        "storage.universe.domain:443",
+        credentials=creds,
+        attempt_direct_path=True,
+    )
+    grpc_secure_channel.assert_called_with(
+        "storage.universe.domain:443",
+        compute_engine_creds_call.return_value,
+        compression=None,
+    )
+
+
+@mock.patch("grpc.compute_engine_channel_credentials")
+@mock.patch("grpc.secure_channel")
+def test_create_channel_checks_universe_domain_after_scopes_and_quota_project(
+    grpc_secure_channel,
+    compute_engine_creds_call,
+):
+    class ScopedQuotaCreds(
+        google.auth.credentials.Scoped,
+        google.auth.credentials.CredentialsWithQuotaProject,
+    ):
+        pass
+
+    initial_creds = mock.create_autospec(ScopedQuotaCreds, instance=True)
+    initial_creds.requires_scopes = True
+    initial_creds.universe_domain = "googleapis.com"
+
+    scoped_creds = mock.create_autospec(ScopedQuotaCreds, instance=True)
+    scoped_creds.universe_domain = "googleapis.com"
+    initial_creds.with_scopes.return_value = scoped_creds
+
+    quota_creds = mock.create_autospec(ScopedQuotaCreds, instance=True)
+    quota_creds.universe_domain = "universe.domain"
+    scoped_creds.with_quota_project.return_value = quota_creds
+
+    grpc_helpers.create_channel(
+        "storage-direct.googleapis.com:443",
+        credentials=initial_creds,
+        scopes=["https://www.googleapis.com/auth/devstorage.full_control"],
+        quota_project_id="my-quota-project",
+        attempt_direct_path=True,
+        attempt_direct_path_xds_over_interconnect=True,
+    )
+
+    initial_creds.with_scopes.assert_called_once_with(
+        ["https://www.googleapis.com/auth/devstorage.full_control"],
+        default_scopes=None,
+    )
+    scoped_creds.with_quota_project.assert_called_once_with("my-quota-project")
+    grpc_secure_channel.assert_called_once_with(
+        "storage.googleapis.com:443",
+        compute_engine_creds_call.return_value,
+        compression=None,
+    )

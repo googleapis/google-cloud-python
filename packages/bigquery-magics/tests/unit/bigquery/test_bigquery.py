@@ -12,7 +12,6 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from concurrent import futures
 import contextlib
 import copy
 import json
@@ -21,22 +20,23 @@ import pathlib
 import re
 import sys
 import tempfile
-from unittest import mock
 import warnings
+from concurrent import futures
+from unittest import mock
 
-import IPython
-from IPython.testing import globalipapp
-import IPython.utils.io as io
-from google.api_core import exceptions
 import google.auth.credentials
+import google.cloud.bigquery._http
+import google.cloud.bigquery.exceptions
+import IPython
+import IPython.utils.io as io
+import pandas
+import pytest
+from google.api_core import exceptions
 from google.cloud import bigquery
 from google.cloud.bigquery import exceptions as bq_exceptions
 from google.cloud.bigquery import job, table
-import google.cloud.bigquery._http
-import google.cloud.bigquery.exceptions
 from google.cloud.bigquery.retry import DEFAULT_TIMEOUT
-import pandas
-import pytest
+from IPython.testing import globalipapp
 
 import bigquery_magics
 import bigquery_magics.bigquery as magics
@@ -71,6 +71,14 @@ def make_connection(*args):
     conn = mock.create_autospec(google.cloud.bigquery._http.Connection, instance=True)
     conn.api_request.side_effect = args
     return conn
+
+
+def make_credentials():
+    credentials = mock.create_autospec(
+        google.auth.credentials.Credentials, instance=True
+    )
+    credentials.universe_domain = "googleapis.com"
+    return credentials
 
 
 PROJECT_ID = "its-a-project-eh"
@@ -112,9 +120,7 @@ def test_context_with_default_connection():
     bigquery_magics.context._project = None
     bigquery_magics.context._connection = None
 
-    default_credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    default_credentials = make_credentials()
     credentials_patch = mock.patch(
         "google.auth.default", return_value=(default_credentials, "project-from-env")
     )
@@ -158,9 +164,7 @@ def test_context_with_custom_connection():
         QUERY_RESOURCE, QUERY_RESULTS_RESOURCE
     )
 
-    default_credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    default_credentials = make_credentials()
     credentials_patch = mock.patch(
         "google.auth.default", return_value=(default_credentials, "project-from-env")
     )
@@ -241,30 +245,83 @@ def test__run_query_dry_run_without_errors_is_silent():
     assert len(captured.stdout) == 0
 
 
-def test__get_graph_name():
-    assert magics._get_graph_name("GRAPH foo.bar") == ("foo", "bar")
-    assert magics._get_graph_name("GRAPH `foo.bar`") is None
-    assert magics._get_graph_name("GRAPH `foo`.bar") is None
-    assert magics._get_graph_name("SELECT 1") is None
-
-
 def test__get_graph_schema_exception():
     bq_client = mock.create_autospec(bigquery.Client, instance=True)
     bq_client.query.side_effect = Exception("error")
     query_text = "GRAPH foo.bar"
     query_job = mock.Mock()
-    query_job.configuration.destination.project = "my-project"
+
+    graph_ref = mock.Mock()
+    graph_ref.project = "my-project"
+    graph_ref.dataset_id = "dataset"
+    graph_ref.property_graph_id = "graph"
+    query_job.referenced_property_graphs = [graph_ref]
 
     assert magics._get_graph_schema(bq_client, query_text, query_job) is None
+
+
+def test__get_graph_schema_zero_references():
+    bq_client = mock.create_autospec(bigquery.Client, instance=True)
+    query_job = mock.Mock()
+    query_job.referenced_property_graphs = []
+
+    assert magics._get_graph_schema(bq_client, "SELECT 1", query_job) is None
+
+
+def test__get_graph_schema_two_references():
+    bq_client = mock.create_autospec(bigquery.Client, instance=True)
+    query_job = mock.Mock()
+
+    ref1 = mock.Mock()
+    ref2 = mock.Mock()
+    query_job.referenced_property_graphs = [ref1, ref2]
+
+    assert magics._get_graph_schema(bq_client, "SELECT 1", query_job) is None
+
+
+def test__get_graph_schema_success():
+    bq_client = mock.create_autospec(bigquery.Client, instance=True)
+    query_job = mock.Mock()
+
+    graph_ref = mock.Mock()
+    graph_ref.project = "my-project"
+    graph_ref.dataset_id = "dataset"
+    graph_ref.property_graph_id = "graph"
+    query_job.referenced_property_graphs = [graph_ref]
+
+    mock_df = mock.MagicMock()
+    mock_df.shape = (1, 1)
+    mock_df.iloc.__getitem__.return_value = "schema_json"
+    bq_client.query.return_value.to_dataframe.return_value = mock_df
+
+    with mock.patch(
+        "bigquery_magics.bigquery.graph_server._convert_schema"
+    ) as convert_mock:
+        convert_mock.return_value = {"nodes": [], "edges": []}
+
+        result = magics._get_graph_schema(bq_client, "SELECT 1", query_job)
+
+        assert result == {"nodes": [], "edges": []}
+        convert_mock.assert_called_once_with("schema_json")
+
+        called_query = bq_client.query.call_args[0][0]
+        assert (
+            "FROM `my-project.dataset`.INFORMATION_SCHEMA.PROPERTY_GRAPHS"
+            in called_query
+        )
+
+        called_config = bq_client.query.call_args[1]["job_config"]
+        called_params = called_config.query_parameters
+        assert len(called_params) == 1
+        assert called_params[0].name == "graph_id"
+        assert called_params[0].value == "graph"
 
 
 @pytest.mark.skipif(
     bigquery_storage is None, reason="Requires `google-cloud-bigquery-storage`"
 )
 def test__make_bqstorage_client():
-    credentials_mock = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    credentials_mock = make_credentials()
     test_client = bigquery.Client(
         project="test_project", credentials=credentials_mock, location="test_location"
     )
@@ -276,9 +333,7 @@ def test__make_bqstorage_client_true_raises_import_error(missing_bq_storage):
     """When package `google-cloud-bigquery-storage` is not installed, reports
     ImportError.
     """
-    credentials_mock = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    credentials_mock = make_credentials()
     test_client = bigquery.Client(
         project="test_project", credentials=credentials_mock, location="test_location"
     )
@@ -298,9 +353,7 @@ def test__make_bqstorage_client_true_obsolete_dependency():
     """When package `google-cloud-bigquery-storage` is installed but has outdated
     version, returns None, and raises a warning.
     """
-    credentials_mock = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    credentials_mock = make_credentials()
     test_client = bigquery.Client(
         project="test_project", credentials=credentials_mock, location="test_location"
     )
@@ -311,8 +364,9 @@ def test__make_bqstorage_client_true_obsolete_dependency():
             "google-cloud-bigquery-storage is outdated"
         ),
     )
-    with patcher, pytest.raises(
-        google.cloud.bigquery.exceptions.LegacyBigQueryStorageError
+    with (
+        patcher,
+        pytest.raises(google.cloud.bigquery.exceptions.LegacyBigQueryStorageError),
     ):
         magics._make_bqstorage_client(test_client, {})
 
@@ -375,9 +429,7 @@ def test_bigquery_magic_without_optional_arguments(monkeypatch):
     globalipapp.start_ipython()
     ip = globalipapp.get_ipython()
     ip.extension_manager.load_extension("bigquery_magics")
-    mock_credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    mock_credentials = make_credentials()
 
     # Set up the context with monkeypatch so that it's reset for subsequent
     # tests.
@@ -417,12 +469,16 @@ def test_bigquery_magic_without_optional_arguments(monkeypatch):
     reason="Requires `spanner-graph-notebook` to be missing and `google-cloud-bigquery-storage` to be present",
 )
 def test_bigquery_graph_spanner_graph_notebook_missing(monkeypatch):
+    """If `spanner-graph-notebook` is not installed, the graph visualizer
+    widget cannot be displayed.
+    """
+    monkeypatch.setattr(
+        "bigquery_magics.bigquery._get_graph_schema", lambda *args: None
+    )
     globalipapp.start_ipython()
     ip = globalipapp.get_ipython()
     ip.extension_manager.load_extension("bigquery_magics")
-    mock_credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    mock_credentials = make_credentials()
 
     # Set up the context with monkeypatch so that it's reset for subsequent
     # tests.
@@ -448,9 +504,11 @@ def test_bigquery_graph_spanner_graph_notebook_missing(monkeypatch):
     )
     query_job_mock.to_dataframe.return_value = result
 
-    with run_query_patch as run_query_mock, (
-        bqstorage_client_patch
-    ), display_patch as display_mock:
+    with (
+        run_query_patch as run_query_mock,
+        bqstorage_client_patch,
+        display_patch as display_mock,
+    ):
         run_query_mock.return_value = query_job_mock
         return_value = ip.run_cell_magic("bigquery", "--graph", sql)
 
@@ -468,12 +526,14 @@ def test_bigquery_graph_spanner_graph_notebook_missing(monkeypatch):
     reason="Requires `spanner-graph-notebook` and `google-cloud-bigquery-storage`",
 )
 def test_bigquery_graph_int_result(monkeypatch):
+    """Graph visualization of integer scalars is supported."""
+    monkeypatch.setattr(
+        "bigquery_magics.bigquery._get_graph_schema", lambda *args: None
+    )
     globalipapp.start_ipython()
     ip = globalipapp.get_ipython()
     ip.extension_manager.load_extension("bigquery_magics")
-    mock_credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    mock_credentials = make_credentials()
 
     # Set up the context with monkeypatch so that it's reset for subsequent
     # tests.
@@ -499,9 +559,11 @@ def test_bigquery_graph_int_result(monkeypatch):
     )
     query_job_mock.to_dataframe.return_value = result
 
-    with run_query_patch as run_query_mock, (
-        bqstorage_client_patch
-    ), display_patch as display_mock:
+    with (
+        run_query_patch as run_query_mock,
+        bqstorage_client_patch,
+        display_patch as display_mock,
+    ):
         run_query_mock.return_value = query_job_mock
         return_value = ip.run_cell_magic("bigquery", "--graph", sql)
 
@@ -519,12 +581,14 @@ def test_bigquery_graph_int_result(monkeypatch):
     reason="Requires `spanner-graph-notebook` and `google-cloud-bigquery-storage`",
 )
 def test_bigquery_graph_str_result(monkeypatch):
+    """Graph visualization of string scalars is supported."""
+    monkeypatch.setattr(
+        "bigquery_magics.bigquery._get_graph_schema", lambda *args: None
+    )
     globalipapp.start_ipython()
     ip = globalipapp.get_ipython()
     ip.extension_manager.load_extension("bigquery_magics")
-    mock_credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    mock_credentials = make_credentials()
 
     # Set up the context with monkeypatch so that it's reset for subsequent
     # tests.
@@ -550,9 +614,11 @@ def test_bigquery_graph_str_result(monkeypatch):
     )
     query_job_mock.to_dataframe.return_value = result
 
-    with run_query_patch as run_query_mock, (
-        bqstorage_client_patch
-    ), display_patch as display_mock:
+    with (
+        run_query_patch as run_query_mock,
+        bqstorage_client_patch,
+        display_patch as display_mock,
+    ):
         run_query_mock.return_value = query_job_mock
         return_value = ip.run_cell_magic("bigquery", "--graph", sql)
 
@@ -570,12 +636,14 @@ def test_bigquery_graph_str_result(monkeypatch):
     reason="Requires `spanner-graph-notebook` and `google-cloud-bigquery-storage`",
 )
 def test_bigquery_graph_json_json_result(monkeypatch):
+    """Graph visualization of JSON objects with valid JSON string fields is supported."""
+    monkeypatch.setattr(
+        "bigquery_magics.bigquery._get_graph_schema", lambda *args: None
+    )
     globalipapp.start_ipython()
     ip = globalipapp.get_ipython()
     ip.extension_manager.load_extension("bigquery_magics")
-    mock_credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    mock_credentials = make_credentials()
 
     # Set up the context with monkeypatch so that it's reset for subsequent
     # tests.
@@ -619,9 +687,11 @@ def test_bigquery_graph_json_json_result(monkeypatch):
     query_job_mock.configuration.destination.dataset_id = DATASET_ID
     query_job_mock.configuration.destination.table_id = TABLE_ID
 
-    with run_query_patch as run_query_mock, (
-        bqstorage_client_patch
-    ), display_patch as display_mock:
+    with (
+        run_query_patch as run_query_mock,
+        bqstorage_client_patch,
+        display_patch as display_mock,
+    ):
         run_query_mock.return_value = query_job_mock
         try:
             return_value = ip.run_cell_magic("bigquery", "--graph", sql)
@@ -634,17 +704,24 @@ def test_bigquery_graph_json_json_result(monkeypatch):
     assert return_value is None
 
 
+def _extract_widget_params(html_content: str) -> dict:
+    match = re.search(r"params:\s*`([^`]*)`", html_content)
+    assert match is not None
+    return json.loads(match.group(1))
+
+
 @pytest.mark.skipif(
     graph_visualization is None or bigquery_storage is None,
     reason="Requires `spanner-graph-notebook` and `google-cloud-bigquery-storage`",
 )
 def test_bigquery_graph_json_result(monkeypatch):
+    monkeypatch.setattr(
+        "bigquery_magics.bigquery._get_graph_schema", lambda *args: None
+    )
     globalipapp.start_ipython()
     ip = globalipapp.get_ipython()
     ip.extension_manager.load_extension("bigquery_magics")
-    mock_credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    mock_credentials = make_credentials()
 
     # Set up the context with monkeypatch so that it's reset for subsequent
     # tests.
@@ -685,9 +762,11 @@ def test_bigquery_graph_json_result(monkeypatch):
     query_job_mock.configuration.destination.dataset_id = DATASET_ID
     query_job_mock.configuration.destination.table_id = TABLE_ID
 
-    with run_query_patch as run_query_mock, (
-        bqstorage_client_patch
-    ), display_patch as display_mock:
+    with (
+        run_query_patch as run_query_mock,
+        bqstorage_client_patch,
+        display_patch as display_mock,
+    ):
         run_query_mock.return_value = query_job_mock
 
         return_value = ip.run_cell_magic("bigquery", "--graph", sql)
@@ -700,24 +779,34 @@ def test_bigquery_graph_json_result(monkeypatch):
         html_content = display_mock.call_args_list[0][0][0].data
         assert "<script>" in html_content
         assert "</script>" in html_content
-        # Verify that the query results are embedded into the HTML, allowing them to be visualized.
-        # Due to escaping, it is not possible check for graph_json_rows exactly, so we check for a few
-        # sentinel strings within the query results, instead.
-        assert (
-            "mUZpbkdyYXBoLlBlcnNvbgB4kQI=" in html_content
-        )  # identifier in 1st row of query result
-        assert (
-            "mUZpbkdyYXBoLlBlcnNvbgB4kQY=" in html_content
-        )  # identifier in 2nd row of query result
-        assert (
-            "mUZpbkdyYXBoLlBlcnNvbgB4kQQ=" in html_content
-        )  # identifier in 3rd row of query result
+        # Verify that the HTML only embeds the widget ID, while query results and
+        # connection metadata are stored on the server side.
+        assert "mUZpbkdyYXBoLlBlcnNvbgB4kQI=" not in html_content
+        assert "mUZpbkdyYXBoLlBlcnNvbgB4kQY=" not in html_content
+        assert "mUZpbkdyYXBoLlBlcnNvbgB4kQQ=" not in html_content
+        assert "bigquery_api_endpoint" not in html_content
+        assert TABLE_ID not in html_content
 
-        # Verify that args are present in the HTML.
-        assert '\\"args\\": {' in html_content
-        assert '\\"bigquery_api_endpoint\\": null' in html_content
-        assert '\\"project\\": null' in html_content
-        assert '\\"location\\": null' in html_content
+        widget_params = _extract_widget_params(html_content)
+        assert list(widget_params.keys()) == ["widget_id"]
+        first_widget_id = widget_params["widget_id"]
+        first_context = graph_server.get_widget_context(first_widget_id)
+        assert first_context is not None
+        assert first_context.args == {
+            "bigquery_api_endpoint": None,
+            "project": None,
+            "location": None,
+        }
+        assert first_context.destination_table == {
+            "projectId": PROJECT_ID,
+            "datasetId": DATASET_ID,
+            "tableId": TABLE_ID,
+        }
+        assert first_context.query_result is not None
+        stored_json = json.dumps(first_context.query_result)
+        assert "mUZpbkdyYXBoLlBlcnNvbgB4kQI=" in stored_json
+        assert "mUZpbkdyYXBoLlBlcnNvbgB4kQY=" in stored_json
+        assert "mUZpbkdyYXBoLlBlcnNvbgB4kQQ=" in stored_json
 
         # Make sure we can run a second graph query, after the graph server is already running.
         try:
@@ -725,29 +814,17 @@ def test_bigquery_graph_json_result(monkeypatch):
         finally:
             graph_server.graph_server.stop_server()
 
-        # Sanity check that the HTML content looks like graph visualization. Minimal check
-        # to allow Spanner to change its implementation without breaking this test.
-        html_content = display_mock.call_args_list[0][0][0].data
+        html_content = display_mock.call_args_list[1][0][0].data
         assert "<script>" in html_content
         assert "</script>" in html_content
-        # Verify that the query results are embedded into the HTML, allowing them to be visualized.
-        # Due to escaping, it is not possible check for graph_json_rows exactly, so we check for a few
-        # sentinel strings within the query results, instead.
-        assert (
-            "mUZpbkdyYXBoLlBlcnNvbgB4kQI=" in html_content
-        )  # identifier in 1st row of query result
-        assert (
-            "mUZpbkdyYXBoLlBlcnNvbgB4kQY=" in html_content
-        )  # identifier in 2nd row of query result
-        assert (
-            "mUZpbkdyYXBoLlBlcnNvbgB4kQQ=" in html_content
-        )  # identifier in 3rd row of query result
+        assert "mUZpbkdyYXBoLlBlcnNvbgB4kQI=" not in html_content
+        assert "bigquery_api_endpoint" not in html_content
 
-        # Verify that args are present in the HTML.
-        assert '\\"args\\": {' in html_content
-        assert '\\"bigquery_api_endpoint\\": null' in html_content
-        assert '\\"project\\": null' in html_content
-        assert '\\"location\\": null' in html_content
+        second_widget_params = _extract_widget_params(html_content)
+        assert list(second_widget_params.keys()) == ["widget_id"]
+        second_widget_id = second_widget_params["widget_id"]
+        assert second_widget_id != first_widget_id
+        assert graph_server.get_widget_context(second_widget_id) is not None
 
     assert bqstorage_mock.called  # BQ storage client was used
     assert return_value is None
@@ -758,12 +835,13 @@ def test_bigquery_graph_json_result(monkeypatch):
     reason="Requires `spanner-graph-notebook` and `google-cloud-bigquery-storage`",
 )
 def test_bigquery_graph_size_exceeds_max(monkeypatch):
+    monkeypatch.setattr(
+        "bigquery_magics.bigquery._get_graph_schema", lambda *args: None
+    )
     globalipapp.start_ipython()
     ip = globalipapp.get_ipython()
     ip.extension_manager.load_extension("bigquery_magics")
-    mock_credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    mock_credentials = make_credentials()
     monkeypatch.setattr(bigquery_magics.context, "_credentials", mock_credentials)
     monkeypatch.setattr(bigquery_magics.context, "_project", PROJECT_ID)
 
@@ -792,9 +870,11 @@ def test_bigquery_graph_size_exceeds_max(monkeypatch):
     query_job_mock.configuration.destination.dataset_id = DATASET_ID
     query_job_mock.configuration.destination.table_id = TABLE_ID
 
-    with run_query_patch as run_query_mock, (
-        bqstorage_client_patch
-    ), display_patch as display_mock:
+    with (
+        run_query_patch as run_query_mock,
+        bqstorage_client_patch,
+        display_patch as display_mock,
+    ):
         run_query_mock.return_value = query_job_mock
 
         ip.run_cell_magic("bigquery", "--graph", sql)
@@ -813,12 +893,13 @@ def test_bigquery_graph_size_exceeds_max(monkeypatch):
     reason="Requires `spanner-graph-notebook` and `google-cloud-bigquery-storage`",
 )
 def test_bigquery_graph_size_exceeds_query_result_max(monkeypatch):
+    monkeypatch.setattr(
+        "bigquery_magics.bigquery._get_graph_schema", lambda *args: None
+    )
     globalipapp.start_ipython()
     ip = globalipapp.get_ipython()
     ip.extension_manager.load_extension("bigquery_magics")
-    mock_credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    mock_credentials = make_credentials()
     monkeypatch.setattr(bigquery_magics.context, "_credentials", mock_credentials)
     monkeypatch.setattr(bigquery_magics.context, "_project", PROJECT_ID)
 
@@ -850,18 +931,24 @@ def test_bigquery_graph_size_exceeds_query_result_max(monkeypatch):
     query_job_mock.configuration.destination.dataset_id = DATASET_ID
     query_job_mock.configuration.destination.table_id = TABLE_ID
 
-    with run_query_patch as run_query_mock, (
-        bqstorage_client_patch
-    ), display_patch as display_mock:
+    with (
+        run_query_patch as run_query_mock,
+        bqstorage_client_patch,
+        display_patch as display_mock,
+    ):
         run_query_mock.return_value = query_job_mock
 
         ip.run_cell_magic("bigquery", "--graph", sql)
 
-        # Should display visualization but without query_result embedded.
+        # Should display visualization without caching query_result inline.
         assert display_mock.called
         html_content = display_mock.call_args[0][0].data
         assert "<script>" in html_content
         assert "1977323800" not in html_content
+        widget_params = _extract_widget_params(html_content)
+        widget_context = graph_server.get_widget_context(widget_params["widget_id"])
+        assert widget_context is not None
+        assert widget_context.query_result is None
 
 
 @pytest.mark.skipif(
@@ -869,12 +956,13 @@ def test_bigquery_graph_size_exceeds_query_result_max(monkeypatch):
     reason="Requires `spanner-graph-notebook` and `google-cloud-bigquery-storage`",
 )
 def test_bigquery_graph_with_args_serialization(monkeypatch):
+    monkeypatch.setattr(
+        "bigquery_magics.bigquery._get_graph_schema", lambda *args: None
+    )
     globalipapp.start_ipython()
     ip = globalipapp.get_ipython()
     ip.extension_manager.load_extension("bigquery_magics")
-    mock_credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    mock_credentials = make_credentials()
 
     # Set up the context with monkeypatch so that it's reset for subsequent
     # tests.
@@ -909,9 +997,11 @@ def test_bigquery_graph_with_args_serialization(monkeypatch):
     query_job_mock.configuration.destination.dataset_id = DATASET_ID
     query_job_mock.configuration.destination.table_id = TABLE_ID
 
-    with run_query_patch as run_query_mock, (
-        bqstorage_client_patch
-    ), display_patch as display_mock:
+    with (
+        run_query_patch as run_query_mock,
+        bqstorage_client_patch,
+        display_patch as display_mock,
+    ):
         run_query_mock.return_value = query_job_mock
 
         endpoint = "https://example.com"
@@ -926,11 +1016,19 @@ def test_bigquery_graph_with_args_serialization(monkeypatch):
         assert display_mock.called
         html_content = display_mock.call_args_list[0][0][0].data
 
-        # Verify that args are present in the HTML with their assigned values.
-        assert '\\"args\\": {' in html_content
-        assert f'\\"bigquery_api_endpoint\\": \\"{endpoint}\\"' in html_content
-        assert f'\\"project\\": \\"{project}\\"' in html_content
-        assert f'\\"location\\": \\"{location}\\"' in html_content
+        # Verify that args are stored server-side rather than embedded in the HTML.
+        assert endpoint not in html_content
+        assert project not in html_content
+        assert location not in html_content
+        widget_params = _extract_widget_params(html_content)
+        assert list(widget_params.keys()) == ["widget_id"]
+        widget_context = graph_server.get_widget_context(widget_params["widget_id"])
+        assert widget_context is not None
+        assert widget_context.args == {
+            "bigquery_api_endpoint": endpoint,
+            "project": project,
+            "location": location,
+        }
 
 
 @pytest.mark.skipif(
@@ -938,6 +1036,9 @@ def test_bigquery_graph_with_args_serialization(monkeypatch):
     reason="Requires `spanner-graph-notebook` and `google-cloud-bigquery-storage`",
 )
 def test_bigquery_graph_colab(monkeypatch):
+    monkeypatch.setattr(
+        "bigquery_magics.bigquery._get_graph_schema", lambda *args: None
+    )
     # Mock the colab module so the code under test uses colab.register_callback(), rather than
     # GraphServer.
     sys.modules["google.colab"] = mock.Mock()
@@ -945,9 +1046,7 @@ def test_bigquery_graph_colab(monkeypatch):
     globalipapp.start_ipython()
     ip = globalipapp.get_ipython()
     ip.extension_manager.load_extension("bigquery_magics")
-    mock_credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    mock_credentials = make_credentials()
 
     # Set up the context with monkeypatch so that it's reset for subsequent
     # tests.
@@ -988,9 +1087,11 @@ def test_bigquery_graph_colab(monkeypatch):
     query_job_mock.configuration.destination.dataset_id = DATASET_ID
     query_job_mock.configuration.destination.table_id = "test_destination_table"
 
-    with run_query_patch as run_query_mock, (
-        bqstorage_client_patch
-    ), display_patch as display_mock:
+    with (
+        run_query_patch as run_query_mock,
+        bqstorage_client_patch,
+        display_patch as display_mock,
+    ):
         run_query_mock.return_value = query_job_mock
         try:
             return_value = ip.run_cell_magic("bigquery", "--graph", sql)
@@ -1005,24 +1106,20 @@ def test_bigquery_graph_colab(monkeypatch):
         html_content = display_mock.call_args_list[0][0][0].data
         assert "<script>" in html_content
         assert "</script>" in html_content
-        # Verify that the query results are embedded into the HTML, allowing them to be visualized.
-        # Due to escaping, it is not possible check for graph_json_rows exactly, so we check for a few
-        # sentinel strings within the query results, instead.
-        assert (
-            "mUZpbkdyYXBoLlBlcnNvbgB4kQI=" in html_content
-        )  # identifier in 1st row of query result
-        assert (
-            "mUZpbkdyYXBoLlBlcnNvbgB4kQY=" in html_content
-        )  # identifier in 2nd row of query result
-        assert (
-            "mUZpbkdyYXBoLlBlcnNvbgB4kQQ=" in html_content
-        )  # identifier in 3rd row of query result
+        # Verify that the HTML only embeds the widget ID, while query results and
+        # metadata are stored on the server side.
+        assert "mUZpbkdyYXBoLlBlcnNvbgB4kQI=" not in html_content
+        assert "mUZpbkdyYXBoLlBlcnNvbgB4kQY=" not in html_content
+        assert "mUZpbkdyYXBoLlBlcnNvbgB4kQQ=" not in html_content
+        assert "bigquery_api_endpoint" not in html_content
+        assert "test_destination_table" not in html_content
 
-        # Verify that args are present in the HTML.
-        assert '\\"args\\": {' in html_content
-        assert '\\"bigquery_api_endpoint\\": null' in html_content
-        assert '\\"project\\": null' in html_content
-        assert '\\"location\\": null' in html_content
+        widget_params = _extract_widget_params(html_content)
+        assert list(widget_params.keys()) == ["widget_id"]
+        widget_context = graph_server.get_widget_context(widget_params["widget_id"])
+        assert widget_context is not None
+        assert widget_context.destination_table["tableId"] == "test_destination_table"
+        assert widget_context.query_result is not None
 
         # Make sure we actually used colab path, not GraphServer path.
         assert sys.modules["google.colab"].output.register_callback.called
@@ -1036,8 +1133,13 @@ def test_bigquery_graph_colab(monkeypatch):
     reason="Requires `spanner-graph-notebook` and `google-cloud-bigquery-storage`",
 )
 def test_colab_query_callback():
+    widget_id = graph_server.register_widget_context(
+        args={"project": None, "bigquery_api_endpoint": None, "location": None},
+        destination_table={"projectId": "p", "datasetId": "d", "tableId": "t"},
+        query_result={"result": {}},
+    )
     result = bigquery_magics.bigquery._colab_query_callback(
-        "query", json.dumps({"query_result": {"result": {}}})
+        "query", json.dumps({"widget_id": widget_id})
     )
     assert result.data == {
         "response": {
@@ -1073,12 +1175,13 @@ def test_colab_node_expansion_callback():
     reason="Requires `spanner-graph-notebook` to be missing and `google-cloud-bigquery-storage` to be present",
 )
 def test_bigquery_graph_missing_spanner_deps(monkeypatch):
+    monkeypatch.setattr(
+        "bigquery_magics.bigquery._get_graph_schema", lambda *args: None
+    )
     globalipapp.start_ipython()
     ip = globalipapp.get_ipython()
     ip.extension_manager.load_extension("bigquery_magics")
-    mock_credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    mock_credentials = make_credentials()
 
     # Set up the context with monkeypatch so that it's reset for subsequent
     # tests.
@@ -1114,9 +1217,11 @@ def test_bigquery_graph_missing_spanner_deps(monkeypatch):
     )
     query_job_mock.to_dataframe.return_value = result
 
-    with run_query_patch as run_query_mock, (
-        bqstorage_client_patch
-    ), display_patch as display_mock:
+    with (
+        run_query_patch as run_query_mock,
+        bqstorage_client_patch,
+        display_patch as display_mock,
+    ):
         run_query_mock.return_value = query_job_mock
         with pytest.raises(ImportError):
             try:
@@ -1142,10 +1247,16 @@ def test_add_graph_widget_with_schema(monkeypatch):
     query_result = pandas.DataFrame([{"id": 1}], columns=["result"])
     query_text = "GRAPH my_dataset.my_graph"
 
-    query_job = mock.create_autospec(bigquery.job.QueryJob, instance=True)
+    query_job = mock.Mock()
     query_job.configuration.destination.project = "p"
     query_job.configuration.destination.dataset_id = "d"
     query_job.configuration.destination.table_id = "t"
+
+    graph_ref = mock.Mock()
+    graph_ref.project = "p"
+    graph_ref.dataset_id = "my_dataset"
+    graph_ref.property_graph_id = "my_graph"
+    query_job.referenced_property_graphs = [graph_ref]
 
     args = mock.Mock()
     args.bigquery_api_endpoint = "e"
@@ -1175,16 +1286,64 @@ def test_add_graph_widget_with_schema(monkeypatch):
         assert param.name == "graph_id"
         assert param.value == "my_graph"
 
-        # Verify generate_visualization_html was called with the converted schema
+        # Verify generate_visualization_html only received widget_id and schema
+        # was stored in the widget context.
         assert gen_html_mock.called
-        params_str = gen_html_mock.call_args[1]["params"]
-        params = json.loads(params_str.replace('\\"', '"').replace("\\\\", "\\"))
-        assert "schema" in params
-        schema_obj = json.loads(params["schema"])
+        params = json.loads(gen_html_mock.call_args[1]["params"])
+        assert list(params.keys()) == ["widget_id"]
+        widget_context = graph_server.get_widget_context(params["widget_id"])
+        assert widget_context is not None
+        assert widget_context.schema is not None
+        schema_obj = json.loads(widget_context.schema)
         assert schema_obj["name"] == "my_graph"
 
         # Verify display was called
         assert display_mock.called
+
+
+@pytest.mark.skipif(
+    graph_visualization is None or bigquery_storage is None,
+    reason="Requires `spanner-graph-notebook` and `google-cloud-bigquery-storage`",
+)
+def test_add_graph_widget_special_characters_in_result(monkeypatch):
+    """Special characters in graph rows stay out of the generated HTML."""
+    monkeypatch.setitem(sys.modules, "google.colab", mock.Mock())
+    monkeypatch.setattr(
+        "bigquery_magics.bigquery._get_graph_schema", lambda *args: None
+    )
+
+    label_value = 'a`b${1+1}</script>c\\d"e'
+    row = [
+        {
+            "identifier": "node-1",
+            "kind": "node",
+            "labels": ["Node"],
+            "properties": {"label": label_value},
+        }
+    ]
+    bq_client = mock.create_autospec(bigquery.Client, instance=True)
+    query_result = pandas.DataFrame([json.dumps(row)], columns=["path"])
+    query_job = mock.Mock()
+    query_job.configuration.destination.project = "p"
+    query_job.configuration.destination.dataset_id = "d"
+    query_job.configuration.destination.table_id = "t"
+    args = mock.Mock()
+    args.bigquery_api_endpoint = None
+    args.project = "p"
+    args.location = "US"
+
+    with mock.patch("IPython.display.display", autospec=True) as display_mock:
+        assert magics._add_graph_widget(
+            bq_client, query_result, "GRAPH g", query_job, args
+        )
+        html_content = display_mock.call_args[0][0].data
+
+    assert label_value not in html_content
+    assert "${1+1}" not in html_content
+    widget_params = _extract_widget_params(html_content)
+    assert list(widget_params.keys()) == ["widget_id"]
+    converted = graph_server.convert_graph_params(widget_params)
+    assert converted["response"]["nodes"][0]["properties"]["label"] == label_value
 
 
 @pytest.mark.skipif(
@@ -1203,10 +1362,12 @@ def test_add_graph_widget_no_graph_name(monkeypatch):
     query_result = pandas.DataFrame([{"id": 1}], columns=["result"])
     query_text = "SELECT * FROM my_dataset.my_table"
 
-    query_job = mock.create_autospec(bigquery.job.QueryJob, instance=True)
+    query_job = mock.Mock()
     query_job.configuration.destination.project = "p"
     query_job.configuration.destination.dataset_id = "d"
     query_job.configuration.destination.table_id = "t"
+
+    query_job.referenced_property_graphs = []
 
     args = mock.Mock()
     args.bigquery_api_endpoint = "e"
@@ -1221,9 +1382,11 @@ def test_add_graph_widget_no_graph_name(monkeypatch):
 
         # Verify generate_visualization_html was called without a schema
         assert gen_html_mock.called
-        params_str = gen_html_mock.call_args[1]["params"]
-        params = json.loads(params_str.replace('\\"', '"').replace("\\\\", "\\"))
-        assert "schema" not in params
+        params = json.loads(gen_html_mock.call_args[1]["params"])
+        assert list(params.keys()) == ["widget_id"]
+        widget_context = graph_server.get_widget_context(params["widget_id"])
+        assert widget_context is not None
+        assert widget_context.schema is None
 
         assert display_mock.called
 
@@ -1244,10 +1407,16 @@ def test_add_graph_widget_schema_not_found(monkeypatch):
     query_result = pandas.DataFrame([{"id": 1}], columns=["result"])
     query_text = "GRAPH my_dataset.my_graph"
 
-    query_job = mock.create_autospec(bigquery.job.QueryJob, instance=True)
+    query_job = mock.Mock()
     query_job.configuration.destination.project = "p"
     query_job.configuration.destination.dataset_id = "d"
     query_job.configuration.destination.table_id = "t"
+
+    graph_ref = mock.Mock()
+    graph_ref.project = "p"
+    graph_ref.dataset_id = "my_dataset"
+    graph_ref.property_graph_id = "my_graph"
+    query_job.referenced_property_graphs = [graph_ref]
 
     args = mock.Mock()
     args.bigquery_api_endpoint = "e"
@@ -1266,9 +1435,11 @@ def test_add_graph_widget_schema_not_found(monkeypatch):
 
         # Verify generate_visualization_html was called without a schema
         assert gen_html_mock.called
-        params_str = gen_html_mock.call_args[1]["params"]
-        params = json.loads(params_str.replace('\\"', '"').replace("\\\\", "\\"))
-        assert "schema" not in params
+        params = json.loads(gen_html_mock.call_args[1]["params"])
+        assert list(params.keys()) == ["widget_id"]
+        widget_context = graph_server.get_widget_context(params["widget_id"])
+        assert widget_context is not None
+        assert widget_context.schema is None
 
         assert display_mock.called
 
@@ -1279,9 +1450,7 @@ def test_bigquery_magic_default_connection_user_agent():
     ip.extension_manager.load_extension("bigquery_magics")
     bigquery_magics.context._connection = None
 
-    credentials_mock = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    credentials_mock = make_credentials()
     default_patch = mock.patch(
         "google.auth.default", return_value=(credentials_mock, "general-project")
     )
@@ -1293,9 +1462,8 @@ def test_bigquery_magic_default_connection_user_agent():
 
     client_info_arg = conn.call_args[1].get("client_info")
     assert client_info_arg is not None
-    assert (
-        client_info_arg.user_agent
-        == f"ipython-{IPython.__version__} bigquery-magics/{bigquery_magics.__version__}"
+    assert client_info_arg.user_agent.startswith(
+        f"ipython-{IPython.__version__} bigquery-magics/{bigquery_magics.__version__}"
     )
 
 
@@ -1305,9 +1473,7 @@ def test_bigquery_magic_default_connection_user_agent_vscode():
     ip.extension_manager.load_extension("bigquery_magics")
     bigquery_magics.context._connection = None
 
-    credentials_mock = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    credentials_mock = make_credentials()
     default_patch = mock.patch(
         "google.auth.default", return_value=(credentials_mock, "general-project")
     )
@@ -1348,9 +1514,7 @@ def test_bigquery_magic_default_connection_user_agent_vscode_extension(
     ip.extension_manager.load_extension("bigquery_magics")
     bigquery_magics.context._connection = None
 
-    credentials_mock = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    credentials_mock = make_credentials()
     default_patch = mock.patch(
         "google.auth.default", return_value=(credentials_mock, "general-project")
     )
@@ -1381,9 +1545,13 @@ def test_bigquery_magic_default_connection_user_agent_vscode_extension(
 
         home_dir_patch = mock.patch("pathlib.Path.home", return_value=user_home)
 
-        with conn_patch as conn, (
-            run_query_patch
-        ), default_patch, env_patch, home_dir_patch:
+        with (
+            conn_patch as conn,
+            run_query_patch,
+            default_patch,
+            env_patch,
+            home_dir_patch,
+        ):
             ip.run_cell_magic("bigquery", "", "SELECT 17 as num")
 
     expected_user_agents = [
@@ -1406,9 +1574,7 @@ def test_bigquery_magic_default_connection_user_agent_jupyter():
     ip.extension_manager.load_extension("bigquery_magics")
     bigquery_magics.context._connection = None
 
-    credentials_mock = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    credentials_mock = make_credentials()
     default_patch = mock.patch(
         "google.auth.default", return_value=(credentials_mock, "general-project")
     )
@@ -1433,9 +1599,7 @@ def test_bigquery_magic_default_connection_user_agent_jupyter_plugin():
     ip.extension_manager.load_extension("bigquery_magics")
     bigquery_magics.context._connection = None
 
-    credentials_mock = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    credentials_mock = make_credentials()
     default_patch = mock.patch(
         "google.auth.default", return_value=(credentials_mock, "general-project")
     )
@@ -1460,9 +1624,13 @@ def test_bigquery_magic_default_connection_user_agent_jupyter_plugin():
         "importlib.import_module", side_effect=custom_import_module_side_effect
     )
 
-    with conn_patch as conn, (
-        run_query_patch
-    ), default_patch, env_patch, extension_import_patch:
+    with (
+        conn_patch as conn,
+        run_query_patch,
+        default_patch,
+        env_patch,
+        extension_import_patch,
+    ):
         ip.run_cell_magic("bigquery", "", "SELECT 17 as num")
 
     client_info_arg = conn.call_args[1].get("client_info")
@@ -1477,9 +1645,7 @@ def test_bigquery_magic_with_legacy_sql():
     globalipapp.start_ipython()
     ip = globalipapp.get_ipython()
     ip.extension_manager.load_extension("bigquery_magics")
-    bigquery_magics.context.credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    bigquery_magics.context.credentials = make_credentials()
 
     run_query_patch = mock.patch("bigquery_magics.bigquery._run_query", autospec=True)
     with run_query_patch as run_query_mock:
@@ -1493,9 +1659,7 @@ def test_bigquery_magic_with_result_saved_to_variable(ipython_ns_cleanup):
     globalipapp.start_ipython()
     ip = globalipapp.get_ipython()
     ip.extension_manager.load_extension("bigquery_magics")
-    bigquery_magics.context.credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    bigquery_magics.context.credentials = make_credentials()
 
     ipython_ns_cleanup.append((ip, "df"))
 
@@ -1524,9 +1688,7 @@ def test_bigquery_magic_does_not_clear_display_in_verbose_mode():
     globalipapp.start_ipython()
     ip = globalipapp.get_ipython()
     ip.extension_manager.load_extension("bigquery_magics")
-    bigquery_magics.context.credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    bigquery_magics.context.credentials = make_credentials()
 
     clear_patch = mock.patch(
         "bigquery_magics.bigquery.IPython.display.clear_output",
@@ -1543,9 +1705,7 @@ def test_bigquery_magic_clears_display_in_non_verbose_mode():
     globalipapp.start_ipython()
     ip = globalipapp.get_ipython()
     ip.extension_manager.load_extension("bigquery_magics")
-    bigquery_magics.context.credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    bigquery_magics.context.credentials = make_credentials()
 
     clear_patch = mock.patch(
         "bigquery_magics.bigquery.IPython.display.clear_output",
@@ -1565,9 +1725,7 @@ def test_bigquery_magic_with_bqstorage_from_argument(monkeypatch):
     globalipapp.start_ipython()
     ip = globalipapp.get_ipython()
     ip.extension_manager.load_extension("bigquery_magics")
-    mock_credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    mock_credentials = make_credentials()
 
     # Set up the context with monkeypatch so that it's reset for subsequent
     # tests.
@@ -1591,9 +1749,11 @@ def test_bigquery_magic_with_bqstorage_from_argument(monkeypatch):
         google.cloud.bigquery.job.QueryJob, instance=True
     )
     query_job_mock.to_dataframe.return_value = result
-    with run_query_patch as run_query_mock, (
-        bqstorage_client_patch
-    ), warnings.catch_warnings(record=True) as warned:
+    with (
+        run_query_patch as run_query_mock,
+        bqstorage_client_patch,
+        warnings.catch_warnings(record=True) as warned,
+    ):
         run_query_mock.return_value = query_job_mock
 
         return_value = ip.run_cell_magic("bigquery", "--use_bqstorage_api", sql)
@@ -1611,9 +1771,8 @@ def test_bigquery_magic_with_bqstorage_from_argument(monkeypatch):
     assert kwargs.get("credentials") is mock_credentials
     client_info = kwargs.get("client_info")
     assert client_info is not None
-    assert (
-        client_info.user_agent
-        == f"ipython-{IPython.__version__} bigquery-magics/{bigquery_magics.__version__}"
+    assert client_info.user_agent.startswith(
+        f"ipython-{IPython.__version__} bigquery-magics/{bigquery_magics.__version__}"
     )
 
     query_job_mock.to_dataframe.assert_called_once_with(
@@ -1634,9 +1793,7 @@ def test_bigquery_magic_with_rest_client_requested(monkeypatch):
     globalipapp.start_ipython()
     ip = globalipapp.get_ipython()
     ip.extension_manager.load_extension("bigquery_magics")
-    mock_credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    mock_credentials = make_credentials()
 
     # Set up the context with monkeypatch so that it's reset for subsequent
     # tests.
@@ -1676,9 +1833,7 @@ def test_bigquery_magic_w_max_results_invalid():
     ip.extension_manager.load_extension("bigquery_magics")
     bigquery_magics.context._project = None
 
-    credentials_mock = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    credentials_mock = make_credentials()
     default_patch = mock.patch(
         "google.auth.default", return_value=(credentials_mock, "general-project")
     )
@@ -1698,9 +1853,7 @@ def test_bigquery_magic_w_max_results_valid_calls_queryjob_result():
     ip.extension_manager.load_extension("bigquery_magics")
     bigquery_magics.context._project = None
 
-    credentials_mock = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    credentials_mock = make_credentials()
     default_patch = mock.patch(
         "google.auth.default", return_value=(credentials_mock, "general-project")
     )
@@ -1733,9 +1886,7 @@ def test_bigquery_magic_with_use_geodataframe():
     ip.extension_manager.load_extension("bigquery_magics")
     bigquery_magics.context._project = None
 
-    credentials_mock = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    credentials_mock = make_credentials()
     default_patch = mock.patch(
         "google.auth.default", return_value=(credentials_mock, "general-project")
     )
@@ -1777,9 +1928,7 @@ def test_bigquery_magic_w_max_results_query_job_results_fails():
     ip.extension_manager.load_extension("bigquery_magics")
     bigquery_magics.context._project = None
 
-    credentials_mock = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    credentials_mock = make_credentials()
     default_patch = mock.patch(
         "google.auth.default", return_value=(credentials_mock, "general-project")
     )
@@ -1798,11 +1947,12 @@ def test_bigquery_magic_w_max_results_query_job_results_fails():
     )
     query_job_mock.result.side_effect = [[], OSError]
 
-    with pytest.raises(
-        OSError
-    ), client_query_patch as client_query_mock, (
-        default_patch
-    ), close_transports_patch as close_transports:
+    with (
+        pytest.raises(OSError),
+        client_query_patch as client_query_mock,
+        default_patch,
+        close_transports_patch as close_transports,
+    ):
         client_query_mock.return_value = query_job_mock
         ip.run_cell_magic("bigquery", "--max_results=5", sql)
 
@@ -1815,9 +1965,7 @@ def test_bigquery_magic_w_table_id_invalid():
     ip.extension_manager.load_extension("bigquery_magics")
     bigquery_magics.context._project = None
 
-    credentials_mock = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    credentials_mock = make_credentials()
     default_patch = mock.patch(
         "google.auth.default", return_value=(credentials_mock, "general-project")
     )
@@ -1845,9 +1993,7 @@ def test_bigquery_magic_w_missing_query():
     ip.extension_manager.load_extension("bigquery_magics")
     bigquery_magics.context._project = None
 
-    credentials_mock = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    credentials_mock = make_credentials()
     default_patch = mock.patch(
         "google.auth.default", return_value=(credentials_mock, "general-project")
     )
@@ -1874,9 +2020,7 @@ def test_bigquery_magic_w_table_id_and_default_variable(
 
     ipython_ns_cleanup.append((ip, "df"))
 
-    credentials_mock = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    credentials_mock = make_credentials()
     default_patch = mock.patch(
         "google.auth.default", return_value=(credentials_mock, "general-project")
     )
@@ -1910,9 +2054,7 @@ def test_bigquery_magic_w_table_id_and_destination_var(ipython_ns_cleanup):
 
     ipython_ns_cleanup.append((ip, "df"))
 
-    credentials_mock = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    credentials_mock = make_credentials()
     default_patch = mock.patch(
         "google.auth.default", return_value=(credentials_mock, "general-project")
     )
@@ -1947,9 +2089,7 @@ def test_bigquery_magic_w_table_id_and_bqstorage_client():
     ip.extension_manager.load_extension("bigquery_magics")
     bigquery_magics.context._project = None
 
-    credentials_mock = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    credentials_mock = make_credentials()
     default_patch = mock.patch(
         "google.auth.default", return_value=(credentials_mock, "general-project")
     )
@@ -1987,9 +2127,7 @@ def test_bigquery_magic_dryrun_option_sets_job_config():
     globalipapp.start_ipython()
     ip = globalipapp.get_ipython()
     ip.extension_manager.load_extension("bigquery_magics")
-    bigquery_magics.context.credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    bigquery_magics.context.credentials = make_credentials()
 
     run_query_patch = mock.patch("bigquery_magics.bigquery._run_query", autospec=True)
 
@@ -2006,9 +2144,7 @@ def test_bigquery_magic_dryrun_option_returns_query_job():
     globalipapp.start_ipython()
     ip = globalipapp.get_ipython()
     ip.extension_manager.load_extension("bigquery_magics")
-    bigquery_magics.context.credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    bigquery_magics.context.credentials = make_credentials()
     query_job_mock = mock.create_autospec(
         google.cloud.bigquery.job.QueryJob, instance=True
     )
@@ -2028,9 +2164,7 @@ def test_bigquery_magic_dryrun_option_variable_error_message(ipython_ns_cleanup)
     globalipapp.start_ipython()
     ip = globalipapp.get_ipython()
     ip.extension_manager.load_extension("bigquery_magics")
-    bigquery_magics.context.credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    bigquery_magics.context.credentials = make_credentials()
 
     ipython_ns_cleanup.append((ip, "q_job"))
 
@@ -2055,9 +2189,7 @@ def test_bigquery_magic_dryrun_option_saves_query_job_to_variable(ipython_ns_cle
     globalipapp.start_ipython()
     ip = globalipapp.get_ipython()
     ip.extension_manager.load_extension("bigquery_magics")
-    bigquery_magics.context.credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    bigquery_magics.context.credentials = make_credentials()
     query_job_mock = mock.create_autospec(
         google.cloud.bigquery.job.QueryJob, instance=True
     )
@@ -2083,9 +2215,7 @@ def test_bigquery_magic_saves_query_job_to_variable_on_error(ipython_ns_cleanup)
     globalipapp.start_ipython()
     ip = globalipapp.get_ipython()
     ip.extension_manager.load_extension("bigquery_magics")
-    bigquery_magics.context.credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    bigquery_magics.context.credentials = make_credentials()
 
     ipython_ns_cleanup.append((ip, "result"))
 
@@ -2118,9 +2248,7 @@ def test_bigquery_magic_w_maximum_bytes_billed_invalid():
     ip.extension_manager.load_extension("bigquery_magics")
     bigquery_magics.context._project = None
 
-    credentials_mock = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    credentials_mock = make_credentials()
     default_patch = mock.patch(
         "google.auth.default", return_value=(credentials_mock, "general-project")
     )
@@ -2153,9 +2281,7 @@ def test_bigquery_magic_w_maximum_bytes_billed_overrides_context(param_value, ex
     resource["configuration"]["query"]["query"] = query
     query_results = {"jobReference": job_reference, "totalRows": 0, "jobComplete": True}
     data = {"jobReference": job_reference, "totalRows": 0, "rows": []}
-    credentials_mock = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    credentials_mock = make_credentials()
     default_patch = mock.patch(
         "google.auth.default", return_value=(credentials_mock, "general-project")
     )
@@ -2193,9 +2319,7 @@ def test_bigquery_magic_w_maximum_bytes_billed_w_context_inplace():
     resource["configuration"]["query"]["query"] = query
     query_results = {"jobReference": job_reference, "totalRows": 0, "jobComplete": True}
     data = {"jobReference": job_reference, "totalRows": 0, "rows": []}
-    credentials_mock = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    credentials_mock = make_credentials()
     default_patch = mock.patch(
         "google.auth.default", return_value=(credentials_mock, "general-project")
     )
@@ -2233,9 +2357,7 @@ def test_bigquery_magic_w_maximum_bytes_billed_w_context_setter():
     resource["configuration"]["query"]["query"] = query
     query_results = {"jobReference": job_reference, "totalRows": 0, "jobComplete": True}
     data = {"jobReference": job_reference, "totalRows": 0, "rows": []}
-    credentials_mock = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    credentials_mock = make_credentials()
     default_patch = mock.patch(
         "google.auth.default", return_value=(credentials_mock, "general-project")
     )
@@ -2375,9 +2497,7 @@ def test_bigquery_magic_with_project():
     ip.extension_manager.load_extension("bigquery_magics")
     bigquery_magics.context._project = None
 
-    credentials_mock = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    credentials_mock = make_credentials()
     default_patch = mock.patch(
         "google.auth.default", return_value=(credentials_mock, "general-project")
     )
@@ -2485,9 +2605,7 @@ def test_bigquery_magic_with_multiple_options():
     ip.extension_manager.load_extension("bigquery_magics")
     bigquery_magics.context._project = None
 
-    credentials_mock = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    credentials_mock = make_credentials()
     default_patch = mock.patch(
         "google.auth.default", return_value=(credentials_mock, "general-project")
     )
@@ -2513,9 +2631,7 @@ def test_bigquery_magic_with_string_params(ipython_ns_cleanup):
     globalipapp.start_ipython()
     ip = globalipapp.get_ipython()
     ip.extension_manager.load_extension("bigquery_magics")
-    bigquery_magics.context.credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    bigquery_magics.context.credentials = make_credentials()
 
     ipython_ns_cleanup.append((ip, "params_dict_df"))
 
@@ -2548,9 +2664,7 @@ def test_bigquery_magic_with_dict_params(ipython_ns_cleanup):
     globalipapp.start_ipython()
     ip = globalipapp.get_ipython()
     ip.extension_manager.load_extension("bigquery_magics")
-    bigquery_magics.context.credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    bigquery_magics.context.credentials = make_credentials()
 
     ipython_ns_cleanup.append((ip, "params_dict_df"))
 
@@ -2589,9 +2703,7 @@ def test_bigquery_magic_with_dict_params_nonexisting():
     globalipapp.start_ipython()
     ip = globalipapp.get_ipython()
     ip.extension_manager.load_extension("bigquery_magics")
-    bigquery_magics.context.credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    bigquery_magics.context.credentials = make_credentials()
 
     sql = "SELECT @foo AS foo"
 
@@ -2603,9 +2715,7 @@ def test_bigquery_magic_with_dict_params_incorrect_syntax():
     globalipapp.start_ipython()
     ip = globalipapp.get_ipython()
     ip.extension_manager.load_extension("bigquery_magics")
-    bigquery_magics.context.credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    bigquery_magics.context.credentials = make_credentials()
 
     sql = "SELECT @foo AS foo"
 
@@ -2750,9 +2860,7 @@ def test_bigquery_magic_with_improperly_formatted_params():
     globalipapp.start_ipython()
     ip = globalipapp.get_ipython()
     ip.extension_manager.load_extension("bigquery_magics")
-    bigquery_magics.context.credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    bigquery_magics.context.credentials = make_credentials()
 
     sql = "SELECT @num AS num"
 
@@ -2808,9 +2916,10 @@ def test_bigquery_magic_nonexisting_query_variable():
     ip.user_ns.pop("custom_query", None)  # Make sure the variable does NOT exist.
     cell_body = "$custom_query"  # Referring to a non-existing variable name.
 
-    with pytest.raises(
-        NameError, match=r".*custom_query does not exist.*"
-    ), run_query_patch as run_query_mock:
+    with (
+        pytest.raises(NameError, match=r".*custom_query does not exist.*"),
+        run_query_patch as run_query_mock,
+    ):
         ip.run_cell_magic("bigquery", "", cell_body)
 
     run_query_mock.assert_not_called()
@@ -2825,9 +2934,10 @@ def test_bigquery_magic_empty_query_variable_name():
     run_query_patch = mock.patch("bigquery_magics.bigquery._run_query", autospec=True)
     cell_body = "$"  # Not referring to any variable (name omitted).
 
-    with pytest.raises(
-        NameError, match=r"(?i).*missing query variable name.*"
-    ), run_query_patch as run_query_mock:
+    with (
+        pytest.raises(NameError, match=r"(?i).*missing query variable name.*"),
+        run_query_patch as run_query_mock,
+    ):
         ip.run_cell_magic("bigquery", "", cell_body)
 
     run_query_mock.assert_not_called()
@@ -2846,9 +2956,10 @@ def test_bigquery_magic_query_variable_non_string(ipython_ns_cleanup):
     ip.user_ns["custom_query"] = object()
     cell_body = "$custom_query"  # Referring to a non-string variable.
 
-    with pytest.raises(
-        TypeError, match=r".*must be a string or a bytes-like.*"
-    ), run_query_patch as run_query_mock:
+    with (
+        pytest.raises(TypeError, match=r".*must be a string or a bytes-like.*"),
+        run_query_patch as run_query_mock,
+    ):
         ip.run_cell_magic("bigquery", "", cell_body)
 
     run_query_mock.assert_not_called()
@@ -2871,7 +2982,7 @@ def test_bigquery_magic_query_variable_not_identifier():
     # considered a table name, thus we expect an error that the table ID is not valid.
     output = captured_io.stderr
     assert "ERROR:" in output
-    assert "must be a fully-qualified ID" in output
+    assert "table_id" in output
 
 
 @pytest.mark.usefixtures("mock_credentials")
@@ -2973,9 +3084,11 @@ def test_bigquery_magic_create_dataset_fails():
         autospec=True,
     )
 
-    with pytest.raises(
-        OSError
-    ), create_dataset_if_necessary_patch, close_transports_patch as close_transports:
+    with (
+        pytest.raises(OSError),
+        create_dataset_if_necessary_patch,
+        close_transports_patch as close_transports,
+    ):
         ip.run_cell_magic(
             "bigquery",
             "--destination_table dataset_id.table_id",

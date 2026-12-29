@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -13,15 +13,38 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+from .directory_policy import (
+    CreateDirectoryPolicyRequest,
+    DeleteDirectoryPolicyRequest,
+    DirectoryPolicy,
+    GetDirectoryPolicyRequest,
+    ListDirectoryPoliciesRequest,
+    ListDirectoryPoliciesResponse,
+)
 from .instance import (
+    AccessRulesOptions,
     CreateInstanceRequest,
     DeleteInstanceRequest,
+    DynamicTierOptions,
     GetInstanceRequest,
     Instance,
     ListInstancesRequest,
     ListInstancesResponse,
+    MaintenancePolicy,
+    MaintenanceSchedule,
     OperationMetadata,
+    RescheduleMaintenanceRequest,
     UpdateInstanceRequest,
+)
+from .mirror import (
+    CreateMirrorMetadata,
+    CreateMirrorRequest,
+    DeleteMirrorRequest,
+    GetMirrorRequest,
+    ListMirrorsRequest,
+    ListMirrorsResponse,
+    Mirror,
+    UpdateMirrorRequest,
 )
 from .transfer import (
     ErrorLogEntry,
@@ -40,14 +63,33 @@ from .transfer import (
 )
 
 __all__ = (
+    "CreateDirectoryPolicyRequest",
+    "DeleteDirectoryPolicyRequest",
+    "DirectoryPolicy",
+    "GetDirectoryPolicyRequest",
+    "ListDirectoryPoliciesRequest",
+    "ListDirectoryPoliciesResponse",
+    "AccessRulesOptions",
     "CreateInstanceRequest",
     "DeleteInstanceRequest",
+    "DynamicTierOptions",
     "GetInstanceRequest",
     "Instance",
     "ListInstancesRequest",
     "ListInstancesResponse",
+    "MaintenancePolicy",
+    "MaintenanceSchedule",
     "OperationMetadata",
+    "RescheduleMaintenanceRequest",
     "UpdateInstanceRequest",
+    "CreateMirrorMetadata",
+    "CreateMirrorRequest",
+    "DeleteMirrorRequest",
+    "GetMirrorRequest",
+    "ListMirrorsRequest",
+    "ListMirrorsResponse",
+    "Mirror",
+    "UpdateMirrorRequest",
     "ErrorLogEntry",
     "ErrorSummary",
     "ExportDataMetadata",

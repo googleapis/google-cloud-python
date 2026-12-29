@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -49,6 +49,8 @@ except AttributeError:  # pragma: NO COVER
     OptionalRetry = Union[retries.AsyncRetry, object, None]  # type: ignore
 
 import google.protobuf.field_mask_pb2 as field_mask_pb2  # type: ignore
+import google.protobuf.timestamp_pb2 as timestamp_pb2  # type: ignore
+import google.rpc.status_pb2 as status_pb2  # type: ignore
 from google.cloud.location import locations_pb2  # type: ignore
 from google.longrunning import operations_pb2  # type: ignore
 
@@ -86,6 +88,10 @@ class ParticipantsAsyncClient:
 
     answer_record_path = staticmethod(ParticipantsClient.answer_record_path)
     parse_answer_record_path = staticmethod(ParticipantsClient.parse_answer_record_path)
+    app_path = staticmethod(ParticipantsClient.app_path)
+    parse_app_path = staticmethod(ParticipantsClient.parse_app_path)
+    ces_tool_path = staticmethod(ParticipantsClient.ces_tool_path)
+    parse_ces_tool_path = staticmethod(ParticipantsClient.parse_ces_tool_path)
     context_path = staticmethod(ParticipantsClient.context_path)
     parse_context_path = staticmethod(ParticipantsClient.parse_context_path)
     document_path = staticmethod(ParticipantsClient.document_path)
@@ -104,6 +110,8 @@ class ParticipantsAsyncClient:
     )
     tool_path = staticmethod(ParticipantsClient.tool_path)
     parse_tool_path = staticmethod(ParticipantsClient.parse_tool_path)
+    toolset_path = staticmethod(ParticipantsClient.toolset_path)
+    parse_toolset_path = staticmethod(ParticipantsClient.parse_toolset_path)
     common_billing_account_path = staticmethod(
         ParticipantsClient.common_billing_account_path
     )
@@ -1078,8 +1086,14 @@ class ParticipantsAsyncClient:
                    1. If the input was set to streaming audio, the first
                       one or more messages contain recognition_result.
                       Each recognition_result represents a more complete
-                      transcript of what the user said. The last
-                      recognition_result has is_final set to true.
+                      transcript of what the user said. When a user
+                      speaks multiple sentences, the API will emit
+                      multiple messages where is_final = true. Each time
+                      the system detects a distinct pause or completed
+                      thought, it locks in that segment, marks it
+                      is_final = true, and then immediately starts a new
+                      recognition cycle for the next sentence on the
+                      same stream.
 
                    2. In virtual agent stage: if
                       enable_partial_automated_agent_reply is true, the
@@ -1104,6 +1118,98 @@ class ParticipantsAsyncClient:
         # and friendly error handling.
         rpc = self._client._transport._wrapped_methods[
             self._client._transport.streaming_analyze_content
+        ]
+
+        # Validate the universe domain.
+        self._client._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            requests,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def streaming_reactive_companion_suggestions(
+        self,
+        requests: Optional[
+            AsyncIterator[participant.StreamingReactiveCompanionSuggestionsRequest]
+        ] = None,
+        *,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> Awaitable[
+        AsyncIterable[participant.StreamingReactiveCompanionSuggestionsResponse]
+    ]:
+        r"""External streaming API for human-agent queries to the
+        companion bot.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import dialogflow_v2beta1
+
+            async def sample_streaming_reactive_companion_suggestions():
+                # Create a client
+                client = dialogflow_v2beta1.ParticipantsAsyncClient()
+
+                # Initialize request argument(s)
+                request = dialogflow_v2beta1.StreamingReactiveCompanionSuggestionsRequest(
+                    text_input="text_input_value",
+                    participant="participant_value",
+                )
+
+                # This method expects an iterator which contains
+                # 'dialogflow_v2beta1.StreamingReactiveCompanionSuggestionsRequest' objects
+                # Here we create a generator that yields a single `request` for
+                # demonstrative purposes.
+                requests = [request]
+
+                def request_generator():
+                    for request in requests:
+                        yield request
+
+                # Make the request
+                stream = await client.streaming_reactive_companion_suggestions(requests=request_generator())
+
+                # Handle the response
+                async for response in stream:
+                    print(response)
+
+        Args:
+            requests (AsyncIterator[`google.cloud.dialogflow_v2beta1.types.StreamingReactiveCompanionSuggestionsRequest`]):
+                The request object AsyncIterator. The request message for
+                [Participants.StreamingReactiveCompanionSuggestions][google.cloud.dialogflow.v2beta1.Participants.StreamingReactiveCompanionSuggestions].
+            retry (google.api_core.retry_async.AsyncRetry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            AsyncIterable[google.cloud.dialogflow_v2beta1.types.StreamingReactiveCompanionSuggestionsResponse]:
+                The response message for
+                   [Participants.StreamingReactiveCompanionSuggestions][google.cloud.dialogflow.v2beta1.Participants.StreamingReactiveCompanionSuggestions].
+
+        """
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._client._transport._wrapped_methods[
+            self._client._transport.streaming_reactive_companion_suggestions
         ]
 
         # Validate the universe domain.
@@ -2183,9 +2289,7 @@ class ParticipantsAsyncClient:
 DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(
     gapic_version=package_version.__version__
 )
-
-if hasattr(DEFAULT_CLIENT_INFO, "protobuf_runtime_version"):  # pragma: NO COVER
-    DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
+DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
 
 
 __all__ = ("ParticipantsAsyncClient",)

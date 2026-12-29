@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -66,7 +66,7 @@ class Goal(proto.Message):
             reserved. If this is an impression cap goal, it represents
             the number of impressions or conversions that the line item
             will stop serving at if reached. For valid line item types,
-            see [LineItem.impressions_cap][].
+            see [LineItem.impressionsCap][LineItem.impressions_cap].
 
             This field is a member of `oneof`_ ``_units``.
     """

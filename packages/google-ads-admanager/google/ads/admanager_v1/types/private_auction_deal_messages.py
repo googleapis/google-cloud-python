@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -23,6 +23,7 @@ import proto  # type: ignore
 
 from google.ads.admanager_v1.types import (
     deal_buyer_permission_type_enum,
+    non_guaranteed_deal_priority,
     private_marketplace_enums,
     size,
 )
@@ -46,25 +47,35 @@ class PrivateAuctionDeal(proto.Message):
             Identifier. The resource name of the ``PrivateAuctionDeal``.
             Format:
             ``networks/{network_code}/privateAuctionDeals/{private_auction_deal_id}``
-        private_auction_deal_id (int):
-            Output only. ``PrivateAuctionDeal`` ID.
-
-            This field is a member of `oneof`_ ``_private_auction_deal_id``.
         private_auction_id (int):
-            Immutable. The ID of the
-            `PrivateAuction <google.ads.admanager.v1.PrivateAuction>`__.
+            Immutable. Deprecated: The ID of the
+            [PrivateAuction][google.ads.admanager.v1.PrivateAuction].
 
             This field is a member of `oneof`_ ``_private_auction_id``.
+        private_auction (str):
+            Immutable. The resource name of the
+            [PrivateAuction][google.ads.admanager.v1.PrivateAuction].
+            Format:
+            ``networks/{network_code}/privateAuctions/{private_auction_id}``
+
+            This field is a member of `oneof`_ ``_private_auction``.
         private_auction_display_name (str):
             Output only. The display name of the
-            `PrivateAuction <google.ads.admanager.v1.PrivateAuction>`__.
+            [PrivateAuction][google.ads.admanager.v1.PrivateAuction].
 
             This field is a member of `oneof`_ ``_private_auction_display_name``.
         buyer_account_id (int):
-            Immutable. The account ID of the buyer of the
+            Immutable. Deprecated: The account ID of the buyer of the
             ``PrivateAuctionDeal``.
 
             This field is a member of `oneof`_ ``_buyer_account_id``.
+        programmatic_buyer (str):
+            Immutable. The resource name of the buyer
+            [ProgrammaticBuyer][google.ads.admanager.v1.ProgrammaticBuyer]
+            of the ``PrivateAuctionDeal``. Format:
+            ``networks/{network_code}/programmaticBuyers/{buyer_account_id}``
+
+            This field is a member of `oneof`_ ``_programmatic_buyer``.
         external_deal_id (int):
             Output only. The external ID of the ``PrivateAuctionDeal``.
 
@@ -73,6 +84,14 @@ class PrivateAuctionDeal(proto.Message):
             Optional. The targeting of the ``PrivateAuctionDeal``.
 
             This field is a member of `oneof`_ ``_targeting``.
+        start_time (google.protobuf.timestamp_pb2.Timestamp):
+            Optional. Non-empty default. The start time of the
+            ``PrivateAuctionDeal``. If unset, the ``startTime`` will
+            default as follows: On create: To the deal's
+            ``create_time``. On update: To the deal's existing
+            ``start_time``, which can be null.
+
+            This field is a member of `oneof`_ ``_start_time``.
         end_time (google.protobuf.timestamp_pb2.Timestamp):
             Optional. The end time of the ``PrivateAuctionDeal``.
 
@@ -88,16 +107,16 @@ class PrivateAuctionDeal(proto.Message):
             Output only. The status of the ``PrivateAuctionDeal``.
 
             This field is a member of `oneof`_ ``_status``.
-        auction_priority_enabled (bool):
-            Optional. Whether the deal is enabled with
-            priority over open auction.
-
-            This field is a member of `oneof`_ ``_auction_priority_enabled``.
         block_override_enabled (bool):
             Optional. Whether the deal has block override
             enabled.
 
             This field is a member of `oneof`_ ``_block_override_enabled``.
+        publisher_floor_exempt (bool):
+            Optional. Whether the deal is exempt from
+            publisher floor price.
+
+            This field is a member of `oneof`_ ``_publisher_floor_exempt``.
         buyer_permission_type (google.ads.admanager_v1.types.DealBuyerPermissionTypeEnum.DealBuyerPermissionType):
             Optional. The buyer permission model defining
             how the deal would transact among all buyers
@@ -109,6 +128,15 @@ class PrivateAuctionDeal(proto.Message):
             Marketplace API.
 
             This field is a member of `oneof`_ ``_buyer_data``.
+        deal_priority (google.ads.admanager_v1.types.NonGuaranteedDealPriority):
+            Optional. The priority of the deal across all
+            non-guaranteed deals.
+
+            This field is a member of `oneof`_ ``_deal_priority``.
+        archived (bool):
+            Output only. Whether the deal is archived.
+
+            This field is a member of `oneof`_ ``_archived``.
         create_time (google.protobuf.timestamp_pb2.Timestamp):
             Output only. The instant at which the ``PrivateAuctionDeal``
             was created.
@@ -140,14 +168,14 @@ class PrivateAuctionDeal(proto.Message):
         proto.STRING,
         number=1,
     )
-    private_auction_deal_id: int = proto.Field(
-        proto.INT64,
-        number=2,
-        optional=True,
-    )
     private_auction_id: int = proto.Field(
         proto.INT64,
         number=3,
+        optional=True,
+    )
+    private_auction: str = proto.Field(
+        proto.STRING,
+        number=29,
         optional=True,
     )
     private_auction_display_name: str = proto.Field(
@@ -160,6 +188,11 @@ class PrivateAuctionDeal(proto.Message):
         number=4,
         optional=True,
     )
+    programmatic_buyer: str = proto.Field(
+        proto.STRING,
+        number=30,
+        optional=True,
+    )
     external_deal_id: int = proto.Field(
         proto.INT64,
         number=5,
@@ -170,6 +203,12 @@ class PrivateAuctionDeal(proto.Message):
         number=6,
         optional=True,
         message=gaa_targeting.Targeting,
+    )
+    start_time: timestamp_pb2.Timestamp = proto.Field(
+        proto.MESSAGE,
+        number=26,
+        optional=True,
+        message=timestamp_pb2.Timestamp,
     )
     end_time: timestamp_pb2.Timestamp = proto.Field(
         proto.MESSAGE,
@@ -194,14 +233,14 @@ class PrivateAuctionDeal(proto.Message):
         optional=True,
         enum=private_marketplace_enums.PrivateMarketplaceDealStatusEnum.PrivateMarketplaceDealStatus,
     )
-    auction_priority_enabled: bool = proto.Field(
-        proto.BOOL,
-        number=11,
-        optional=True,
-    )
     block_override_enabled: bool = proto.Field(
         proto.BOOL,
         number=12,
+        optional=True,
+    )
+    publisher_floor_exempt: bool = proto.Field(
+        proto.BOOL,
+        number=24,
         optional=True,
     )
     buyer_permission_type: deal_buyer_permission_type_enum.DealBuyerPermissionTypeEnum.DealBuyerPermissionType = proto.Field(
@@ -215,6 +254,17 @@ class PrivateAuctionDeal(proto.Message):
         number=14,
         optional=True,
         message=BuyerData,
+    )
+    deal_priority: non_guaranteed_deal_priority.NonGuaranteedDealPriority = proto.Field(
+        proto.MESSAGE,
+        number=22,
+        optional=True,
+        message=non_guaranteed_deal_priority.NonGuaranteedDealPriority,
+    )
+    archived: bool = proto.Field(
+        proto.BOOL,
+        number=23,
+        optional=True,
     )
     create_time: timestamp_pb2.Timestamp = proto.Field(
         proto.MESSAGE,

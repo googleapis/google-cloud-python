@@ -13,14 +13,28 @@
 # limitations under the License.
 
 import datetime
+import http.client as http_client
 import json
 from unittest import mock
 
 import pytest  # type: ignore
 
-from google.auth import _jwt_async as jwt_async
-from google.auth import crypt
-from google.auth import exceptions
+from google.auth import (
+    _helpers,
+    _regional_access_boundary_utils,
+    crypt,
+    environment_vars,
+    exceptions,
+)
+from google.auth import (
+    _jwt_async as jwt_async,
+)
+from google.auth import (
+    credentials as auth_credentials,
+)
+from google.auth.aio import transport as aio_transport
+from google.auth.transport import _mtls_helper
+from google.oauth2 import service_account
 from tests import test_jwt
 
 
@@ -120,6 +134,74 @@ class TestCredentials(object):
         assert not self.credentials.valid
         # Expiration hasn't been set yet
         assert not self.credentials.expired
+        assert (
+            self.credentials.universe_domain == auth_credentials.DEFAULT_UNIVERSE_DOMAIN
+        )
+        assert isinstance(
+            self.credentials, auth_credentials.CredentialsWithUniverseDomain
+        )
+
+    def test_universe_domain(self):
+        info = {
+            **test_jwt.SERVICE_ACCOUNT_INFO,
+            "universe_domain": test_jwt.FAKE_UNIVERSE_DOMAIN,
+        }
+        from_info = jwt_async.Credentials.from_service_account_info(
+            info, audience=self.AUDIENCE
+        )
+        assert isinstance(from_info, jwt_async.Credentials)
+        assert from_info.universe_domain == test_jwt.FAKE_UNIVERSE_DOMAIN
+
+        sa_creds = service_account.Credentials.from_service_account_info(info)
+        from_signing = jwt_async.Credentials.from_signing_credentials(
+            sa_creds, audience=self.AUDIENCE
+        )
+        assert isinstance(from_signing, jwt_async.Credentials)
+        assert from_signing.universe_domain == test_jwt.FAKE_UNIVERSE_DOMAIN
+
+        gdu_sa_creds = service_account.Credentials.from_service_account_info(
+            test_jwt.SERVICE_ACCOUNT_INFO
+        )
+        gdu_sa_creds._rab_manager._data = mock.sentinel.rab_data
+        from_gdu_signing = jwt_async.Credentials.from_signing_credentials(
+            gdu_sa_creds, audience=self.AUDIENCE
+        )
+        assert isinstance(from_gdu_signing, jwt_async.Credentials)
+        assert (
+            from_gdu_signing.universe_domain == auth_credentials.DEFAULT_UNIVERSE_DOMAIN
+        )
+        assert from_gdu_signing._rab_manager._data == mock.sentinel.rab_data
+        assert from_gdu_signing._rab_manager is not gdu_sa_creds._rab_manager
+        assert isinstance(
+            from_gdu_signing._rab_manager.refresh_manager,
+            _regional_access_boundary_utils._AsyncRegionalAccessBoundaryRefreshManager,
+        )
+
+        self.credentials._rab_manager._data = mock.sentinel.rab_data
+        gdu_copy = self.credentials.with_universe_domain(
+            auth_credentials.DEFAULT_UNIVERSE_DOMAIN
+        )
+        assert isinstance(gdu_copy, jwt_async.Credentials)
+        assert gdu_copy.universe_domain == auth_credentials.DEFAULT_UNIVERSE_DOMAIN
+        assert gdu_copy._rab_manager._data == mock.sentinel.rab_data
+        assert gdu_copy._rab_manager is not self.credentials._rab_manager
+        assert isinstance(
+            gdu_copy._rab_manager.refresh_manager,
+            _regional_access_boundary_utils._AsyncRegionalAccessBoundaryRefreshManager,
+        )
+
+        non_default = self.credentials.with_universe_domain(
+            test_jwt.FAKE_UNIVERSE_DOMAIN
+        )
+        assert isinstance(non_default, jwt_async.Credentials)
+        assert non_default.universe_domain == test_jwt.FAKE_UNIVERSE_DOMAIN
+        assert non_default._rab_manager._data.encoded_locations is None
+        assert non_default._rab_manager._data.expiry is None
+        assert non_default._rab_manager is not self.credentials._rab_manager
+        assert isinstance(
+            non_default._rab_manager.refresh_manager,
+            _regional_access_boundary_utils._AsyncRegionalAccessBoundaryRefreshManager,
+        )
 
     def test_with_claims(self):
         new_audience = "new_audience"
@@ -142,6 +224,47 @@ class TestCredentials(object):
         assert new_credentials._audience == self.credentials._audience
         assert new_credentials._additional_claims == self.credentials._additional_claims
         assert new_credentials._quota_project_id == quota_project_id
+
+    def test_build_regional_access_boundary_lookup_url_standard(self, monkeypatch):
+        from google.auth.transport import _mtls_helper
+
+        # Mock check_use_client_cert to return False to simulate standard TLS
+        monkeypatch.setattr(_mtls_helper, "check_use_client_cert", lambda: False)
+
+        url = self.credentials._build_regional_access_boundary_lookup_url()
+        expected_url = "https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/{}/allowedLocations".format(
+            self.SERVICE_ACCOUNT_EMAIL
+        )
+        assert url == expected_url
+
+    def test_build_regional_access_boundary_lookup_url_mtls(self, monkeypatch):
+        from google.auth.transport import _mtls_helper
+
+        # Mock check_use_client_cert to return True to simulate mTLS
+        monkeypatch.setattr(_mtls_helper, "check_use_client_cert", lambda: True)
+
+        url = self.credentials._build_regional_access_boundary_lookup_url()
+        expected_url = "https://iamcredentials.mtls.googleapis.com/v1/projects/-/serviceAccounts/{}/allowedLocations".format(
+            self.SERVICE_ACCOUNT_EMAIL
+        )
+        assert url == expected_url
+
+    def test_unpickle_old_credentials_without_rab(self):
+        from google.auth import _regional_access_boundary_utils
+
+        credentials = self.credentials
+        old_state = credentials.__dict__.copy()
+        if "_rab_manager" in old_state:
+            del old_state["_rab_manager"]
+
+        new_instance = type(credentials).__new__(type(credentials))
+        new_instance.__setstate__(old_state)
+
+        assert hasattr(new_instance, "_rab_manager")
+        assert isinstance(
+            new_instance._rab_manager.refresh_manager,
+            _regional_access_boundary_utils._AsyncRegionalAccessBoundaryRefreshManager,
+        )
 
     def test_sign_bytes(self):
         to_sign = b"123"
@@ -203,6 +326,73 @@ class TestCredentials(object):
             None, "GET", "http://example.com?a=1#3", {}
         )
         assert self.credentials.valid
+
+    @pytest.mark.asyncio
+    async def test_before_request_default_universe_performs_rab_lookup(
+        self, monkeypatch
+    ):
+        monkeypatch.setenv(
+            environment_vars.GOOGLE_SDK_EXPERIMENTAL_PYTHON_REGIONAL_ACCESS_BOUNDARY_LOOKUP_ENABLED,
+            "true",
+        )
+        monkeypatch.setattr(_mtls_helper, "check_use_client_cert", lambda: False)
+        creds = self.credentials.with_universe_domain(
+            auth_credentials.DEFAULT_UNIVERSE_DOMAIN
+        )
+        creds._set_blocking_regional_access_boundary_lookup()
+
+        response = mock.AsyncMock(spec=aio_transport.Response)
+        response.status_code = http_client.OK
+        response.read = mock.AsyncMock(
+            return_value=json.dumps(
+                {"locations": ["us-central1"], "encodedLocations": "0xA30"}
+            ).encode("utf-8")
+        )
+        request = mock.AsyncMock(spec=aio_transport.Request, return_value=response)
+
+        headers = {}
+        await creds.before_request(
+            request,
+            "GET",
+            "https://pubsub.googleapis.com/v1/projects/p/topics",
+            headers,
+        )
+
+        assert "authorization" in headers
+        assert headers["x-allowed-locations"] == "0xA30"
+        request.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_before_request_with_universe_domain_clears_cached_rab(
+        self, monkeypatch
+    ):
+        monkeypatch.setenv(
+            environment_vars.GOOGLE_SDK_EXPERIMENTAL_PYTHON_REGIONAL_ACCESS_BOUNDARY_LOOKUP_ENABLED,
+            "true",
+        )
+        self.credentials._set_regional_access_boundary(
+            {
+                "encodedLocations": "0xA30",
+                "expiry": _helpers.utcnow() + datetime.timedelta(hours=1),
+            }
+        )
+        non_default = self.credentials.with_universe_domain(
+            test_jwt.FAKE_UNIVERSE_DOMAIN
+        )
+        non_default._set_blocking_regional_access_boundary_lookup()
+
+        request = mock.AsyncMock(spec=aio_transport.Request)
+        headers = {}
+        await non_default.before_request(
+            request,
+            "GET",
+            f"https://pubsub.{test_jwt.FAKE_UNIVERSE_DOMAIN}/v1/projects/p/topics",
+            headers,
+        )
+
+        assert "authorization" in headers
+        assert "x-allowed-locations" not in headers
+        request.assert_not_called()
 
 
 class TestOnDemandCredentials(object):
@@ -283,6 +473,32 @@ class TestOnDemandCredentials(object):
         assert self.credentials.valid
         # Credentials *never* expire.
         assert not self.credentials.expired
+        assert (
+            self.credentials.universe_domain == auth_credentials.DEFAULT_UNIVERSE_DOMAIN
+        )
+        assert isinstance(
+            self.credentials, auth_credentials.CredentialsWithUniverseDomain
+        )
+
+    def test_universe_domain(self):
+        info = {
+            **test_jwt.SERVICE_ACCOUNT_INFO,
+            "universe_domain": test_jwt.FAKE_UNIVERSE_DOMAIN,
+        }
+        from_info = jwt_async.OnDemandCredentials.from_service_account_info(info)
+        assert isinstance(from_info, jwt_async.OnDemandCredentials)
+        assert from_info.universe_domain == test_jwt.FAKE_UNIVERSE_DOMAIN
+
+        sa_creds = service_account.Credentials.from_service_account_info(info)
+        from_signing = jwt_async.OnDemandCredentials.from_signing_credentials(sa_creds)
+        assert isinstance(from_signing, jwt_async.OnDemandCredentials)
+        assert from_signing.universe_domain == test_jwt.FAKE_UNIVERSE_DOMAIN
+
+        non_default = self.credentials.with_universe_domain(
+            test_jwt.FAKE_UNIVERSE_DOMAIN
+        )
+        assert isinstance(non_default, jwt_async.OnDemandCredentials)
+        assert non_default.universe_domain == test_jwt.FAKE_UNIVERSE_DOMAIN
 
     def test_with_claims(self):
         new_claims = {"meep": "moop"}
@@ -326,10 +542,11 @@ class TestOnDemandCredentials(object):
         with pytest.raises(exceptions.RefreshError):
             self.credentials.refresh(None)
 
-    def test_before_request(self):
+    @pytest.mark.asyncio
+    async def test_before_request(self):
         headers = {}
 
-        self.credentials.before_request(
+        await self.credentials.before_request(
             None, "GET", "http://example.com?a=1#3", headers
         )
 
@@ -339,7 +556,9 @@ class TestOnDemandCredentials(object):
         assert payload["aud"] == "http://example.com"
 
         # Making another request should re-use the same token.
-        self.credentials.before_request(None, "GET", "http://example.com?b=2", headers)
+        await self.credentials.before_request(
+            None, "GET", "http://example.com?b=2", headers
+        )
 
         _, new_token = headers["authorization"].split(" ")
 

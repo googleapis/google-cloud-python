@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -13,13 +13,20 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-import inspect
 import json
 import pickle
 import logging as std_logging
 import warnings
 from typing import Awaitable, Callable, Dict, Optional, Sequence, Tuple, Union
+from typing import TYPE_CHECKING
 
+from google.cloud.asset_v1._compat import (
+    _observability,
+    SUPPORTS_DEFAULT_HOST as _SUPPORTS_DEFAULT_HOST,
+    apply_async_channel_interceptors,
+)
+
+from google.api_core import client_options as client_options_lib
 from google.api_core import gapic_v1
 from google.api_core import grpc_helpers_async
 from google.api_core import exceptions as core_exceptions
@@ -40,6 +47,7 @@ import google.protobuf.empty_pb2 as empty_pb2  # type: ignore
 from .base import AssetServiceTransport, DEFAULT_CLIENT_INFO
 from .grpc import AssetServiceGrpcTransport
 
+
 try:
     from google.api_core import client_logging  # type: ignore
     CLIENT_LOGGING_SUPPORTED = True  # pragma: NO COVER
@@ -51,7 +59,7 @@ _LOGGER = std_logging.getLogger(__name__)
 
 class _LoggingClientAIOInterceptor(grpc.aio.UnaryUnaryClientInterceptor):  # pragma: NO COVER
     async def intercept_unary_unary(self, continuation, client_call_details, request):
-        logging_enabled = CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(std_logging.DEBUG)
+        logging_enabled = CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(std_logging.DEBUG) and _LOGGER.hasHandlers()
         if logging_enabled:  # pragma: NO COVER
             request_metadata = client_call_details.metadata
             if isinstance(request, proto.Message):
@@ -179,6 +187,8 @@ class AssetServiceGrpcAsyncIOTransport(AssetServiceTransport):
             client_info: gapic_v1.client_info.ClientInfo = DEFAULT_CLIENT_INFO,
             always_use_jwt_access: Optional[bool] = False,
             api_audience: Optional[str] = None,
+            interceptors: Optional[Sequence[Union[aio.ClientInterceptor, Callable[..., aio.ClientInterceptor]]]] = None,
+            client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None,
             ) -> None:
         """Instantiate the transport.
 
@@ -230,6 +240,12 @@ class AssetServiceGrpcAsyncIOTransport(AssetServiceTransport):
                 to the service that will be set when using certain 3rd party
                 authentication flows. Audience is typically a resource identifier.
                 If not set, the host value will be used as a default.
+            interceptors (Optional[Sequence[Union[aio.ClientInterceptor, Callable[..., aio.ClientInterceptor]]]]):
+                Additional interceptors (or callables that apply interceptors) to apply to the
+                gRPC channel.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
 
         Raises:
             google.auth.exceptions.MutualTlsChannelError: If mutual TLS transport
@@ -253,6 +269,7 @@ class AssetServiceGrpcAsyncIOTransport(AssetServiceTransport):
             self._ignore_credentials = True
             # If a channel was explicitly provided, set it.
             self._grpc_channel = channel
+            self._user_provided_channel = True
             self._ssl_channel_credentials = None
         else:
             if api_mtls_endpoint:
@@ -285,6 +302,7 @@ class AssetServiceGrpcAsyncIOTransport(AssetServiceTransport):
             client_info=client_info,
             always_use_jwt_access=always_use_jwt_access,
             api_audience=api_audience,
+            client_options=client_options,
         )
 
         if not self._grpc_channel:
@@ -306,10 +324,30 @@ class AssetServiceGrpcAsyncIOTransport(AssetServiceTransport):
                 ],
             )
 
+        # Wrap channel with user-specified and logging interceptors.
+        channel_interceptors = list(interceptors) if interceptors else []
         self._interceptor = _LoggingClientAIOInterceptor()
-        self._grpc_channel._unary_unary_interceptors.append(self._interceptor)
+        channel_interceptors.append(self._interceptor)
+        self._grpc_channel = apply_async_channel_interceptors(
+            self._grpc_channel, channel_interceptors
+        )
+
+        # Configure OpenTelemetry tracing and span suppression on the channel.
+        if (
+            _observability is not None
+            and hasattr(_observability, "apply_otel_async_channel_interceptors")
+        ):
+            # NOTE: Coverage tool ignores async interceptors in environments running
+            # legacy google-api-core (< 2.36.0) where OpenTelemetry is unavailable.
+            # TODO (Issue #18657): Remove once lowest constraints require google-api-core >= v2.43.0.
+            _otel_interceptor_kwargs = (
+                {"default_host": self._default_host} if _SUPPORTS_DEFAULT_HOST else {}
+            )  # pragma: NO COVER
+            self._grpc_channel = _observability.apply_otel_async_channel_interceptors(
+                self._grpc_channel, self._client_options, **_otel_interceptor_kwargs
+            )  # pragma: NO COVER
+
         self._logged_channel = self._grpc_channel
-        self._wrap_with_kind = "kind" in inspect.signature(gapic_v1.method_async.wrap_method).parameters
         # Wrap messages. This must be done after self._logged_channel exists
         self._prep_wrapped_messages(client_info)
 
@@ -730,8 +768,8 @@ class AssetServiceGrpcAsyncIOTransport(AssetServiceTransport):
         r"""Return a callable for the query assets method over gRPC.
 
         Issue a job that queries assets using a SQL statement compatible
-        with `BigQuery Standard
-        SQL <http://cloud/bigquery/docs/reference/standard-sql/enabling-standard-sql>`__.
+        with `BigQuery
+        SQL <https://cloud.google.com/bigquery/docs/introduction-sql>`__.
 
         If the query execution finishes within timeout and there's no
         pagination, the full query results will be returned in the
@@ -742,9 +780,9 @@ class AssetServiceGrpcAsyncIOTransport(AssetServiceTransport):
         ``QueryAssets`` call.
 
         Note, the query result has approximately 10 GB limitation
-        enforced by BigQuery
-        https://cloud.google.com/bigquery/docs/best-practices-performance-output,
-        queries return larger results will result in errors.
+        enforced by
+        `BigQuery <https://cloud.google.com/bigquery/docs/best-practices-performance-output>`__.
+        Queries return larger results will result in errors.
 
         Returns:
             Callable[[~.QueryAssetsRequest],
@@ -986,22 +1024,53 @@ class AssetServiceGrpcAsyncIOTransport(AssetServiceTransport):
 
         Analyzes organization policies governed assets (Google Cloud
         resources or policies) under a scope. This RPC supports custom
-        constraints and the following 10 canned constraints:
+        constraints and the following canned constraints:
 
-        - storage.uniformBucketLevelAccess
-        - iam.disableServiceAccountKeyCreation
-        - iam.allowedPolicyMemberDomains
-        - compute.vmExternalIpAccess
-        - appengine.enforceServiceAccountActAsCheck
-        - gcp.resourceLocations
-        - compute.trustedImageProjects
-        - compute.skipDefaultNetworkCreation
-        - compute.requireOsLogin
-        - compute.disableNestedVirtualization
+        - constraints/ainotebooks.accessMode
+        - constraints/ainotebooks.disableFileDownloads
+        - constraints/ainotebooks.disableRootAccess
+        - constraints/ainotebooks.disableTerminal
+        - constraints/ainotebooks.environmentOptions
+        - constraints/ainotebooks.requireAutoUpgradeSchedule
+        - constraints/ainotebooks.restrictVpcNetworks
+        - constraints/compute.disableGuestAttributesAccess
+        - constraints/compute.disableInstanceDataAccessApis
+        - constraints/compute.disableNestedVirtualization
+        - constraints/compute.disableSerialPortAccess
+        - constraints/compute.disableSerialPortLogging
+        - constraints/compute.disableVpcExternalIpv6
+        - constraints/compute.requireOsLogin
+        - constraints/compute.requireShieldedVm
+        - constraints/compute.restrictLoadBalancerCreationForTypes
+        - constraints/compute.restrictProtocolForwardingCreationForTypes
+        - constraints/compute.restrictXpnProjectLienRemoval
+        - constraints/compute.setNewProjectDefaultToZonalDNSOnly
+        - constraints/compute.skipDefaultNetworkCreation
+        - constraints/compute.trustedImageProjects
+        - constraints/compute.vmCanIpForward
+        - constraints/compute.vmExternalIpAccess
+        - constraints/gcp.detailedAuditLoggingMode
+        - constraints/gcp.resourceLocations
+        - constraints/iam.allowedPolicyMemberDomains
+        - constraints/iam.automaticIamGrantsForDefaultServiceAccounts
+        - constraints/iam.disableServiceAccountCreation
+        - constraints/iam.disableServiceAccountKeyCreation
+        - constraints/iam.disableServiceAccountKeyUpload
+        - constraints/iam.restrictCrossProjectServiceAccountLienRemoval
+        - constraints/iam.serviceAccountKeyExpiryHours
+        - constraints/resourcemanager.accessBoundaries
+        - constraints/resourcemanager.allowedExportDestinations
+        - constraints/sql.restrictAuthorizedNetworks
+        - constraints/sql.restrictNoncompliantDiagnosticDataAccess
+        - constraints/sql.restrictNoncompliantResourceCreation
+        - constraints/sql.restrictPublicIp
+        - constraints/storage.publicAccessPrevention
+        - constraints/storage.restrictAuthTypes
+        - constraints/storage.uniformBucketLevelAccess
 
-        This RPC only returns either resources of types supported by
-        `searchable asset
-        types <https://cloud.google.com/asset-inventory/docs/supported-asset-types#searchable_asset_types>`__,
+        This RPC only returns either resources of types `supported by
+        search
+        APIs <https://cloud.google.com/asset-inventory/docs/supported-asset-types>`__
         or IAM policies.
 
         Returns:
@@ -1023,19 +1092,24 @@ class AssetServiceGrpcAsyncIOTransport(AssetServiceTransport):
         return self._stubs['analyze_org_policy_governed_assets']
 
     def _prep_wrapped_messages(self, client_info):
-        """ Precompute the wrapped methods, overriding the base class method to use async wrappers."""
+        """Precompute and cache wrapped methods for async RPC dispatch.
+
+        Overrides the base class method to use asynchronous wrappers and retries.
+        """
         self._wrapped_methods = {
-            self.export_assets: self._wrap_method(
+            self.export_assets: self._wrap_async_method(
                 self.export_assets,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.asset.v1.AssetService/ExportAssets",
             ),
-            self.list_assets: self._wrap_method(
+            self.list_assets: self._wrap_async_method(
                 self.list_assets,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.asset.v1.AssetService/ListAssets",
             ),
-            self.batch_get_assets_history: self._wrap_method(
+            self.batch_get_assets_history: self._wrap_async_method(
                 self.batch_get_assets_history,
                 default_retry=retries.AsyncRetry(
                     initial=0.1,
@@ -1049,13 +1123,15 @@ class AssetServiceGrpcAsyncIOTransport(AssetServiceTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.asset.v1.AssetService/BatchGetAssetsHistory",
             ),
-            self.create_feed: self._wrap_method(
+            self.create_feed: self._wrap_async_method(
                 self.create_feed,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.asset.v1.AssetService/CreateFeed",
             ),
-            self.get_feed: self._wrap_method(
+            self.get_feed: self._wrap_async_method(
                 self.get_feed,
                 default_retry=retries.AsyncRetry(
                     initial=0.1,
@@ -1069,8 +1145,9 @@ class AssetServiceGrpcAsyncIOTransport(AssetServiceTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.asset.v1.AssetService/GetFeed",
             ),
-            self.list_feeds: self._wrap_method(
+            self.list_feeds: self._wrap_async_method(
                 self.list_feeds,
                 default_retry=retries.AsyncRetry(
                     initial=0.1,
@@ -1084,13 +1161,15 @@ class AssetServiceGrpcAsyncIOTransport(AssetServiceTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.asset.v1.AssetService/ListFeeds",
             ),
-            self.update_feed: self._wrap_method(
+            self.update_feed: self._wrap_async_method(
                 self.update_feed,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.asset.v1.AssetService/UpdateFeed",
             ),
-            self.delete_feed: self._wrap_method(
+            self.delete_feed: self._wrap_async_method(
                 self.delete_feed,
                 default_retry=retries.AsyncRetry(
                     initial=0.1,
@@ -1104,8 +1183,9 @@ class AssetServiceGrpcAsyncIOTransport(AssetServiceTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.asset.v1.AssetService/DeleteFeed",
             ),
-            self.search_all_resources: self._wrap_method(
+            self.search_all_resources: self._wrap_async_method(
                 self.search_all_resources,
                 default_retry=retries.AsyncRetry(
                     initial=0.1,
@@ -1119,8 +1199,9 @@ class AssetServiceGrpcAsyncIOTransport(AssetServiceTransport):
                 ),
                 default_timeout=15.0,
                 client_info=client_info,
+                method_name="google.cloud.asset.v1.AssetService/SearchAllResources",
             ),
-            self.search_all_iam_policies: self._wrap_method(
+            self.search_all_iam_policies: self._wrap_async_method(
                 self.search_all_iam_policies,
                 default_retry=retries.AsyncRetry(
                     initial=0.1,
@@ -1134,8 +1215,9 @@ class AssetServiceGrpcAsyncIOTransport(AssetServiceTransport):
                 ),
                 default_timeout=15.0,
                 client_info=client_info,
+                method_name="google.cloud.asset.v1.AssetService/SearchAllIamPolicies",
             ),
-            self.analyze_iam_policy: self._wrap_method(
+            self.analyze_iam_policy: self._wrap_async_method(
                 self.analyze_iam_policy,
                 default_retry=retries.AsyncRetry(
                     initial=0.1,
@@ -1148,78 +1230,87 @@ class AssetServiceGrpcAsyncIOTransport(AssetServiceTransport):
                 ),
                 default_timeout=300.0,
                 client_info=client_info,
+                method_name="google.cloud.asset.v1.AssetService/AnalyzeIamPolicy",
             ),
-            self.analyze_iam_policy_longrunning: self._wrap_method(
+            self.analyze_iam_policy_longrunning: self._wrap_async_method(
                 self.analyze_iam_policy_longrunning,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.asset.v1.AssetService/AnalyzeIamPolicyLongrunning",
             ),
-            self.analyze_move: self._wrap_method(
+            self.analyze_move: self._wrap_async_method(
                 self.analyze_move,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.asset.v1.AssetService/AnalyzeMove",
             ),
-            self.query_assets: self._wrap_method(
+            self.query_assets: self._wrap_async_method(
                 self.query_assets,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.asset.v1.AssetService/QueryAssets",
             ),
-            self.create_saved_query: self._wrap_method(
+            self.create_saved_query: self._wrap_async_method(
                 self.create_saved_query,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.asset.v1.AssetService/CreateSavedQuery",
             ),
-            self.get_saved_query: self._wrap_method(
+            self.get_saved_query: self._wrap_async_method(
                 self.get_saved_query,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.asset.v1.AssetService/GetSavedQuery",
             ),
-            self.list_saved_queries: self._wrap_method(
+            self.list_saved_queries: self._wrap_async_method(
                 self.list_saved_queries,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.asset.v1.AssetService/ListSavedQueries",
             ),
-            self.update_saved_query: self._wrap_method(
+            self.update_saved_query: self._wrap_async_method(
                 self.update_saved_query,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.asset.v1.AssetService/UpdateSavedQuery",
             ),
-            self.delete_saved_query: self._wrap_method(
+            self.delete_saved_query: self._wrap_async_method(
                 self.delete_saved_query,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.asset.v1.AssetService/DeleteSavedQuery",
             ),
-            self.batch_get_effective_iam_policies: self._wrap_method(
+            self.batch_get_effective_iam_policies: self._wrap_async_method(
                 self.batch_get_effective_iam_policies,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.asset.v1.AssetService/BatchGetEffectiveIamPolicies",
             ),
-            self.analyze_org_policies: self._wrap_method(
+            self.analyze_org_policies: self._wrap_async_method(
                 self.analyze_org_policies,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.asset.v1.AssetService/AnalyzeOrgPolicies",
             ),
-            self.analyze_org_policy_governed_containers: self._wrap_method(
+            self.analyze_org_policy_governed_containers: self._wrap_async_method(
                 self.analyze_org_policy_governed_containers,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.asset.v1.AssetService/AnalyzeOrgPolicyGovernedContainers",
             ),
-            self.analyze_org_policy_governed_assets: self._wrap_method(
+            self.analyze_org_policy_governed_assets: self._wrap_async_method(
                 self.analyze_org_policy_governed_assets,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.asset.v1.AssetService/AnalyzeOrgPolicyGovernedAssets",
             ),
-            self.get_operation: self._wrap_method(
+            self.get_operation: self._wrap_async_method(
                 self.get_operation,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/GetOperation",
             ),
         }
-
-    def _wrap_method(self, func, *args, **kwargs):
-        if self._wrap_with_kind:  # pragma: NO COVER
-            kwargs["kind"] = self.kind
-        return gapic_v1.method_async.wrap_method(func, *args, **kwargs)
 
     def close(self):
         return self._logged_channel.close()

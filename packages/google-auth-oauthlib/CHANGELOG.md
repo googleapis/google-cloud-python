@@ -4,6 +4,56 @@
 
 [1]: https://pypi.org/project/google-auth-oauthlib/#history
 
+## [1.6.0](https://github.com/googleapis/google-cloud-python/compare/google-auth-oauthlib-v1.5.0...google-auth-oauthlib-v1.6.0) (2026-12-15)
+
+
+### Features
+
+* **google-auth-oauthlib:** add universe_domain and endpoint options to get_user_credentials ([#19334](https://github.com/googleapis/google-cloud-python/issues/19334)) ([893cde2](https://github.com/googleapis/google-cloud-python/commit/893cde24114486a773fa0e68cf3b5e9b2029d7da))
+
+
+### Bug Fixes
+
+* **google-auth-oauthlib:** preserve universe_domain and third-party credential fields in CLI tool ([#19331](https://github.com/googleapis/google-cloud-python/issues/19331)) ([61f0a1c](https://github.com/googleapis/google-cloud-python/commit/61f0a1cf4416dbfbd8f43e76ea538d63f726218f))
+* **google-auth-oauthlib:** propagate universe_domain in credentials_from_session and Flow ([#19329](https://github.com/googleapis/google-cloud-python/issues/19329)) ([55d46eb](https://github.com/googleapis/google-cloud-python/commit/55d46eb8917564b5f901172d65f1ec52ad7801c9))
+
+
+### Documentation
+
+* point handwritten READMEs to setup.py/pyproject.toml for supported Python versions ([#19499](https://github.com/googleapis/google-cloud-python/issues/19499)) ([140d836](https://github.com/googleapis/google-cloud-python/commit/140d836e2bf0224a0ed5f73f5bf0b06220d364ab))
+
+## [1.5.0](https://github.com/googleapis/google-cloud-python/compare/google-auth-oauthlib-v1.4.1...google-auth-oauthlib-v1.5.0) (2026-09-29)
+
+
+### Features
+
+* declare Python3.15 support ([05b0c34](https://github.com/googleapis/google-cloud-python/commit/05b0c342683b2b0e1b8dccd201ec86ec89612edc))
+
+
+### Bug Fixes
+
+* **google-auth-oauthlib:** prevent ipv6 address reuse ([#18463](https://github.com/googleapis/google-cloud-python/issues/18463)) ([30b4f44](https://github.com/googleapis/google-cloud-python/commit/30b4f440c24db348b043382178e53727c49c96de))
+
+## [1.4.1](https://github.com/googleapis/google-cloud-python/compare/google-auth-oauthlib-v1.4.0...google-auth-oauthlib-v1.4.1) (2026-08-21)
+
+
+### Bug Fixes
+
+* **google-auth-oauthlib:** prevent port re-use on windows ([#18166](https://github.com/googleapis/google-cloud-python/issues/18166)) ([e20796a](https://github.com/googleapis/google-cloud-python/commit/e20796a4ad6c8db70c24bec24851834ea76d7537))
+
+
+### Documentation
+
+* **handwritten:** centralize CONTRIBUTING.rst pointers ([#17642](https://github.com/googleapis/google-cloud-python/issues/17642)) ([23b9499](https://github.com/googleapis/google-cloud-python/commit/23b94994bd5251493b81d91657d1f79a5d3c4b97))
+
+## [1.4.0](https://github.com/googleapis/google-cloud-python/compare/google-auth-oauthlib-v1.3.1...google-auth-oauthlib-v1.4.0) (2026-05-06)
+
+
+### Bug Fixes
+
+* Drop support for Python 3.9 (#16939) ([25e2a2dcade4bdbac91b6a501604809d8efbba82](https://github.com/googleapis/google-cloud-python/commit/25e2a2dcade4bdbac91b6a501604809d8efbba82))
+* replace deprecated `utcfromtimestamp` in google-auth-oauthlib (#16732) ([e1c5af76593e8710870393f422715d8387051f4e](https://github.com/googleapis/google-cloud-python/commit/e1c5af76593e8710870393f422715d8387051f4e))
+
 ## [1.3.1](https://github.com/googleapis/google-cloud-python/compare/google-auth-oauthlib-v1.3.0...google-auth-oauthlib-v1.3.1) (2026-03-26)
 
 

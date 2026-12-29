@@ -26,9 +26,10 @@ from urllib.parse import urlencode
 
 import mock
 import pytest
+import urllib3.util
 from google.cloud.exceptions import NotFound
 
-from google.cloud.storage import _helpers
+from google.cloud.storage import _helpers, constants
 from google.cloud.storage._helpers import (
     _DEFAULT_UNIVERSE_DOMAIN,
     _NOW,
@@ -49,6 +50,17 @@ def _make_credentials():
     import google.auth.credentials
 
     return mock.Mock(spec=google.auth.credentials.Credentials)
+
+
+def _make_signing_credentials(universe_domain):
+    import google.auth.credentials
+
+    class _SigningCredentials(
+        google.auth.credentials.Credentials, google.auth.credentials.Signing
+    ):
+        pass
+
+    return mock.Mock(spec=_SigningCredentials, universe_domain=universe_domain)
 
 
 class Test_Blob(unittest.TestCase):
@@ -1374,6 +1386,218 @@ class Test_Blob(unittest.TestCase):
             w_range=True, raw_download=True, headers={"If-Match": "kittens"}
         )
 
+    @mock.patch("google.cloud.storage.blob._logger")
+    def test__do_download_log_extra_bytes_singleshot(self, mock_logger):
+        blob_name = "blob-name"
+        client = self._make_client()
+        bucket = _Bucket(client)
+        blob = self._make_one(blob_name, bucket=bucket)
+        blob.chunk_size = None
+
+        transport = object()
+        file_obj = io.BytesIO()
+        download_url = "http://test.invalid"
+
+        patch = mock.patch("google.cloud.storage.blob.Download")
+        with patch as patched:
+            download = patched.return_value
+            download._bytes_downloaded = 10
+
+            mock_response = mock.Mock()
+            mock_response.headers = {}
+            download.consume.return_value = mock_response
+            download._get_headers.return_value = {}
+
+            blob._do_download(
+                transport,
+                file_obj,
+                download_url,
+                {},
+                start=0,
+                end=4,
+            )
+
+        mock_logger.warning.assert_called_once_with(
+            "storage: received %d more bytes than requested from GCS for bucket %r, object %r",
+            5,
+            "name",
+            "blob-name",
+        )
+
+    @mock.patch("google.cloud.storage.blob._logger")
+    def test__do_download_log_extra_bytes_chunked(self, mock_logger):
+        blob_name = "blob-name"
+        client = self._make_client()
+        bucket = _Bucket(client)
+        blob = self._make_one(blob_name, bucket=bucket)
+        blob.chunk_size = 262144
+
+        transport = object()
+        file_obj = io.BytesIO()
+        download_url = "http://test.invalid"
+
+        patch = mock.patch("google.cloud.storage.blob.ChunkedDownload")
+        with patch as patched:
+            download = patched.return_value
+            download._bytes_downloaded = 10
+            type(download).finished = mock.PropertyMock(side_effect=[False, True])
+
+            mock_response = mock.Mock()
+            mock_response.headers = {}
+            download.consume_next_chunk.return_value = mock_response
+            download._get_headers.return_value = {}
+
+            blob._do_download(
+                transport,
+                file_obj,
+                download_url,
+                {},
+                start=0,
+                end=4,
+            )
+
+        mock_logger.warning.assert_called_once_with(
+            "storage: received %d more bytes than requested from GCS for bucket %r, object %r",
+            5,
+            "name",
+            "blob-name",
+        )
+
+    @mock.patch("google.cloud.storage.blob._logger")
+    def test__do_download_log_extra_bytes_positive_start(self, mock_logger):
+        blob_name = "blob-name"
+        client = self._make_client()
+        bucket = _Bucket(client)
+        blob = self._make_one(blob_name, bucket=bucket)
+        blob.chunk_size = None
+
+        transport = object()
+        file_obj = io.BytesIO()
+        download_url = "http://test.invalid"
+
+        patch = mock.patch("google.cloud.storage.blob.Download")
+        with patch as patched:
+            download = patched.return_value
+            download._bytes_downloaded = 310
+            download.total_bytes = 500
+
+            mock_response = mock.Mock()
+            mock_response.headers = {}
+            download.consume.return_value = mock_response
+            download._get_headers.return_value = {}
+
+            blob._do_download(
+                transport,
+                file_obj,
+                download_url,
+                {},
+                start=200,
+                end=None,
+            )
+
+        mock_logger.warning.assert_not_called()
+
+    @mock.patch("google.cloud.storage.blob._logger")
+    def test__do_download_log_extra_bytes_negative_start(self, mock_logger):
+        blob_name = "blob-name"
+        client = self._make_client()
+        bucket = _Bucket(client)
+        blob = self._make_one(blob_name, bucket=bucket)
+        blob.chunk_size = None
+
+        transport = object()
+        file_obj = io.BytesIO()
+        download_url = "http://test.invalid"
+
+        patch = mock.patch("google.cloud.storage.blob.Download")
+        with patch as patched:
+            download = patched.return_value
+            download._bytes_downloaded = 15
+
+            mock_response = mock.Mock()
+            mock_response.headers = {}
+            download.consume.return_value = mock_response
+            download._get_headers.return_value = {}
+
+            blob._do_download(
+                transport,
+                file_obj,
+                download_url,
+                {},
+                start=-10,
+                end=None,
+            )
+
+        mock_logger.warning.assert_not_called()
+
+    @mock.patch("google.cloud.storage.blob._logger")
+    def test__do_download_log_extra_bytes_whole_file(self, mock_logger):
+        blob_name = "blob-name"
+        client = self._make_client()
+        bucket = _Bucket(client)
+        blob = self._make_one(blob_name, bucket=bucket)
+        blob.chunk_size = None
+
+        transport = object()
+        file_obj = io.BytesIO()
+        download_url = "http://test.invalid"
+
+        patch = mock.patch("google.cloud.storage.blob.Download")
+        with patch as patched:
+            download = patched.return_value
+            download._bytes_downloaded = 550
+            download.total_bytes = 500
+
+            mock_response = mock.Mock()
+            mock_response.headers = {}
+            download.consume.return_value = mock_response
+            download._get_headers.return_value = {}
+
+            blob._do_download(
+                transport,
+                file_obj,
+                download_url,
+                {},
+                start=None,
+                end=None,
+            )
+
+        mock_logger.warning.assert_not_called()
+
+    @mock.patch("google.cloud.storage.blob._logger")
+    def test__do_download_no_log_exact_bytes(self, mock_logger):
+        blob_name = "blob-name"
+        client = self._make_client()
+        bucket = _Bucket(client)
+        blob = self._make_one(blob_name, bucket=bucket)
+        blob.chunk_size = None
+
+        transport = object()
+        file_obj = io.BytesIO()
+        download_url = "http://test.invalid"
+
+        patch = mock.patch("google.cloud.storage.blob.Download")
+        with patch as patched:
+            download = patched.return_value
+            download._bytes_downloaded = 300
+            download.total_bytes = 500
+
+            mock_response = mock.Mock()
+            mock_response.headers = {}
+            download.consume.return_value = mock_response
+            download._get_headers.return_value = {}
+
+            blob._do_download(
+                transport,
+                file_obj,
+                download_url,
+                {},
+                start=200,
+                end=None,
+            )
+
+        mock_logger.warning.assert_not_called()
+
     def test__do_download_wo_chunks_w_custom_timeout(self):
         self._do_download_helper_wo_chunks(
             w_range=False, raw_download=False, timeout=9.58
@@ -2476,7 +2700,7 @@ class Test_Blob(unittest.TestCase):
                 **custom_headers,
             }
         self.assertEqual(
-            headers["X-Goog-API-Client"],
+            headers["x-goog-api-client"],
             f"{client._connection.user_agent} {GCCL_INVOCATION_TEST_CONST} gccl-gcs-cmd/{COMMAND}",
         )
         self.assertEqual(headers, expected_headers)
@@ -4874,6 +5098,88 @@ class Test_Blob(unittest.TestCase):
             _target_object=destination,
         )
 
+    def test_compose_w_delete_source_objects(self):
+        source_1_name = "source-1"
+        source_2_name = "source-2"
+        destination_name = "destination"
+        delete_source_objects = True
+        api_response = {}
+        client = mock.Mock(spec=["_post_resource"])
+        client._post_resource.return_value = api_response
+        bucket = _Bucket(client=client)
+        source_1 = self._make_one(source_1_name, bucket=bucket)
+        source_2 = self._make_one(source_2_name, bucket=bucket)
+        destination = self._make_one(destination_name, bucket=bucket)
+
+        destination.compose(
+            sources=[source_1, source_2],
+            delete_source_objects=delete_source_objects,
+        )
+
+        expected_path = f"/b/name/o/{destination_name}/compose"
+        expected_data = {
+            "sourceObjects": [
+                {"name": source_1.name, "generation": source_1.generation},
+                {"name": source_2.name, "generation": source_2.generation},
+            ],
+            "destination": {},
+            "deleteSourceObjects": delete_source_objects,
+        }
+        expected_query_params = {}
+        client._post_resource.assert_called_once_with(
+            expected_path,
+            expected_data,
+            query_params=expected_query_params,
+            timeout=self._get_default_timeout(),
+            retry=DEFAULT_RETRY_IF_GENERATION_SPECIFIED,
+            _target_object=destination,
+        )
+
+    def test_compose_w_destination_contexts(self):
+        from google.cloud.storage.blob import (
+            ObjectContexts,
+            ObjectCustomContextPayload,
+        )
+
+        source_1_name = "source-1"
+        source_2_name = "source-2"
+        destination_name = "destination"
+        api_response = {"contexts": {"custom": {"foo": {"value": "bar"}}}}
+        client = mock.Mock(spec=["_post_resource"])
+        client._post_resource.return_value = api_response
+        bucket = _Bucket(client=client)
+        source_1 = self._make_one(source_1_name, bucket=bucket)
+        source_2 = self._make_one(source_2_name, bucket=bucket)
+        destination = self._make_one(destination_name, bucket=bucket)
+
+        payload = ObjectCustomContextPayload(value="bar")
+        contexts = ObjectContexts(None, custom={"foo": payload})
+
+        destination.compose(
+            sources=[source_1, source_2],
+            destination_contexts=contexts,
+        )
+
+        self.assertEqual(destination.contexts.custom["foo"].value, "bar")
+
+        expected_path = f"/b/name/o/{destination_name}/compose"
+        expected_data = {
+            "sourceObjects": [
+                {"name": source_1.name, "generation": source_1.generation},
+                {"name": source_2.name, "generation": source_2.generation},
+            ],
+            "destination": {"contexts": {"custom": {"foo": {"value": "bar"}}}},
+        }
+        expected_query_params = {}
+        client._post_resource.assert_called_once_with(
+            expected_path,
+            expected_data,
+            query_params=expected_query_params,
+            timeout=self._get_default_timeout(),
+            retry=DEFAULT_RETRY_IF_GENERATION_SPECIFIED,
+            _target_object=destination,
+        )
+
     def test_rewrite_w_response_wo_resource(self):
         source_name = "source"
         dest_name = "dest"
@@ -5262,6 +5568,56 @@ class Test_Blob(unittest.TestCase):
             "X-Goog-Copy-Source-Encryption-Key": source_key_b64,
             "X-Goog-Copy-Source-Encryption-Key-Sha256": source_key_hash_b64,
         }
+        client._post_resource.assert_called_once_with(
+            expected_path,
+            expected_data,
+            query_params=expected_query_params,
+            headers=expected_headers,
+            timeout=self._get_default_timeout(),
+            retry=DEFAULT_RETRY_IF_GENERATION_SPECIFIED,
+            _target_object=dest,
+        )
+
+    def test_rewrite_w_destination_contexts(self):
+        from google.cloud.storage.blob import (
+            ObjectContexts,
+            ObjectCustomContextPayload,
+        )
+
+        blob_name = "blob"
+        bytes_rewritten = object_size = 42
+        api_response = {
+            "totalBytesRewritten": bytes_rewritten,
+            "objectSize": object_size,
+            "done": True,
+            "resource": {
+                "etag": "DEADBEEF",
+                "contexts": {"custom": {"foo": {"value": "bar"}}},
+            },
+        }
+        client = mock.Mock(spec=["_post_resource"])
+        client._post_resource.return_value = api_response
+        bucket = _Bucket(client=client)
+        source = self._make_one(blob_name, bucket=bucket)
+        dest = self._make_one(blob_name, bucket=bucket)
+
+        payload = ObjectCustomContextPayload(value="bar")
+        contexts = ObjectContexts(None, custom={"foo": payload})
+
+        token, rewritten, size = dest.rewrite(
+            source,
+            destination_contexts=contexts,
+        )
+
+        self.assertIsNone(token)
+        self.assertEqual(rewritten, bytes_rewritten)
+        self.assertEqual(size, object_size)
+        self.assertEqual(dest.contexts.custom["foo"].value, "bar")
+
+        expected_path = f"/b/name/o/{blob_name}/rewriteTo/b/name/o/{blob_name}"
+        expected_data = {"contexts": {"custom": {"foo": {"value": "bar"}}}}
+        expected_query_params = {}
+        expected_headers = {}
         client._post_resource.assert_called_once_with(
             expected_path,
             expected_data,
@@ -6205,6 +6561,326 @@ class Test_Blob(unittest.TestCase):
         self.assertIsNone(blob.retention.retain_until_time)
         self.assertIn("retention", blob._changes)
 
+    def test_object_contexts_payload_ctor(self):
+        from google.cloud.storage.blob import ObjectCustomContextPayload
+
+        payload = ObjectCustomContextPayload(value="foo")
+        self.assertEqual(payload.value, "foo")
+
+    def test_object_contexts_ctor(self):
+        from google.cloud.storage.blob import (
+            Blob,
+            ObjectContexts,
+            ObjectCustomContextPayload,
+        )
+
+        blob = mock.Mock(spec=Blob)
+        custom = {"key": ObjectCustomContextPayload(value="val")}
+        contexts = ObjectContexts(blob, custom=custom)
+        self.assertIs(contexts.blob, blob)
+        self.assertEqual(contexts.custom, custom)
+
+    def test_object_contexts_from_api_repr(self):
+        from google.cloud.storage.blob import Blob, ObjectContexts
+
+        blob = mock.Mock(spec=Blob)
+        resource = {
+            "custom": {
+                "key": {
+                    "value": "val",
+                    "createTime": "2025-01-01T00:00:00Z",
+                    "updateTime": "2025-01-02T00:00:00Z",
+                }
+            }
+        }
+        contexts = ObjectContexts.from_api_repr(resource, blob)
+        self.assertIs(contexts.blob, blob)
+        self.assertIn("key", contexts.custom)
+        payload = contexts.custom["key"]
+        self.assertEqual(payload.value, "val")
+        self.assertEqual(
+            payload.create_time, datetime.datetime(2025, 1, 1, tzinfo=_UTC)
+        )
+        self.assertEqual(
+            payload.update_time, datetime.datetime(2025, 1, 2, tzinfo=_UTC)
+        )
+
+    def test_object_contexts_property(self):
+        from google.cloud.storage.blob import (
+            Blob,
+            ObjectContexts,
+            ObjectCustomContextPayload,
+        )
+
+        bucket = mock.Mock()
+        bucket.name = "b"
+        bucket.__getitem__ = mock.Mock(
+            side_effect=lambda x: "b" if x in (0, -1) else None
+        )
+        blob = Blob("blob-name", bucket=bucket)
+        self.assertIsInstance(blob.contexts, ObjectContexts)
+        self.assertEqual(blob.contexts.custom, {})
+
+        custom = {"key": ObjectCustomContextPayload(value="val")}
+        blob.contexts = ObjectContexts(blob, custom=custom)
+        self.assertEqual(blob.contexts.custom, custom)
+
+        blob.contexts = None
+        self.assertIsNone(blob._properties["contexts"])
+
+    def test_patch_contexts(self):
+        from google.cloud.storage.blob import (
+            Blob,
+            ObjectContexts,
+            ObjectCustomContextPayload,
+        )
+        from google.cloud.storage.bucket import Bucket
+
+        client = self._make_client(project="p")
+        bucket = Bucket(client, name="b")
+        blob = Blob("blob-name", bucket=bucket)
+
+        custom = {"key": ObjectCustomContextPayload(value="val")}
+        blob.contexts = ObjectContexts(blob, custom=custom)
+
+        with mock.patch.object(client, "_patch_resource") as mocked:
+            blob.patch()
+            mocked.assert_called_once()
+            args, kwargs = mocked.call_args
+            sent_resource = args[1]
+            self.assertEqual(sent_resource["contexts"]["custom"]["key"]["value"], "val")
+
+    def test_patch_contexts_none(self):
+        from google.cloud.storage.blob import Blob
+        from google.cloud.storage.bucket import Bucket
+
+        client = self._make_client(project="p")
+        bucket = Bucket(client, name="b")
+        blob = Blob("blob-name", bucket=bucket)
+
+        blob.contexts = None
+
+        with mock.patch.object(client, "_patch_resource") as mocked:
+            blob.patch()
+            mocked.assert_called_once()
+            args, kwargs = mocked.call_args
+            sent_resource = args[1]
+            self.assertIsNone(sent_resource["contexts"])
+
+
+@pytest.mark.parametrize("version", ["v2", "v4"])
+class Test_Blob_generate_signed_url_universe_domain:
+    """Checks of per-call signing credentials against the client's universe domain.
+
+    ``Test_Blob`` is a ``unittest.TestCase``, which does not support
+    ``pytest.mark.parametrize``, so these tests are in their own class.
+    """
+
+    @staticmethod
+    def _make_client(universe_domain, api_endpoint=None):
+        if api_endpoint is None:
+            api_endpoint = f"https://storage.{universe_domain}"
+
+        return Test_Blob._make_client(
+            _credentials=object(),
+            universe_domain=universe_domain,
+            api_endpoint=api_endpoint,
+        )
+
+    @staticmethod
+    def _make_target(client):
+        return Test_Blob._make_one("blob-name", bucket=_Bucket(client))
+
+    def _generate_signed_url(
+        self,
+        version,
+        client_universe_domain="example.com",
+        credentials_universe_domain="other.example.com",
+        client_api_endpoint=None,
+        raises=False,
+        **kw,
+    ):
+        client = self._make_client(client_universe_domain, client_api_endpoint)
+        credentials = _make_signing_credentials(credentials_universe_domain)
+        target = self._make_target(client)
+        expiration = _NOW(_UTC) + datetime.timedelta(hours=1)
+        to_patch = f"google.cloud.storage.blob.generate_signed_url_{version}"
+
+        with mock.patch(to_patch) as signer:
+            if raises:
+                with pytest.raises(ValueError, match="signing credentials"):
+                    target.generate_signed_url(
+                        expiration=expiration,
+                        credentials=credentials,
+                        version=version,
+                        **kw,
+                    )
+            else:
+                signed_uri = target.generate_signed_url(
+                    expiration=expiration,
+                    credentials=credentials,
+                    version=version,
+                    **kw,
+                )
+
+        if raises:
+            signer.assert_not_called()
+            return None
+
+        assert signed_uri == signer.return_value
+        signer.assert_called_once()
+        assert signer.call_args.args[0] is credentials
+        return signer.call_args.kwargs
+
+    @pytest.mark.parametrize(
+        "client_universe_domain, credentials_universe_domain, kw",
+        [
+            pytest.param("example.com", "other.example.com", {}, id="path_style"),
+            pytest.param(
+                "example.com",
+                "other.example.com",
+                {"virtual_hosted_style": True},
+                id="virtual_hosted_style",
+            ),
+            pytest.param(
+                "example.com",
+                "other.example.com",
+                {"api_access_endpoint": "https://storage.example.com"},
+                id="explicit_default_endpoint",
+            ),
+            pytest.param(
+                "googleapis.com", "example.com", {}, id="default_universe_path_style"
+            ),
+            pytest.param(
+                "googleapis.com",
+                "example.com",
+                {"virtual_hosted_style": True},
+                id="default_universe_virtual_hosted_style",
+            ),
+            pytest.param(
+                "googleapis.com",
+                "example.com",
+                {"api_access_endpoint": "https://storage.googleapis.com"},
+                id="default_universe_explicit_default_endpoint",
+            ),
+        ],
+    )
+    def test_w_credentials_universe_domain_mismatch(
+        self, version, client_universe_domain, credentials_universe_domain, kw
+    ):
+        self._generate_signed_url(
+            version,
+            client_universe_domain=client_universe_domain,
+            credentials_universe_domain=credentials_universe_domain,
+            raises=True,
+            **kw,
+        )
+
+    def test_w_credentials_universe_domain_match(self, version):
+        kwargs = self._generate_signed_url(
+            version,
+            client_universe_domain="example.com",
+            credentials_universe_domain="example.com",
+        )
+
+        assert kwargs["api_access_endpoint"] == "https://storage.example.com"
+
+    @pytest.mark.parametrize(
+        "case",
+        [
+            # The URL does not use the default endpoint of the client.
+            pytest.param(
+                {"api_access_endpoint": "https://storage.other.example.com"},
+                id="other_api_access_endpoint",
+            ),
+            pytest.param(
+                {"api_access_endpoint": "https://storage.googleapis.com"},
+                id="default_universe_api_access_endpoint",
+            ),
+            pytest.param(
+                {"bucket_bound_hostname": "cdn.example.com"},
+                id="bucket_bound_hostname",
+            ),
+            pytest.param(
+                {"client_api_endpoint": "https://storage.custom.example.com"},
+                id="custom_client_endpoint",
+            ),
+            pytest.param(
+                {"client_api_endpoint": "http://localhost:8080"},
+                id="local_client_endpoint",
+            ),
+            pytest.param(
+                {
+                    "client_api_endpoint": "https://storage.custom.example.com",
+                    "virtual_hosted_style": True,
+                },
+                id="custom_client_endpoint_virtual_hosted_style",
+            ),
+            # Credentials report the default universe domain when none is set.
+            pytest.param(
+                {"credentials_universe_domain": "googleapis.com"},
+                id="default_universe_credentials",
+            ),
+            # An access token and a service account email sign the URL.
+            pytest.param(
+                {"access_token": "token", "service_account_email": "sa@example.com"},
+                id="access_token_and_service_account_email",
+            ),
+        ],
+    )
+    def test_w_credentials_universe_domain_not_checked(self, version, case):
+        self._generate_signed_url(version, **case)
+
+    def test_w_client_passed_for_call(self, version):
+        # The client passed for the call is the one that is compared.
+        other_client = self._make_client("other.example.com")
+
+        kwargs = self._generate_signed_url(version, client=other_client)
+
+        assert kwargs["api_access_endpoint"] == "https://storage.other.example.com"
+
+    def test_w_client_passed_for_call_and_universe_domain_mismatch(self, version):
+        other_client = self._make_client("other.example.com")
+
+        self._generate_signed_url(
+            version,
+            credentials_universe_domain="example.com",
+            client=other_client,
+            raises=True,
+        )
+
+    def test_w_non_signing_credentials(self, version):
+        import google.auth.credentials
+
+        # Credentials that cannot sign keep raising AttributeError.
+        client = self._make_client("example.com")
+        credentials = mock.Mock(
+            spec=google.auth.credentials.Credentials,
+            universe_domain="other.example.com",
+        )
+        target = self._make_target(client)
+        expiration = _NOW(_UTC) + datetime.timedelta(hours=1)
+
+        with pytest.raises(AttributeError, match="private key"):
+            target.generate_signed_url(
+                expiration=expiration, credentials=credentials, version=version
+            )
+
+    @pytest.mark.parametrize(
+        "kw",
+        [
+            pytest.param({"access_token": "token"}, id="access_token"),
+            pytest.param(
+                {"service_account_email": "sa@example.com"},
+                id="service_account_email",
+            ),
+        ],
+    )
+    def test_w_partial_token(self, version, kw):
+        # ``credentials`` sign the URL unless both the access token and the
+        # service account email are passed.
+        self._generate_signed_url(version, raises=True, **kw)
+
 
 class Test__quote(unittest.TestCase):
     @staticmethod
@@ -6278,12 +6954,19 @@ class Test__raise_from_invalid_response(unittest.TestCase):
 
         return _raise_from_invalid_response(error)
 
-    def _helper(self, message, code=http.client.BAD_REQUEST, reason=None, args=()):
+    def _helper(
+        self,
+        message,
+        code=http.client.BAD_REQUEST,
+        reason=None,
+        args=(),
+        url="http://example.com",
+    ):
         import requests
         from google.api_core import exceptions
 
         response = requests.Response()
-        response.request = requests.Request("GET", "http://example.com").prepare()
+        response.request = requests.Request("GET", url).prepare()
         response._content = reason
         response.status_code = code
         error = InvalidResponse(response, message, *args)
@@ -6313,6 +6996,84 @@ class Test__raise_from_invalid_response(unittest.TestCase):
         self.assertEqual(exc_info.exception.message, expected)
         self.assertEqual(exc_info.exception.errors, [])
 
+    def test_invalid_request_url(self):
+        import requests
+        from google.api_core import exceptions
+
+        response = requests.Response()
+        response.request = requests.Request("GET", "http://example.com").prepare()
+        response.request.url = "http://[::1/b/o"
+        response.status_code = http.client.BAD_REQUEST
+        error = InvalidResponse(response, "Failure")
+
+        with self.assertRaises(exceptions.BadRequest) as exc_info:
+            self._call_fut(error)
+
+        self.assertEqual(exc_info.exception.message, "GET <invalid URL>: Failure")
+
+    def test_formats_request_url(self):
+        cases = [
+            (
+                "https://example.com/storage/v1/b/bucket/o"
+                "?param=example-value&other=123#section",
+                "https://example.com/storage/v1/b/bucket/o",
+            ),
+            (
+                "https://user:p@ss@example.com:8443/b/bucket/o",
+                "https://example.com:8443/b/bucket/o",
+            ),
+            (
+                "http://user:pass@[::1]:8080/b/bucket/o?param=example-value",
+                "http://[::1]:8080/b/bucket/o",
+            ),
+        ]
+        for url, expected_url in cases:
+            with self.subTest(url=url):
+                exc_info = self._helper("Failure", url=url)
+                self.assertEqual(
+                    exc_info.exception.message, f"GET {expected_url}: Failure"
+                )
+
+
+class Test__format_request_url:
+    @staticmethod
+    def _call_fut(url):
+        from google.cloud.storage.blob import _format_request_url
+
+        return _format_request_url(url)
+
+    @pytest.mark.parametrize(
+        "url,expected",
+        [
+            pytest.param(None, None, id="none"),
+            pytest.param(
+                "https://user:pass@example.com/b/bucket/o?param=value#section",
+                "https://example.com/b/bucket/o",
+                id="str",
+            ),
+            pytest.param(
+                b"https://user:pass@example.com/b/bucket/o?param=value",
+                "https://example.com/b/bucket/o",
+                id="bytes",
+            ),
+            pytest.param(
+                b"https://example.com/b/bucket/o\xff?param=value",
+                "https://example.com/b/bucket/o\ufffd",
+                id="non_utf8_bytes",
+            ),
+            pytest.param(
+                urllib3.util.parse_url(
+                    "https://user:pass@example.com:8443/b/bucket/o?param=value"
+                ),
+                "https://example.com:8443/b/bucket/o",
+                id="urllib3_url",
+            ),
+            pytest.param("http://[::1/b/o", "<invalid URL>", id="invalid"),
+        ],
+    )
+    def test_formats_url_types(self, url, expected):
+        assert self._call_fut(url) == expected
+
 
 class Test__add_query_parameters(unittest.TestCase):
     @staticmethod
@@ -6336,6 +7097,29 @@ class Test__add_query_parameters(unittest.TestCase):
         NV_LIST = [("one", "One"), ("two", "Two")]
         expected = "&".join([f"{name}={value}" for name, value in NV_LIST])
         self.assertEqual(self._call_fut(BASE_URL, NV_LIST), f"{BASE_URL}&{expected}")
+
+
+@pytest.mark.parametrize(
+    "storage_class,expected_value",
+    [
+        (constants.STANDARD_ENTERPRISE_STORAGE_CLASS, "STANDARD_ENTERPRISE"),
+        (
+            constants.STANDARD_FLEXBACKUP_ENTERPRISE_STORAGE_CLASS,
+            "STANDARD_FLEXBACKUP_ENTERPRISE",
+        ),
+        (constants.LR_STANDARD_ENTERPRISE_STORAGE_CLASS, "LR_STANDARD_ENTERPRISE"),
+    ],
+)
+def test_blob_storage_class_enterprise_constants(storage_class, expected_value):
+    from google.cloud.storage.blob import Blob
+
+    assert storage_class == expected_value
+    bucket = _Bucket()
+    blob = Blob("blob-name", bucket=bucket)
+    assert storage_class in blob.STORAGE_CLASSES
+    blob.storage_class = storage_class
+    assert blob.storage_class == storage_class
+    assert blob._properties == {"storageClass": storage_class}
 
 
 class _Connection(object):

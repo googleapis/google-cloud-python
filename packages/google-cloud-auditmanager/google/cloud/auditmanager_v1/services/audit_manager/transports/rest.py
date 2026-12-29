@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -20,6 +20,7 @@ import warnings
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 import google.protobuf
+from google.api_core import client_options as client_options_lib
 from google.api_core import exceptions as core_exceptions
 from google.api_core import gapic_v1, operations_v1, rest_helpers, rest_streaming
 from google.api_core import retry as retries
@@ -30,6 +31,7 @@ from google.longrunning import operations_pb2  # type: ignore
 from google.protobuf import json_format
 from requests import __version__ as requests_version
 
+from google.cloud.auditmanager_v1._compat import trace_http_request, transcode_request
 from google.cloud.auditmanager_v1.types import auditmanager
 
 from .base import DEFAULT_CLIENT_INFO as BASE_DEFAULT_CLIENT_INFO
@@ -55,8 +57,7 @@ DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(
     rest_version=f"requests@{requests_version}",
 )
 
-if hasattr(DEFAULT_CLIENT_INFO, "protobuf_runtime_version"):  # pragma: NO COVER
-    DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
+DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
 
 
 class AuditManagerRestInterceptor:
@@ -74,6 +75,14 @@ class AuditManagerRestInterceptor:
 
     .. code-block:: python
         class MyCustomAuditManagerInterceptor(AuditManagerRestInterceptor):
+            def pre_create_audit_schedule(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_create_audit_schedule(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
             def pre_enroll_resource(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
@@ -106,6 +115,14 @@ class AuditManagerRestInterceptor:
                 logging.log(f"Received response: {response}")
                 return response
 
+            def pre_get_audit_schedule(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_get_audit_schedule(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
             def pre_get_resource_enrollment_status(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
@@ -119,6 +136,14 @@ class AuditManagerRestInterceptor:
                 return request, metadata
 
             def post_list_audit_reports(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_list_audit_schedules(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_list_audit_schedules(self, response):
                 logging.log(f"Received response: {response}")
                 return response
 
@@ -138,11 +163,67 @@ class AuditManagerRestInterceptor:
                 logging.log(f"Received response: {response}")
                 return response
 
+            def pre_update_audit_schedule(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_update_audit_schedule(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
         transport = AuditManagerRestTransport(interceptor=MyCustomAuditManagerInterceptor())
         client = AuditManagerClient(transport=transport)
 
 
     """
+
+    def pre_create_audit_schedule(
+        self,
+        request: auditmanager.CreateAuditScheduleRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        auditmanager.CreateAuditScheduleRequest, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Pre-rpc interceptor for create_audit_schedule
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the AuditManager server.
+        """
+        return request, metadata
+
+    def post_create_audit_schedule(
+        self, response: auditmanager.AuditSchedule
+    ) -> auditmanager.AuditSchedule:
+        """Post-rpc interceptor for create_audit_schedule
+
+        DEPRECATED. Please use the `post_create_audit_schedule_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the AuditManager server but before
+        it is returned to user code. This `post_create_audit_schedule` interceptor runs
+        before the `post_create_audit_schedule_with_metadata` interceptor.
+        """
+        return response
+
+    def post_create_audit_schedule_with_metadata(
+        self,
+        response: auditmanager.AuditSchedule,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[auditmanager.AuditSchedule, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for create_audit_schedule
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the AuditManager server but before it is returned to user code.
+
+        We recommend only using this `post_create_audit_schedule_with_metadata`
+        interceptor in new development instead of the `post_create_audit_schedule` interceptor.
+        When both interceptors are used, this `post_create_audit_schedule_with_metadata` interceptor runs after the
+        `post_create_audit_schedule` interceptor. The (possibly modified) response returned by
+        `post_create_audit_schedule` will be passed to
+        `post_create_audit_schedule_with_metadata`.
+        """
+        return response, metadata
 
     def pre_enroll_resource(
         self,
@@ -337,6 +418,54 @@ class AuditManagerRestInterceptor:
         """
         return response, metadata
 
+    def pre_get_audit_schedule(
+        self,
+        request: auditmanager.GetAuditScheduleRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        auditmanager.GetAuditScheduleRequest, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Pre-rpc interceptor for get_audit_schedule
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the AuditManager server.
+        """
+        return request, metadata
+
+    def post_get_audit_schedule(
+        self, response: auditmanager.AuditSchedule
+    ) -> auditmanager.AuditSchedule:
+        """Post-rpc interceptor for get_audit_schedule
+
+        DEPRECATED. Please use the `post_get_audit_schedule_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the AuditManager server but before
+        it is returned to user code. This `post_get_audit_schedule` interceptor runs
+        before the `post_get_audit_schedule_with_metadata` interceptor.
+        """
+        return response
+
+    def post_get_audit_schedule_with_metadata(
+        self,
+        response: auditmanager.AuditSchedule,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[auditmanager.AuditSchedule, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for get_audit_schedule
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the AuditManager server but before it is returned to user code.
+
+        We recommend only using this `post_get_audit_schedule_with_metadata`
+        interceptor in new development instead of the `post_get_audit_schedule` interceptor.
+        When both interceptors are used, this `post_get_audit_schedule_with_metadata` interceptor runs after the
+        `post_get_audit_schedule` interceptor. The (possibly modified) response returned by
+        `post_get_audit_schedule` will be passed to
+        `post_get_audit_schedule_with_metadata`.
+        """
+        return response, metadata
+
     def pre_get_resource_enrollment_status(
         self,
         request: auditmanager.GetResourceEnrollmentStatusRequest,
@@ -435,6 +564,56 @@ class AuditManagerRestInterceptor:
         `post_list_audit_reports` interceptor. The (possibly modified) response returned by
         `post_list_audit_reports` will be passed to
         `post_list_audit_reports_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_list_audit_schedules(
+        self,
+        request: auditmanager.ListAuditSchedulesRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        auditmanager.ListAuditSchedulesRequest, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Pre-rpc interceptor for list_audit_schedules
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the AuditManager server.
+        """
+        return request, metadata
+
+    def post_list_audit_schedules(
+        self, response: auditmanager.ListAuditSchedulesResponse
+    ) -> auditmanager.ListAuditSchedulesResponse:
+        """Post-rpc interceptor for list_audit_schedules
+
+        DEPRECATED. Please use the `post_list_audit_schedules_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the AuditManager server but before
+        it is returned to user code. This `post_list_audit_schedules` interceptor runs
+        before the `post_list_audit_schedules_with_metadata` interceptor.
+        """
+        return response
+
+    def post_list_audit_schedules_with_metadata(
+        self,
+        response: auditmanager.ListAuditSchedulesResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        auditmanager.ListAuditSchedulesResponse, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Post-rpc interceptor for list_audit_schedules
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the AuditManager server but before it is returned to user code.
+
+        We recommend only using this `post_list_audit_schedules_with_metadata`
+        interceptor in new development instead of the `post_list_audit_schedules` interceptor.
+        When both interceptors are used, this `post_list_audit_schedules_with_metadata` interceptor runs after the
+        `post_list_audit_schedules` interceptor. The (possibly modified) response returned by
+        `post_list_audit_schedules` will be passed to
+        `post_list_audit_schedules_with_metadata`.
         """
         return response, metadata
 
@@ -537,6 +716,54 @@ class AuditManagerRestInterceptor:
         `post_list_resource_enrollment_statuses` interceptor. The (possibly modified) response returned by
         `post_list_resource_enrollment_statuses` will be passed to
         `post_list_resource_enrollment_statuses_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_update_audit_schedule(
+        self,
+        request: auditmanager.UpdateAuditScheduleRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        auditmanager.UpdateAuditScheduleRequest, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Pre-rpc interceptor for update_audit_schedule
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the AuditManager server.
+        """
+        return request, metadata
+
+    def post_update_audit_schedule(
+        self, response: auditmanager.AuditSchedule
+    ) -> auditmanager.AuditSchedule:
+        """Post-rpc interceptor for update_audit_schedule
+
+        DEPRECATED. Please use the `post_update_audit_schedule_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the AuditManager server but before
+        it is returned to user code. This `post_update_audit_schedule` interceptor runs
+        before the `post_update_audit_schedule_with_metadata` interceptor.
+        """
+        return response
+
+    def post_update_audit_schedule_with_metadata(
+        self,
+        response: auditmanager.AuditSchedule,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[auditmanager.AuditSchedule, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for update_audit_schedule
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the AuditManager server but before it is returned to user code.
+
+        We recommend only using this `post_update_audit_schedule_with_metadata`
+        interceptor in new development instead of the `post_update_audit_schedule` interceptor.
+        When both interceptors are used, this `post_update_audit_schedule_with_metadata` interceptor runs after the
+        `post_update_audit_schedule` interceptor. The (possibly modified) response returned by
+        `post_update_audit_schedule` will be passed to
+        `post_update_audit_schedule_with_metadata`.
         """
         return response, metadata
 
@@ -692,6 +919,7 @@ class AuditManagerRestStub:
     _session: AuthorizedSession
     _host: str
     _interceptor: AuditManagerRestInterceptor
+    _client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None
 
 
 class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
@@ -720,6 +948,8 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
         url_scheme: str = "https",
         interceptor: Optional[AuditManagerRestInterceptor] = None,
         api_audience: Optional[str] = None,
+        client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None,
+        **kwargs,
     ) -> None:
         """Instantiate the transport.
 
@@ -759,6 +989,9 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
                 to the service that will be set when using certain 3rd party
                 authentication flows. Audience is typically a resource identifier.
                 If not set, the host value will be used as a default.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
         """
         # Run the base constructor
         # TODO(yon-mg): resolve other ctor params i.e. scopes, quota, etc.
@@ -771,6 +1004,8 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
             always_use_jwt_access=always_use_jwt_access,
             url_scheme=url_scheme,
             api_audience=api_audience,
+            client_options=client_options,
+            **kwargs,
         )
         self._session = AuthorizedSession(
             self._credentials, default_host=self.DEFAULT_HOST
@@ -851,6 +1086,176 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
         # Return the client from cache.
         return self._operations_client
 
+    class _CreateAuditSchedule(
+        _BaseAuditManagerRestTransport._BaseCreateAuditSchedule, AuditManagerRestStub
+    ):
+        def __hash__(self):
+            return hash("AuditManagerRestTransport.CreateAuditSchedule")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: auditmanager.CreateAuditScheduleRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> auditmanager.AuditSchedule:
+            r"""Call the create audit schedule method over HTTP.
+
+            Args:
+                request (~.auditmanager.CreateAuditScheduleRequest):
+                    The request object. Request message for
+                [CreateAuditSchedule][google.cloud.auditmanager.v1.AuditManager.CreateAuditSchedule].
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.auditmanager.AuditSchedule:
+                    An audit schedule, in one of the following formats:
+
+                - ``projects/{project}/locations/{location}/auditSchedules/{audit_schedule}``
+                - ``folders/{folder}/locations/{location}/auditSchedules/{audit_schedule}``
+                - ``organizations/{organization}/locations/{location}/auditSchedules/{audit_schedule}``
+
+            """
+
+            http_options = _BaseAuditManagerRestTransport._BaseCreateAuditSchedule._get_http_options()
+            request, metadata = self._interceptor.pre_create_audit_schedule(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAuditManagerRestTransport._BaseCreateAuditSchedule,
+                    "_BaseCreateAuditSchedule__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.auditmanager_v1.AuditManagerClient.CreateAuditSchedule",
+                    extra={
+                        "serviceName": "google.cloud.auditmanager.v1.AuditManager",
+                        "rpcName": "CreateAuditSchedule",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = AuditManagerRestTransport._CreateAuditSchedule._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = auditmanager.AuditSchedule()
+            pb_resp = auditmanager.AuditSchedule.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_create_audit_schedule(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_create_audit_schedule_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = auditmanager.AuditSchedule.to_json(response)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.auditmanager_v1.AuditManagerClient.create_audit_schedule",
+                    extra={
+                        "serviceName": "google.cloud.auditmanager.v1.AuditManager",
+                        "rpcName": "CreateAuditSchedule",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _EnrollResource(
         _BaseAuditManagerRestTransport._BaseEnrollResource, AuditManagerRestStub
     ):
@@ -866,19 +1271,35 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -892,9 +1313,8 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
 
             Args:
                 request (~.auditmanager.EnrollResourceRequest):
-                    The request object. Request message to subscribe the
-                Audit Manager service for given
-                resource.
+                    The request object. Request message for
+                [EnrollResource][google.cloud.auditmanager.v1.AuditManager.EnrollResource].
                 retry (google.api_core.retry.Retry): Designation of what errors, if any,
                     should be retried.
                 timeout (float): The timeout for this request.
@@ -905,25 +1325,24 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
 
             Returns:
                 ~.auditmanager.Enrollment:
-                    The enrollment resource.
+                    Organization, folder, or project to
+                enroll for audit reports.
+
             """
 
             http_options = (
                 _BaseAuditManagerRestTransport._BaseEnrollResource._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_enroll_resource(request, metadata)
-            transcoded_request = _BaseAuditManagerRestTransport._BaseEnrollResource._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseAuditManagerRestTransport._BaseEnrollResource._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseAuditManagerRestTransport._BaseEnrollResource._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAuditManagerRestTransport._BaseEnrollResource,
+                    "_BaseEnrollResource__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -962,6 +1381,8 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -974,7 +1395,6 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
             pb_resp = auditmanager.Enrollment.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_enroll_resource(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_enroll_resource_with_metadata(
@@ -1018,19 +1438,35 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1044,8 +1480,8 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
 
             Args:
                 request (~.auditmanager.GenerateAuditReportRequest):
-                    The request object. Message for requesting the Audit
-                Report.
+                    The request object. Request message for
+                [GenerateAuditReport][google.cloud.auditmanager.v1.AuditManager.GenerateAuditReport].
                 retry (google.api_core.retry.Retry): Designation of what errors, if any,
                     should be retried.
                 timeout (float): The timeout for this request.
@@ -1063,21 +1499,18 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
             """
 
             http_options = _BaseAuditManagerRestTransport._BaseGenerateAuditReport._get_http_options()
-
             request, metadata = self._interceptor.pre_generate_audit_report(
                 request, metadata
             )
-            transcoded_request = _BaseAuditManagerRestTransport._BaseGenerateAuditReport._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseAuditManagerRestTransport._BaseGenerateAuditReport._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseAuditManagerRestTransport._BaseGenerateAuditReport._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAuditManagerRestTransport._BaseGenerateAuditReport,
+                    "_BaseGenerateAuditReport__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -1116,6 +1549,8 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -1126,7 +1561,6 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
             # Return the response
             resp = operations_pb2.Operation()
             json_format.Parse(response.content, resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_generate_audit_report(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_generate_audit_report_with_metadata(
@@ -1171,19 +1605,35 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1198,8 +1648,8 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
 
                 Args:
                     request (~.auditmanager.GenerateAuditScopeReportRequest):
-                        The request object. Message for requesting audit scope
-                    report.
+                        The request object. Request message for
+                    [GenerateAuditScopeReport][google.cloud.auditmanager.v1.AuditManager.GenerateAuditScopeReport].
                     retry (google.api_core.retry.Retry): Designation of what errors, if any,
                         should be retried.
                     timeout (float): The timeout for this request.
@@ -1210,25 +1660,22 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
 
                 Returns:
                     ~.auditmanager.AuditScopeReport:
-                        The audit scope report.
+                        Audit scope report.
             """
 
             http_options = _BaseAuditManagerRestTransport._BaseGenerateAuditScopeReport._get_http_options()
-
             request, metadata = self._interceptor.pre_generate_audit_scope_report(
                 request, metadata
             )
-            transcoded_request = _BaseAuditManagerRestTransport._BaseGenerateAuditScopeReport._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseAuditManagerRestTransport._BaseGenerateAuditScopeReport._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseAuditManagerRestTransport._BaseGenerateAuditScopeReport._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAuditManagerRestTransport._BaseGenerateAuditScopeReport,
+                    "_BaseGenerateAuditScopeReport__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -1268,6 +1715,8 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
                     timeout,
                     transcoded_request,
                     body,
+                    client_options=getattr(self, "_client_options", None),
+                    url_template=http_options[0].get("uri") if http_options else None,
                 )
             )
 
@@ -1281,7 +1730,6 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
             pb_resp = auditmanager.AuditScopeReport.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_generate_audit_scope_report(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_generate_audit_scope_report_with_metadata(
@@ -1325,18 +1773,34 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1350,8 +1814,8 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
 
             Args:
                 request (~.auditmanager.GetAuditReportRequest):
-                    The request object. Message for requesting the overall
-                audit report for an audit report name.
+                    The request object. Request message for
+                [GetAuditReport][google.cloud.auditmanager.v1.AuditManager.GetAuditReport].
                 retry (google.api_core.retry.Retry): Designation of what errors, if any,
                     should be retried.
                 timeout (float): The timeout for this request.
@@ -1368,17 +1832,18 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
             http_options = (
                 _BaseAuditManagerRestTransport._BaseGetAuditReport._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_get_audit_report(
                 request, metadata
             )
-            transcoded_request = _BaseAuditManagerRestTransport._BaseGetAuditReport._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseAuditManagerRestTransport._BaseGetAuditReport._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAuditManagerRestTransport._BaseGetAuditReport,
+                    "_BaseGetAuditReport__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -1416,6 +1881,8 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -1428,7 +1895,6 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
             pb_resp = auditmanager.AuditReport.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_get_audit_report(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_get_audit_report_with_metadata(
@@ -1457,6 +1923,176 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
                 )
             return resp
 
+    class _GetAuditSchedule(
+        _BaseAuditManagerRestTransport._BaseGetAuditSchedule, AuditManagerRestStub
+    ):
+        def __hash__(self):
+            return hash("AuditManagerRestTransport.GetAuditSchedule")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: auditmanager.GetAuditScheduleRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> auditmanager.AuditSchedule:
+            r"""Call the get audit schedule method over HTTP.
+
+            Args:
+                request (~.auditmanager.GetAuditScheduleRequest):
+                    The request object. Request message for
+                [GetAuditSchedule][google.cloud.auditmanager.v1.AuditManager.GetAuditSchedule].
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.auditmanager.AuditSchedule:
+                    An audit schedule, in one of the following formats:
+
+                - ``projects/{project}/locations/{location}/auditSchedules/{audit_schedule}``
+                - ``folders/{folder}/locations/{location}/auditSchedules/{audit_schedule}``
+                - ``organizations/{organization}/locations/{location}/auditSchedules/{audit_schedule}``
+
+            """
+
+            http_options = (
+                _BaseAuditManagerRestTransport._BaseGetAuditSchedule._get_http_options()
+            )
+            request, metadata = self._interceptor.pre_get_audit_schedule(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAuditManagerRestTransport._BaseGetAuditSchedule,
+                    "_BaseGetAuditSchedule__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.auditmanager_v1.AuditManagerClient.GetAuditSchedule",
+                    extra={
+                        "serviceName": "google.cloud.auditmanager.v1.AuditManager",
+                        "rpcName": "GetAuditSchedule",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = AuditManagerRestTransport._GetAuditSchedule._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = auditmanager.AuditSchedule()
+            pb_resp = auditmanager.AuditSchedule.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_get_audit_schedule(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_get_audit_schedule_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = auditmanager.AuditSchedule.to_json(response)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.auditmanager_v1.AuditManagerClient.get_audit_schedule",
+                    extra={
+                        "serviceName": "google.cloud.auditmanager.v1.AuditManager",
+                        "rpcName": "GetAuditSchedule",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _GetResourceEnrollmentStatus(
         _BaseAuditManagerRestTransport._BaseGetResourceEnrollmentStatus,
         AuditManagerRestStub,
@@ -1473,18 +2109,34 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1499,8 +2151,8 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
 
                 Args:
                     request (~.auditmanager.GetResourceEnrollmentStatusRequest):
-                        The request object. Message for getting the enrollment
-                    status of a resource.
+                        The request object. Request message for
+                    [GetResourceEnrollmentStatus][google.cloud.auditmanager.v1.AuditManager.GetResourceEnrollmentStatus].
                     retry (google.api_core.retry.Retry): Designation of what errors, if any,
                         should be retried.
                     timeout (float): The timeout for this request.
@@ -1511,23 +2163,24 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
 
                 Returns:
                     ~.auditmanager.ResourceEnrollmentStatus:
-                        A resource with its enrollment
-                    status.
+                        An organization, folder, or project
+                    with its enrollment status.
 
             """
 
             http_options = _BaseAuditManagerRestTransport._BaseGetResourceEnrollmentStatus._get_http_options()
-
             request, metadata = self._interceptor.pre_get_resource_enrollment_status(
                 request, metadata
             )
-            transcoded_request = _BaseAuditManagerRestTransport._BaseGetResourceEnrollmentStatus._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseAuditManagerRestTransport._BaseGetResourceEnrollmentStatus._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAuditManagerRestTransport._BaseGetResourceEnrollmentStatus,
+                    "_BaseGetResourceEnrollmentStatus__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -1566,6 +2219,8 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
                     self._session,
                     timeout,
                     transcoded_request,
+                    client_options=getattr(self, "_client_options", None),
+                    url_template=http_options[0].get("uri") if http_options else None,
                 )
             )
 
@@ -1579,7 +2234,6 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
             pb_resp = auditmanager.ResourceEnrollmentStatus.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_get_resource_enrollment_status(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = (
@@ -1627,18 +2281,34 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1652,8 +2322,8 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
 
             Args:
                 request (~.auditmanager.ListAuditReportsRequest):
-                    The request object. Message for requesting to list the
-                audit reports.
+                    The request object. Request message for
+                [ListAuditReports][google.cloud.auditmanager.v1.AuditManager.ListAuditReports].
                 retry (google.api_core.retry.Retry): Designation of what errors, if any,
                     should be retried.
                 timeout (float): The timeout for this request.
@@ -1664,25 +2334,26 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
 
             Returns:
                 ~.auditmanager.ListAuditReportsResponse:
-                    Response message with all the audit
-                reports.
+                    Response message for
+                [ListAuditReports][google.cloud.auditmanager.v1.AuditManager.ListAuditReports].
 
             """
 
             http_options = (
                 _BaseAuditManagerRestTransport._BaseListAuditReports._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_list_audit_reports(
                 request, metadata
             )
-            transcoded_request = _BaseAuditManagerRestTransport._BaseListAuditReports._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseAuditManagerRestTransport._BaseListAuditReports._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAuditManagerRestTransport._BaseListAuditReports,
+                    "_BaseListAuditReports__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -1720,6 +2391,8 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -1732,7 +2405,6 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
             pb_resp = auditmanager.ListAuditReportsResponse.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_list_audit_reports(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_list_audit_reports_with_metadata(
@@ -1763,6 +2435,173 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
                 )
             return resp
 
+    class _ListAuditSchedules(
+        _BaseAuditManagerRestTransport._BaseListAuditSchedules, AuditManagerRestStub
+    ):
+        def __hash__(self):
+            return hash("AuditManagerRestTransport.ListAuditSchedules")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: auditmanager.ListAuditSchedulesRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> auditmanager.ListAuditSchedulesResponse:
+            r"""Call the list audit schedules method over HTTP.
+
+            Args:
+                request (~.auditmanager.ListAuditSchedulesRequest):
+                    The request object. Request message for
+                [ListAuditSchedules][google.cloud.auditmanager.v1.AuditManager.ListAuditSchedules].
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.auditmanager.ListAuditSchedulesResponse:
+                    Response message for
+                [ListAuditSchedules][google.cloud.auditmanager.v1.AuditManager.ListAuditSchedules].
+
+            """
+
+            http_options = _BaseAuditManagerRestTransport._BaseListAuditSchedules._get_http_options()
+            request, metadata = self._interceptor.pre_list_audit_schedules(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAuditManagerRestTransport._BaseListAuditSchedules,
+                    "_BaseListAuditSchedules__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.auditmanager_v1.AuditManagerClient.ListAuditSchedules",
+                    extra={
+                        "serviceName": "google.cloud.auditmanager.v1.AuditManager",
+                        "rpcName": "ListAuditSchedules",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = AuditManagerRestTransport._ListAuditSchedules._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = auditmanager.ListAuditSchedulesResponse()
+            pb_resp = auditmanager.ListAuditSchedulesResponse.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_list_audit_schedules(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_list_audit_schedules_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = auditmanager.ListAuditSchedulesResponse.to_json(
+                        response
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.auditmanager_v1.AuditManagerClient.list_audit_schedules",
+                    extra={
+                        "serviceName": "google.cloud.auditmanager.v1.AuditManager",
+                        "rpcName": "ListAuditSchedules",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _ListControls(
         _BaseAuditManagerRestTransport._BaseListControls, AuditManagerRestStub
     ):
@@ -1778,18 +2617,34 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1803,8 +2658,8 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
 
             Args:
                 request (~.auditmanager.ListControlsRequest):
-                    The request object. Message for requesting all the
-                controls for a compliance standard.
+                    The request object. Request message for
+                [ListControls][google.cloud.auditmanager.v1.AuditManager.ListControls].
                 retry (google.api_core.retry.Retry): Designation of what errors, if any,
                     should be retried.
                 timeout (float): The timeout for this request.
@@ -1815,25 +2670,24 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
 
             Returns:
                 ~.auditmanager.ListControlsResponse:
-                    Response message with all the
-                controls for a compliance standard.
+                    Response message for
+                [ListControls][google.cloud.auditmanager.v1.AuditManager.ListControls].
 
             """
 
             http_options = (
                 _BaseAuditManagerRestTransport._BaseListControls._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_list_controls(request, metadata)
-            transcoded_request = _BaseAuditManagerRestTransport._BaseListControls._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseAuditManagerRestTransport._BaseListControls._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAuditManagerRestTransport._BaseListControls,
+                    "_BaseListControls__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -1871,6 +2725,8 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -1883,7 +2739,6 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
             pb_resp = auditmanager.ListControlsResponse.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_list_controls(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_list_controls_with_metadata(
@@ -1930,18 +2785,34 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1956,9 +2827,8 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
 
                 Args:
                     request (~.auditmanager.ListResourceEnrollmentStatusesRequest):
-                        The request object. Message for listing all the
-                    descendent resources under parent with
-                    enrollment.
+                        The request object. Request message for
+                    [ListResourceEnrollmentStatuses][google.cloud.auditmanager.v1.AuditManager.ListResourceEnrollmentStatuses].
                     retry (google.api_core.retry.Retry): Designation of what errors, if any,
                         should be retried.
                     timeout (float): The timeout for this request.
@@ -1969,23 +2839,24 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
 
                 Returns:
                     ~.auditmanager.ListResourceEnrollmentStatusesResponse:
-                        Response message with all the
-                    descendent resources with enrollment.
+                        Response message for
+                    [ListResourceEnrollmentStatuses][google.cloud.auditmanager.v1.AuditManager.ListResourceEnrollmentStatuses].
 
             """
 
             http_options = _BaseAuditManagerRestTransport._BaseListResourceEnrollmentStatuses._get_http_options()
-
             request, metadata = self._interceptor.pre_list_resource_enrollment_statuses(
                 request, metadata
             )
-            transcoded_request = _BaseAuditManagerRestTransport._BaseListResourceEnrollmentStatuses._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseAuditManagerRestTransport._BaseListResourceEnrollmentStatuses._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAuditManagerRestTransport._BaseListResourceEnrollmentStatuses,
+                    "_BaseListResourceEnrollmentStatuses__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2024,6 +2895,8 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
                     self._session,
                     timeout,
                     transcoded_request,
+                    client_options=getattr(self, "_client_options", None),
+                    url_template=http_options[0].get("uri") if http_options else None,
                 )
             )
 
@@ -2037,7 +2910,6 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
             pb_resp = auditmanager.ListResourceEnrollmentStatusesResponse.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_list_resource_enrollment_statuses(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = (
@@ -2072,13 +2944,203 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
                 )
             return resp
 
+    class _UpdateAuditSchedule(
+        _BaseAuditManagerRestTransport._BaseUpdateAuditSchedule, AuditManagerRestStub
+    ):
+        def __hash__(self):
+            return hash("AuditManagerRestTransport.UpdateAuditSchedule")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: auditmanager.UpdateAuditScheduleRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> auditmanager.AuditSchedule:
+            r"""Call the update audit schedule method over HTTP.
+
+            Args:
+                request (~.auditmanager.UpdateAuditScheduleRequest):
+                    The request object. Request message for
+                [UpdateAuditSchedule][google.cloud.auditmanager.v1.AuditManager.UpdateAuditSchedule].
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.auditmanager.AuditSchedule:
+                    An audit schedule, in one of the following formats:
+
+                - ``projects/{project}/locations/{location}/auditSchedules/{audit_schedule}``
+                - ``folders/{folder}/locations/{location}/auditSchedules/{audit_schedule}``
+                - ``organizations/{organization}/locations/{location}/auditSchedules/{audit_schedule}``
+
+            """
+
+            http_options = _BaseAuditManagerRestTransport._BaseUpdateAuditSchedule._get_http_options()
+            request, metadata = self._interceptor.pre_update_audit_schedule(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAuditManagerRestTransport._BaseUpdateAuditSchedule,
+                    "_BaseUpdateAuditSchedule__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.auditmanager_v1.AuditManagerClient.UpdateAuditSchedule",
+                    extra={
+                        "serviceName": "google.cloud.auditmanager.v1.AuditManager",
+                        "rpcName": "UpdateAuditSchedule",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = AuditManagerRestTransport._UpdateAuditSchedule._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = auditmanager.AuditSchedule()
+            pb_resp = auditmanager.AuditSchedule.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_update_audit_schedule(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_update_audit_schedule_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = auditmanager.AuditSchedule.to_json(response)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.auditmanager_v1.AuditManagerClient.update_audit_schedule",
+                    extra={
+                        "serviceName": "google.cloud.auditmanager.v1.AuditManager",
+                        "rpcName": "UpdateAuditSchedule",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    @property
+    def create_audit_schedule(
+        self,
+    ) -> Callable[
+        [auditmanager.CreateAuditScheduleRequest], auditmanager.AuditSchedule
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._CreateAuditSchedule(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
     @property
     def enroll_resource(
         self,
     ) -> Callable[[auditmanager.EnrollResourceRequest], auditmanager.Enrollment]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._EnrollResource(self._session, self._host, self._interceptor)  # type: ignore
+        return self._EnrollResource(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def generate_audit_report(
@@ -2086,7 +3148,12 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
     ) -> Callable[[auditmanager.GenerateAuditReportRequest], operations_pb2.Operation]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._GenerateAuditReport(self._session, self._host, self._interceptor)  # type: ignore
+        return self._GenerateAuditReport(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def generate_audit_scope_report(
@@ -2097,7 +3164,10 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._GenerateAuditScopeReport(
-            self._session, self._host, self._interceptor
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
         )  # type: ignore
 
     @property
@@ -2106,7 +3176,25 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
     ) -> Callable[[auditmanager.GetAuditReportRequest], auditmanager.AuditReport]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._GetAuditReport(self._session, self._host, self._interceptor)  # type: ignore
+        return self._GetAuditReport(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def get_audit_schedule(
+        self,
+    ) -> Callable[[auditmanager.GetAuditScheduleRequest], auditmanager.AuditSchedule]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._GetAuditSchedule(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def get_resource_enrollment_status(
@@ -2118,7 +3206,10 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._GetResourceEnrollmentStatus(
-            self._session, self._host, self._interceptor
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
         )  # type: ignore
 
     @property
@@ -2129,7 +3220,28 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
     ]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._ListAuditReports(self._session, self._host, self._interceptor)  # type: ignore
+        return self._ListAuditReports(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def list_audit_schedules(
+        self,
+    ) -> Callable[
+        [auditmanager.ListAuditSchedulesRequest],
+        auditmanager.ListAuditSchedulesResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._ListAuditSchedules(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def list_controls(
@@ -2139,7 +3251,12 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
     ]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._ListControls(self._session, self._host, self._interceptor)  # type: ignore
+        return self._ListControls(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def list_resource_enrollment_statuses(
@@ -2151,12 +3268,35 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._ListResourceEnrollmentStatuses(
-            self._session, self._host, self._interceptor
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def update_audit_schedule(
+        self,
+    ) -> Callable[
+        [auditmanager.UpdateAuditScheduleRequest], auditmanager.AuditSchedule
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._UpdateAuditSchedule(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
         )  # type: ignore
 
     @property
     def get_location(self):
-        return self._GetLocation(self._session, self._host, self._interceptor)  # type: ignore
+        return self._GetLocation(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     class _GetLocation(
         _BaseAuditManagerRestTransport._BaseGetLocation, AuditManagerRestStub
@@ -2173,18 +3313,34 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -2214,19 +3370,16 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
             http_options = (
                 _BaseAuditManagerRestTransport._BaseGetLocation._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_get_location(request, metadata)
-            transcoded_request = (
-                _BaseAuditManagerRestTransport._BaseGetLocation._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseAuditManagerRestTransport._BaseGetLocation._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAuditManagerRestTransport._BaseGetLocation,
+                    "_BaseGetLocation__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2264,6 +3417,8 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -2300,7 +3455,12 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
 
     @property
     def list_locations(self):
-        return self._ListLocations(self._session, self._host, self._interceptor)  # type: ignore
+        return self._ListLocations(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     class _ListLocations(
         _BaseAuditManagerRestTransport._BaseListLocations, AuditManagerRestStub
@@ -2317,18 +3477,34 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -2358,15 +3534,16 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
             http_options = (
                 _BaseAuditManagerRestTransport._BaseListLocations._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_list_locations(request, metadata)
-            transcoded_request = _BaseAuditManagerRestTransport._BaseListLocations._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseAuditManagerRestTransport._BaseListLocations._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAuditManagerRestTransport._BaseListLocations,
+                    "_BaseListLocations__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2404,6 +3581,8 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -2440,7 +3619,12 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
 
     @property
     def cancel_operation(self):
-        return self._CancelOperation(self._session, self._host, self._interceptor)  # type: ignore
+        return self._CancelOperation(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     class _CancelOperation(
         _BaseAuditManagerRestTransport._BaseCancelOperation, AuditManagerRestStub
@@ -2457,19 +3641,35 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -2496,21 +3696,18 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
             http_options = (
                 _BaseAuditManagerRestTransport._BaseCancelOperation._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_cancel_operation(
                 request, metadata
             )
-            transcoded_request = _BaseAuditManagerRestTransport._BaseCancelOperation._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseAuditManagerRestTransport._BaseCancelOperation._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseAuditManagerRestTransport._BaseCancelOperation._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAuditManagerRestTransport._BaseCancelOperation,
+                    "_BaseCancelOperation__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2549,6 +3746,8 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -2560,7 +3759,12 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
 
     @property
     def delete_operation(self):
-        return self._DeleteOperation(self._session, self._host, self._interceptor)  # type: ignore
+        return self._DeleteOperation(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     class _DeleteOperation(
         _BaseAuditManagerRestTransport._BaseDeleteOperation, AuditManagerRestStub
@@ -2577,18 +3781,34 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -2615,17 +3835,18 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
             http_options = (
                 _BaseAuditManagerRestTransport._BaseDeleteOperation._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_delete_operation(
                 request, metadata
             )
-            transcoded_request = _BaseAuditManagerRestTransport._BaseDeleteOperation._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseAuditManagerRestTransport._BaseDeleteOperation._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAuditManagerRestTransport._BaseDeleteOperation,
+                    "_BaseDeleteOperation__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2663,6 +3884,8 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -2674,7 +3897,12 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
 
     @property
     def get_operation(self):
-        return self._GetOperation(self._session, self._host, self._interceptor)  # type: ignore
+        return self._GetOperation(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     class _GetOperation(
         _BaseAuditManagerRestTransport._BaseGetOperation, AuditManagerRestStub
@@ -2691,18 +3919,34 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -2732,17 +3976,16 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
             http_options = (
                 _BaseAuditManagerRestTransport._BaseGetOperation._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_get_operation(request, metadata)
-            transcoded_request = _BaseAuditManagerRestTransport._BaseGetOperation._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseAuditManagerRestTransport._BaseGetOperation._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAuditManagerRestTransport._BaseGetOperation,
+                    "_BaseGetOperation__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2780,6 +4023,8 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -2816,7 +4061,12 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
 
     @property
     def list_operations(self):
-        return self._ListOperations(self._session, self._host, self._interceptor)  # type: ignore
+        return self._ListOperations(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     class _ListOperations(
         _BaseAuditManagerRestTransport._BaseListOperations, AuditManagerRestStub
@@ -2833,18 +4083,34 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -2874,15 +4140,16 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
             http_options = (
                 _BaseAuditManagerRestTransport._BaseListOperations._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_list_operations(request, metadata)
-            transcoded_request = _BaseAuditManagerRestTransport._BaseListOperations._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseAuditManagerRestTransport._BaseListOperations._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAuditManagerRestTransport._BaseListOperations,
+                    "_BaseListOperations__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2920,6 +4187,8 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception

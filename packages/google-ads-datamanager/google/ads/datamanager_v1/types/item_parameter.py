@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -29,7 +29,7 @@ __protobuf__ = proto.module(
 
 class ItemParameter(proto.Message):
     r"""A bucket of any `event parameters related to an
-    item <https://developers.google.com/analytics/devguides/collection/protocol/ga4/reference/events>`__
+    item <https://developers.google.com/data-manager/api/reference/analytics/recommended-events>`__
     to be included within the event that were not already specified
     using other structured fields.
 

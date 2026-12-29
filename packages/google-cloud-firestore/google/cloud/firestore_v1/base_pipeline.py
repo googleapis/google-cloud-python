@@ -14,10 +14,10 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Sequence, TypeVar, Type
-
+from typing import TYPE_CHECKING, Sequence, Type, TypeVar
 
 from google.cloud.firestore_v1 import pipeline_stages as stages
+from google.cloud.firestore_v1 import pipeline_types as types
 from google.cloud.firestore_v1.base_vector_query import DistanceMeasure
 from google.cloud.firestore_v1.pipeline_expressions import (
     AggregateFunction,
@@ -25,8 +25,9 @@ from google.cloud.firestore_v1.pipeline_expressions import (
     BooleanExpression,
     Expression,
     Field,
-    Selectable,
     FunctionExpression,
+    Selectable,
+    WindowFunction,
     _PipelineValueExpression,
 )
 from google.cloud.firestore_v1.types.pipeline import (
@@ -37,6 +38,7 @@ from google.cloud.firestore_v1.vector import Vector
 if TYPE_CHECKING:  # pragma: NO COVER
     from google.cloud.firestore_v1.async_client import AsyncClient
     from google.cloud.firestore_v1.client import Client
+    from google.cloud.firestore_v1.types.document import Value
 
 _T = TypeVar("_T", bound="_BasePipeline")
 
@@ -175,6 +177,56 @@ class _BasePipeline:
         """
         return self._append(stages.AddFields(*fields))
 
+    def add_window_fields(
+        self,
+        *fields: AliasedExpression[AggregateFunction]
+        | AliasedExpression[WindowFunction],
+        window: types.WindowSpec | None = None,
+    ) -> "_BasePipeline":
+        """
+        Evaluates window and aggregate functions over a window of related documents
+        and adds the results as new fields on each input document.
+
+        Unlike :meth:`aggregate`, which collapses documents into summary rows,
+        ``add_window_fields`` preserves every input document and attaches computed
+        values (such as partition totals, running aggregates, or rankings) to each row.
+
+        When ``window`` specifies ``sort`` without an explicit frame, aggregates evaluate
+        as a running window from the start of the partition through the current sort
+        value. When ``sort`` is omitted, aggregates evaluate across all documents in the
+        partition.
+
+        Example:
+            >>> from google.cloud.firestore_v1.pipeline_expressions import Field, Rank
+            >>> from google.cloud.firestore_v1.pipeline_types import WindowSpec
+            >>> pipeline = client.pipeline().collection("books")
+            >>> # Partition-wide average rating (unsorted window covers the whole partition)
+            >>> pipeline = pipeline.add_window_fields(
+            ...     Field.of("rating").average().as_("genre_avg_rating"),
+            ...     window=WindowSpec(partition=["genre"]),
+            ... )
+            >>> # Rank and running total within each genre (sorted default frame)
+            >>> pipeline = pipeline.add_window_fields(
+            ...     Rank().as_("genre_rank"),
+            ...     Field.of("price").sum().as_("running_price_total"),
+            ...     window=WindowSpec(
+            ...         partition=["genre"],
+            ...         sort=[Field.of("rating").descending()],
+            ...     ),
+            ... )
+
+        Args:
+            *fields: Aliased `AggregateFunction` or `WindowFunction` expressions defining
+                the window calculations and their output field aliases.
+            window: Optional `WindowSpec` specifying how documents are partitioned and
+                ordered. If `None`, evaluates over a single unsorted global partition
+                covering all input documents (equivalent to ``WindowSpec()``).
+
+        Returns:
+            A new Pipeline object with this stage appended to the stage list.
+        """
+        return self._append(stages.AddWindowFields(*fields, window=window))
+
     def remove_fields(self, *fields: Field | str) -> "_BasePipeline":
         """
         Removes fields from outputs of previous stages.
@@ -274,7 +326,7 @@ class _BasePipeline:
         field: str | Expression,
         vector: Sequence[float] | "Vector",
         distance_measure: "DistanceMeasure",
-        options: stages.FindNearestOptions | None = None,
+        options: types.FindNearestOptions | None = None,
     ) -> "_BasePipeline":
         """
         Performs vector distance (similarity) search with given parameters on the
@@ -394,7 +446,41 @@ class _BasePipeline:
         """
         return self._append(stages.Sort(*orders))
 
-    def sample(self, limit_or_options: int | stages.SampleOptions) -> "_BasePipeline":
+    def search(
+        self, query_or_options: str | BooleanExpression | types.SearchOptions
+    ) -> "_BasePipeline":
+        """
+        Adds a search stage to the pipeline.
+
+        .. note::
+            This feature is currently in beta and is subject to change.
+
+        This stage filters documents based on the provided query expression.
+
+        Example:
+            >>> from google.cloud.firestore_v1.pipeline_stages import SearchOptions
+            >>> from google.cloud.firestore_v1.pipeline_expressions import And, DocumentMatches, Field, GeoPoint
+            >>> # Search for restaurants matching either "waffles" or "pancakes" near a location
+            >>> pipeline = client.pipeline().collection("restaurants").search(
+            ...     SearchOptions(
+            ...         query=And(
+            ...             DocumentMatches("waffles OR pancakes"),
+            ...             Field.of("location").geo_distance(GeoPoint(38.9, -107.0)).less_than(1000)
+            ...         ),
+            ...         sort=Score().descending()
+            ...     )
+            ... )
+
+        Args:
+            options: Either a string or expression representing the search query, or
+                A `SearchOptions` instance configuring the search.
+
+        Returns:
+            A new Pipeline object with this stage appended to the stage list
+        """
+        return self._append(stages.Search(query_or_options))
+
+    def sample(self, limit_or_options: int | types.SampleOptions) -> "_BasePipeline":
         """
         Performs a pseudo-random sampling of the documents from the previous stage.
 
@@ -458,7 +544,7 @@ class _BasePipeline:
         self,
         field: str | Selectable,
         alias: str | Field | None = None,
-        options: stages.UnnestOptions | None = None,
+        options: types.UnnestOptions | None = None,
     ) -> "_BasePipeline":
         """
         Produces a document for each element in an array field from the previous stage document.
@@ -517,7 +603,12 @@ class _BasePipeline:
         """
         return self._append(stages.Unnest(field, alias, options))
 
-    def raw_stage(self, name: str, *params: Expression) -> "_BasePipeline":
+    def raw_stage(
+        self,
+        name: str,
+        *params: Expression,
+        options: dict[str, Expression | Value] | None = None,
+    ) -> "_BasePipeline":
         """
         Adds a stage to the pipeline by specifying the stage name as an argument. This does not offer any
         type safety on the stage params and requires the caller to know the order (and optionally names)
@@ -535,11 +626,12 @@ class _BasePipeline:
         Args:
             name: The name of the stage.
             *params: A sequence of `Expression` objects representing the parameters for the stage.
+            options: An optional dictionary of stage options.
 
         Returns:
             A new Pipeline object with this stage appended to the stage list
         """
-        return self._append(stages.RawStage(name, *params))
+        return self._append(stages.RawStage(name, *params, options=options or {}))
 
     def offset(self, offset: int) -> "_BasePipeline":
         """
@@ -673,6 +765,9 @@ class _BasePipeline:
         """
         Deletes the documents from the current pipeline stage.
 
+        .. note::
+            This feature is currently in beta and is subject to change.
+
         Example:
             >>> from google.cloud.firestore_v1.pipeline_expressions import Field
             >>> pipeline = client.pipeline().collection("logs")
@@ -688,6 +783,9 @@ class _BasePipeline:
     def update(self, *transformed_fields: "Selectable") -> "_BasePipeline":
         """
         Performs an update operation using documents from previous stages.
+
+        .. note::
+            This feature is currently in beta and is subject to change.
 
         If called without `transformed_fields`, this method updates the documents in
         place based on the data flowing through the pipeline.

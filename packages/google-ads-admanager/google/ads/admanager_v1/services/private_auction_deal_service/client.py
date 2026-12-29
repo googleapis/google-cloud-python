@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -46,6 +46,14 @@ from google.auth.transport.grpc import SslCredentials  # type: ignore
 from google.oauth2 import service_account  # type: ignore
 
 from google.ads.admanager_v1 import gapic_version as package_version
+from google.ads.admanager_v1._compat import (
+    _observability,
+    get_api_endpoint,
+    get_default_mtls_endpoint,
+    get_universe_domain,
+    read_environment_variables,
+    should_use_client_cert,
+)
 
 try:
     OptionalRetry = Union[retries.Retry, gapic_v1.method._MethodDefault, None]
@@ -69,6 +77,7 @@ from google.longrunning import operations_pb2  # type: ignore
 from google.ads.admanager_v1.services.private_auction_deal_service import pagers
 from google.ads.admanager_v1.types import (
     deal_buyer_permission_type_enum,
+    non_guaranteed_deal_priority,
     private_auction_deal_messages,
     private_auction_deal_service,
     private_marketplace_enums,
@@ -116,76 +125,12 @@ class PrivateAuctionDealServiceClientMeta(type):
 class PrivateAuctionDealServiceClient(metaclass=PrivateAuctionDealServiceClientMeta):
     """Provides methods for handling ``PrivateAuctionDeal`` objects."""
 
-    @staticmethod
-    def _get_default_mtls_endpoint(api_endpoint) -> Optional[str]:
-        """Converts api endpoint to mTLS endpoint.
-
-        Convert "*.sandbox.googleapis.com" and "*.googleapis.com" to
-        "*.mtls.sandbox.googleapis.com" and "*.mtls.googleapis.com" respectively.
-        Args:
-            api_endpoint (Optional[str]): the api endpoint to convert.
-        Returns:
-            Optional[str]: converted mTLS api endpoint.
-        """
-        if not api_endpoint:
-            return api_endpoint
-
-        mtls_endpoint_re = re.compile(
-            r"(?P<name>[^.]+)(?P<mtls>\.mtls)?(?P<sandbox>\.sandbox)?(?P<googledomain>\.googleapis\.com)?"
-        )
-
-        m = mtls_endpoint_re.match(api_endpoint)
-        if m is None:
-            # Could not parse api_endpoint; return as-is.
-            return api_endpoint
-
-        name, mtls, sandbox, googledomain = m.groups()
-        if mtls or not googledomain:
-            return api_endpoint
-
-        if sandbox:
-            return api_endpoint.replace(
-                "sandbox.googleapis.com", "mtls.sandbox.googleapis.com"
-            )
-
-        return api_endpoint.replace(".googleapis.com", ".mtls.googleapis.com")
-
     # Note: DEFAULT_ENDPOINT is deprecated. Use _DEFAULT_ENDPOINT_TEMPLATE instead.
     DEFAULT_ENDPOINT = "admanager.googleapis.com"
-    DEFAULT_MTLS_ENDPOINT = _get_default_mtls_endpoint.__func__(  # type: ignore
-        DEFAULT_ENDPOINT
-    )
+    DEFAULT_MTLS_ENDPOINT = get_default_mtls_endpoint(DEFAULT_ENDPOINT)
 
     _DEFAULT_ENDPOINT_TEMPLATE = "admanager.{UNIVERSE_DOMAIN}"
     _DEFAULT_UNIVERSE = "googleapis.com"
-
-    @staticmethod
-    def _use_client_cert_effective():
-        """Returns whether client certificate should be used for mTLS if the
-        google-auth version supports should_use_client_cert automatic mTLS enablement.
-
-        Alternatively, read from the GOOGLE_API_USE_CLIENT_CERTIFICATE env var.
-
-        Returns:
-            bool: whether client certificate should be used for mTLS
-        Raises:
-            ValueError: (If using a version of google-auth without should_use_client_cert and
-            GOOGLE_API_USE_CLIENT_CERTIFICATE is set to an unexpected value.)
-        """
-        # check if google-auth version supports should_use_client_cert for automatic mTLS enablement
-        if hasattr(mtls, "should_use_client_cert"):  # pragma: NO COVER
-            return mtls.should_use_client_cert()
-        else:  # pragma: NO COVER
-            # if unsupported, fallback to reading from env var
-            use_client_cert_str = os.getenv(
-                "GOOGLE_API_USE_CLIENT_CERTIFICATE", "false"
-            ).lower()
-            if use_client_cert_str not in ("true", "false"):
-                raise ValueError(
-                    "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be"
-                    " either `true` or `false`"
-                )
-            return use_client_cert_str == "true"
 
     @classmethod
     def from_service_account_info(cls, info: dict, *args, **kwargs):
@@ -233,6 +178,42 @@ class PrivateAuctionDealServiceClient(metaclass=PrivateAuctionDealServiceClientM
                 instance.
         """
         return self._transport
+
+    @staticmethod
+    def ad_category_path(
+        network_code: str,
+        ad_category: str,
+    ) -> str:
+        """Returns a fully-qualified ad_category string."""
+        return "networks/{network_code}/adCategories/{ad_category}".format(
+            network_code=network_code,
+            ad_category=ad_category,
+        )
+
+    @staticmethod
+    def parse_ad_category_path(path: str) -> Dict[str, str]:
+        """Parses a ad_category path into its component segments."""
+        m = re.match(
+            r"^networks/(?P<network_code>.+?)/adCategories/(?P<ad_category>.+?)$", path
+        )
+        return m.groupdict() if m else {}
+
+    @staticmethod
+    def ad_spot_path(
+        network_code: str,
+        ad_spot: str,
+    ) -> str:
+        """Returns a fully-qualified ad_spot string."""
+        return "networks/{network_code}/adSpots/{ad_spot}".format(
+            network_code=network_code,
+            ad_spot=ad_spot,
+        )
+
+    @staticmethod
+    def parse_ad_spot_path(path: str) -> Dict[str, str]:
+        """Parses a ad_spot path into its component segments."""
+        m = re.match(r"^networks/(?P<network_code>.+?)/adSpots/(?P<ad_spot>.+?)$", path)
+        return m.groupdict() if m else {}
 
     @staticmethod
     def ad_unit_path(
@@ -407,6 +388,26 @@ class PrivateAuctionDealServiceClient(metaclass=PrivateAuctionDealServiceClientM
         return m.groupdict() if m else {}
 
     @staticmethod
+    def content_label_path(
+        network_code: str,
+        content_label: str,
+    ) -> str:
+        """Returns a fully-qualified content_label string."""
+        return "networks/{network_code}/contentLabels/{content_label}".format(
+            network_code=network_code,
+            content_label=content_label,
+        )
+
+    @staticmethod
+    def parse_content_label_path(path: str) -> Dict[str, str]:
+        """Parses a content_label path into its component segments."""
+        m = re.match(
+            r"^networks/(?P<network_code>.+?)/contentLabels/(?P<content_label>.+?)$",
+            path,
+        )
+        return m.groupdict() if m else {}
+
+    @staticmethod
     def custom_targeting_key_path(
         network_code: str,
         custom_targeting_key: str,
@@ -526,6 +527,26 @@ class PrivateAuctionDealServiceClient(metaclass=PrivateAuctionDealServiceClientM
         """Parses a geo_target path into its component segments."""
         m = re.match(
             r"^networks/(?P<network_code>.+?)/geoTargets/(?P<geo_target>.+?)$", path
+        )
+        return m.groupdict() if m else {}
+
+    @staticmethod
+    def inventory_url_path(
+        network_code: str,
+        inventory_url: str,
+    ) -> str:
+        """Returns a fully-qualified inventory_url string."""
+        return "networks/{network_code}/inventoryUrls/{inventory_url}".format(
+            network_code=network_code,
+            inventory_url=inventory_url,
+        )
+
+    @staticmethod
+    def parse_inventory_url_path(path: str) -> Dict[str, str]:
+        """Parses a inventory_url path into its component segments."""
+        m = re.match(
+            r"^networks/(?P<network_code>.+?)/inventoryUrls/(?P<inventory_url>.+?)$",
+            path,
         )
         return m.groupdict() if m else {}
 
@@ -664,6 +685,26 @@ class PrivateAuctionDealServiceClient(metaclass=PrivateAuctionDealServiceClientM
         return m.groupdict() if m else {}
 
     @staticmethod
+    def private_auction_path(
+        network_code: str,
+        private_auction: str,
+    ) -> str:
+        """Returns a fully-qualified private_auction string."""
+        return "networks/{network_code}/privateAuctions/{private_auction}".format(
+            network_code=network_code,
+            private_auction=private_auction,
+        )
+
+    @staticmethod
+    def parse_private_auction_path(path: str) -> Dict[str, str]:
+        """Parses a private_auction path into its component segments."""
+        m = re.match(
+            r"^networks/(?P<network_code>.+?)/privateAuctions/(?P<private_auction>.+?)$",
+            path,
+        )
+        return m.groupdict() if m else {}
+
+    @staticmethod
     def private_auction_deal_path(
         network_code: str,
         private_auction_deal: str,
@@ -681,6 +722,46 @@ class PrivateAuctionDealServiceClient(metaclass=PrivateAuctionDealServiceClientM
         """Parses a private_auction_deal path into its component segments."""
         m = re.match(
             r"^networks/(?P<network_code>.+?)/privateAuctionDeals/(?P<private_auction_deal>.+?)$",
+            path,
+        )
+        return m.groupdict() if m else {}
+
+    @staticmethod
+    def programmatic_buyer_path(
+        network_code: str,
+        programmatic_buyer: str,
+    ) -> str:
+        """Returns a fully-qualified programmatic_buyer string."""
+        return "networks/{network_code}/programmaticBuyers/{programmatic_buyer}".format(
+            network_code=network_code,
+            programmatic_buyer=programmatic_buyer,
+        )
+
+    @staticmethod
+    def parse_programmatic_buyer_path(path: str) -> Dict[str, str]:
+        """Parses a programmatic_buyer path into its component segments."""
+        m = re.match(
+            r"^networks/(?P<network_code>.+?)/programmaticBuyers/(?P<programmatic_buyer>.+?)$",
+            path,
+        )
+        return m.groupdict() if m else {}
+
+    @staticmethod
+    def taxonomy_category_path(
+        network_code: str,
+        taxonomy_category: str,
+    ) -> str:
+        """Returns a fully-qualified taxonomy_category string."""
+        return "networks/{network_code}/taxonomyCategories/{taxonomy_category}".format(
+            network_code=network_code,
+            taxonomy_category=taxonomy_category,
+        )
+
+    @staticmethod
+    def parse_taxonomy_category_path(path: str) -> Dict[str, str]:
+        """Parses a taxonomy_category path into its component segments."""
+        m = re.match(
+            r"^networks/(?P<network_code>.+?)/taxonomyCategories/(?P<taxonomy_category>.+?)$",
             path,
         )
         return m.groupdict() if m else {}
@@ -803,7 +884,7 @@ class PrivateAuctionDealServiceClient(metaclass=PrivateAuctionDealServiceClientM
         )
         if client_options is None:
             client_options = client_options_lib.ClientOptions()
-        use_client_cert = PrivateAuctionDealServiceClient._use_client_cert_effective()
+        use_client_cert = should_use_client_cert()
         use_mtls_endpoint = os.getenv("GOOGLE_API_USE_MTLS_ENDPOINT", "auto")
         if use_mtls_endpoint not in ("auto", "never", "always"):
             raise MutualTLSChannelError(
@@ -824,34 +905,11 @@ class PrivateAuctionDealServiceClient(metaclass=PrivateAuctionDealServiceClientM
         elif use_mtls_endpoint == "always" or (
             use_mtls_endpoint == "auto" and client_cert_source
         ):
-            api_endpoint = cls.DEFAULT_MTLS_ENDPOINT
+            api_endpoint = cls.DEFAULT_MTLS_ENDPOINT  # type: ignore
         else:
             api_endpoint = cls.DEFAULT_ENDPOINT
 
         return api_endpoint, client_cert_source
-
-    @staticmethod
-    def _read_environment_variables():
-        """Returns the environment variables used by the client.
-
-        Returns:
-            Tuple[bool, str, str]: returns the GOOGLE_API_USE_CLIENT_CERTIFICATE,
-            GOOGLE_API_USE_MTLS_ENDPOINT, and GOOGLE_CLOUD_UNIVERSE_DOMAIN environment variables.
-
-        Raises:
-            ValueError: If GOOGLE_API_USE_CLIENT_CERTIFICATE is not
-                any of ["true", "false"].
-            google.auth.exceptions.MutualTLSChannelError: If GOOGLE_API_USE_MTLS_ENDPOINT
-                is not any of ["auto", "never", "always"].
-        """
-        use_client_cert = PrivateAuctionDealServiceClient._use_client_cert_effective()
-        use_mtls_endpoint = os.getenv("GOOGLE_API_USE_MTLS_ENDPOINT", "auto").lower()
-        universe_domain_env = os.getenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN")
-        if use_mtls_endpoint not in ("auto", "never", "always"):
-            raise MutualTLSChannelError(
-                "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-            )
-        return use_client_cert, use_mtls_endpoint, universe_domain_env
 
     @staticmethod
     def _get_client_cert_source(provided_cert_source, use_cert_flag):
@@ -871,67 +929,6 @@ class PrivateAuctionDealServiceClient(metaclass=PrivateAuctionDealServiceClientM
             elif mtls.has_default_client_cert_source():
                 client_cert_source = mtls.default_client_cert_source()
         return client_cert_source
-
-    @staticmethod
-    def _get_api_endpoint(
-        api_override, client_cert_source, universe_domain, use_mtls_endpoint
-    ) -> str:
-        """Return the API endpoint used by the client.
-
-        Args:
-            api_override (str): The API endpoint override. If specified, this is always
-                the return value of this function and the other arguments are not used.
-            client_cert_source (bytes): The client certificate source used by the client.
-            universe_domain (str): The universe domain used by the client.
-            use_mtls_endpoint (str): How to use the mTLS endpoint, which depends also on the other parameters.
-                Possible values are "always", "auto", or "never".
-
-        Returns:
-            str: The API endpoint to be used by the client.
-        """
-        if api_override is not None:
-            api_endpoint = api_override
-        elif use_mtls_endpoint == "always" or (
-            use_mtls_endpoint == "auto" and client_cert_source
-        ):
-            _default_universe = PrivateAuctionDealServiceClient._DEFAULT_UNIVERSE
-            if universe_domain != _default_universe:
-                raise MutualTLSChannelError(
-                    f"mTLS is not supported in any universe other than {_default_universe}."
-                )
-            api_endpoint = PrivateAuctionDealServiceClient.DEFAULT_MTLS_ENDPOINT
-        else:
-            api_endpoint = (
-                PrivateAuctionDealServiceClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-                    UNIVERSE_DOMAIN=universe_domain
-                )
-            )
-        return api_endpoint
-
-    @staticmethod
-    def _get_universe_domain(
-        client_universe_domain: Optional[str], universe_domain_env: Optional[str]
-    ) -> str:
-        """Return the universe domain used by the client.
-
-        Args:
-            client_universe_domain (Optional[str]): The universe domain configured via the client options.
-            universe_domain_env (Optional[str]): The universe domain configured via the "GOOGLE_CLOUD_UNIVERSE_DOMAIN" environment variable.
-
-        Returns:
-            str: The universe domain to be used by the client.
-
-        Raises:
-            ValueError: If the universe domain is an empty string.
-        """
-        universe_domain = PrivateAuctionDealServiceClient._DEFAULT_UNIVERSE
-        if client_universe_domain is not None:
-            universe_domain = client_universe_domain
-        elif universe_domain_env is not None:
-            universe_domain = universe_domain_env
-        if len(universe_domain.strip()) == 0:
-            raise ValueError("Universe Domain cannot be an empty string.")
-        return universe_domain
 
     def _validate_universe_domain(self):
         """Validates client's and credentials' universe domains are consistent.
@@ -1066,15 +1063,17 @@ class PrivateAuctionDealServiceClient(metaclass=PrivateAuctionDealServiceClientM
         universe_domain_opt = getattr(self._client_options, "universe_domain", None)
 
         self._use_client_cert, self._use_mtls_endpoint, self._universe_domain_env = (
-            PrivateAuctionDealServiceClient._read_environment_variables()
+            read_environment_variables()
         )
         self._client_cert_source = (
             PrivateAuctionDealServiceClient._get_client_cert_source(
                 self._client_options.client_cert_source, self._use_client_cert
             )
         )
-        self._universe_domain = PrivateAuctionDealServiceClient._get_universe_domain(
-            universe_domain_opt, self._universe_domain_env
+        self._universe_domain = get_universe_domain(
+            universe_domain_opt,
+            self._universe_domain_env,
+            default_universe=PrivateAuctionDealServiceClient._DEFAULT_UNIVERSE,
         )
         self._api_endpoint: str = ""  # updated below, depending on `transport`
 
@@ -1109,14 +1108,14 @@ class PrivateAuctionDealServiceClient(metaclass=PrivateAuctionDealServiceClientM
             self._transport = cast(PrivateAuctionDealServiceTransport, transport)
             self._api_endpoint = self._transport.host
 
-        self._api_endpoint = (
-            self._api_endpoint
-            or PrivateAuctionDealServiceClient._get_api_endpoint(
-                self._client_options.api_endpoint,
-                self._client_cert_source,
-                self._universe_domain,
-                self._use_mtls_endpoint,
-            )
+        self._api_endpoint = self._api_endpoint or get_api_endpoint(
+            api_override=self._client_options.api_endpoint,
+            universe_domain=self._universe_domain,
+            default_universe=PrivateAuctionDealServiceClient._DEFAULT_UNIVERSE,
+            default_mtls_endpoint=PrivateAuctionDealServiceClient.DEFAULT_MTLS_ENDPOINT,
+            default_endpoint_template=PrivateAuctionDealServiceClient._DEFAULT_ENDPOINT_TEMPLATE,
+            use_mtls=self._use_mtls_endpoint == "always"
+            or (self._use_mtls_endpoint == "auto" and self._client_cert_source),
         )
 
         if not transport_provided:
@@ -1137,18 +1136,36 @@ class PrivateAuctionDealServiceClient(metaclass=PrivateAuctionDealServiceClientM
                 if isinstance(transport, str) or transport is None
                 else cast(Callable[..., PrivateAuctionDealServiceTransport], transport)
             )
+            # When OpenTelemetry tracing is enabled, pass client_options to the transport
+            # so it can wire tracing interceptors and method spans.
+            client_options = None
+            if (
+                _observability is not None
+                and _observability.is_otel_capabilities_enabled(self._client_options)
+            ):
+                # NOTE: Coverage tool ignores this line in environments running
+                # legacy google-api-core (< 2.36.0) where OpenTelemetry is unavailable.
+                # Lifecycle: Can be lifted once lowest constraints require google-api-core >= 2.36.0.
+                client_options = self._client_options  # pragma: NO COVER
+
             # initialize with the provided callable or the passed in class
-            self._transport = transport_init(
-                credentials=credentials,
-                credentials_file=self._client_options.credentials_file,
-                host=self._api_endpoint,
-                scopes=self._client_options.scopes,
-                client_cert_source_for_mtls=self._client_cert_source,
-                quota_project_id=self._client_options.quota_project_id,
-                client_info=client_info,
-                always_use_jwt_access=True,
-                api_audience=self._client_options.api_audience,
-            )
+            transport_kwargs = {
+                "credentials": credentials,
+                "credentials_file": self._client_options.credentials_file,
+                "host": self._api_endpoint,
+                "scopes": self._client_options.scopes,
+                "client_cert_source_for_mtls": self._client_cert_source,
+                "quota_project_id": self._client_options.quota_project_id,
+                "client_info": client_info,
+                "always_use_jwt_access": True,
+                "api_audience": self._client_options.api_audience,
+                **(
+                    {"client_options": client_options}
+                    if client_options is not None
+                    else {}
+                ),
+            }
+            self._transport = transport_init(**transport_kwargs)
 
         if "async" not in str(self._transport):
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -1184,7 +1201,7 @@ class PrivateAuctionDealServiceClient(metaclass=PrivateAuctionDealServiceClientM
         timeout: Union[float, object] = gapic_v1.method.DEFAULT,
         metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
     ) -> private_auction_deal_messages.PrivateAuctionDeal:
-        r"""API to retrieve a ``PrivateAuctionDeal`` object.
+        r"""Retrieves a ``PrivateAuctionDeal`` object.
 
         .. code-block:: python
 
@@ -1294,7 +1311,7 @@ class PrivateAuctionDealServiceClient(metaclass=PrivateAuctionDealServiceClientM
         timeout: Union[float, object] = gapic_v1.method.DEFAULT,
         metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
     ) -> pagers.ListPrivateAuctionDealsPager:
-        r"""API to retrieve a list of ``PrivateAuctionDeal`` objects.
+        r"""Lists ``PrivateAuctionDeal`` objects.
 
         .. code-block:: python
 
@@ -1427,7 +1444,7 @@ class PrivateAuctionDealServiceClient(metaclass=PrivateAuctionDealServiceClientM
         timeout: Union[float, object] = gapic_v1.method.DEFAULT,
         metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
     ) -> private_auction_deal_messages.PrivateAuctionDeal:
-        r"""API to create a ``PrivateAuctionDeal`` object.
+        r"""Creates a ``PrivateAuctionDeal`` object.
 
         .. code-block:: python
 
@@ -1551,7 +1568,7 @@ class PrivateAuctionDealServiceClient(metaclass=PrivateAuctionDealServiceClientM
         timeout: Union[float, object] = gapic_v1.method.DEFAULT,
         metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
     ) -> private_auction_deal_messages.PrivateAuctionDeal:
-        r"""API to update a ``PrivateAuctionDeal`` object.
+        r"""Updates a ``PrivateAuctionDeal`` object.
 
         .. code-block:: python
 
@@ -1591,7 +1608,7 @@ class PrivateAuctionDealServiceClient(metaclass=PrivateAuctionDealServiceClientM
                 on the ``request`` instance; if ``request`` is provided, this
                 should not be set.
             update_mask (google.protobuf.field_mask_pb2.FieldMask):
-                Required. The list of fields to
+                Optional. The list of fields to
                 update.
 
                 This corresponds to the ``update_mask`` field
@@ -1741,12 +1758,69 @@ class PrivateAuctionDealServiceClient(metaclass=PrivateAuctionDealServiceClientM
             self._add_cred_info_for_auth_errors(e)
             raise e
 
+    def cancel_operation(
+        self,
+        request: Optional[Union[operations_pb2.CancelOperationRequest, dict]] = None,
+        *,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> None:
+        r"""Starts asynchronous cancellation on a long-running operation.
+
+        The server makes a best effort to cancel the operation, but success
+        is not guaranteed.  If the server doesn't support this method, it returns
+        `google.rpc.Code.UNIMPLEMENTED`.
+
+        Args:
+            request (:class:`~.operations_pb2.CancelOperationRequest`):
+                The request object. Request message for
+                `CancelOperation` method.
+            retry (google.api_core.retry.Retry): Designation of what errors,
+                    if any, should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+        Returns:
+            None
+        """
+        # Create or coerce a protobuf request object.
+        # The request isn't a proto-plus wrapped type,
+        # so it must be constructed via keyword expansion.
+        if request is None:
+            request_pb = operations_pb2.CancelOperationRequest()
+        elif isinstance(request, dict):
+            request_pb = operations_pb2.CancelOperationRequest(**request)
+        else:
+            request_pb = request
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[self._transport.cancel_operation]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request_pb.name),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        rpc(
+            request_pb,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
 
 DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(
     gapic_version=package_version.__version__
 )
-
-if hasattr(DEFAULT_CLIENT_INFO, "protobuf_runtime_version"):  # pragma: NO COVER
-    DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
+DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
 
 __all__ = ("PrivateAuctionDealServiceClient",)

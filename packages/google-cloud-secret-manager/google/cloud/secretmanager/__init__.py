@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -24,7 +24,25 @@ from google.cloud.secretmanager_v1.services.secret_manager_service.async_client 
 from google.cloud.secretmanager_v1.services.secret_manager_service.client import (
     SecretManagerServiceClient,
 )
+from google.cloud.secretmanager_v1.services.secret_operations_service.async_client import (
+    SecretOperationsServiceAsyncClient,
+)
+from google.cloud.secretmanager_v1.services.secret_operations_service.client import (
+    SecretOperationsServiceClient,
+)
+from google.cloud.secretmanager_v1.types.operations_service import (
+    Backup,
+    CreateBackupRequest,
+    DeleteBackupRequest,
+    GetBackupRequest,
+    ListBackupsRequest,
+    ListBackupsResponse,
+    OperationMetadata,
+    RestoreBackupRequest,
+    UpdateBackupRequest,
+)
 from google.cloud.secretmanager_v1.types.resources import (
+    CloudSqlSingleUserCredentials,
     CustomerManagedEncryption,
     CustomerManagedEncryptionStatus,
     Replication,
@@ -43,6 +61,7 @@ from google.cloud.secretmanager_v1.types.service import (
     DeleteSecretRequest,
     DestroySecretVersionRequest,
     DisableSecretVersionRequest,
+    EnableManagedRotationRequest,
     EnableSecretVersionRequest,
     GetSecretRequest,
     GetSecretVersionRequest,
@@ -50,12 +69,25 @@ from google.cloud.secretmanager_v1.types.service import (
     ListSecretsResponse,
     ListSecretVersionsRequest,
     ListSecretVersionsResponse,
+    RotateSecretRequest,
     UpdateSecretRequest,
 )
 
 __all__ = (
     "SecretManagerServiceClient",
     "SecretManagerServiceAsyncClient",
+    "SecretOperationsServiceClient",
+    "SecretOperationsServiceAsyncClient",
+    "Backup",
+    "CreateBackupRequest",
+    "DeleteBackupRequest",
+    "GetBackupRequest",
+    "ListBackupsRequest",
+    "ListBackupsResponse",
+    "OperationMetadata",
+    "RestoreBackupRequest",
+    "UpdateBackupRequest",
+    "CloudSqlSingleUserCredentials",
     "CustomerManagedEncryption",
     "CustomerManagedEncryptionStatus",
     "Replication",
@@ -72,6 +104,7 @@ __all__ = (
     "DeleteSecretRequest",
     "DestroySecretVersionRequest",
     "DisableSecretVersionRequest",
+    "EnableManagedRotationRequest",
     "EnableSecretVersionRequest",
     "GetSecretRequest",
     "GetSecretVersionRequest",
@@ -79,5 +112,6 @@ __all__ = (
     "ListSecretsResponse",
     "ListSecretVersionsRequest",
     "ListSecretVersionsResponse",
+    "RotateSecretRequest",
     "UpdateSecretRequest",
 )

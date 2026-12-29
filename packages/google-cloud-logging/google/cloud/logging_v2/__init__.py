@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -14,6 +14,8 @@
 # limitations under the License.
 #
 from __future__ import absolute_import
+
+import google.api_core as api_core
 
 from google.cloud.logging_v2 import gapic_version as package_version
 
@@ -59,3 +61,6 @@ __all__ = (
     "TextEntry",
     "types",
 )
+
+api_core.check_python_version("google.cloud.logging_v2")
+api_core.check_dependency_versions("google.cloud.logging_v2")

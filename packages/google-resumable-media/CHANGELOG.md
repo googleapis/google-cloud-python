@@ -4,6 +4,48 @@
 
 [1]: https://pypi.org/project/google-resumable-media/#history
 
+## [2.11.1](https://github.com/googleapis/google-cloud-python/compare/google-resumable-media-v2.11.0...google-resumable-media-v2.11.1) (2026-12-15)
+
+
+### Documentation
+
+* point handwritten READMEs to setup.py/pyproject.toml for supported Python versions ([#19499](https://github.com/googleapis/google-cloud-python/issues/19499)) ([140d836](https://github.com/googleapis/google-cloud-python/commit/140d836e2bf0224a0ed5f73f5bf0b06220d364ab))
+
+## [2.11.0](https://github.com/googleapis/google-cloud-python/compare/google-resumable-media-v2.10.2...google-resumable-media-v2.11.0) (2026-09-29)
+
+
+### Features
+
+* declare Python3.15 support ([05b0c34](https://github.com/googleapis/google-cloud-python/commit/05b0c342683b2b0e1b8dccd201ec86ec89612edc))
+
+## [2.10.2](https://github.com/googleapis/google-cloud-python/compare/google-resumable-media-v2.10.1...google-resumable-media-v2.10.2) (2026-08-21)
+
+
+### Documentation
+
+* **handwritten:** centralize CONTRIBUTING.rst pointers ([#17642](https://github.com/googleapis/google-cloud-python/issues/17642)) ([23b9499](https://github.com/googleapis/google-cloud-python/commit/23b94994bd5251493b81d91657d1f79a5d3c4b97))
+
+## [2.10.1](https://github.com/googleapis/google-cloud-python/compare/google-resumable-media-v2.10.0...google-resumable-media-v2.10.1) (2026-08-06)
+
+
+### Bug Fixes
+
+* require Protobuf 6.33.5+ ([#17743](https://github.com/googleapis/google-cloud-python/issues/17743)) ([d267342](https://github.com/googleapis/google-cloud-python/commit/d26734293c23f06ccce048f7d9b0fa365e813410))
+
+## [2.10.0](https://github.com/googleapis/google-cloud-python/compare/google-resumable-media-v2.9.0...google-resumable-media-v2.10.0) (2026-06-02)
+
+
+### Bug Fixes
+
+* update incorrect urls in setup.py to point at monorepo vs splitrepo (#17237) ([eaed04baf3cd356c3811c66e64c277c8841c7563](https://github.com/googleapis/google-cloud-python/commit/eaed04baf3cd356c3811c66e64c277c8841c7563))
+
+## [2.9.0](https://github.com/googleapis/google-cloud-python/compare/google-resumable-media-v2.8.2...google-resumable-media-v2.9.0) (2026-05-06)
+
+
+### Bug Fixes
+
+* Drop support for Python 3.9 (#16938) ([33b55050e75d956efb4c3c4438f339e46e8e9782](https://github.com/googleapis/google-cloud-python/commit/33b55050e75d956efb4c3c4438f339e46e8e9782))
+
 ## [2.8.2](https://github.com/googleapis/google-cloud-python/compare/google-resumable-media-v2.8.1...google-resumable-media-v2.8.2) (2026-03-26)
 
 

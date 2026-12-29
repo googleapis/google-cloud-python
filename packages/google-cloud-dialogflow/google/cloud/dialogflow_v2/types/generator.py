@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -21,7 +21,12 @@ import google.protobuf.field_mask_pb2 as field_mask_pb2  # type: ignore
 import google.protobuf.timestamp_pb2 as timestamp_pb2  # type: ignore
 import proto  # type: ignore
 
-from google.cloud.dialogflow_v2.types import agent_coaching_instruction
+from google.cloud.dialogflow_v2.types import (
+    agent_coaching_instruction,
+    ces_app,
+    ces_tool,
+    toolset,
+)
 from google.cloud.dialogflow_v2.types import tool_call as gcd_tool_call
 
 __protobuf__ = proto.module(
@@ -515,9 +520,11 @@ class SummarizationSection(proto.Message):
                 cancellation. "N/A" otherwise. Section name:
                 "reason_for_cancellation".
             CUSTOMER_SATISFACTION (5):
-                "Unsatisfied" or "Satisfied" depending on the customer's
-                feelings at the end of the conversation. Section name:
-                "customer_satisfaction".
+                Customer satisfaction derived from the text transcript only
+                (not audio). Categorized based on customer statements by the
+                end of the conversation. ``D`` for dissatisfied and ``N``
+                for neutral or satisfied (default). Section name:
+                ``customer_satisfaction``.
             ENTITIES (6):
                 Key entities extracted from the conversation,
                 such as ticket number, order number, dollar
@@ -675,6 +682,15 @@ class Generator(proto.Message):
             Optional. Configuration for suggestion
             deduping. This is only applicable to AI Coach
             feature.
+        toolset_tools (MutableSequence[google.cloud.dialogflow_v2.types.ToolsetTool]):
+            Optional. List of CES toolset specs that the
+            generator can choose from.
+        ces_tool_specs (MutableSequence[google.cloud.dialogflow_v2.types.CesToolSpec]):
+            Optional. List of CES tool specs that the
+            generator can choose from.
+        ces_app_specs (MutableSequence[google.cloud.dialogflow_v2.types.CesAppSpec]):
+            Optional. Deprecated: Use ``ces_tool_specs`` instead. List
+            of CES app specs that the generator can choose from.
     """
 
     name: str = proto.Field(
@@ -736,6 +752,21 @@ class Generator(proto.Message):
         proto.MESSAGE,
         number=23,
         message="SuggestionDedupingConfig",
+    )
+    toolset_tools: MutableSequence[toolset.ToolsetTool] = proto.RepeatedField(
+        proto.MESSAGE,
+        number=27,
+        message=toolset.ToolsetTool,
+    )
+    ces_tool_specs: MutableSequence[ces_tool.CesToolSpec] = proto.RepeatedField(
+        proto.MESSAGE,
+        number=28,
+        message=ces_tool.CesToolSpec,
+    )
+    ces_app_specs: MutableSequence[ces_app.CesAppSpec] = proto.RepeatedField(
+        proto.MESSAGE,
+        number=29,
+        message=ces_app.CesAppSpec,
     )
 
 

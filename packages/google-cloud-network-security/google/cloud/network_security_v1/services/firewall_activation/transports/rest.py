@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -20,6 +20,7 @@ import warnings
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 import google.protobuf
+from google.api_core import client_options as client_options_lib
 from google.api_core import exceptions as core_exceptions
 from google.api_core import gapic_v1, operations_v1, rest_helpers, rest_streaming
 from google.api_core import retry as retries
@@ -34,6 +35,10 @@ from google.longrunning import operations_pb2  # type: ignore
 from google.protobuf import json_format
 from requests import __version__ as requests_version
 
+from google.cloud.network_security_v1._compat import (
+    trace_http_request,
+    transcode_request,
+)
 from google.cloud.network_security_v1.types import firewall_activation
 
 from .base import DEFAULT_CLIENT_INFO as BASE_DEFAULT_CLIENT_INFO
@@ -59,8 +64,7 @@ DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(
     rest_version=f"requests@{requests_version}",
 )
 
-if hasattr(DEFAULT_CLIENT_INFO, "protobuf_runtime_version"):  # pragma: NO COVER
-    DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
+DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
 
 
 class FirewallActivationRestInterceptor:
@@ -94,6 +98,14 @@ class FirewallActivationRestInterceptor:
                 logging.log(f"Received response: {response}")
                 return response
 
+            def pre_create_project_firewall_endpoint(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_create_project_firewall_endpoint(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
             def pre_delete_firewall_endpoint(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
@@ -107,6 +119,14 @@ class FirewallActivationRestInterceptor:
                 return request, metadata
 
             def post_delete_firewall_endpoint_association(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_delete_project_firewall_endpoint(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_delete_project_firewall_endpoint(self, response):
                 logging.log(f"Received response: {response}")
                 return response
 
@@ -126,6 +146,14 @@ class FirewallActivationRestInterceptor:
                 logging.log(f"Received response: {response}")
                 return response
 
+            def pre_get_project_firewall_endpoint(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_get_project_firewall_endpoint(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
             def pre_list_firewall_endpoint_associations(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
@@ -142,6 +170,14 @@ class FirewallActivationRestInterceptor:
                 logging.log(f"Received response: {response}")
                 return response
 
+            def pre_list_project_firewall_endpoints(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_list_project_firewall_endpoints(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
             def pre_update_firewall_endpoint(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
@@ -155,6 +191,14 @@ class FirewallActivationRestInterceptor:
                 return request, metadata
 
             def post_update_firewall_endpoint_association(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_update_project_firewall_endpoint(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_update_project_firewall_endpoint(self, response):
                 logging.log(f"Received response: {response}")
                 return response
 
@@ -262,6 +306,55 @@ class FirewallActivationRestInterceptor:
         """
         return response, metadata
 
+    def pre_create_project_firewall_endpoint(
+        self,
+        request: firewall_activation.CreateFirewallEndpointRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        firewall_activation.CreateFirewallEndpointRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for create_project_firewall_endpoint
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the FirewallActivation server.
+        """
+        return request, metadata
+
+    def post_create_project_firewall_endpoint(
+        self, response: operations_pb2.Operation
+    ) -> operations_pb2.Operation:
+        """Post-rpc interceptor for create_project_firewall_endpoint
+
+        DEPRECATED. Please use the `post_create_project_firewall_endpoint_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the FirewallActivation server but before
+        it is returned to user code. This `post_create_project_firewall_endpoint` interceptor runs
+        before the `post_create_project_firewall_endpoint_with_metadata` interceptor.
+        """
+        return response
+
+    def post_create_project_firewall_endpoint_with_metadata(
+        self,
+        response: operations_pb2.Operation,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[operations_pb2.Operation, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for create_project_firewall_endpoint
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the FirewallActivation server but before it is returned to user code.
+
+        We recommend only using this `post_create_project_firewall_endpoint_with_metadata`
+        interceptor in new development instead of the `post_create_project_firewall_endpoint` interceptor.
+        When both interceptors are used, this `post_create_project_firewall_endpoint_with_metadata` interceptor runs after the
+        `post_create_project_firewall_endpoint` interceptor. The (possibly modified) response returned by
+        `post_create_project_firewall_endpoint` will be passed to
+        `post_create_project_firewall_endpoint_with_metadata`.
+        """
+        return response, metadata
+
     def pre_delete_firewall_endpoint(
         self,
         request: firewall_activation.DeleteFirewallEndpointRequest,
@@ -357,6 +450,55 @@ class FirewallActivationRestInterceptor:
         `post_delete_firewall_endpoint_association` interceptor. The (possibly modified) response returned by
         `post_delete_firewall_endpoint_association` will be passed to
         `post_delete_firewall_endpoint_association_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_delete_project_firewall_endpoint(
+        self,
+        request: firewall_activation.DeleteFirewallEndpointRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        firewall_activation.DeleteFirewallEndpointRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for delete_project_firewall_endpoint
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the FirewallActivation server.
+        """
+        return request, metadata
+
+    def post_delete_project_firewall_endpoint(
+        self, response: operations_pb2.Operation
+    ) -> operations_pb2.Operation:
+        """Post-rpc interceptor for delete_project_firewall_endpoint
+
+        DEPRECATED. Please use the `post_delete_project_firewall_endpoint_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the FirewallActivation server but before
+        it is returned to user code. This `post_delete_project_firewall_endpoint` interceptor runs
+        before the `post_delete_project_firewall_endpoint_with_metadata` interceptor.
+        """
+        return response
+
+    def post_delete_project_firewall_endpoint_with_metadata(
+        self,
+        response: operations_pb2.Operation,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[operations_pb2.Operation, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for delete_project_firewall_endpoint
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the FirewallActivation server but before it is returned to user code.
+
+        We recommend only using this `post_delete_project_firewall_endpoint_with_metadata`
+        interceptor in new development instead of the `post_delete_project_firewall_endpoint` interceptor.
+        When both interceptors are used, this `post_delete_project_firewall_endpoint_with_metadata` interceptor runs after the
+        `post_delete_project_firewall_endpoint` interceptor. The (possibly modified) response returned by
+        `post_delete_project_firewall_endpoint` will be passed to
+        `post_delete_project_firewall_endpoint_with_metadata`.
         """
         return response, metadata
 
@@ -460,6 +602,57 @@ class FirewallActivationRestInterceptor:
         `post_get_firewall_endpoint_association` interceptor. The (possibly modified) response returned by
         `post_get_firewall_endpoint_association` will be passed to
         `post_get_firewall_endpoint_association_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_get_project_firewall_endpoint(
+        self,
+        request: firewall_activation.GetFirewallEndpointRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        firewall_activation.GetFirewallEndpointRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for get_project_firewall_endpoint
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the FirewallActivation server.
+        """
+        return request, metadata
+
+    def post_get_project_firewall_endpoint(
+        self, response: firewall_activation.FirewallEndpoint
+    ) -> firewall_activation.FirewallEndpoint:
+        """Post-rpc interceptor for get_project_firewall_endpoint
+
+        DEPRECATED. Please use the `post_get_project_firewall_endpoint_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the FirewallActivation server but before
+        it is returned to user code. This `post_get_project_firewall_endpoint` interceptor runs
+        before the `post_get_project_firewall_endpoint_with_metadata` interceptor.
+        """
+        return response
+
+    def post_get_project_firewall_endpoint_with_metadata(
+        self,
+        response: firewall_activation.FirewallEndpoint,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        firewall_activation.FirewallEndpoint, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Post-rpc interceptor for get_project_firewall_endpoint
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the FirewallActivation server but before it is returned to user code.
+
+        We recommend only using this `post_get_project_firewall_endpoint_with_metadata`
+        interceptor in new development instead of the `post_get_project_firewall_endpoint` interceptor.
+        When both interceptors are used, this `post_get_project_firewall_endpoint_with_metadata` interceptor runs after the
+        `post_get_project_firewall_endpoint` interceptor. The (possibly modified) response returned by
+        `post_get_project_firewall_endpoint` will be passed to
+        `post_get_project_firewall_endpoint_with_metadata`.
         """
         return response, metadata
 
@@ -567,6 +760,58 @@ class FirewallActivationRestInterceptor:
         """
         return response, metadata
 
+    def pre_list_project_firewall_endpoints(
+        self,
+        request: firewall_activation.ListFirewallEndpointsRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        firewall_activation.ListFirewallEndpointsRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for list_project_firewall_endpoints
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the FirewallActivation server.
+        """
+        return request, metadata
+
+    def post_list_project_firewall_endpoints(
+        self, response: firewall_activation.ListFirewallEndpointsResponse
+    ) -> firewall_activation.ListFirewallEndpointsResponse:
+        """Post-rpc interceptor for list_project_firewall_endpoints
+
+        DEPRECATED. Please use the `post_list_project_firewall_endpoints_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the FirewallActivation server but before
+        it is returned to user code. This `post_list_project_firewall_endpoints` interceptor runs
+        before the `post_list_project_firewall_endpoints_with_metadata` interceptor.
+        """
+        return response
+
+    def post_list_project_firewall_endpoints_with_metadata(
+        self,
+        response: firewall_activation.ListFirewallEndpointsResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        firewall_activation.ListFirewallEndpointsResponse,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for list_project_firewall_endpoints
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the FirewallActivation server but before it is returned to user code.
+
+        We recommend only using this `post_list_project_firewall_endpoints_with_metadata`
+        interceptor in new development instead of the `post_list_project_firewall_endpoints` interceptor.
+        When both interceptors are used, this `post_list_project_firewall_endpoints_with_metadata` interceptor runs after the
+        `post_list_project_firewall_endpoints` interceptor. The (possibly modified) response returned by
+        `post_list_project_firewall_endpoints` will be passed to
+        `post_list_project_firewall_endpoints_with_metadata`.
+        """
+        return response, metadata
+
     def pre_update_firewall_endpoint(
         self,
         request: firewall_activation.UpdateFirewallEndpointRequest,
@@ -662,6 +907,55 @@ class FirewallActivationRestInterceptor:
         `post_update_firewall_endpoint_association` interceptor. The (possibly modified) response returned by
         `post_update_firewall_endpoint_association` will be passed to
         `post_update_firewall_endpoint_association_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_update_project_firewall_endpoint(
+        self,
+        request: firewall_activation.UpdateFirewallEndpointRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        firewall_activation.UpdateFirewallEndpointRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for update_project_firewall_endpoint
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the FirewallActivation server.
+        """
+        return request, metadata
+
+    def post_update_project_firewall_endpoint(
+        self, response: operations_pb2.Operation
+    ) -> operations_pb2.Operation:
+        """Post-rpc interceptor for update_project_firewall_endpoint
+
+        DEPRECATED. Please use the `post_update_project_firewall_endpoint_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the FirewallActivation server but before
+        it is returned to user code. This `post_update_project_firewall_endpoint` interceptor runs
+        before the `post_update_project_firewall_endpoint_with_metadata` interceptor.
+        """
+        return response
+
+    def post_update_project_firewall_endpoint_with_metadata(
+        self,
+        response: operations_pb2.Operation,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[operations_pb2.Operation, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for update_project_firewall_endpoint
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the FirewallActivation server but before it is returned to user code.
+
+        We recommend only using this `post_update_project_firewall_endpoint_with_metadata`
+        interceptor in new development instead of the `post_update_project_firewall_endpoint` interceptor.
+        When both interceptors are used, this `post_update_project_firewall_endpoint_with_metadata` interceptor runs after the
+        `post_update_project_firewall_endpoint` interceptor. The (possibly modified) response returned by
+        `post_update_project_firewall_endpoint` will be passed to
+        `post_update_project_firewall_endpoint_with_metadata`.
         """
         return response, metadata
 
@@ -889,6 +1183,7 @@ class FirewallActivationRestStub:
     _session: AuthorizedSession
     _host: str
     _interceptor: FirewallActivationRestInterceptor
+    _client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None
 
 
 class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
@@ -917,6 +1212,8 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
         url_scheme: str = "https",
         interceptor: Optional[FirewallActivationRestInterceptor] = None,
         api_audience: Optional[str] = None,
+        client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None,
+        **kwargs,
     ) -> None:
         """Instantiate the transport.
 
@@ -956,6 +1253,9 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
                 to the service that will be set when using certain 3rd party
                 authentication flows. Audience is typically a resource identifier.
                 If not set, the host value will be used as a default.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
         """
         # Run the base constructor
         # TODO(yon-mg): resolve other ctor params i.e. scopes, quota, etc.
@@ -968,6 +1268,8 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
             always_use_jwt_access=always_use_jwt_access,
             url_scheme=url_scheme,
             api_audience=api_audience,
+            client_options=client_options,
+            **kwargs,
         )
         self._session = AuthorizedSession(
             self._credentials, default_host=self.DEFAULT_HOST
@@ -1064,19 +1366,35 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1108,21 +1426,18 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
             """
 
             http_options = _BaseFirewallActivationRestTransport._BaseCreateFirewallEndpoint._get_http_options()
-
             request, metadata = self._interceptor.pre_create_firewall_endpoint(
                 request, metadata
             )
-            transcoded_request = _BaseFirewallActivationRestTransport._BaseCreateFirewallEndpoint._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseFirewallActivationRestTransport._BaseCreateFirewallEndpoint._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseFirewallActivationRestTransport._BaseCreateFirewallEndpoint._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseFirewallActivationRestTransport._BaseCreateFirewallEndpoint,
+                    "_BaseCreateFirewallEndpoint__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -1162,6 +1477,8 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
                     timeout,
                     transcoded_request,
                     body,
+                    client_options=getattr(self, "_client_options", None),
+                    url_template=http_options[0].get("uri") if http_options else None,
                 )
             )
 
@@ -1173,7 +1490,6 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
             # Return the response
             resp = operations_pb2.Operation()
             json_format.Parse(response.content, resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_create_firewall_endpoint(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_create_firewall_endpoint_with_metadata(
@@ -1220,19 +1536,35 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1265,23 +1597,20 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
             """
 
             http_options = _BaseFirewallActivationRestTransport._BaseCreateFirewallEndpointAssociation._get_http_options()
-
             request, metadata = (
                 self._interceptor.pre_create_firewall_endpoint_association(
                     request, metadata
                 )
             )
-            transcoded_request = _BaseFirewallActivationRestTransport._BaseCreateFirewallEndpointAssociation._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseFirewallActivationRestTransport._BaseCreateFirewallEndpointAssociation._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseFirewallActivationRestTransport._BaseCreateFirewallEndpointAssociation._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseFirewallActivationRestTransport._BaseCreateFirewallEndpointAssociation,
+                    "_BaseCreateFirewallEndpointAssociation__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -1320,6 +1649,8 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -1330,7 +1661,6 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
             # Return the response
             resp = operations_pb2.Operation()
             json_format.Parse(response.content, resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_create_firewall_endpoint_association(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = (
@@ -1361,6 +1691,175 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
                 )
             return resp
 
+    class _CreateProjectFirewallEndpoint(
+        _BaseFirewallActivationRestTransport._BaseCreateProjectFirewallEndpoint,
+        FirewallActivationRestStub,
+    ):
+        def __hash__(self):
+            return hash("FirewallActivationRestTransport.CreateProjectFirewallEndpoint")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: firewall_activation.CreateFirewallEndpointRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> operations_pb2.Operation:
+            r"""Call the create project firewall
+            endpoint method over HTTP.
+
+                Args:
+                    request (~.firewall_activation.CreateFirewallEndpointRequest):
+                        The request object. Message for creating a Endpoint
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.operations_pb2.Operation:
+                        This resource represents a
+                    long-running operation that is the
+                    result of a network API call.
+
+            """
+
+            http_options = _BaseFirewallActivationRestTransport._BaseCreateProjectFirewallEndpoint._get_http_options()
+            request, metadata = self._interceptor.pre_create_project_firewall_endpoint(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseFirewallActivationRestTransport._BaseCreateProjectFirewallEndpoint,
+                    "_BaseCreateProjectFirewallEndpoint__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.networksecurity_v1.FirewallActivationClient.CreateProjectFirewallEndpoint",
+                    extra={
+                        "serviceName": "google.cloud.networksecurity.v1.FirewallActivation",
+                        "rpcName": "CreateProjectFirewallEndpoint",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = FirewallActivationRestTransport._CreateProjectFirewallEndpoint._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = operations_pb2.Operation()
+            json_format.Parse(response.content, resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_create_project_firewall_endpoint(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_create_project_firewall_endpoint_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = json_format.MessageToJson(resp)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.networksecurity_v1.FirewallActivationClient.create_project_firewall_endpoint",
+                    extra={
+                        "serviceName": "google.cloud.networksecurity.v1.FirewallActivation",
+                        "rpcName": "CreateProjectFirewallEndpoint",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _DeleteFirewallEndpoint(
         _BaseFirewallActivationRestTransport._BaseDeleteFirewallEndpoint,
         FirewallActivationRestStub,
@@ -1377,18 +1876,34 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1420,17 +1935,18 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
             """
 
             http_options = _BaseFirewallActivationRestTransport._BaseDeleteFirewallEndpoint._get_http_options()
-
             request, metadata = self._interceptor.pre_delete_firewall_endpoint(
                 request, metadata
             )
-            transcoded_request = _BaseFirewallActivationRestTransport._BaseDeleteFirewallEndpoint._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseFirewallActivationRestTransport._BaseDeleteFirewallEndpoint._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseFirewallActivationRestTransport._BaseDeleteFirewallEndpoint,
+                    "_BaseDeleteFirewallEndpoint__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -1469,6 +1985,8 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
                     self._session,
                     timeout,
                     transcoded_request,
+                    client_options=getattr(self, "_client_options", None),
+                    url_template=http_options[0].get("uri") if http_options else None,
                 )
             )
 
@@ -1480,7 +1998,6 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
             # Return the response
             resp = operations_pb2.Operation()
             json_format.Parse(response.content, resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_delete_firewall_endpoint(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_delete_firewall_endpoint_with_metadata(
@@ -1527,18 +2044,34 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1571,19 +2104,20 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
             """
 
             http_options = _BaseFirewallActivationRestTransport._BaseDeleteFirewallEndpointAssociation._get_http_options()
-
             request, metadata = (
                 self._interceptor.pre_delete_firewall_endpoint_association(
                     request, metadata
                 )
             )
-            transcoded_request = _BaseFirewallActivationRestTransport._BaseDeleteFirewallEndpointAssociation._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseFirewallActivationRestTransport._BaseDeleteFirewallEndpointAssociation._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseFirewallActivationRestTransport._BaseDeleteFirewallEndpointAssociation,
+                    "_BaseDeleteFirewallEndpointAssociation__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -1621,6 +2155,8 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -1631,7 +2167,6 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
             # Return the response
             resp = operations_pb2.Operation()
             json_format.Parse(response.content, resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_delete_firewall_endpoint_association(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = (
@@ -1662,6 +2197,173 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
                 )
             return resp
 
+    class _DeleteProjectFirewallEndpoint(
+        _BaseFirewallActivationRestTransport._BaseDeleteProjectFirewallEndpoint,
+        FirewallActivationRestStub,
+    ):
+        def __hash__(self):
+            return hash("FirewallActivationRestTransport.DeleteProjectFirewallEndpoint")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: firewall_activation.DeleteFirewallEndpointRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> operations_pb2.Operation:
+            r"""Call the delete project firewall
+            endpoint method over HTTP.
+
+                Args:
+                    request (~.firewall_activation.DeleteFirewallEndpointRequest):
+                        The request object. Message for deleting a Endpoint
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.operations_pb2.Operation:
+                        This resource represents a
+                    long-running operation that is the
+                    result of a network API call.
+
+            """
+
+            http_options = _BaseFirewallActivationRestTransport._BaseDeleteProjectFirewallEndpoint._get_http_options()
+            request, metadata = self._interceptor.pre_delete_project_firewall_endpoint(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseFirewallActivationRestTransport._BaseDeleteProjectFirewallEndpoint,
+                    "_BaseDeleteProjectFirewallEndpoint__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.networksecurity_v1.FirewallActivationClient.DeleteProjectFirewallEndpoint",
+                    extra={
+                        "serviceName": "google.cloud.networksecurity.v1.FirewallActivation",
+                        "rpcName": "DeleteProjectFirewallEndpoint",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = FirewallActivationRestTransport._DeleteProjectFirewallEndpoint._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = operations_pb2.Operation()
+            json_format.Parse(response.content, resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_delete_project_firewall_endpoint(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_delete_project_firewall_endpoint_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = json_format.MessageToJson(resp)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.networksecurity_v1.FirewallActivationClient.delete_project_firewall_endpoint",
+                    extra={
+                        "serviceName": "google.cloud.networksecurity.v1.FirewallActivation",
+                        "rpcName": "DeleteProjectFirewallEndpoint",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _GetFirewallEndpoint(
         _BaseFirewallActivationRestTransport._BaseGetFirewallEndpoint,
         FirewallActivationRestStub,
@@ -1678,18 +2380,34 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1718,17 +2436,18 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
             """
 
             http_options = _BaseFirewallActivationRestTransport._BaseGetFirewallEndpoint._get_http_options()
-
             request, metadata = self._interceptor.pre_get_firewall_endpoint(
                 request, metadata
             )
-            transcoded_request = _BaseFirewallActivationRestTransport._BaseGetFirewallEndpoint._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseFirewallActivationRestTransport._BaseGetFirewallEndpoint._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseFirewallActivationRestTransport._BaseGetFirewallEndpoint,
+                    "_BaseGetFirewallEndpoint__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -1767,6 +2486,8 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
                     self._session,
                     timeout,
                     transcoded_request,
+                    client_options=getattr(self, "_client_options", None),
+                    url_template=http_options[0].get("uri") if http_options else None,
                 )
             )
 
@@ -1780,7 +2501,6 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
             pb_resp = firewall_activation.FirewallEndpoint.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_get_firewall_endpoint(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_get_firewall_endpoint_with_metadata(
@@ -1829,18 +2549,34 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1870,17 +2606,18 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
             """
 
             http_options = _BaseFirewallActivationRestTransport._BaseGetFirewallEndpointAssociation._get_http_options()
-
             request, metadata = self._interceptor.pre_get_firewall_endpoint_association(
                 request, metadata
             )
-            transcoded_request = _BaseFirewallActivationRestTransport._BaseGetFirewallEndpointAssociation._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseFirewallActivationRestTransport._BaseGetFirewallEndpointAssociation._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseFirewallActivationRestTransport._BaseGetFirewallEndpointAssociation,
+                    "_BaseGetFirewallEndpointAssociation__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -1918,6 +2655,8 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -1930,7 +2669,6 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
             pb_resp = firewall_activation.FirewallEndpointAssociation.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_get_firewall_endpoint_association(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = (
@@ -1965,6 +2703,174 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
                 )
             return resp
 
+    class _GetProjectFirewallEndpoint(
+        _BaseFirewallActivationRestTransport._BaseGetProjectFirewallEndpoint,
+        FirewallActivationRestStub,
+    ):
+        def __hash__(self):
+            return hash("FirewallActivationRestTransport.GetProjectFirewallEndpoint")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: firewall_activation.GetFirewallEndpointRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> firewall_activation.FirewallEndpoint:
+            r"""Call the get project firewall
+            endpoint method over HTTP.
+
+                Args:
+                    request (~.firewall_activation.GetFirewallEndpointRequest):
+                        The request object. Message for getting a Endpoint
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.firewall_activation.FirewallEndpoint:
+                        Message describing Endpoint object.
+            """
+
+            http_options = _BaseFirewallActivationRestTransport._BaseGetProjectFirewallEndpoint._get_http_options()
+            request, metadata = self._interceptor.pre_get_project_firewall_endpoint(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseFirewallActivationRestTransport._BaseGetProjectFirewallEndpoint,
+                    "_BaseGetProjectFirewallEndpoint__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.networksecurity_v1.FirewallActivationClient.GetProjectFirewallEndpoint",
+                    extra={
+                        "serviceName": "google.cloud.networksecurity.v1.FirewallActivation",
+                        "rpcName": "GetProjectFirewallEndpoint",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = FirewallActivationRestTransport._GetProjectFirewallEndpoint._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = firewall_activation.FirewallEndpoint()
+            pb_resp = firewall_activation.FirewallEndpoint.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_get_project_firewall_endpoint(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_get_project_firewall_endpoint_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = firewall_activation.FirewallEndpoint.to_json(
+                        response
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.networksecurity_v1.FirewallActivationClient.get_project_firewall_endpoint",
+                    extra={
+                        "serviceName": "google.cloud.networksecurity.v1.FirewallActivation",
+                        "rpcName": "GetProjectFirewallEndpoint",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _ListFirewallEndpointAssociations(
         _BaseFirewallActivationRestTransport._BaseListFirewallEndpointAssociations,
         FirewallActivationRestStub,
@@ -1983,18 +2889,34 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -2027,19 +2949,20 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
             """
 
             http_options = _BaseFirewallActivationRestTransport._BaseListFirewallEndpointAssociations._get_http_options()
-
             request, metadata = (
                 self._interceptor.pre_list_firewall_endpoint_associations(
                     request, metadata
                 )
             )
-            transcoded_request = _BaseFirewallActivationRestTransport._BaseListFirewallEndpointAssociations._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseFirewallActivationRestTransport._BaseListFirewallEndpointAssociations._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseFirewallActivationRestTransport._BaseListFirewallEndpointAssociations,
+                    "_BaseListFirewallEndpointAssociations__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2077,6 +3000,8 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -2091,7 +3016,6 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
             )
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_list_firewall_endpoint_associations(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = (
@@ -2140,18 +3064,34 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -2183,17 +3123,18 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
             """
 
             http_options = _BaseFirewallActivationRestTransport._BaseListFirewallEndpoints._get_http_options()
-
             request, metadata = self._interceptor.pre_list_firewall_endpoints(
                 request, metadata
             )
-            transcoded_request = _BaseFirewallActivationRestTransport._BaseListFirewallEndpoints._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseFirewallActivationRestTransport._BaseListFirewallEndpoints._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseFirewallActivationRestTransport._BaseListFirewallEndpoints,
+                    "_BaseListFirewallEndpoints__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2232,6 +3173,8 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
                     self._session,
                     timeout,
                     transcoded_request,
+                    client_options=getattr(self, "_client_options", None),
+                    url_template=http_options[0].get("uri") if http_options else None,
                 )
             )
 
@@ -2245,7 +3188,6 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
             pb_resp = firewall_activation.ListFirewallEndpointsResponse.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_list_firewall_endpoints(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_list_firewall_endpoints_with_metadata(
@@ -2278,6 +3220,179 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
                 )
             return resp
 
+    class _ListProjectFirewallEndpoints(
+        _BaseFirewallActivationRestTransport._BaseListProjectFirewallEndpoints,
+        FirewallActivationRestStub,
+    ):
+        def __hash__(self):
+            return hash("FirewallActivationRestTransport.ListProjectFirewallEndpoints")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: firewall_activation.ListFirewallEndpointsRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> firewall_activation.ListFirewallEndpointsResponse:
+            r"""Call the list project firewall
+            endpoints method over HTTP.
+
+                Args:
+                    request (~.firewall_activation.ListFirewallEndpointsRequest):
+                        The request object. Message for requesting list of
+                    Endpoints
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.firewall_activation.ListFirewallEndpointsResponse:
+                        Message for response to listing
+                    Endpoints
+
+            """
+
+            http_options = _BaseFirewallActivationRestTransport._BaseListProjectFirewallEndpoints._get_http_options()
+            request, metadata = self._interceptor.pre_list_project_firewall_endpoints(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseFirewallActivationRestTransport._BaseListProjectFirewallEndpoints,
+                    "_BaseListProjectFirewallEndpoints__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.networksecurity_v1.FirewallActivationClient.ListProjectFirewallEndpoints",
+                    extra={
+                        "serviceName": "google.cloud.networksecurity.v1.FirewallActivation",
+                        "rpcName": "ListProjectFirewallEndpoints",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = FirewallActivationRestTransport._ListProjectFirewallEndpoints._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = firewall_activation.ListFirewallEndpointsResponse()
+            pb_resp = firewall_activation.ListFirewallEndpointsResponse.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_list_project_firewall_endpoints(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_list_project_firewall_endpoints_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = (
+                        firewall_activation.ListFirewallEndpointsResponse.to_json(
+                            response
+                        )
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.networksecurity_v1.FirewallActivationClient.list_project_firewall_endpoints",
+                    extra={
+                        "serviceName": "google.cloud.networksecurity.v1.FirewallActivation",
+                        "rpcName": "ListProjectFirewallEndpoints",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _UpdateFirewallEndpoint(
         _BaseFirewallActivationRestTransport._BaseUpdateFirewallEndpoint,
         FirewallActivationRestStub,
@@ -2294,19 +3409,35 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -2338,21 +3469,18 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
             """
 
             http_options = _BaseFirewallActivationRestTransport._BaseUpdateFirewallEndpoint._get_http_options()
-
             request, metadata = self._interceptor.pre_update_firewall_endpoint(
                 request, metadata
             )
-            transcoded_request = _BaseFirewallActivationRestTransport._BaseUpdateFirewallEndpoint._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseFirewallActivationRestTransport._BaseUpdateFirewallEndpoint._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseFirewallActivationRestTransport._BaseUpdateFirewallEndpoint._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseFirewallActivationRestTransport._BaseUpdateFirewallEndpoint,
+                    "_BaseUpdateFirewallEndpoint__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2392,6 +3520,8 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
                     timeout,
                     transcoded_request,
                     body,
+                    client_options=getattr(self, "_client_options", None),
+                    url_template=http_options[0].get("uri") if http_options else None,
                 )
             )
 
@@ -2403,7 +3533,6 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
             # Return the response
             resp = operations_pb2.Operation()
             json_format.Parse(response.content, resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_update_firewall_endpoint(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_update_firewall_endpoint_with_metadata(
@@ -2450,19 +3579,35 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -2495,23 +3640,20 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
             """
 
             http_options = _BaseFirewallActivationRestTransport._BaseUpdateFirewallEndpointAssociation._get_http_options()
-
             request, metadata = (
                 self._interceptor.pre_update_firewall_endpoint_association(
                     request, metadata
                 )
             )
-            transcoded_request = _BaseFirewallActivationRestTransport._BaseUpdateFirewallEndpointAssociation._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseFirewallActivationRestTransport._BaseUpdateFirewallEndpointAssociation._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseFirewallActivationRestTransport._BaseUpdateFirewallEndpointAssociation._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseFirewallActivationRestTransport._BaseUpdateFirewallEndpointAssociation,
+                    "_BaseUpdateFirewallEndpointAssociation__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2550,6 +3692,8 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -2560,7 +3704,6 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
             # Return the response
             resp = operations_pb2.Operation()
             json_format.Parse(response.content, resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_update_firewall_endpoint_association(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = (
@@ -2591,6 +3734,175 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
                 )
             return resp
 
+    class _UpdateProjectFirewallEndpoint(
+        _BaseFirewallActivationRestTransport._BaseUpdateProjectFirewallEndpoint,
+        FirewallActivationRestStub,
+    ):
+        def __hash__(self):
+            return hash("FirewallActivationRestTransport.UpdateProjectFirewallEndpoint")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: firewall_activation.UpdateFirewallEndpointRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> operations_pb2.Operation:
+            r"""Call the update project firewall
+            endpoint method over HTTP.
+
+                Args:
+                    request (~.firewall_activation.UpdateFirewallEndpointRequest):
+                        The request object. Message for updating a Endpoint
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.operations_pb2.Operation:
+                        This resource represents a
+                    long-running operation that is the
+                    result of a network API call.
+
+            """
+
+            http_options = _BaseFirewallActivationRestTransport._BaseUpdateProjectFirewallEndpoint._get_http_options()
+            request, metadata = self._interceptor.pre_update_project_firewall_endpoint(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseFirewallActivationRestTransport._BaseUpdateProjectFirewallEndpoint,
+                    "_BaseUpdateProjectFirewallEndpoint__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.networksecurity_v1.FirewallActivationClient.UpdateProjectFirewallEndpoint",
+                    extra={
+                        "serviceName": "google.cloud.networksecurity.v1.FirewallActivation",
+                        "rpcName": "UpdateProjectFirewallEndpoint",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = FirewallActivationRestTransport._UpdateProjectFirewallEndpoint._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = operations_pb2.Operation()
+            json_format.Parse(response.content, resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_update_project_firewall_endpoint(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_update_project_firewall_endpoint_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = json_format.MessageToJson(resp)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.networksecurity_v1.FirewallActivationClient.update_project_firewall_endpoint",
+                    extra={
+                        "serviceName": "google.cloud.networksecurity.v1.FirewallActivation",
+                        "rpcName": "UpdateProjectFirewallEndpoint",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     @property
     def create_firewall_endpoint(
         self,
@@ -2600,7 +3912,10 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._CreateFirewallEndpoint(
-            self._session, self._host, self._interceptor
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
         )  # type: ignore
 
     @property
@@ -2613,7 +3928,25 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._CreateFirewallEndpointAssociation(
-            self._session, self._host, self._interceptor
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def create_project_firewall_endpoint(
+        self,
+    ) -> Callable[
+        [firewall_activation.CreateFirewallEndpointRequest], operations_pb2.Operation
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._CreateProjectFirewallEndpoint(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
         )  # type: ignore
 
     @property
@@ -2625,7 +3958,10 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._DeleteFirewallEndpoint(
-            self._session, self._host, self._interceptor
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
         )  # type: ignore
 
     @property
@@ -2638,7 +3974,25 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._DeleteFirewallEndpointAssociation(
-            self._session, self._host, self._interceptor
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def delete_project_firewall_endpoint(
+        self,
+    ) -> Callable[
+        [firewall_activation.DeleteFirewallEndpointRequest], operations_pb2.Operation
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._DeleteProjectFirewallEndpoint(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
         )  # type: ignore
 
     @property
@@ -2650,7 +4004,12 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
     ]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._GetFirewallEndpoint(self._session, self._host, self._interceptor)  # type: ignore
+        return self._GetFirewallEndpoint(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def get_firewall_endpoint_association(
@@ -2662,7 +4021,26 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._GetFirewallEndpointAssociation(
-            self._session, self._host, self._interceptor
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def get_project_firewall_endpoint(
+        self,
+    ) -> Callable[
+        [firewall_activation.GetFirewallEndpointRequest],
+        firewall_activation.FirewallEndpoint,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._GetProjectFirewallEndpoint(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
         )  # type: ignore
 
     @property
@@ -2675,7 +4053,10 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._ListFirewallEndpointAssociations(
-            self._session, self._host, self._interceptor
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
         )  # type: ignore
 
     @property
@@ -2687,7 +4068,28 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
     ]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._ListFirewallEndpoints(self._session, self._host, self._interceptor)  # type: ignore
+        return self._ListFirewallEndpoints(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def list_project_firewall_endpoints(
+        self,
+    ) -> Callable[
+        [firewall_activation.ListFirewallEndpointsRequest],
+        firewall_activation.ListFirewallEndpointsResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._ListProjectFirewallEndpoints(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def update_firewall_endpoint(
@@ -2698,7 +4100,10 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._UpdateFirewallEndpoint(
-            self._session, self._host, self._interceptor
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
         )  # type: ignore
 
     @property
@@ -2711,12 +4116,35 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._UpdateFirewallEndpointAssociation(
-            self._session, self._host, self._interceptor
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def update_project_firewall_endpoint(
+        self,
+    ) -> Callable[
+        [firewall_activation.UpdateFirewallEndpointRequest], operations_pb2.Operation
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._UpdateProjectFirewallEndpoint(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
         )  # type: ignore
 
     @property
     def get_location(self):
-        return self._GetLocation(self._session, self._host, self._interceptor)  # type: ignore
+        return self._GetLocation(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     class _GetLocation(
         _BaseFirewallActivationRestTransport._BaseGetLocation,
@@ -2734,18 +4162,34 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -2773,15 +4217,16 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
             """
 
             http_options = _BaseFirewallActivationRestTransport._BaseGetLocation._get_http_options()
-
             request, metadata = self._interceptor.pre_get_location(request, metadata)
-            transcoded_request = _BaseFirewallActivationRestTransport._BaseGetLocation._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseFirewallActivationRestTransport._BaseGetLocation._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseFirewallActivationRestTransport._BaseGetLocation,
+                    "_BaseGetLocation__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2819,6 +4264,8 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -2855,7 +4302,12 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
 
     @property
     def list_locations(self):
-        return self._ListLocations(self._session, self._host, self._interceptor)  # type: ignore
+        return self._ListLocations(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     class _ListLocations(
         _BaseFirewallActivationRestTransport._BaseListLocations,
@@ -2873,18 +4325,34 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -2912,15 +4380,16 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
             """
 
             http_options = _BaseFirewallActivationRestTransport._BaseListLocations._get_http_options()
-
             request, metadata = self._interceptor.pre_list_locations(request, metadata)
-            transcoded_request = _BaseFirewallActivationRestTransport._BaseListLocations._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseFirewallActivationRestTransport._BaseListLocations._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseFirewallActivationRestTransport._BaseListLocations,
+                    "_BaseListLocations__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2958,6 +4427,8 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -2994,7 +4465,12 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
 
     @property
     def get_iam_policy(self):
-        return self._GetIamPolicy(self._session, self._host, self._interceptor)  # type: ignore
+        return self._GetIamPolicy(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     class _GetIamPolicy(
         _BaseFirewallActivationRestTransport._BaseGetIamPolicy,
@@ -3012,18 +4488,34 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -3051,15 +4543,16 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
             """
 
             http_options = _BaseFirewallActivationRestTransport._BaseGetIamPolicy._get_http_options()
-
             request, metadata = self._interceptor.pre_get_iam_policy(request, metadata)
-            transcoded_request = _BaseFirewallActivationRestTransport._BaseGetIamPolicy._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseFirewallActivationRestTransport._BaseGetIamPolicy._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseFirewallActivationRestTransport._BaseGetIamPolicy,
+                    "_BaseGetIamPolicy__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -3097,6 +4590,8 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -3133,7 +4628,12 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
 
     @property
     def set_iam_policy(self):
-        return self._SetIamPolicy(self._session, self._host, self._interceptor)  # type: ignore
+        return self._SetIamPolicy(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     class _SetIamPolicy(
         _BaseFirewallActivationRestTransport._BaseSetIamPolicy,
@@ -3151,19 +4651,35 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -3191,19 +4707,16 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
             """
 
             http_options = _BaseFirewallActivationRestTransport._BaseSetIamPolicy._get_http_options()
-
             request, metadata = self._interceptor.pre_set_iam_policy(request, metadata)
-            transcoded_request = _BaseFirewallActivationRestTransport._BaseSetIamPolicy._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseFirewallActivationRestTransport._BaseSetIamPolicy._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseFirewallActivationRestTransport._BaseSetIamPolicy._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseFirewallActivationRestTransport._BaseSetIamPolicy,
+                    "_BaseSetIamPolicy__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -3242,6 +4755,8 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -3278,7 +4793,12 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
 
     @property
     def test_iam_permissions(self):
-        return self._TestIamPermissions(self._session, self._host, self._interceptor)  # type: ignore
+        return self._TestIamPermissions(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     class _TestIamPermissions(
         _BaseFirewallActivationRestTransport._BaseTestIamPermissions,
@@ -3296,19 +4816,35 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -3336,21 +4872,18 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
             """
 
             http_options = _BaseFirewallActivationRestTransport._BaseTestIamPermissions._get_http_options()
-
             request, metadata = self._interceptor.pre_test_iam_permissions(
                 request, metadata
             )
-            transcoded_request = _BaseFirewallActivationRestTransport._BaseTestIamPermissions._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseFirewallActivationRestTransport._BaseTestIamPermissions._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseFirewallActivationRestTransport._BaseTestIamPermissions._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseFirewallActivationRestTransport._BaseTestIamPermissions,
+                    "_BaseTestIamPermissions__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -3390,6 +4923,8 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
                     timeout,
                     transcoded_request,
                     body,
+                    client_options=getattr(self, "_client_options", None),
+                    url_template=http_options[0].get("uri") if http_options else None,
                 )
             )
 
@@ -3427,7 +4962,12 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
 
     @property
     def cancel_operation(self):
-        return self._CancelOperation(self._session, self._host, self._interceptor)  # type: ignore
+        return self._CancelOperation(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     class _CancelOperation(
         _BaseFirewallActivationRestTransport._BaseCancelOperation,
@@ -3445,19 +4985,35 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -3482,21 +5038,18 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
             """
 
             http_options = _BaseFirewallActivationRestTransport._BaseCancelOperation._get_http_options()
-
             request, metadata = self._interceptor.pre_cancel_operation(
                 request, metadata
             )
-            transcoded_request = _BaseFirewallActivationRestTransport._BaseCancelOperation._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseFirewallActivationRestTransport._BaseCancelOperation._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseFirewallActivationRestTransport._BaseCancelOperation._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseFirewallActivationRestTransport._BaseCancelOperation,
+                    "_BaseCancelOperation__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -3535,6 +5088,8 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -3546,7 +5101,12 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
 
     @property
     def delete_operation(self):
-        return self._DeleteOperation(self._session, self._host, self._interceptor)  # type: ignore
+        return self._DeleteOperation(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     class _DeleteOperation(
         _BaseFirewallActivationRestTransport._BaseDeleteOperation,
@@ -3564,18 +5124,34 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -3600,17 +5176,18 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
             """
 
             http_options = _BaseFirewallActivationRestTransport._BaseDeleteOperation._get_http_options()
-
             request, metadata = self._interceptor.pre_delete_operation(
                 request, metadata
             )
-            transcoded_request = _BaseFirewallActivationRestTransport._BaseDeleteOperation._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseFirewallActivationRestTransport._BaseDeleteOperation._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseFirewallActivationRestTransport._BaseDeleteOperation,
+                    "_BaseDeleteOperation__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -3648,6 +5225,8 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -3659,7 +5238,12 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
 
     @property
     def get_operation(self):
-        return self._GetOperation(self._session, self._host, self._interceptor)  # type: ignore
+        return self._GetOperation(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     class _GetOperation(
         _BaseFirewallActivationRestTransport._BaseGetOperation,
@@ -3677,18 +5261,34 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -3716,15 +5316,16 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
             """
 
             http_options = _BaseFirewallActivationRestTransport._BaseGetOperation._get_http_options()
-
             request, metadata = self._interceptor.pre_get_operation(request, metadata)
-            transcoded_request = _BaseFirewallActivationRestTransport._BaseGetOperation._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseFirewallActivationRestTransport._BaseGetOperation._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseFirewallActivationRestTransport._BaseGetOperation,
+                    "_BaseGetOperation__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -3762,6 +5363,8 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -3798,7 +5401,12 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
 
     @property
     def list_operations(self):
-        return self._ListOperations(self._session, self._host, self._interceptor)  # type: ignore
+        return self._ListOperations(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     class _ListOperations(
         _BaseFirewallActivationRestTransport._BaseListOperations,
@@ -3816,18 +5424,34 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -3855,15 +5479,16 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
             """
 
             http_options = _BaseFirewallActivationRestTransport._BaseListOperations._get_http_options()
-
             request, metadata = self._interceptor.pre_list_operations(request, metadata)
-            transcoded_request = _BaseFirewallActivationRestTransport._BaseListOperations._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseFirewallActivationRestTransport._BaseListOperations._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseFirewallActivationRestTransport._BaseListOperations,
+                    "_BaseListOperations__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -3901,6 +5526,8 @@ class FirewallActivationRestTransport(_BaseFirewallActivationRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception

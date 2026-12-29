@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -16,10 +16,25 @@
 import abc
 from typing import Awaitable, Callable, Dict, Optional, Sequence, Union
 
+from google.pubsub_v1 import gapic_version as package_version
+from google.pubsub_v1._compat import (
+    ASYNC_WRAP_METHOD_SUPPORTS_KIND as _ASYNC_WRAP_METHOD_SUPPORTS_KIND,
+)
+from google.pubsub_v1._compat import (
+    SUPPORTS_DEFAULT_HOST as _SUPPORTS_DEFAULT_HOST,
+)
+from google.pubsub_v1._compat import (
+    WRAP_METHOD_SUPPORTS_TRACING as _WRAP_METHOD_SUPPORTS_TRACING,
+)
+
+_ASYNC_WRAP_METHOD_SUPPORTS_TRACING = _WRAP_METHOD_SUPPORTS_TRACING
+_WRAP_METHOD_SUPPORTS_KIND = _WRAP_METHOD_SUPPORTS_TRACING
+
 import google.api_core
 import google.auth  # type: ignore
 import google.protobuf
 import google.protobuf.empty_pb2 as empty_pb2  # type: ignore
+from google.api_core import client_options as client_options_lib
 from google.api_core import exceptions as core_exceptions
 from google.api_core import gapic_v1
 from google.api_core import retry as retries
@@ -30,15 +45,12 @@ from google.iam.v1 import (
 )
 from google.oauth2 import service_account  # type: ignore
 
-from google.pubsub_v1 import gapic_version as package_version
 from google.pubsub_v1.types import pubsub
 
 DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(
     client_library_version=package_version.__version__
 )
-
-if hasattr(DEFAULT_CLIENT_INFO, "protobuf_runtime_version"):  # pragma: NO COVER
-    DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
+DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
 
 
 class SubscriberTransport(abc.ABC):
@@ -62,6 +74,7 @@ class SubscriberTransport(abc.ABC):
         client_info: gapic_v1.client_info.ClientInfo = DEFAULT_CLIENT_INFO,
         always_use_jwt_access: Optional[bool] = False,
         api_audience: Optional[str] = None,
+        client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None,
         **kwargs,
     ) -> None:
         """Instantiate the transport.
@@ -92,12 +105,17 @@ class SubscriberTransport(abc.ABC):
                 to the service that will be set when using certain 3rd party
                 authentication flows. Audience is typically a resource identifier.
                 If not set, the host value will be used as a default.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
         """
 
         # Save the scopes.
         self._scopes = scopes
         if not hasattr(self, "_ignore_credentials"):
             self._ignore_credentials: bool = False
+        if not hasattr(self, "_user_provided_channel"):
+            self._user_provided_channel: bool = False
 
         # If no credentials are provided, then determine the appropriate
         # defaults.
@@ -141,16 +159,105 @@ class SubscriberTransport(abc.ABC):
             host += ":443"
         self._host = host
 
+        self._client_options = client_options
+        # If a pre-constructed gRPC channel was provided to the subclass before
+        # super().__init__, self._host is not used to create the channel and
+        # cannot be trusted as the default span endpoint.
+        self._default_host: Optional[str] = (
+            None if self._user_provided_channel else self._host
+        )
         self._wrapped_methods: Dict[Callable, Callable] = {}
 
     @property
     def host(self):
         return self._host
 
+    def _wrap_method(self, func, *args, **kwargs):
+        """Wrap an RPC method with common client-level features.
+
+        Applies retry, timeout, metadata, and tracing wrappers to the
+        underlying RPC method callable. If the runtime `google-api-core`
+        version supports tracing, transport attributes (`client_options` and
+        `kind`) are injected. Otherwise, tracing-specific arguments are
+        stripped for backward compatibility with older `google-api-core`
+        versions.
+        """
+        if _WRAP_METHOD_SUPPORTS_TRACING:
+            kwargs["client_options"] = self._client_options
+            if _SUPPORTS_DEFAULT_HOST:
+                kwargs["default_host"] = self._default_host
+            try:
+                kind = self.kind
+            except NotImplementedError:
+                kind = None
+            if kind:
+                kwargs["kind"] = kind
+            return gapic_v1.method.wrap_method(func, *args, **kwargs)
+        # Fallback for older runtime versions of google-api-core:
+        # - Era 1 (< 2.29.0): Neither tracing args nor `kind` are supported.
+        # - Era 2 (>= 2.29.0, < 2.36.0): `kind` is supported (prevents REST from
+        #   falling back to gRPC wrapping), but tracing args are not.
+        # (These fallbacks can be removed once google-api-core < 2.36.0 is no longer supported.)
+        for k in ["client_options", "method_name", "is_streaming", "default_host"]:
+            kwargs.pop(k, None)
+
+        try:
+            kind = self.kind
+        except NotImplementedError:
+            kind = None
+
+        if _WRAP_METHOD_SUPPORTS_KIND and kind:
+            kwargs["kind"] = kind
+        else:
+            kwargs.pop("kind", None)
+
+        return gapic_v1.method.wrap_method(func, *args, **kwargs)
+
+    def _wrap_async_method(self, func, *args, **kwargs):
+        """Wrap an async RPC method with common client-level features.
+
+        Applies asynchronous retry, timeout, metadata, and tracing wrappers
+        to the underlying RPC method callable. If the runtime `google-api-core`
+        version supports tracing, transport attributes (`client_options` and
+        `kind`) are injected. Otherwise, tracing-specific arguments are
+        stripped for backward compatibility with older `google-api-core`
+        versions.
+        """
+        if _ASYNC_WRAP_METHOD_SUPPORTS_TRACING:
+            kwargs["client_options"] = self._client_options
+            if _SUPPORTS_DEFAULT_HOST:
+                kwargs["default_host"] = self._default_host
+            try:
+                kind = self.kind
+            except NotImplementedError:
+                kind = None
+            if kind:
+                kwargs["kind"] = kind
+            return gapic_v1.method_async.wrap_method(func, *args, **kwargs)
+        # Fallback for older runtime versions of google-api-core:
+        # - Era 1 (< 2.29.0): Neither tracing args nor `kind` are supported.
+        # - Era 2 (>= 2.29.0, < 2.36.0): `kind` is supported (prevents REST from
+        #   falling back to gRPC wrapping), but tracing args are not.
+        # (These fallbacks can be removed once google-api-core < 2.36.0 is no longer supported.)
+        for k in ["client_options", "method_name", "is_streaming", "default_host"]:
+            kwargs.pop(k, None)
+
+        try:
+            kind = self.kind
+        except NotImplementedError:
+            kind = None
+
+        if _ASYNC_WRAP_METHOD_SUPPORTS_KIND and kind:
+            kwargs["kind"] = kind
+        else:
+            kwargs.pop("kind", None)
+
+        return gapic_v1.method_async.wrap_method(func, *args, **kwargs)
+
     def _prep_wrapped_messages(self, client_info):
-        # Precompute the wrapped methods.
+        """Precompute and cache wrapped methods for RPC dispatch."""
         self._wrapped_methods = {
-            self.create_subscription: gapic_v1.method.wrap_method(
+            self.create_subscription: self._wrap_method(
                 self.create_subscription,
                 default_retry=retries.Retry(
                     initial=0.1,
@@ -165,8 +272,9 @@ class SubscriberTransport(abc.ABC):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.pubsub.v1.Subscriber/CreateSubscription",
             ),
-            self.get_subscription: gapic_v1.method.wrap_method(
+            self.get_subscription: self._wrap_method(
                 self.get_subscription,
                 default_retry=retries.Retry(
                     initial=0.1,
@@ -181,8 +289,9 @@ class SubscriberTransport(abc.ABC):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.pubsub.v1.Subscriber/GetSubscription",
             ),
-            self.update_subscription: gapic_v1.method.wrap_method(
+            self.update_subscription: self._wrap_method(
                 self.update_subscription,
                 default_retry=retries.Retry(
                     initial=0.1,
@@ -195,8 +304,9 @@ class SubscriberTransport(abc.ABC):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.pubsub.v1.Subscriber/UpdateSubscription",
             ),
-            self.list_subscriptions: gapic_v1.method.wrap_method(
+            self.list_subscriptions: self._wrap_method(
                 self.list_subscriptions,
                 default_retry=retries.Retry(
                     initial=0.1,
@@ -211,8 +321,9 @@ class SubscriberTransport(abc.ABC):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.pubsub.v1.Subscriber/ListSubscriptions",
             ),
-            self.delete_subscription: gapic_v1.method.wrap_method(
+            self.delete_subscription: self._wrap_method(
                 self.delete_subscription,
                 default_retry=retries.Retry(
                     initial=0.1,
@@ -225,8 +336,9 @@ class SubscriberTransport(abc.ABC):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.pubsub.v1.Subscriber/DeleteSubscription",
             ),
-            self.modify_ack_deadline: gapic_v1.method.wrap_method(
+            self.modify_ack_deadline: self._wrap_method(
                 self.modify_ack_deadline,
                 default_retry=retries.Retry(
                     initial=0.1,
@@ -239,8 +351,9 @@ class SubscriberTransport(abc.ABC):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.pubsub.v1.Subscriber/ModifyAckDeadline",
             ),
-            self.acknowledge: gapic_v1.method.wrap_method(
+            self.acknowledge: self._wrap_method(
                 self.acknowledge,
                 default_retry=retries.Retry(
                     initial=0.1,
@@ -253,8 +366,9 @@ class SubscriberTransport(abc.ABC):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.pubsub.v1.Subscriber/Acknowledge",
             ),
-            self.pull: gapic_v1.method.wrap_method(
+            self.pull: self._wrap_method(
                 self.pull,
                 default_retry=retries.Retry(
                     initial=0.1,
@@ -270,8 +384,9 @@ class SubscriberTransport(abc.ABC):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.pubsub.v1.Subscriber/Pull",
             ),
-            self.streaming_pull: gapic_v1.method.wrap_method(
+            self.streaming_pull: self._wrap_method(
                 self.streaming_pull,
                 default_retry=retries.Retry(
                     initial=0.1,
@@ -284,12 +399,14 @@ class SubscriberTransport(abc.ABC):
                         core_exceptions.ResourceExhausted,
                         core_exceptions.ServiceUnavailable,
                     ),
-                    deadline=900.0,
+                    deadline=1800.0,
                 ),
-                default_timeout=900.0,
+                default_timeout=1800.0,
                 client_info=client_info,
+                method_name="google.pubsub.v1.Subscriber/StreamingPull",
+                is_streaming=True,
             ),
-            self.modify_push_config: gapic_v1.method.wrap_method(
+            self.modify_push_config: self._wrap_method(
                 self.modify_push_config,
                 default_retry=retries.Retry(
                     initial=0.1,
@@ -302,8 +419,9 @@ class SubscriberTransport(abc.ABC):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.pubsub.v1.Subscriber/ModifyPushConfig",
             ),
-            self.get_snapshot: gapic_v1.method.wrap_method(
+            self.get_snapshot: self._wrap_method(
                 self.get_snapshot,
                 default_retry=retries.Retry(
                     initial=0.1,
@@ -318,8 +436,9 @@ class SubscriberTransport(abc.ABC):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.pubsub.v1.Subscriber/GetSnapshot",
             ),
-            self.list_snapshots: gapic_v1.method.wrap_method(
+            self.list_snapshots: self._wrap_method(
                 self.list_snapshots,
                 default_retry=retries.Retry(
                     initial=0.1,
@@ -334,8 +453,9 @@ class SubscriberTransport(abc.ABC):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.pubsub.v1.Subscriber/ListSnapshots",
             ),
-            self.create_snapshot: gapic_v1.method.wrap_method(
+            self.create_snapshot: self._wrap_method(
                 self.create_snapshot,
                 default_retry=retries.Retry(
                     initial=0.1,
@@ -348,8 +468,9 @@ class SubscriberTransport(abc.ABC):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.pubsub.v1.Subscriber/CreateSnapshot",
             ),
-            self.update_snapshot: gapic_v1.method.wrap_method(
+            self.update_snapshot: self._wrap_method(
                 self.update_snapshot,
                 default_retry=retries.Retry(
                     initial=0.1,
@@ -362,8 +483,9 @@ class SubscriberTransport(abc.ABC):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.pubsub.v1.Subscriber/UpdateSnapshot",
             ),
-            self.delete_snapshot: gapic_v1.method.wrap_method(
+            self.delete_snapshot: self._wrap_method(
                 self.delete_snapshot,
                 default_retry=retries.Retry(
                     initial=0.1,
@@ -376,8 +498,9 @@ class SubscriberTransport(abc.ABC):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.pubsub.v1.Subscriber/DeleteSnapshot",
             ),
-            self.seek: gapic_v1.method.wrap_method(
+            self.seek: self._wrap_method(
                 self.seek,
                 default_retry=retries.Retry(
                     initial=0.1,
@@ -392,21 +515,25 @@ class SubscriberTransport(abc.ABC):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.pubsub.v1.Subscriber/Seek",
             ),
-            self.get_iam_policy: gapic_v1.method.wrap_method(
+            self.get_iam_policy: self._wrap_method(
                 self.get_iam_policy,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.iam.v1.IAMPolicy/GetIamPolicy",
             ),
-            self.set_iam_policy: gapic_v1.method.wrap_method(
+            self.set_iam_policy: self._wrap_method(
                 self.set_iam_policy,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.iam.v1.IAMPolicy/SetIamPolicy",
             ),
-            self.test_iam_permissions: gapic_v1.method.wrap_method(
+            self.test_iam_permissions: self._wrap_method(
                 self.test_iam_permissions,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.iam.v1.IAMPolicy/TestIamPermissions",
             ),
         }
 

@@ -3,7 +3,7 @@ Python Client for Contact Center AI Insights
 
 |stable| |pypi| |versions|
 
-`Contact Center AI Insights`_:  helps users detect and visualize patterns in their contact center data.
+`Contact Center AI Insights`_: Contact Center Insights provides out-of-the-box and custom modeling techniques to make it easier for contact center teams to better understand customer interaction data.
 
 - `Client Library Documentation`_
 - `Product Documentation`_
@@ -54,26 +54,6 @@ Code samples and snippets
 Code samples and snippets live in the `samples/`_ folder.
 
 .. _samples/: https://github.com/googleapis/google-cloud-python/tree/main/packages/google-cloud-contact-center-insights/samples
-
-
-Supported Python Versions
-^^^^^^^^^^^^^^^^^^^^^^^^^
-Our client libraries are compatible with all current `active`_ and `maintenance`_ versions of
-Python.
-
-Python >= 3.9, including 3.14
-
-.. _active: https://devguide.python.org/devcycle/#in-development-main-branch
-.. _maintenance: https://devguide.python.org/devcycle/#maintenance-branches
-
-Unsupported Python Versions
-^^^^^^^^^^^^^^^^^^^^^^^^^^^
-Python <= 3.8
-
-If you are using an `end-of-life`_
-version of Python, we recommend that you update as soon as possible to an actively supported version.
-
-.. _end-of-life: https://devguide.python.org/devcycle/#end-of-life-branches
 
 Mac/Linux
 ^^^^^^^^^

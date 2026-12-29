@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -25,6 +25,12 @@ from google.cloud.dialogflow_v2.services.answer_records.async_client import (
 )
 from google.cloud.dialogflow_v2.services.answer_records.client import (
     AnswerRecordsClient,
+)
+from google.cloud.dialogflow_v2.services.companion_agents.async_client import (
+    CompanionAgentsAsyncClient,
+)
+from google.cloud.dialogflow_v2.services.companion_agents.client import (
+    CompanionAgentsClient,
 )
 from google.cloud.dialogflow_v2.services.contexts.async_client import (
     ContextsAsyncClient,
@@ -158,6 +164,18 @@ from google.cloud.dialogflow_v2.types.audio_config import (
     TelephonyDtmfEvents,
     VoiceSelectionParams,
 )
+from google.cloud.dialogflow_v2.types.ces_app import CesAppSpec
+from google.cloud.dialogflow_v2.types.ces_tool import CesToolSpec
+from google.cloud.dialogflow_v2.types.companion_agent import (
+    CompanionAgent,
+    CreateCompanionAgentRequest,
+    DeleteCompanionAgentRequest,
+    GetCompanionAgentRequest,
+    GuidanceInstruction,
+    ListCompanionAgentsRequest,
+    ListCompanionAgentsResponse,
+    UpdateCompanionAgentRequest,
+)
 from google.cloud.dialogflow_v2.types.context import (
     Context,
     CreateContextRequest,
@@ -186,6 +204,7 @@ from google.cloud.dialogflow_v2.types.conversation import (
     ListMessagesRequest,
     ListMessagesResponse,
     SearchKnowledgeAnswer,
+    SearchKnowledgeDebugInfo,
     SearchKnowledgeRequest,
     SearchKnowledgeResponse,
     SuggestConversationSummaryRequest,
@@ -248,6 +267,7 @@ from google.cloud.dialogflow_v2.types.conversation_profile import (
     NotificationConfig,
     SetSuggestionFeatureConfigOperationMetadata,
     SetSuggestionFeatureConfigRequest,
+    SipConfig,
     SuggestionFeature,
     UpdateConversationProfileRequest,
 )
@@ -344,6 +364,13 @@ from google.cloud.dialogflow_v2.types.generator_evaluation import (
     ListGeneratorEvaluationsResponse,
     SummarizationEvaluationMetrics,
 )
+from google.cloud.dialogflow_v2.types.grounding import (
+    GroundingChunk,
+    GroundingMetadata,
+    GroundingSupport,
+    SearchEntryPoint,
+    Segment,
+)
 from google.cloud.dialogflow_v2.types.human_agent_assistant_event import (
     HumanAgentAssistantEvent,
 )
@@ -381,24 +408,36 @@ from google.cloud.dialogflow_v2.types.participant import (
     AssistQueryParameters,
     AudioInput,
     AutomatedAgentReply,
+    BidiStreamingAnalyzeContentRequest,
+    BidiStreamingAnalyzeContentResponse,
+    CancelQuery,
+    CompanionSuggestion,
     CreateParticipantRequest,
+    DatastoreResponseReason,
     DialogflowAssistAnswer,
     DtmfParameters,
     FaqAnswer,
+    GenerateCompanionSuggestionsResponse,
     GenerateSuggestionsResponse,
     GetParticipantRequest,
+    IngestedContextReferenceDebugInfo,
     InputTextConfig,
     IntentSuggestion,
     KnowledgeAssistAnswer,
+    KnowledgeAssistDebugInfo,
     ListParticipantsRequest,
     ListParticipantsResponse,
     Message,
     MessageAnnotation,
     OutputAudio,
     Participant,
+    ResponseMessage,
+    ServiceLatency,
     SmartReplyAnswer,
     StreamingAnalyzeContentRequest,
     StreamingAnalyzeContentResponse,
+    StreamingReactiveCompanionSuggestionsRequest,
+    StreamingReactiveCompanionSuggestionsResponse,
     SuggestArticlesRequest,
     SuggestArticlesResponse,
     SuggestFaqAnswersRequest,
@@ -409,6 +448,8 @@ from google.cloud.dialogflow_v2.types.participant import (
     SuggestKnowledgeAssistResponse,
     SuggestSmartRepliesRequest,
     SuggestSmartRepliesResponse,
+    ToolCallEvents,
+    ToolCallSuggestion,
     UpdateParticipantRequest,
 )
 from google.cloud.dialogflow_v2.types.session import (
@@ -443,6 +484,8 @@ from google.cloud.dialogflow_v2.types.sip_trunk import (
     GetSipTrunkRequest,
     ListSipTrunksRequest,
     ListSipTrunksResponse,
+    ProbeDetails,
+    SipHostname,
     SipTrunk,
     UpdateSipTrunkRequest,
 )
@@ -456,6 +499,7 @@ from google.cloud.dialogflow_v2.types.tool import (
     UpdateToolRequest,
 )
 from google.cloud.dialogflow_v2.types.tool_call import ToolCall, ToolCallResult
+from google.cloud.dialogflow_v2.types.toolset import ToolsetTool
 from google.cloud.dialogflow_v2.types.validation_result import (
     ValidationError,
     ValidationResult,
@@ -480,6 +524,8 @@ __all__ = (
     "AgentsAsyncClient",
     "AnswerRecordsClient",
     "AnswerRecordsAsyncClient",
+    "CompanionAgentsClient",
+    "CompanionAgentsAsyncClient",
     "ContextsClient",
     "ContextsAsyncClient",
     "ConversationDatasetsClient",
@@ -554,6 +600,16 @@ __all__ = (
     "SpeechModelVariant",
     "SsmlVoiceGender",
     "TelephonyDtmf",
+    "CesAppSpec",
+    "CesToolSpec",
+    "CompanionAgent",
+    "CreateCompanionAgentRequest",
+    "DeleteCompanionAgentRequest",
+    "GetCompanionAgentRequest",
+    "GuidanceInstruction",
+    "ListCompanionAgentsRequest",
+    "ListCompanionAgentsResponse",
+    "UpdateCompanionAgentRequest",
     "Context",
     "CreateContextRequest",
     "DeleteAllContextsRequest",
@@ -579,6 +635,7 @@ __all__ = (
     "ListMessagesRequest",
     "ListMessagesResponse",
     "SearchKnowledgeAnswer",
+    "SearchKnowledgeDebugInfo",
     "SearchKnowledgeRequest",
     "SearchKnowledgeResponse",
     "SuggestConversationSummaryRequest",
@@ -635,6 +692,7 @@ __all__ = (
     "NotificationConfig",
     "SetSuggestionFeatureConfigOperationMetadata",
     "SetSuggestionFeatureConfigRequest",
+    "SipConfig",
     "SuggestionFeature",
     "UpdateConversationProfileRequest",
     "CreateDocumentRequest",
@@ -717,6 +775,11 @@ __all__ = (
     "ListGeneratorEvaluationsRequest",
     "ListGeneratorEvaluationsResponse",
     "SummarizationEvaluationMetrics",
+    "GroundingChunk",
+    "GroundingMetadata",
+    "GroundingSupport",
+    "SearchEntryPoint",
+    "Segment",
     "HumanAgentAssistantEvent",
     "BatchDeleteIntentsRequest",
     "BatchUpdateIntentsRequest",
@@ -745,24 +808,35 @@ __all__ = (
     "AssistQueryParameters",
     "AudioInput",
     "AutomatedAgentReply",
+    "BidiStreamingAnalyzeContentRequest",
+    "BidiStreamingAnalyzeContentResponse",
+    "CancelQuery",
+    "CompanionSuggestion",
     "CreateParticipantRequest",
     "DialogflowAssistAnswer",
     "DtmfParameters",
     "FaqAnswer",
+    "GenerateCompanionSuggestionsResponse",
     "GenerateSuggestionsResponse",
     "GetParticipantRequest",
+    "IngestedContextReferenceDebugInfo",
     "InputTextConfig",
     "IntentSuggestion",
     "KnowledgeAssistAnswer",
+    "KnowledgeAssistDebugInfo",
     "ListParticipantsRequest",
     "ListParticipantsResponse",
     "Message",
     "MessageAnnotation",
     "OutputAudio",
     "Participant",
+    "ResponseMessage",
+    "ServiceLatency",
     "SmartReplyAnswer",
     "StreamingAnalyzeContentRequest",
     "StreamingAnalyzeContentResponse",
+    "StreamingReactiveCompanionSuggestionsRequest",
+    "StreamingReactiveCompanionSuggestionsResponse",
     "SuggestArticlesRequest",
     "SuggestArticlesResponse",
     "SuggestFaqAnswersRequest",
@@ -773,7 +847,10 @@ __all__ = (
     "SuggestKnowledgeAssistResponse",
     "SuggestSmartRepliesRequest",
     "SuggestSmartRepliesResponse",
+    "ToolCallEvents",
+    "ToolCallSuggestion",
     "UpdateParticipantRequest",
+    "DatastoreResponseReason",
     "CloudConversationDebuggingInfo",
     "DetectIntentRequest",
     "DetectIntentResponse",
@@ -801,6 +878,8 @@ __all__ = (
     "GetSipTrunkRequest",
     "ListSipTrunksRequest",
     "ListSipTrunksResponse",
+    "ProbeDetails",
+    "SipHostname",
     "SipTrunk",
     "UpdateSipTrunkRequest",
     "CreateToolRequest",
@@ -812,6 +891,7 @@ __all__ = (
     "UpdateToolRequest",
     "ToolCall",
     "ToolCallResult",
+    "ToolsetTool",
     "ValidationError",
     "ValidationResult",
     "CreateVersionRequest",

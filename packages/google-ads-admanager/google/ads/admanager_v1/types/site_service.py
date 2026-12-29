@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -78,9 +78,27 @@ class ListSitesRequest(proto.Message):
             ``ListSites`` must match the call that provided the page
             token.
         filter (str):
-            Optional. Expression to filter the response.
-            See syntax details at
+            Optional. Expression to filter the response. See syntax
+            details at
             https://developers.google.com/ad-manager/api/beta/filters
+
+            Syntax summary: double-quoted ``"..."`` (never ``'...'``)
+            strings and RFC 3339 timestamps, full resource names on
+            reference fields (for example,
+            ``order = "networks/123/orders/456"``, not ``*Id`` or bare
+            IDs), prefix or suffix ``*`` wildcards with ``=``
+            (``displayName = "foo*"``), ``:`` for substring or
+            repeated-field matching, unquoted enums and booleans,
+            uppercase ``AND``/``OR``/``NOT``, and standalone
+            ``IN(field, SET(v1, v2))`` (not ``field IN (...)``).
+
+            **Filterable fields:**
+
+            - ``approvalStatus``
+            - ``approvalStatusUpdateTime``
+            - ``childNetworkCode``
+            - ``name``
+            - ``url``
         order_by (str):
             Optional. Expression to specify sorting
             order. See syntax details at
@@ -232,7 +250,7 @@ class UpdateSiteRequest(proto.Message):
             The ``Site``'s ``name`` is used to identify the ``Site`` to
             update.
         update_mask (google.protobuf.field_mask_pb2.FieldMask):
-            Required. The list of fields to update.
+            Optional. The list of fields to update.
     """
 
     site: site_messages.Site = proto.Field(
@@ -294,7 +312,8 @@ class BatchDeactivateSitesRequest(proto.Message):
             Required. Format: ``networks/{network_code}``
         names (MutableSequence[str]):
             Required. The resource names of the ``Site`` objects to
-            deactivate.
+            deactivate. Format:
+            ``networks/{network_code}/sites/{site_id}``
     """
 
     parent: str = proto.Field(
@@ -319,7 +338,8 @@ class BatchSubmitSitesForApprovalRequest(proto.Message):
             Required. Format: ``networks/{network_code}``
         names (MutableSequence[str]):
             Required. The resource names of the ``Site`` objects to
-            submit for approval.
+            submit for approval. Format:
+            ``networks/{network_code}/sites/{site_id}``
     """
 
     parent: str = proto.Field(

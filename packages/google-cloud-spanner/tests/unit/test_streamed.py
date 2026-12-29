@@ -258,6 +258,98 @@ class TestStreamedResultSet(unittest.TestCase):
         with self.assertRaises(Unmergeable):
             streamed._merge_chunk(chunk)
 
+    def test__merge_chunk_float32_nan_string(self):
+        from google.cloud.spanner_v1 import TypeCode
+
+        iterator = _MockCancellableIterator()
+        streamed = self._make_one(iterator)
+        fields = [self._make_scalar_field("weight", TypeCode.FLOAT32)]
+        streamed._metadata = self._make_result_set_metadata(fields)
+        streamed._pending_chunk = self._make_value("Na")
+        chunk = self._make_value("N")
+
+        merged = streamed._merge_chunk(chunk)
+        self.assertEqual(merged.string_value, "NaN")
+
+    def test__merge_chunk_float32_w_empty(self):
+        from google.cloud.spanner_v1 import TypeCode
+
+        iterator = _MockCancellableIterator()
+        streamed = self._make_one(iterator)
+        fields = [self._make_scalar_field("weight", TypeCode.FLOAT32)]
+        streamed._metadata = self._make_result_set_metadata(fields)
+        streamed._pending_chunk = self._make_value(1.25)
+        chunk = self._make_value("")
+
+        merged = streamed._merge_chunk(chunk)
+        self.assertEqual(merged.number_value, 1.25)
+
+    def test__merge_chunk_float32_w_float32(self):
+        from google.cloud.spanner_v1 import TypeCode
+        from google.cloud.spanner_v1.streamed import Unmergeable
+
+        iterator = _MockCancellableIterator()
+        streamed = self._make_one(iterator)
+        fields = [self._make_scalar_field("weight", TypeCode.FLOAT32)]
+        streamed._metadata = self._make_result_set_metadata(fields)
+        streamed._pending_chunk = self._make_value(1.25)
+        chunk = self._make_value(2.5)
+
+        with self.assertRaises(Unmergeable):
+            streamed._merge_chunk(chunk)
+
+    def test__merge_chunk_date(self):
+        from google.cloud.spanner_v1 import TypeCode
+
+        iterator = _MockCancellableIterator()
+        streamed = self._make_one(iterator)
+        fields = [self._make_scalar_field("anniversary", TypeCode.DATE)]
+        streamed._metadata = self._make_result_set_metadata(fields)
+        streamed._pending_chunk = self._make_value("2026-")
+        chunk = self._make_value("10-08")
+
+        merged = streamed._merge_chunk(chunk)
+        self.assertEqual(merged.string_value, "2026-10-08")
+
+    def test__merge_chunk_timestamp(self):
+        from google.cloud.spanner_v1 import TypeCode
+
+        iterator = _MockCancellableIterator()
+        streamed = self._make_one(iterator)
+        fields = [self._make_scalar_field("created_at", TypeCode.TIMESTAMP)]
+        streamed._metadata = self._make_result_set_metadata(fields)
+        streamed._pending_chunk = self._make_value("2026-10-08T13:")
+        chunk = self._make_value("15:00Z")
+
+        merged = streamed._merge_chunk(chunk)
+        self.assertEqual(merged.string_value, "2026-10-08T13:15:00Z")
+
+    def test__merge_chunk_interval(self):
+        from google.cloud.spanner_v1 import TypeCode
+
+        iterator = _MockCancellableIterator()
+        streamed = self._make_one(iterator)
+        fields = [self._make_scalar_field("duration", TypeCode.INTERVAL)]
+        streamed._metadata = self._make_result_set_metadata(fields)
+        streamed._pending_chunk = self._make_value("P1Y2M")
+        chunk = self._make_value("3DT4H")
+
+        merged = streamed._merge_chunk(chunk)
+        self.assertEqual(merged.string_value, "P1Y2M3DT4H")
+
+    def test__merge_chunk_uuid(self):
+        from google.cloud.spanner_v1 import TypeCode
+
+        iterator = _MockCancellableIterator()
+        streamed = self._make_one(iterator)
+        fields = [self._make_scalar_field("session_id", TypeCode.UUID)]
+        streamed._metadata = self._make_result_set_metadata(fields)
+        streamed._pending_chunk = self._make_value("12345678-1234-")
+        chunk = self._make_value("5678-1234-567812345678")
+
+        merged = streamed._merge_chunk(chunk)
+        self.assertEqual(merged.string_value, "12345678-1234-5678-1234-567812345678")
+
     def test__merge_chunk_string(self):
         from google.cloud.spanner_v1 import TypeCode
 
@@ -641,7 +733,7 @@ class TestStreamedResultSet(unittest.TestCase):
         VALUES = [self._make_value(bare) for bare in BARE]
         streamed._current_row = []
         streamed._merge_values(VALUES)
-        self.assertEqual(list(streamed), [])
+        self.assertEqual(streamed._rows, [])
         self.assertEqual(streamed._current_row, BARE)
 
     def test_merge_values_empty_and_filled(self):
@@ -685,7 +777,7 @@ class TestStreamedResultSet(unittest.TestCase):
         VALUES = [self._make_value(bare) for bare in BARE]
         streamed._current_row = []
         streamed._merge_values(VALUES)
-        self.assertEqual(list(streamed), [BARE[0:3], BARE[3:6]])
+        self.assertEqual(streamed._rows, [BARE[0:3], BARE[3:6]])
         self.assertEqual(streamed._current_row, BARE[6:])
 
     def test_merge_values_partial_and_empty(self):
@@ -702,7 +794,7 @@ class TestStreamedResultSet(unittest.TestCase):
         BEFORE = ["Phred Phlyntstone"]
         streamed._current_row[:] = BEFORE
         streamed._merge_values([])
-        self.assertEqual(list(streamed), [])
+        self.assertEqual(streamed._rows, [])
         self.assertEqual(streamed._current_row, BEFORE)
 
     def test_merge_values_partial_and_partial(self):
@@ -721,7 +813,7 @@ class TestStreamedResultSet(unittest.TestCase):
         MERGED = [42]
         TO_MERGE = [self._make_value(item) for item in MERGED]
         streamed._merge_values(TO_MERGE)
-        self.assertEqual(list(streamed), [])
+        self.assertEqual(streamed._rows, [])
         self.assertEqual(streamed._current_row, BEFORE + MERGED)
 
     def test_merge_values_partial_and_filled(self):
@@ -760,7 +852,7 @@ class TestStreamedResultSet(unittest.TestCase):
         TO_MERGE = [self._make_value(item) for item in MERGED]
         VALUES = BEFORE + MERGED
         streamed._merge_values(TO_MERGE)
-        self.assertEqual(list(streamed), [VALUES[0:3], VALUES[3:6]])
+        self.assertEqual(streamed._rows, [VALUES[0:3], VALUES[3:6]])
         self.assertEqual(streamed._current_row, VALUES[6:])
 
     def test_one_or_none_no_value(self):
@@ -828,7 +920,7 @@ class TestStreamedResultSet(unittest.TestCase):
         source = mock.Mock(_transaction_id=None, spec=["_transaction_id"])
         streamed = self._make_one(iterator, source=source)
         streamed._consume_next()
-        self.assertEqual(list(streamed), [])
+        self.assertEqual(streamed._rows, [])
         self.assertEqual(streamed._current_row, BARE)
         self.assertEqual(streamed.metadata, metadata)
 
@@ -849,7 +941,7 @@ class TestStreamedResultSet(unittest.TestCase):
         source = mock.Mock(_transaction_id=TXN_ID, spec=["_transaction_id"])
         streamed = self._make_one(iterator, source=source)
         streamed._consume_next()
-        self.assertEqual(list(streamed), [])
+        self.assertEqual(streamed._rows, [])
         self.assertEqual(streamed._current_row, BARE)
         self.assertEqual(streamed.metadata, metadata)
         self.assertEqual(source._transaction_id, TXN_ID)
@@ -868,7 +960,7 @@ class TestStreamedResultSet(unittest.TestCase):
         streamed = self._make_one(iterator)
         streamed._metadata = self._make_result_set_metadata(FIELDS)
         streamed._consume_next()
-        self.assertEqual(list(streamed), [])
+        self.assertEqual(streamed._rows, [])
         self.assertEqual(streamed._current_row, [])
         self.assertEqual(streamed._pending_chunk, VALUES[0])
 
@@ -897,7 +989,7 @@ class TestStreamedResultSet(unittest.TestCase):
         streamed._pending_chunk = self._make_value("Phred ")
         streamed._consume_next()
         self.assertEqual(
-            list(streamed),
+            streamed._rows,
             [["Phred Phlyntstone", BARE[1], BARE[2]], [BARE[3], BARE[4], BARE[5]]],
         )
         self.assertEqual(streamed._current_row, [BARE[6]])
@@ -935,6 +1027,7 @@ class TestStreamedResultSet(unittest.TestCase):
     def test___iter___one_result_set_partial(self):
         from google.protobuf.struct_pb2 import Value
 
+        from google.cloud import exceptions
         from google.cloud.spanner_v1 import TypeCode
 
         FIELDS = [
@@ -950,9 +1043,11 @@ class TestStreamedResultSet(unittest.TestCase):
         result_set = self._make_partial_result_set(VALUES, metadata=metadata)
         iterator = _MockCancellableIterator(result_set)
         streamed = self._make_one(iterator)
-        found = list(streamed)
-        self.assertEqual(found, [])
-        self.assertEqual(list(streamed), [])
+        with self.assertRaisesRegex(
+            exceptions.InternalServerError,
+            "Stream ended with an incomplete row.",
+        ):
+            list(streamed)
         self.assertEqual(streamed._current_row, BARE)
         self.assertEqual(streamed.metadata, metadata)
 
@@ -1035,12 +1130,2315 @@ class TestStreamedResultSet(unittest.TestCase):
         self.assertEqual(streamed._current_row, [])
         self.assertIsNone(streamed._pending_chunk)
 
+    def test___iter___large_batch(self):
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [
+            self._make_scalar_field("id", TypeCode.INT64),
+            self._make_scalar_field("name", TypeCode.STRING),
+        ]
+        metadata = self._make_result_set_metadata(fields)
+        expected_rows = [[index, f"name_{index}"] for index in range(500)]
+        values = [self._make_value(cell) for row in expected_rows for cell in row]
+
+        result_set = self._make_partial_result_set(values, metadata=metadata)
+        iterator = _MockCancellableIterator(result_set)
+        streamed = self._make_one(iterator)
+        found = list(streamed)
+        self.assertEqual(found, expected_rows)
+        self.assertEqual(list(streamed), [])
+
+    def test___iter___stepwise_consumption(self):
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [
+            self._make_scalar_field("id", TypeCode.INT64),
+            self._make_scalar_field("name", TypeCode.STRING),
+        ]
+        metadata = self._make_result_set_metadata(fields)
+        expected_rows = [[index, f"name_{index}"] for index in range(20)]
+        values = [self._make_value(cell) for row in expected_rows for cell in row]
+
+        result_set = self._make_partial_result_set(values, metadata=metadata)
+        iterator = _MockCancellableIterator(result_set)
+        streamed = self._make_one(iterator)
+        stream_iter = iter(streamed)
+        first_five = [next(stream_iter) for _ in range(5)]
+        self.assertEqual(first_five, expected_rows[:5])
+        remaining = list(stream_iter)
+        self.assertEqual(remaining, expected_rows[5:])
+
+    def test___iter___stepwise_across_chunks(self):
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [
+            self._make_scalar_field("id", TypeCode.INT64),
+            self._make_scalar_field("name", TypeCode.STRING),
+        ]
+        metadata = self._make_result_set_metadata(fields)
+        chunk1_rows = [[index, f"name_{index}"] for index in range(10)]
+        chunk2_rows = [[index, f"name_{index}"] for index in range(10, 20)]
+        values1 = [self._make_value(cell) for row in chunk1_rows for cell in row]
+        values2 = [self._make_value(cell) for row in chunk2_rows for cell in row]
+
+        result_set1 = self._make_partial_result_set(values1, metadata=metadata)
+        result_set2 = self._make_partial_result_set(values2)
+        iterator = _MockCancellableIterator(result_set1, result_set2)
+        streamed = self._make_one(iterator)
+        stream_iter = iter(streamed)
+        first_part = [next(stream_iter) for _ in range(5)]
+        self.assertEqual(first_part, chunk1_rows[:5])
+        middle_part = [next(stream_iter) for _ in range(10)]
+        self.assertEqual(middle_part, chunk1_rows[5:] + chunk2_rows[:5])
+        final_part = list(stream_iter)
+        self.assertEqual(final_part, chunk2_rows[5:])
+
+    def test___iter___early_break(self):
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [
+            self._make_scalar_field("id", TypeCode.INT64),
+            self._make_scalar_field("name", TypeCode.STRING),
+        ]
+        metadata = self._make_result_set_metadata(fields)
+        expected_rows = [[index, f"name_{index}"] for index in range(10)]
+        values = [self._make_value(cell) for row in expected_rows for cell in row]
+
+        result_set = self._make_partial_result_set(values, metadata=metadata)
+        iterator = _MockCancellableIterator(result_set)
+        streamed = self._make_one(iterator)
+        consumed = []
+        for row in streamed:
+            consumed.append(row)
+            if len(consumed) == 3:
+                break
+
+        self.assertEqual(consumed, expected_rows[:3])
+
+    def test___iter___mid_stream_error(self):
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [
+            self._make_scalar_field("id", TypeCode.INT64),
+            self._make_scalar_field("name", TypeCode.STRING),
+        ]
+        metadata = self._make_result_set_metadata(fields)
+        chunk1_rows = [[index, f"name_{index}"] for index in range(5)]
+        values1 = [self._make_value(cell) for row in chunk1_rows for cell in row]
+        result_set1 = self._make_partial_result_set(values1, metadata=metadata)
+
+        def mock_iterator():
+            yield result_set1
+            raise RuntimeError("Stream error midway")
+
+        streamed = self._make_one(mock_iterator())
+        consumed = []
+        with self.assertRaises(RuntimeError) as context:
+            for row in streamed:
+                consumed.append(row)
+
+        self.assertEqual(consumed, chunk1_rows)
+        self.assertIn("Stream error midway", str(context.exception))
+
+    def test_decode_rows_direct_width_one(self):
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [self._make_scalar_field("count", TypeCode.INT64)]
+        metadata = self._make_result_set_metadata(fields)
+        expected_rows = [[42]]
+        values = [self._make_value(42)]
+
+        result_set = self._make_partial_result_set(values, metadata=metadata, last=True)
+        iterator = _MockCancellableIterator(result_set)
+        streamed = self._make_one(iterator)
+        found = list(streamed)
+        self.assertEqual(found, expected_rows)
+        self.assertTrue(streamed._done)
+
+    def test_decode_rows_direct_multi_column(self):
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [
+            self._make_scalar_field("id", TypeCode.INT64),
+            self._make_scalar_field("name", TypeCode.STRING),
+            self._make_scalar_field("active", TypeCode.BOOL),
+        ]
+        metadata = self._make_result_set_metadata(fields)
+        expected_rows = [[1, "alpha", True], [2, "beta", False]]
+        values = [self._make_value(cell) for row in expected_rows for cell in row]
+
+        result_set = self._make_partial_result_set(values, metadata=metadata, last=True)
+        iterator = _MockCancellableIterator(result_set)
+        streamed = self._make_one(iterator)
+        found = list(streamed)
+        self.assertEqual(found, expected_rows)
+        self.assertTrue(streamed._done)
+
+    def test_decode_rows_direct_with_null_values(self):
+        from google.protobuf.struct_pb2 import NULL_VALUE, Value
+
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [
+            self._make_scalar_field("id", TypeCode.INT64),
+            self._make_scalar_field("name", TypeCode.STRING),
+        ]
+        metadata = self._make_result_set_metadata(fields)
+        values = [
+            self._make_value(1),
+            Value(null_value=NULL_VALUE),
+            self._make_value(2),
+            self._make_value("Alice"),
+        ]
+        expected_rows = [[1, None], [2, "Alice"]]
+
+        result_set = self._make_partial_result_set(values, metadata=metadata, last=True)
+        iterator = _MockCancellableIterator(result_set)
+        streamed = self._make_one(iterator)
+        found = list(streamed)
+        self.assertEqual(found, expected_rows)
+
+    def test_decode_rows_direct_lazy_decode_width_one(self):
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [self._make_scalar_field("id", TypeCode.INT64)]
+        metadata = self._make_result_set_metadata(fields)
+        raw_value = self._make_value(100)
+        values = [raw_value]
+
+        result_set = self._make_partial_result_set(values, metadata=metadata, last=True)
+        iterator = _MockCancellableIterator(result_set)
+        streamed = self._make_one(iterator, lazy_decode=True)
+        found = list(streamed)
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0], [raw_value])
+        self.assertEqual(streamed.decode_row(found[0]), [100])
+
+    def test_decode_rows_direct_lazy_decode_multi_column(self):
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [
+            self._make_scalar_field("id", TypeCode.INT64),
+            self._make_scalar_field("name", TypeCode.STRING),
+        ]
+        metadata = self._make_result_set_metadata(fields)
+        value_id = self._make_value(1)
+        value_name = self._make_value("test")
+        values = [value_id, value_name]
+
+        result_set = self._make_partial_result_set(values, metadata=metadata, last=True)
+        iterator = _MockCancellableIterator(result_set)
+        streamed = self._make_one(iterator, lazy_decode=True)
+        found = list(streamed)
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0], [value_id, value_name])
+        self.assertEqual(streamed.decode_row(found[0]), [1, "test"])
+
+    def test_decode_rows_direct_trailing_partial_row(self):
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [
+            self._make_scalar_field("id", TypeCode.INT64),
+            self._make_scalar_field("name", TypeCode.STRING),
+        ]
+        metadata = self._make_result_set_metadata(fields)
+        values1 = [
+            self._make_value(1),
+            self._make_value("a"),
+            self._make_value(2),
+        ]
+        values2 = [
+            self._make_value("b"),
+            self._make_value(3),
+            self._make_value("c"),
+        ]
+
+        result_set1 = self._make_partial_result_set(values1, metadata=metadata)
+        result_set2 = self._make_partial_result_set(values2, last=True)
+        iterator = _MockCancellableIterator(result_set1, result_set2)
+        streamed = self._make_one(iterator)
+        found = list(streamed)
+        self.assertEqual(
+            found,
+            [
+                [1, "a"],
+                [2, "b"],
+                [3, "c"],
+            ],
+        )
+
+    def test_decode_rows_direct_trailing_partial_row_lazy_decode(self):
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [
+            self._make_scalar_field("id", TypeCode.INT64),
+            self._make_scalar_field("name", TypeCode.STRING),
+        ]
+        metadata = self._make_result_set_metadata(fields)
+        value1 = self._make_value(1)
+        value_a = self._make_value("a")
+        value2 = self._make_value(2)
+        value_b = self._make_value("b")
+
+        result_set1 = self._make_partial_result_set(
+            [value1, value_a, value2], metadata=metadata
+        )
+        result_set2 = self._make_partial_result_set([value_b], last=True)
+        iterator = _MockCancellableIterator(result_set1, result_set2)
+        streamed = self._make_one(iterator, lazy_decode=True)
+        found = list(streamed)
+        self.assertEqual(len(found), 2)
+        self.assertEqual(found[0], [value1, value_a])
+        self.assertEqual(found[1], [value2, value_b])
+        self.assertEqual(streamed.decode_row(found[0]), [1, "a"])
+        self.assertEqual(streamed.decode_row(found[1]), [2, "b"])
+
+    def test_decode_rows_direct_trailing_partial_row_with_null(self):
+        from google.protobuf.struct_pb2 import NULL_VALUE, Value
+
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [
+            self._make_scalar_field("id", TypeCode.INT64),
+            self._make_scalar_field("name", TypeCode.STRING),
+        ]
+        metadata = self._make_result_set_metadata(fields)
+        values1 = [
+            self._make_value(1),
+            self._make_value("a"),
+            Value(null_value=NULL_VALUE),
+        ]
+        values2 = [
+            self._make_value("b"),
+        ]
+
+        result_set1 = self._make_partial_result_set(values1, metadata=metadata)
+        result_set2 = self._make_partial_result_set(values2, last=True)
+        iterator = _MockCancellableIterator(result_set1, result_set2)
+        streamed = self._make_one(iterator)
+        found = list(streamed)
+        self.assertEqual(
+            found,
+            [
+                [1, "a"],
+                [None, "b"],
+            ],
+        )
+
+    def test_decode_rows_direct_prefix_partial_row_with_null(self):
+        from google.protobuf.struct_pb2 import NULL_VALUE, Value
+
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [
+            self._make_scalar_field("id", TypeCode.INT64),
+            self._make_scalar_field("name", TypeCode.STRING),
+        ]
+        metadata = self._make_result_set_metadata(fields)
+        values1 = [
+            self._make_value(1),
+            self._make_value("a"),
+            self._make_value(2),
+        ]
+        values2 = [
+            Value(null_value=NULL_VALUE),
+            self._make_value(3),
+            self._make_value("c"),
+        ]
+
+        result_set1 = self._make_partial_result_set(values1, metadata=metadata)
+        result_set2 = self._make_partial_result_set(values2, last=True)
+        iterator = _MockCancellableIterator(result_set1, result_set2)
+        streamed = self._make_one(iterator)
+        found = list(streamed)
+        self.assertEqual(
+            found,
+            [
+                [1, "a"],
+                [2, None],
+                [3, "c"],
+            ],
+        )
+
+    def test_decode_rows_direct_width_one_with_null(self):
+        from google.protobuf.struct_pb2 import NULL_VALUE, Value
+
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [self._make_scalar_field("id", TypeCode.INT64)]
+        metadata = self._make_result_set_metadata(fields)
+        values = [
+            self._make_value(1),
+            Value(null_value=NULL_VALUE),
+            self._make_value(2),
+        ]
+
+        result_set = self._make_partial_result_set(values, metadata=metadata, last=True)
+        iterator = _MockCancellableIterator(result_set)
+        streamed = self._make_one(iterator)
+        found = list(streamed)
+        self.assertEqual(found, [[1], [None], [2]])
+
+    def test_decode_rows_direct_three_chunk_split_row(self):
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [
+            self._make_scalar_field("id", TypeCode.INT64),
+            self._make_scalar_field("name", TypeCode.STRING),
+            self._make_scalar_field("active", TypeCode.BOOL),
+        ]
+        metadata = self._make_result_set_metadata(fields)
+        prs1 = self._make_partial_result_set([self._make_value(1)], metadata=metadata)
+        prs2 = self._make_partial_result_set([self._make_value("alpha")])
+        prs3 = self._make_partial_result_set([self._make_value(True)], last=True)
+
+        iterator = _MockCancellableIterator(prs1, prs2, prs3)
+        streamed = self._make_one(iterator)
+        found = list(streamed)
+        self.assertEqual(found, [[1, "alpha", True]])
+
+    def test_decode_rows_direct_three_chunk_split_row_lazy_decode(self):
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [
+            self._make_scalar_field("id", TypeCode.INT64),
+            self._make_scalar_field("name", TypeCode.STRING),
+            self._make_scalar_field("active", TypeCode.BOOL),
+        ]
+        metadata = self._make_result_set_metadata(fields)
+        val1 = self._make_value(1)
+        val2 = self._make_value("alpha")
+        val3 = self._make_value(True)
+        prs1 = self._make_partial_result_set([val1], metadata=metadata)
+        prs2 = self._make_partial_result_set([val2])
+        prs3 = self._make_partial_result_set([val3], last=True)
+
+        iterator = _MockCancellableIterator(prs1, prs2, prs3)
+        streamed = self._make_one(iterator, lazy_decode=True)
+        found = list(streamed)
+        self.assertEqual(found, [[val1, val2, val3]])
+        self.assertEqual(streamed.decode_row(found[0]), [1, "alpha", True])
+
+    def test_decode_rows_direct_empty_values(self):
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [self._make_scalar_field("id", TypeCode.INT64)]
+        metadata = self._make_result_set_metadata(fields)
+
+        result_set1 = self._make_partial_result_set([], metadata=metadata)
+        result_set2 = self._make_partial_result_set([self._make_value(1)], last=True)
+        iterator = _MockCancellableIterator(result_set1, result_set2)
+        streamed = self._make_one(iterator)
+        found = list(streamed)
+        self.assertEqual(found, [[1]])
+
+    def test_merge_values_zero_fields(self):
+        from google.cloud.spanner_v1 import ResultSetMetadata, StructType
+
+        metadata = ResultSetMetadata(row_type=StructType(fields=[]))
+        result_set = self._make_partial_result_set([], metadata=metadata, last=True)
+        iterator = _MockCancellableIterator(result_set)
+        streamed = self._make_one(iterator)
+        list(streamed)
+        streamed._merge_values([self._make_value(1)])
+        self.assertEqual(streamed._rows, [])
+
+    def test___iter___chunked_values_empty_string_start(self):
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [
+            self._make_scalar_field("column_one", TypeCode.STRING),
+            self._make_scalar_field("column_two", TypeCode.STRING),
+        ]
+        metadata = self._make_result_set_metadata(fields)
+        chunk_one = self._make_partial_result_set(
+            [self._make_value("")],
+            metadata=metadata,
+            chunked_value=True,
+        )
+        chunk_two = self._make_partial_result_set(
+            [
+                self._make_value("tail-after-empty"),
+                self._make_value("value_two"),
+                self._make_value("value_three"),
+                self._make_value(""),
+            ],
+            chunked_value=True,
+        )
+        chunk_three = self._make_partial_result_set(
+            [self._make_value("tail-two")],
+            last=True,
+        )
+        iterator = _MockCancellableIterator(chunk_one, chunk_two, chunk_three)
+        streamed = self._make_one(iterator)
+        found = list(streamed)
+        self.assertEqual(
+            found,
+            [
+                ["tail-after-empty", "value_two"],
+                ["value_three", "tail-two"],
+            ],
+        )
+        self.assertIsNone(streamed._pending_chunk)
+
+    def test___iter___chunked_values_empty_list_head_and_tail(self):
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [
+            self._make_array_field("column_one", TypeCode.STRING),
+            self._make_array_field("column_two", TypeCode.STRING),
+        ]
+        metadata = self._make_result_set_metadata(fields)
+        chunk_one = self._make_partial_result_set(
+            [self._make_list_value([])],
+            metadata=metadata,
+            chunked_value=True,
+        )
+        chunk_two = self._make_partial_result_set(
+            [
+                self._make_list_value(["a", "b"]),
+                self._make_list_value([]),
+            ],
+            chunked_value=True,
+        )
+        chunk_three = self._make_partial_result_set(
+            [
+                self._make_list_value(["v1", "v2"]),
+                self._make_list_value(["x", "y"]),
+            ],
+            chunked_value=True,
+        )
+        chunk_four = self._make_partial_result_set(
+            [
+                self._make_list_value([]),
+                self._make_list_value(["w1", "w2"]),
+            ],
+            chunked_value=True,
+        )
+        chunk_five = self._make_partial_result_set(
+            [
+                self._make_list_value([]),
+                self._make_list_value([]),
+            ],
+            chunked_value=True,
+        )
+        chunk_six = self._make_partial_result_set(
+            [
+                self._make_list_value([]),
+                self._make_list_value(["z1", "z2"]),
+            ],
+            last=True,
+        )
+        iterator = _MockCancellableIterator(
+            chunk_one, chunk_two, chunk_three, chunk_four, chunk_five, chunk_six
+        )
+        streamed = self._make_one(iterator)
+        found = list(streamed)
+        self.assertEqual(
+            found,
+            [
+                [["a", "b"], ["v1", "v2"]],
+                [["x", "y"], ["w1", "w2"]],
+                [[], ["z1", "z2"]],
+            ],
+        )
+        self.assertIsNone(streamed._pending_chunk)
+
+    def test___iter___chunked_values_bytes_and_bytes_array(self):
+        from google.protobuf.struct_pb2 import Value
+
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [
+            self._make_scalar_field("raw_bytes", TypeCode.BYTES),
+            self._make_array_field("bytes_array", TypeCode.BYTES),
+        ]
+        metadata = self._make_result_set_metadata(fields)
+
+        full_bytes = b"hello-chunked-bytes-world"
+        bytes_part_one = "hello-chunked-"
+        bytes_part_two = "bytes-world"
+
+        element_one = b"first-element"
+        element_two = b"second-chunked-element"
+        element_two_part_one = "second-chunked-"
+        element_two_part_two = "element"
+        element_three = b"third-element"
+
+        chunk_one = self._make_partial_result_set(
+            [self._make_value(bytes_part_one)],
+            metadata=metadata,
+            chunked_value=True,
+        )
+        chunk_two = self._make_partial_result_set(
+            [
+                self._make_value(bytes_part_two),
+                self._make_list_value(
+                    value_pbs=[
+                        self._make_value("first-element"),
+                        Value(null_value="NULL_VALUE"),
+                        self._make_value(element_two_part_one),
+                    ]
+                ),
+            ],
+            chunked_value=True,
+        )
+        chunk_three = self._make_partial_result_set(
+            [
+                self._make_list_value(
+                    value_pbs=[
+                        self._make_value(element_two_part_two),
+                        self._make_value("third-element"),
+                    ]
+                )
+            ],
+            last=True,
+        )
+        iterator = _MockCancellableIterator(chunk_one, chunk_two, chunk_three)
+        streamed = self._make_one(iterator)
+        found = list(streamed)
+        self.assertEqual(
+            found,
+            [
+                [
+                    full_bytes,
+                    [element_one, None, element_two, element_three],
+                ]
+            ],
+        )
+        self.assertIsNone(streamed._pending_chunk)
+
+    def test___iter___chunked_values_intermediate_single_value_chunk(self):
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [
+            self._make_scalar_field("identifier", TypeCode.STRING),
+            self._make_scalar_field("text_payload", TypeCode.STRING),
+        ]
+        metadata = self._make_result_set_metadata(fields)
+        chunk_one = self._make_partial_result_set(
+            [self._make_value("id1"), self._make_value("hello-")],
+            metadata=metadata,
+            chunked_value=True,
+        )
+        chunk_two = self._make_partial_result_set(
+            [self._make_value("world-")],
+            chunked_value=True,
+        )
+        chunk_three = self._make_partial_result_set(
+            [
+                self._make_value("again"),
+                self._make_value("id2"),
+                self._make_value("text2"),
+            ],
+            last=True,
+        )
+        iterator = _MockCancellableIterator(chunk_one, chunk_two, chunk_three)
+        streamed = self._make_one(iterator)
+        found = list(streamed)
+        self.assertEqual(
+            found,
+            [
+                ["id1", "hello-world-again"],
+                ["id2", "text2"],
+            ],
+        )
+        self.assertIsNone(streamed._pending_chunk)
+
+    def test___iter___multi_row_multi_chunk_interleaved_splits(self):
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [
+            self._make_scalar_field("identifier", TypeCode.INT64),
+            self._make_scalar_field("text_payload", TypeCode.STRING),
+        ]
+        metadata = self._make_result_set_metadata(fields)
+        chunk_one = self._make_partial_result_set(
+            [self._make_value(1), self._make_value("spl")],
+            metadata=metadata,
+            chunked_value=True,
+        )
+        chunk_two = self._make_partial_result_set(
+            [
+                self._make_value("it_text_row1"),
+                self._make_value(2),
+                self._make_value("split_"),
+            ],
+            chunked_value=True,
+        )
+        chunk_three = self._make_partial_result_set(
+            [self._make_value("text_row2")],
+            last=True,
+        )
+        iterator = _MockCancellableIterator(chunk_one, chunk_two, chunk_three)
+        streamed = self._make_one(iterator)
+        found = list(streamed)
+        self.assertEqual(
+            found,
+            [
+                [1, "split_text_row1"],
+                [2, "split_text_row2"],
+            ],
+        )
+        self.assertIsNone(streamed._pending_chunk)
+
+    def test___iter___subsequent_metadata_ignored(self):
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields_one = [self._make_scalar_field("primary_column", TypeCode.STRING)]
+        metadata_one = self._make_result_set_metadata(fields_one)
+        fields_two = [self._make_scalar_field("ignored_column", TypeCode.STRING)]
+        metadata_two = self._make_result_set_metadata(fields_two)
+
+        chunk_one = self._make_partial_result_set(
+            [self._make_value("alpha")],
+            metadata=metadata_one,
+        )
+        chunk_two = self._make_partial_result_set(
+            [self._make_value("beta")],
+            metadata=metadata_two,
+            last=True,
+        )
+        iterator = _MockCancellableIterator(chunk_one, chunk_two)
+        streamed = self._make_one(iterator)
+        found = list(streamed)
+        self.assertEqual(found, [["alpha"], ["beta"]])
+        self.assertEqual(streamed.fields[0].name, "primary_column")
+
+    def test___iter___empty_chunk_in_middle_of_stream(self):
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [self._make_scalar_field("column_name", TypeCode.STRING)]
+        metadata = self._make_result_set_metadata(fields)
+        chunk_one = self._make_partial_result_set(
+            [self._make_value("value_one")],
+            metadata=metadata,
+        )
+        chunk_two = self._make_partial_result_set([])
+        chunk_three = self._make_partial_result_set(
+            [self._make_value("value_two")],
+            last=True,
+        )
+        iterator = _MockCancellableIterator(chunk_one, chunk_two, chunk_three)
+        streamed = self._make_one(iterator)
+        found = list(streamed)
+        self.assertEqual(found, [["value_one"], ["value_two"]])
+
+    def test___iter___chunked_values_incompatible_types_error(self):
+        from google.cloud.spanner_v1 import TypeCode
+        from google.cloud.spanner_v1.streamed import Unmergeable
+
+        fields = [self._make_scalar_field("registered", TypeCode.BOOL)]
+        metadata = self._make_result_set_metadata(fields)
+        chunk_one = self._make_partial_result_set(
+            [self._make_value(True)],
+            metadata=metadata,
+            chunked_value=True,
+        )
+        chunk_two = self._make_partial_result_set(
+            [self._make_value(False)],
+            last=True,
+        )
+        iterator = _MockCancellableIterator(chunk_one, chunk_two)
+        streamed = self._make_one(iterator)
+        with self.assertRaises(Unmergeable):
+            list(streamed)
+
+    def test___iter___resumption_across_chunked_value_retry(self):
+        from google.api_core.exceptions import ServiceUnavailable
+
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [
+            self._make_scalar_field("identifier", TypeCode.STRING),
+            self._make_scalar_field("data_payload", TypeCode.STRING),
+        ]
+        metadata = self._make_result_set_metadata(fields)
+
+        attempt_count = 0
+        last_resume_token = None
+
+        def create_stream_attempt(resume_token=None):
+            nonlocal attempt_count
+            attempt_count += 1
+            if attempt_count == 1:
+                self.assertIsNone(resume_token)
+                chunk_one = self._make_partial_result_set(
+                    [self._make_value("id1"), self._make_value("part1-")],
+                    metadata=metadata,
+                    chunked_value=True,
+                )
+                chunk_one.resume_token = b"token-1"
+                yield chunk_one
+                raise ServiceUnavailable("transient error during chunked scalar")
+            else:
+                self.assertEqual(resume_token, b"token-1")
+                chunk_two = self._make_partial_result_set(
+                    [self._make_value("part2-actual-")],
+                    chunked_value=True,
+                )
+                chunk_two.resume_token = b"token-2"
+                yield chunk_two
+                chunk_three = self._make_partial_result_set(
+                    [self._make_value("part3-")],
+                    chunked_value=True,
+                )
+                yield chunk_three
+                chunk_four = self._make_partial_result_set(
+                    [
+                        self._make_value("part4"),
+                        self._make_value("id2"),
+                        self._make_value("data2"),
+                    ],
+                    last=True,
+                )
+                yield chunk_four
+
+        class ResumableResponseIterator:
+            def __init__(self):
+                self._current_generator = create_stream_attempt(None)
+
+            def __iter__(self):
+                return self
+
+            def __next__(self):
+                nonlocal last_resume_token
+                while True:
+                    try:
+                        item = next(self._current_generator)
+                        if item.resume_token:
+                            last_resume_token = item.resume_token
+                        return item
+                    except ServiceUnavailable:
+                        self._current_generator = create_stream_attempt(
+                            last_resume_token
+                        )
+
+        streamed = self._make_one(ResumableResponseIterator())
+        found = list(streamed)
+        self.assertEqual(
+            found,
+            [
+                ["id1", "part1-part2-actual-part3-part4"],
+                ["id2", "data2"],
+            ],
+        )
+        self.assertEqual(attempt_count, 2)
+        self.assertIsNone(streamed._pending_chunk)
+
+    def test___iter___resumption_across_chunked_array_retry(self):
+        from google.api_core.exceptions import ServiceUnavailable
+
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [
+            self._make_scalar_field("identifier", TypeCode.STRING),
+            self._make_array_field("tags", TypeCode.STRING),
+        ]
+        metadata = self._make_result_set_metadata(fields)
+
+        attempt_count = 0
+        last_resume_token = None
+
+        def create_stream_attempt(resume_token=None):
+            nonlocal attempt_count
+            attempt_count += 1
+            if attempt_count == 1:
+                self.assertIsNone(resume_token)
+                chunk_one = self._make_partial_result_set(
+                    [
+                        self._make_value("id1"),
+                        self._make_list_value(["tag1", "tag2-"]),
+                    ],
+                    metadata=metadata,
+                    chunked_value=True,
+                )
+                chunk_one.resume_token = b"token-array"
+                yield chunk_one
+                raise ServiceUnavailable("transient error during chunked array")
+            else:
+                self.assertEqual(resume_token, b"token-array")
+                chunk_two = self._make_partial_result_set(
+                    [self._make_list_value(["tag2-tail", "tag3"])],
+                    last=True,
+                )
+                yield chunk_two
+
+        class ResumableResponseIterator:
+            def __init__(self):
+                self._current_generator = create_stream_attempt(None)
+
+            def __iter__(self):
+                return self
+
+            def __next__(self):
+                nonlocal last_resume_token
+                while True:
+                    try:
+                        item = next(self._current_generator)
+                        if item.resume_token:
+                            last_resume_token = item.resume_token
+                        return item
+                    except ServiceUnavailable:
+                        self._current_generator = create_stream_attempt(
+                            last_resume_token
+                        )
+
+        streamed = self._make_one(ResumableResponseIterator())
+        found = list(streamed)
+        self.assertEqual(
+            found,
+            [
+                ["id1", ["tag1", "tag2-tag2-tail", "tag3"]],
+            ],
+        )
+        self.assertEqual(attempt_count, 2)
+        self.assertIsNone(streamed._pending_chunk)
+
+    def test___iter___chunked_values_numeric(self):
+        import decimal
+
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [self._make_scalar_field("amount", TypeCode.NUMERIC)]
+        metadata = self._make_result_set_metadata(fields)
+        chunk_one = self._make_partial_result_set(
+            [self._make_value("1234.")],
+            metadata=metadata,
+            chunked_value=True,
+        )
+        chunk_two = self._make_partial_result_set(
+            [self._make_value("5678")],
+            last=True,
+        )
+        iterator = _MockCancellableIterator(chunk_one, chunk_two)
+        streamed = self._make_one(iterator)
+        found = list(streamed)
+        self.assertEqual(found, [[decimal.Decimal("1234.5678")]])
+        self.assertIsNone(streamed._pending_chunk)
+
+    def test___iter___chunked_values_json(self):
+        from google.cloud.spanner_v1 import JsonObject, TypeCode
+
+        fields = [self._make_scalar_field("payload", TypeCode.JSON)]
+        metadata = self._make_result_set_metadata(fields)
+        chunk_one = self._make_partial_result_set(
+            [self._make_value('{"user": "')],
+            metadata=metadata,
+            chunked_value=True,
+        )
+        chunk_two = self._make_partial_result_set(
+            [self._make_value('alice", "score": 10}')],
+            last=True,
+        )
+        iterator = _MockCancellableIterator(chunk_one, chunk_two)
+        streamed = self._make_one(iterator)
+        found = list(streamed)
+        self.assertEqual(found, [[JsonObject({"user": "alice", "score": 10})]])
+        self.assertIsNone(streamed._pending_chunk)
+
+    def test___iter___chunked_values_lazy_decode(self):
+        from google.protobuf.struct_pb2 import Value
+
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [self._make_scalar_field("name", TypeCode.STRING)]
+        metadata = self._make_result_set_metadata(fields)
+        chunk_one = self._make_partial_result_set(
+            [self._make_value("hello-")],
+            metadata=metadata,
+            chunked_value=True,
+        )
+        chunk_two = self._make_partial_result_set(
+            [self._make_value("world")],
+            last=True,
+        )
+        iterator = _MockCancellableIterator(chunk_one, chunk_two)
+        streamed = self._make_one(iterator, lazy_decode=True)
+        found = list(streamed)
+        self.assertEqual(found, [[Value(string_value="hello-world")]])
+        self.assertEqual(streamed.decode_row(found[0]), ["hello-world"])
+        self.assertIsNone(streamed._pending_chunk)
+
+    def test___iter___chunked_values_float32(self):
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [self._make_scalar_field("ratio", TypeCode.FLOAT32)]
+        metadata = self._make_result_set_metadata(fields)
+        chunk_one = self._make_partial_result_set(
+            [self._make_value("Infi")],
+            metadata=metadata,
+            chunked_value=True,
+        )
+        chunk_two = self._make_partial_result_set(
+            [self._make_value("nity")],
+            last=True,
+        )
+        iterator = _MockCancellableIterator(chunk_one, chunk_two)
+        streamed = self._make_one(iterator)
+        found = list(streamed)
+        self.assertEqual(found, [[float("inf")]])
+        self.assertIsNone(streamed._pending_chunk)
+
+    def test___iter___chunked_values_float32_array(self):
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [self._make_array_field("ratios", TypeCode.FLOAT32)]
+        metadata = self._make_result_set_metadata(fields)
+        chunk_one = self._make_partial_result_set(
+            [self._make_list_value([1.5, 2.5])],
+            metadata=metadata,
+            chunked_value=True,
+        )
+        chunk_two = self._make_partial_result_set(
+            [self._make_list_value(["", 3.5])],
+            last=True,
+        )
+        iterator = _MockCancellableIterator(chunk_one, chunk_two)
+        streamed = self._make_one(iterator)
+        found = list(streamed)
+        self.assertEqual(found, [[[1.5, 2.5, 3.5]]])
+        self.assertIsNone(streamed._pending_chunk)
+
+    def test___iter___chunked_values_date(self):
+        import datetime
+
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [self._make_scalar_field("anniversary", TypeCode.DATE)]
+        metadata = self._make_result_set_metadata(fields)
+        chunk_one = self._make_partial_result_set(
+            [self._make_value("2026-")],
+            metadata=metadata,
+            chunked_value=True,
+        )
+        chunk_two = self._make_partial_result_set(
+            [self._make_value("10-08")],
+            last=True,
+        )
+        iterator = _MockCancellableIterator(chunk_one, chunk_two)
+        streamed = self._make_one(iterator)
+        found = list(streamed)
+        self.assertEqual(found, [[datetime.date(2026, 10, 8)]])
+        self.assertIsNone(streamed._pending_chunk)
+
+    def test___iter___chunked_values_date_array(self):
+        import datetime
+
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [self._make_array_field("dates", TypeCode.DATE)]
+        metadata = self._make_result_set_metadata(fields)
+        chunk_one = self._make_partial_result_set(
+            [self._make_list_value(["2026-01-01", "2026-02-"])],
+            metadata=metadata,
+            chunked_value=True,
+        )
+        chunk_two = self._make_partial_result_set(
+            [self._make_list_value(["01", "2026-03-01"])],
+            last=True,
+        )
+        iterator = _MockCancellableIterator(chunk_one, chunk_two)
+        streamed = self._make_one(iterator)
+        found = list(streamed)
+        self.assertEqual(
+            found,
+            [
+                [
+                    [
+                        datetime.date(2026, 1, 1),
+                        datetime.date(2026, 2, 1),
+                        datetime.date(2026, 3, 1),
+                    ]
+                ]
+            ],
+        )
+        self.assertIsNone(streamed._pending_chunk)
+
+    def test___iter___chunked_values_timestamp(self):
+        import datetime
+
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [self._make_scalar_field("created_at", TypeCode.TIMESTAMP)]
+        metadata = self._make_result_set_metadata(fields)
+        chunk_one = self._make_partial_result_set(
+            [self._make_value("2026-10-08T13:")],
+            metadata=metadata,
+            chunked_value=True,
+        )
+        chunk_two = self._make_partial_result_set(
+            [self._make_value("15:00Z")],
+            last=True,
+        )
+        iterator = _MockCancellableIterator(chunk_one, chunk_two)
+        streamed = self._make_one(iterator)
+        found = list(streamed)
+        self.assertEqual(
+            found,
+            [[datetime.datetime(2026, 10, 8, 13, 15, 0, tzinfo=datetime.timezone.utc)]],
+        )
+        self.assertIsNone(streamed._pending_chunk)
+
+    def test___iter___chunked_values_timestamp_array(self):
+        import datetime
+
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [self._make_array_field("timestamps", TypeCode.TIMESTAMP)]
+        metadata = self._make_result_set_metadata(fields)
+        chunk_one = self._make_partial_result_set(
+            [self._make_list_value(["2026-01-01T00:00:00Z", "2026-02-01T00:"])],
+            metadata=metadata,
+            chunked_value=True,
+        )
+        chunk_two = self._make_partial_result_set(
+            [self._make_list_value(["00:00Z", "2026-03-01T00:00:00Z"])],
+            last=True,
+        )
+        iterator = _MockCancellableIterator(chunk_one, chunk_two)
+        streamed = self._make_one(iterator)
+        found = list(streamed)
+        self.assertEqual(
+            found,
+            [
+                [
+                    [
+                        datetime.datetime(
+                            2026, 1, 1, 0, 0, 0, tzinfo=datetime.timezone.utc
+                        ),
+                        datetime.datetime(
+                            2026, 2, 1, 0, 0, 0, tzinfo=datetime.timezone.utc
+                        ),
+                        datetime.datetime(
+                            2026, 3, 1, 0, 0, 0, tzinfo=datetime.timezone.utc
+                        ),
+                    ]
+                ]
+            ],
+        )
+        self.assertIsNone(streamed._pending_chunk)
+
+    def test___iter___chunked_values_interval(self):
+        from google.cloud.spanner_v1 import Interval, TypeCode
+
+        fields = [self._make_scalar_field("duration", TypeCode.INTERVAL)]
+        metadata = self._make_result_set_metadata(fields)
+        chunk_one = self._make_partial_result_set(
+            [self._make_value("P1Y2M")],
+            metadata=metadata,
+            chunked_value=True,
+        )
+        chunk_two = self._make_partial_result_set(
+            [self._make_value("3DT4H")],
+            last=True,
+        )
+        iterator = _MockCancellableIterator(chunk_one, chunk_two)
+        streamed = self._make_one(iterator)
+        found = list(streamed)
+        self.assertEqual(found, [[Interval.from_str("P1Y2M3DT4H")]])
+        self.assertIsNone(streamed._pending_chunk)
+
+    def test___iter___chunked_values_interval_array(self):
+        from google.cloud.spanner_v1 import Interval, TypeCode
+
+        fields = [self._make_array_field("durations", TypeCode.INTERVAL)]
+        metadata = self._make_result_set_metadata(fields)
+        chunk_one = self._make_partial_result_set(
+            [self._make_list_value(["P1Y", "P2"])],
+            metadata=metadata,
+            chunked_value=True,
+        )
+        chunk_two = self._make_partial_result_set(
+            [self._make_list_value(["M", "P3D"])],
+            last=True,
+        )
+        iterator = _MockCancellableIterator(chunk_one, chunk_two)
+        streamed = self._make_one(iterator)
+        found = list(streamed)
+        self.assertEqual(
+            found,
+            [
+                [
+                    [
+                        Interval.from_str("P1Y"),
+                        Interval.from_str("P2M"),
+                        Interval.from_str("P3D"),
+                    ]
+                ]
+            ],
+        )
+        self.assertIsNone(streamed._pending_chunk)
+
+    def test___iter___chunked_values_uuid(self):
+        import uuid
+
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [self._make_scalar_field("session_id", TypeCode.UUID)]
+        metadata = self._make_result_set_metadata(fields)
+        chunk_one = self._make_partial_result_set(
+            [self._make_value("12345678-1234-")],
+            metadata=metadata,
+            chunked_value=True,
+        )
+        chunk_two = self._make_partial_result_set(
+            [self._make_value("5678-1234-567812345678")],
+            last=True,
+        )
+        iterator = _MockCancellableIterator(chunk_one, chunk_two)
+        streamed = self._make_one(iterator)
+        found = list(streamed)
+        self.assertEqual(found, [[uuid.UUID("12345678-1234-5678-1234-567812345678")]])
+        self.assertIsNone(streamed._pending_chunk)
+
+    def test___iter___chunked_values_uuid_array(self):
+        import uuid
+
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [self._make_array_field("ids", TypeCode.UUID)]
+        metadata = self._make_result_set_metadata(fields)
+        chunk_one = self._make_partial_result_set(
+            [
+                self._make_list_value(
+                    ["12345678-1234-5678-1234-567812345678", "00000000-0000-"]
+                )
+            ],
+            metadata=metadata,
+            chunked_value=True,
+        )
+        chunk_two = self._make_partial_result_set(
+            [self._make_list_value(["0000-0000-000000000000"])],
+            last=True,
+        )
+        iterator = _MockCancellableIterator(chunk_one, chunk_two)
+        streamed = self._make_one(iterator)
+        found = list(streamed)
+        self.assertEqual(
+            found,
+            [
+                [
+                    [
+                        uuid.UUID("12345678-1234-5678-1234-567812345678"),
+                        uuid.UUID("00000000-0000-0000-0000-000000000000"),
+                    ]
+                ]
+            ],
+        )
+        self.assertIsNone(streamed._pending_chunk)
+
+    def test_consume_next_non_chunked_zero_copy_repeated_container(self):
+        from google.cloud.spanner_v1 import (
+            PartialResultSet,
+            ResultSetMetadata,
+            TypeCode,
+        )
+
+        fields = [self._make_scalar_field("id", TypeCode.INT64)]
+        metadata = self._make_result_set_metadata(fields)
+
+        partial_result_set_pb = PartialResultSet.pb()()
+        partial_result_set_pb.metadata.CopyFrom(ResultSetMetadata.pb(metadata))
+        partial_result_set_pb.values.add().string_value = "42"
+        partial_result_set_pb.last = True
+        partial_result_set = PartialResultSet.wrap(partial_result_set_pb)
+
+        iterator = _MockCancellableIterator(partial_result_set)
+        streamed = self._make_one(iterator)
+        found = list(streamed)
+        self.assertEqual(found, [[42]])
+
+    def test_single_chunk_point_select_multi_column_fast_path(self):
+        from google.protobuf.struct_pb2 import NULL_VALUE, Value
+
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [
+            self._make_scalar_field("id", TypeCode.INT64),
+            self._make_scalar_field("name", TypeCode.STRING),
+            self._make_scalar_field("nullable_col", TypeCode.STRING),
+        ]
+        metadata = self._make_result_set_metadata(fields)
+        value_id = self._make_value(1)
+        value_name = self._make_value("Alice")
+        value_null = Value(null_value=NULL_VALUE)
+
+        partial_result_set = self._make_partial_result_set(
+            [value_id, value_name, value_null], metadata=metadata, last=True
+        )
+        iterator = _MockCancellableIterator(partial_result_set)
+        streamed = self._make_one(iterator)
+        found = list(streamed)
+        self.assertEqual(found, [[1, "Alice", None]])
+
+    def test_single_chunk_point_select_lazy_decode_fast_path(self):
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [
+            self._make_scalar_field("id", TypeCode.INT64),
+            self._make_scalar_field("name", TypeCode.STRING),
+        ]
+        metadata = self._make_result_set_metadata(fields)
+        value_id = self._make_value(1)
+        value_name = self._make_value("Alice")
+
+        partial_result_set = self._make_partial_result_set(
+            [value_id, value_name], metadata=metadata, last=True
+        )
+        iterator = _MockCancellableIterator(partial_result_set)
+        streamed = self._make_one(iterator, lazy_decode=True)
+        found = list(streamed)
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0], [value_id, value_name])
+        self.assertEqual(streamed.decode_row(found[0]), [1, "Alice"])
+
+    def test_single_chunk_multi_row_fast_path(self):
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [
+            self._make_scalar_field("id", TypeCode.INT64),
+            self._make_scalar_field("name", TypeCode.STRING),
+        ]
+        metadata = self._make_result_set_metadata(fields)
+        row1_id = self._make_value(1)
+        row1_name = self._make_value("Alice")
+        row2_id = self._make_value(2)
+        row2_name = self._make_value("Bob")
+
+        partial_result_set = self._make_partial_result_set(
+            [row1_id, row1_name, row2_id, row2_name], metadata=metadata, last=True
+        )
+        iterator = _MockCancellableIterator(partial_result_set)
+        streamed = self._make_one(iterator)
+        found = list(streamed)
+        self.assertEqual(found, [[1, "Alice"], [2, "Bob"]])
+
+    def test_single_chunk_zero_rows(self):
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [
+            self._make_scalar_field("id", TypeCode.INT64),
+            self._make_scalar_field("name", TypeCode.STRING),
+        ]
+        metadata = self._make_result_set_metadata(fields)
+
+        partial_result_set = self._make_partial_result_set(
+            [], metadata=metadata, last=True
+        )
+        iterator = _MockCancellableIterator(partial_result_set)
+        streamed = self._make_one(iterator)
+        found = list(streamed)
+        self.assertEqual(found, [])
+
+    def test_single_chunk_one_or_none_single_row(self):
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [
+            self._make_scalar_field("id", TypeCode.INT64),
+            self._make_scalar_field("name", TypeCode.STRING),
+        ]
+        metadata = self._make_result_set_metadata(fields)
+        value_id = self._make_value(1)
+        value_name = self._make_value("Alice")
+
+        partial_result_set = self._make_partial_result_set(
+            [value_id, value_name], metadata=metadata, last=True
+        )
+        iterator = _MockCancellableIterator(partial_result_set)
+        streamed = self._make_one(iterator)
+        row = streamed.one_or_none()
+        self.assertEqual(row, [1, "Alice"])
+        self.assertTrue(streamed._done)
+
+    def test_single_chunk_one_or_none_zero_rows(self):
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [
+            self._make_scalar_field("id", TypeCode.INT64),
+            self._make_scalar_field("name", TypeCode.STRING),
+        ]
+        metadata = self._make_result_set_metadata(fields)
+
+        partial_result_set = self._make_partial_result_set(
+            [], metadata=metadata, last=True
+        )
+        iterator = _MockCancellableIterator(partial_result_set)
+        streamed = self._make_one(iterator)
+        row = streamed.one_or_none()
+        self.assertIsNone(row)
+        self.assertTrue(streamed._done)
+
+    def test_single_chunk_one_or_none_multiple_rows(self):
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [
+            self._make_scalar_field("id", TypeCode.INT64),
+            self._make_scalar_field("name", TypeCode.STRING),
+        ]
+        metadata = self._make_result_set_metadata(fields)
+        row1_id = self._make_value(1)
+        row1_name = self._make_value("Alice")
+        row2_id = self._make_value(2)
+        row2_name = self._make_value("Bob")
+
+        partial_result_set = self._make_partial_result_set(
+            [row1_id, row1_name, row2_id, row2_name], metadata=metadata, last=True
+        )
+        iterator = _MockCancellableIterator(partial_result_set)
+        streamed = self._make_one(iterator)
+        with self.assertRaises(ValueError):
+            streamed.one_or_none()
+
+    def test_single_chunk_one_single_row(self):
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [
+            self._make_scalar_field("id", TypeCode.INT64),
+            self._make_scalar_field("name", TypeCode.STRING),
+        ]
+        metadata = self._make_result_set_metadata(fields)
+        value_id = self._make_value(42)
+        value_name = self._make_value("Answer")
+
+        partial_result_set = self._make_partial_result_set(
+            [value_id, value_name], metadata=metadata, last=True
+        )
+        iterator = _MockCancellableIterator(partial_result_set)
+        streamed = self._make_one(iterator)
+        row = streamed.one()
+        self.assertEqual(row, [42, "Answer"])
+
+    def test_single_chunk_multi_row_lazy_decode_fast_path(self):
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [
+            self._make_scalar_field("id", TypeCode.INT64),
+            self._make_scalar_field("name", TypeCode.STRING),
+        ]
+        metadata = self._make_result_set_metadata(fields)
+        row1_id = self._make_value(1)
+        row1_name = self._make_value("Alice")
+        row2_id = self._make_value(2)
+        row2_name = self._make_value("Bob")
+
+        partial_result_set = self._make_partial_result_set(
+            [row1_id, row1_name, row2_id, row2_name], metadata=metadata, last=True
+        )
+        iterator = _MockCancellableIterator(partial_result_set)
+        streamed = self._make_one(iterator, lazy_decode=True)
+        found = list(streamed)
+        self.assertEqual(len(found), 2)
+        self.assertEqual(found[0], [row1_id, row1_name])
+        self.assertEqual(found[1], [row2_id, row2_name])
+        self.assertEqual(streamed.decode_row(found[0]), [1, "Alice"])
+        self.assertEqual(streamed.decode_row(found[1]), [2, "Bob"])
+
+    def test_single_chunk_single_column_lazy_decode(self):
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [self._make_scalar_field("id", TypeCode.INT64)]
+        metadata = self._make_result_set_metadata(fields)
+        row1_id = self._make_value(1)
+        row2_id = self._make_value(2)
+
+        partial_result_set = self._make_partial_result_set(
+            [row1_id, row2_id], metadata=metadata, last=True
+        )
+        iterator = _MockCancellableIterator(partial_result_set)
+        streamed = self._make_one(iterator, lazy_decode=True)
+        found = list(streamed)
+        self.assertEqual(len(found), 2)
+        self.assertEqual(found[0], [row1_id])
+        self.assertEqual(found[1], [row2_id])
+        self.assertEqual(streamed.decode_row(found[0]), [1])
+        self.assertEqual(streamed.decode_row(found[1]), [2])
+
+    def test_multi_chunk_one_or_none_single_row(self):
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [self._make_scalar_field("id", TypeCode.INT64)]
+        metadata = self._make_result_set_metadata(fields)
+        value_id = self._make_value(42)
+
+        chunk1 = self._make_partial_result_set(
+            [value_id], metadata=metadata, last=False
+        )
+        chunk2 = self._make_partial_result_set([], last=True)
+        iterator = _MockCancellableIterator(chunk1, chunk2)
+        streamed = self._make_one(iterator)
+        row = streamed.one_or_none()
+        self.assertEqual(row, [42])
+        self.assertTrue(streamed._done)
+
+    def test_multi_chunk_one_or_none_zero_rows(self):
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [self._make_scalar_field("id", TypeCode.INT64)]
+        metadata = self._make_result_set_metadata(fields)
+
+        chunk1 = self._make_partial_result_set([], metadata=metadata, last=False)
+        chunk2 = self._make_partial_result_set([], last=True)
+        iterator = _MockCancellableIterator(chunk1, chunk2)
+        streamed = self._make_one(iterator)
+        row = streamed.one_or_none()
+        self.assertIsNone(row)
+        self.assertTrue(streamed._done)
+
+    def test_multi_chunk_one_or_none_multiple_rows(self):
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [self._make_scalar_field("id", TypeCode.INT64)]
+        metadata = self._make_result_set_metadata(fields)
+        value1 = self._make_value(1)
+        value2 = self._make_value(2)
+
+        chunk1 = self._make_partial_result_set([value1], metadata=metadata, last=False)
+        chunk2 = self._make_partial_result_set([value2], last=True)
+        iterator = _MockCancellableIterator(chunk1, chunk2)
+        streamed = self._make_one(iterator)
+        with self.assertRaises(ValueError):
+            streamed.one_or_none()
+
+    def test_streamed_reiteration_after_done(self):
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [self._make_scalar_field("id", TypeCode.INT64)]
+        metadata = self._make_result_set_metadata(fields)
+        value = self._make_value(1)
+
+        partial_result_set = self._make_partial_result_set(
+            [value], metadata=metadata, last=True
+        )
+        iterator = _MockCancellableIterator(partial_result_set)
+        streamed = self._make_one(iterator)
+        first_pass = list(streamed)
+        self.assertEqual(first_pass, [[1]])
+        second_pass = list(streamed)
+        self.assertEqual(second_pass, [])
+
+    def test_single_chunk_one_single_row_null_value(self):
+        from google.protobuf.struct_pb2 import NULL_VALUE, Value
+
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [self._make_scalar_field("id", TypeCode.INT64)]
+        metadata = self._make_result_set_metadata(fields)
+        value_null = Value(null_value=NULL_VALUE)
+
+        partial_result_set = self._make_partial_result_set(
+            [value_null], metadata=metadata, last=True
+        )
+        iterator = _MockCancellableIterator(partial_result_set)
+        streamed = self._make_one(iterator)
+        row = streamed.one()
+        self.assertEqual(row, [None])
+
+    def test_single_chunk_single_row_lazy_decode_fast_path(self):
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [
+            self._make_scalar_field("id", TypeCode.INT64),
+            self._make_scalar_field("name", TypeCode.STRING),
+        ]
+        metadata = self._make_result_set_metadata(fields)
+        value_id = self._make_value(1)
+        value_name = self._make_value("Alice")
+
+        partial_result_set = self._make_partial_result_set(
+            [value_id, value_name], metadata=metadata, last=True
+        )
+        iterator = _MockCancellableIterator(partial_result_set)
+        streamed = self._make_one(iterator, lazy_decode=True)
+        found = list(streamed)
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0], [value_id, value_name])
+        self.assertEqual(streamed.decode_row(found[0]), [1, "Alice"])
+
+    def test_single_chunk_to_dict_list_multi_row(self):
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [
+            self._make_scalar_field("id", TypeCode.INT64),
+            self._make_scalar_field("name", TypeCode.STRING),
+        ]
+        metadata = self._make_result_set_metadata(fields)
+        row1_id = self._make_value(1)
+        row1_name = self._make_value("Alice")
+        row2_id = self._make_value(2)
+        row2_name = self._make_value("Bob")
+
+        partial_result_set = self._make_partial_result_set(
+            [row1_id, row1_name, row2_id, row2_name], metadata=metadata, last=True
+        )
+        iterator = _MockCancellableIterator(partial_result_set)
+        streamed = self._make_one(iterator)
+        found = streamed.to_dict_list()
+        self.assertEqual(found, [{"id": 1, "name": "Alice"}, {"id": 2, "name": "Bob"}])
+
+    def test_single_chunk_to_dict_list_empty(self):
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [
+            self._make_scalar_field("id", TypeCode.INT64),
+            self._make_scalar_field("name", TypeCode.STRING),
+        ]
+        metadata = self._make_result_set_metadata(fields)
+
+        partial_result_set = self._make_partial_result_set(
+            [], metadata=metadata, last=True
+        )
+        iterator = _MockCancellableIterator(partial_result_set)
+        streamed = self._make_one(iterator)
+        found = streamed.to_dict_list()
+        self.assertEqual(found, [])
+
+    def test_stats_property(self):
+        iterator = _MockCancellableIterator()
+        streamed = self._make_one(iterator)
+        self.assertIsNone(streamed.stats)
+        streamed._stats = "fake_stats"
+        self.assertEqual(streamed.stats, "fake_stats")
+
+    def test_decode_row_type_error(self):
+        iterator = _MockCancellableIterator()
+        streamed = self._make_one(iterator)
+        with self.assertRaises(TypeError):
+            streamed.decode_row(123)
+
+    def test_decode_column_type_error(self):
+        iterator = _MockCancellableIterator()
+        streamed = self._make_one(iterator)
+        with self.assertRaises(TypeError):
+            streamed.decode_column(123, 0)
+
+    def test_decode_column_success(self):
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [
+            self._make_scalar_field("id", TypeCode.INT64),
+            self._make_scalar_field("name", TypeCode.STRING),
+        ]
+        metadata = self._make_result_set_metadata(fields)
+        value_id = self._make_value(42)
+        value_name = self._make_value("Answer")
+
+        partial_result_set = self._make_partial_result_set(
+            [value_id, value_name], metadata=metadata, last=True
+        )
+        iterator = _MockCancellableIterator(partial_result_set)
+        streamed = self._make_one(iterator, lazy_decode=True)
+        rows = list(streamed)
+        self.assertEqual(streamed.decode_column(rows[0], 0), 42)
+        self.assertEqual(streamed.decode_column(rows[0], 1), "Answer")
+
+    def test_decoders_not_started(self):
+        iterator = _MockCancellableIterator()
+        streamed = self._make_one(iterator)
+        with self.assertRaises(ValueError):
+            _ = streamed._decoders
+
+    def test_merge_struct_null_last(self):
+        from google.protobuf.struct_pb2 import ListValue, Value
+
+        from google.cloud.spanner_v1.streamed import _merge_struct
+        from google.cloud.spanner_v1.types.type import Type, TypeCode
+
+        type_ = Type(
+            code=TypeCode.STRUCT,
+            struct_type={"fields": [{"type_": {"code": TypeCode.STRING}}]},
+        )
+        lhs = Value(list_value=ListValue(values=[Value(null_value=0)]))
+        rhs = Value(list_value=ListValue(values=[Value(string_value="v1")]))
+
+        res = _merge_struct(lhs, rhs, type_)
+        self.assertEqual(len(res.list_value.values), 2)
+        self.assertTrue(res.list_value.values[0].HasField("null_value"))
+        self.assertEqual(res.list_value.values[1].string_value, "v1")
+
+    def test___iter___chunked_value_eof_error(self):
+        from google.cloud import exceptions
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [self._make_scalar_field("name", TypeCode.STRING)]
+        metadata = self._make_result_set_metadata(fields)
+        partial_result_set = self._make_partial_result_set(
+            [self._make_value("partial ")],
+            metadata=metadata,
+            chunked_value=True,
+            last=False,
+        )
+        iterator = _MockCancellableIterator(partial_result_set)
+        streamed = self._make_one(iterator)
+        with self.assertRaisesRegex(
+            exceptions.InternalServerError,
+            "Stream ended while waiting for continuation of chunked value.",
+        ):
+            list(streamed)
+
+    def test___iter___chunked_value_last_flag_error(self):
+        from google.cloud import exceptions
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [
+            self._make_scalar_field("id", TypeCode.INT64),
+            self._make_scalar_field("name", TypeCode.STRING),
+        ]
+        metadata = self._make_result_set_metadata(fields)
+        partial_result_set = self._make_partial_result_set(
+            [
+                self._make_value(1),
+                self._make_value("Alice"),
+                self._make_value(2),
+                self._make_value("Bob "),
+            ],
+            metadata=metadata,
+            chunked_value=True,
+            last=True,
+        )
+        iterator = _MockCancellableIterator(partial_result_set)
+        streamed = self._make_one(iterator)
+        first_rows = []
+        with self.assertRaisesRegex(
+            exceptions.InternalServerError,
+            "Stream ended while waiting for continuation of chunked value.",
+        ):
+            for row in streamed:
+                first_rows.append(row)
+        self.assertEqual(first_rows, [[1, "Alice"]])
+        # Re-iteration after failure must yield 0 rows and still raise.
+        second_rows = []
+        with self.assertRaisesRegex(
+            exceptions.InternalServerError,
+            "Stream ended while waiting for continuation of chunked value.",
+        ):
+            for row in streamed:
+                second_rows.append(row)
+        self.assertEqual(second_rows, [])
+
+    def test___iter___chunked_value_followed_by_empty_last_chunk_error(self):
+        from google.cloud import exceptions
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [self._make_scalar_field("name", TypeCode.STRING)]
+        metadata = self._make_result_set_metadata(fields)
+        chunk1 = self._make_partial_result_set(
+            [self._make_value("partial ")],
+            metadata=metadata,
+            chunked_value=True,
+            last=False,
+        )
+        chunk2 = self._make_partial_result_set([], chunked_value=False, last=True)
+        iterator = _MockCancellableIterator(chunk1, chunk2)
+        streamed = self._make_one(iterator)
+        with self.assertRaisesRegex(
+            exceptions.InternalServerError,
+            "Stream ended while waiting for continuation of chunked value.",
+        ):
+            list(streamed)
+
+    def test___iter___empty_values_with_chunked_value_error(self):
+        from google.cloud import exceptions
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [self._make_scalar_field("name", TypeCode.STRING)]
+        metadata = self._make_result_set_metadata(fields)
+        chunk1 = self._make_partial_result_set(
+            [self._make_value("Alice")],
+            metadata=metadata,
+            chunked_value=False,
+            last=False,
+        )
+        chunk2 = self._make_partial_result_set([], chunked_value=True, last=False)
+        iterator = _MockCancellableIterator(chunk1, chunk2)
+        streamed = self._make_one(iterator)
+        first_rows = []
+        with self.assertRaisesRegex(
+            exceptions.InternalServerError,
+            "Received chunked_value=True with empty values.",
+        ):
+            for row in streamed:
+                first_rows.append(row)
+        self.assertEqual(first_rows, [["Alice"]])
+        # Sticky terminal error must still raise on re-iteration rather than returning [].
+        second_rows = []
+        with self.assertRaisesRegex(
+            exceptions.InternalServerError,
+            "Received chunked_value=True with empty values.",
+        ):
+            for row in streamed:
+                second_rows.append(row)
+        self.assertEqual(second_rows, [])
+
+    def test___iter___incomplete_row_last_flag_error(self):
+        from google.cloud import exceptions
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [
+            self._make_scalar_field("id", TypeCode.INT64),
+            self._make_scalar_field("name", TypeCode.STRING),
+        ]
+        metadata = self._make_result_set_metadata(fields)
+        partial_result_set = self._make_partial_result_set(
+            [self._make_value(1), self._make_value("Alice"), self._make_value(2)],
+            metadata=metadata,
+            last=True,
+        )
+        iterator = _MockCancellableIterator(partial_result_set)
+        streamed = self._make_one(iterator)
+        first_rows = []
+        with self.assertRaisesRegex(
+            exceptions.InternalServerError,
+            "Stream ended with an incomplete row.",
+        ):
+            for row in streamed:
+                first_rows.append(row)
+        self.assertEqual(first_rows, [[1, "Alice"]])
+        second_rows = []
+        with self.assertRaisesRegex(
+            exceptions.InternalServerError,
+            "Stream ended with an incomplete row.",
+        ):
+            for row in streamed:
+                second_rows.append(row)
+        self.assertEqual(second_rows, [])
+
+    def test___iter___missing_row_type_with_values_error(self):
+        from google.cloud import exceptions
+
+        metadata = self._make_result_set_metadata([])
+        partial_result_set = self._make_partial_result_set(
+            [self._make_value(1)], metadata=metadata, last=True
+        )
+        iterator = _MockCancellableIterator(partial_result_set)
+        streamed = self._make_one(iterator)
+        with self.assertRaisesRegex(
+            exceptions.InternalServerError,
+            "Missing row_type in PartialResultSet metadata.",
+        ):
+            list(streamed)
+        with self.assertRaisesRegex(
+            exceptions.InternalServerError,
+            "Missing row_type in PartialResultSet metadata.",
+        ):
+            list(streamed)
+
+    def test___iter___missing_row_type_with_chunked_value_error(self):
+        from google.cloud import exceptions
+
+        partial_result_set = self._make_partial_result_set(
+            [], chunked_value=True, last=False
+        )
+        iterator = _MockCancellableIterator(partial_result_set)
+        streamed = self._make_one(iterator)
+        with self.assertRaisesRegex(
+            exceptions.InternalServerError,
+            "Missing row_type in PartialResultSet metadata.",
+        ):
+            list(streamed)
+
+    def test___iter___zero_columns_empty_values(self):
+        metadata = self._make_result_set_metadata([])
+        stats = self._make_result_set_stats(row_count_exact=3)
+        partial_result_set = self._make_partial_result_set(
+            [], metadata=metadata, stats=stats, last=True
+        )
+        iterator = _MockCancellableIterator(partial_result_set)
+        streamed = self._make_one(iterator)
+        found = list(streamed)
+        self.assertEqual(found, [])
+        self.assertEqual(streamed.stats, stats)
+
+    def test___iter___chunked_value_with_intermediate_empty_chunk(self):
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [self._make_scalar_field("name", TypeCode.STRING)]
+        metadata = self._make_result_set_metadata(fields)
+        chunk1 = self._make_partial_result_set(
+            [self._make_value("hello ")],
+            metadata=metadata,
+            chunked_value=True,
+            last=False,
+        )
+        chunk2 = self._make_partial_result_set([], chunked_value=False, last=False)
+        chunk3 = self._make_partial_result_set(
+            [self._make_value("world")], chunked_value=False, last=True
+        )
+        iterator = _MockCancellableIterator(chunk1, chunk2, chunk3)
+        streamed = self._make_one(iterator)
+        found = list(streamed)
+        self.assertEqual(found, [["hello world"]])
+
+    def test_one_or_none_chunked_value_eof_error(self):
+        from google.cloud import exceptions
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [self._make_scalar_field("name", TypeCode.STRING)]
+        metadata = self._make_result_set_metadata(fields)
+        partial_result_set = self._make_partial_result_set(
+            [self._make_value("partial ")],
+            metadata=metadata,
+            chunked_value=True,
+            last=False,
+        )
+        iterator = _MockCancellableIterator(partial_result_set)
+        streamed = self._make_one(iterator)
+        with self.assertRaisesRegex(
+            exceptions.InternalServerError,
+            "Stream ended while waiting for continuation of chunked value.",
+        ):
+            streamed.one_or_none()
+        # Sticky terminal error must propagate across subsequent consumers.
+        with self.assertRaisesRegex(
+            exceptions.InternalServerError,
+            "Stream ended while waiting for continuation of chunked value.",
+        ):
+            list(streamed)
+        with self.assertRaisesRegex(
+            exceptions.InternalServerError,
+            "Stream ended while waiting for continuation of chunked value.",
+        ):
+            streamed.to_dict_list()
+
+    def test_one_or_none_chunked_value_last_flag_error(self):
+        from google.cloud import exceptions
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [self._make_scalar_field("name", TypeCode.STRING)]
+        metadata = self._make_result_set_metadata(fields)
+        partial_result_set = self._make_partial_result_set(
+            [self._make_value("complete"), self._make_value("partial ")],
+            metadata=metadata,
+            chunked_value=True,
+            last=True,
+        )
+        iterator = _MockCancellableIterator(partial_result_set)
+        streamed = self._make_one(iterator)
+        with self.assertRaisesRegex(
+            exceptions.InternalServerError,
+            "Stream ended while waiting for continuation of chunked value.",
+        ):
+            streamed.one_or_none()
+
+    def test_one_or_none_incomplete_row_eof_error(self):
+        from google.cloud import exceptions
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [
+            self._make_scalar_field("id", TypeCode.INT64),
+            self._make_scalar_field("name", TypeCode.STRING),
+        ]
+        metadata = self._make_result_set_metadata(fields)
+        chunk1 = self._make_partial_result_set(
+            [self._make_value(1), self._make_value("Alice")],
+            metadata=metadata,
+            last=False,
+        )
+        chunk2 = self._make_partial_result_set([self._make_value(2)], last=False)
+        iterator = _MockCancellableIterator(chunk1, chunk2)
+        streamed = self._make_one(iterator)
+        with self.assertRaisesRegex(
+            exceptions.InternalServerError,
+            "Stream ended with an incomplete row.",
+        ):
+            streamed.one_or_none()
+
+    def test_one_or_none_incomplete_row_last_flag_error(self):
+        from google.cloud import exceptions
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [
+            self._make_scalar_field("id", TypeCode.INT64),
+            self._make_scalar_field("name", TypeCode.STRING),
+        ]
+        metadata = self._make_result_set_metadata(fields)
+        partial_result_set = self._make_partial_result_set(
+            [self._make_value(1), self._make_value("Alice"), self._make_value(2)],
+            metadata=metadata,
+            last=True,
+        )
+        iterator = _MockCancellableIterator(partial_result_set)
+        streamed = self._make_one(iterator)
+        with self.assertRaisesRegex(
+            exceptions.InternalServerError,
+            "Stream ended with an incomplete row.",
+        ):
+            streamed.one_or_none()
+
+    def test_one_incomplete_row_error(self):
+        from google.cloud import exceptions
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [
+            self._make_scalar_field("id", TypeCode.INT64),
+            self._make_scalar_field("name", TypeCode.STRING),
+        ]
+        metadata = self._make_result_set_metadata(fields)
+        partial_result_set = self._make_partial_result_set(
+            [self._make_value(1)], metadata=metadata, last=False
+        )
+        iterator = _MockCancellableIterator(partial_result_set)
+        streamed = self._make_one(iterator)
+        with self.assertRaisesRegex(
+            exceptions.InternalServerError,
+            "Stream ended with an incomplete row.",
+        ):
+            streamed.one()
+
+    def test_to_dict_list_chunked_value_error(self):
+        from google.cloud import exceptions
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [self._make_scalar_field("name", TypeCode.STRING)]
+        metadata = self._make_result_set_metadata(fields)
+        partial_result_set = self._make_partial_result_set(
+            [self._make_value("Alice"), self._make_value("partial ")],
+            metadata=metadata,
+            chunked_value=True,
+            last=False,
+        )
+        iterator = _MockCancellableIterator(partial_result_set)
+        streamed = self._make_one(iterator)
+        with self.assertRaisesRegex(
+            exceptions.InternalServerError,
+            "Stream ended while waiting for continuation of chunked value.",
+        ):
+            streamed.to_dict_list()
+
+    def test_one_or_none_after_terminal_error_raises_runtime_error(self):
+        from google.cloud import exceptions
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [self._make_scalar_field("name", TypeCode.STRING)]
+        metadata = self._make_result_set_metadata(fields)
+
+        chunked_stream = self._make_one(
+            _MockCancellableIterator(
+                self._make_partial_result_set(
+                    [self._make_value("partial ")],
+                    metadata=metadata,
+                    chunked_value=True,
+                    last=False,
+                )
+            )
+        )
+        with self.assertRaisesRegex(
+            exceptions.InternalServerError,
+            "Stream ended while waiting for continuation of chunked value.",
+        ):
+            chunked_stream.one_or_none()
+        with self.assertRaisesRegex(
+            RuntimeError,
+            "Can not call `.one` or `.one_or_none` after stream consumption has already started.",
+        ):
+            chunked_stream.one_or_none()
+
+        empty_chunked_stream = self._make_one(
+            _MockCancellableIterator(
+                self._make_partial_result_set(
+                    [], metadata=metadata, chunked_value=True, last=False
+                )
+            )
+        )
+        with self.assertRaisesRegex(
+            exceptions.InternalServerError,
+            "Received chunked_value=True with empty values.",
+        ):
+            list(empty_chunked_stream)
+        with self.assertRaisesRegex(
+            RuntimeError,
+            "Can not call `.one` or `.one_or_none` after stream consumption has already started.",
+        ):
+            empty_chunked_stream.one_or_none()
+
+    def _make_int_partial(self, values, *, with_metadata=False, last=False):
+        from google.cloud.spanner_v1 import TypeCode
+
+        metadata = None
+        if with_metadata:
+            fields = [self._make_scalar_field("id", TypeCode.INT64)]
+            metadata = self._make_result_set_metadata(fields)
+        return self._make_partial_result_set(
+            [self._make_value(value) for value in values],
+            metadata=metadata,
+            last=last,
+        )
+
+    def test_close_is_private_and_no_public_close(self):
+        iterator = _MockCancellableIterator()
+        result_set = self._make_one(iterator)
+        self.assertFalse(hasattr(result_set, "close"))
+        self.assertTrue(hasattr(result_set, "_close"))
+
+    def test_close_with_none_iterator(self):
+        result_set = self._make_one(None)
+        result_set._close()
+        self.assertTrue(result_set._closed)
+        self.assertEqual(list(result_set), [])
+
+    def test_close_without_close_method(self):
+        class PlainIterator:
+            pass
+
+        result_set = self._make_one(PlainIterator())
+        result_set._close()
+        self.assertTrue(result_set._closed)
+        self.assertEqual(list(result_set), [])
+
+    def test_close_idempotent_with_generator(self):
+        generator_closed = []
+
+        def generator():
+            try:
+                yield self._make_partial_result_set([], last=False)
+            finally:
+                generator_closed.append(True)
+
+        response_iterator = generator()
+        next(response_iterator)
+        result_set = self._make_one(response_iterator)
+
+        result_set._close()
+        result_set._close()
+
+        self.assertEqual(generator_closed, [True])
+
+    def test_close_supports_sync_close_method(self):
+        class SyncCloseIterator:
+            def __init__(self):
+                self.close_calls = 0
+
+            def close(self):
+                self.close_calls += 1
+
+        iterator = SyncCloseIterator()
+        result_set = self._make_one(iterator)
+
+        result_set._close()
+        result_set._close()
+
+        self.assertEqual(iterator.close_calls, 1)
+
+    def test_close_falls_back_to_cancel(self):
+        class CancelOnlyIterator:
+            def __init__(self):
+                self.cancel_calls = 0
+
+            def cancel(self):
+                self.cancel_calls += 1
+
+        iterator = CancelOnlyIterator()
+        result_set = self._make_one(iterator)
+
+        result_set._close()
+        result_set._close()
+
+        self.assertEqual(iterator.cancel_calls, 1)
+
+    def test_close_suppresses_iterator_close_error(self):
+        class FailingCloseIterator:
+            def close(self):
+                raise RuntimeError("close failure")
+
+        result_set = self._make_one(FailingCloseIterator())
+        result_set._close()
+        self.assertTrue(result_set._closed)
+        self.assertEqual(list(result_set), [])
+
+        class FailingCancelIterator:
+            def cancel(self):
+                raise RuntimeError("cancel failure")
+
+        cancel_result_set = self._make_one(FailingCancelIterator())
+        cancel_result_set._close()
+        self.assertTrue(cancel_result_set._closed)
+        self.assertEqual(list(cancel_result_set), [])
+
+    def test_close_clears_buffered_rows_and_stops_iteration(self):
+        partial = self._make_int_partial([1, 2, 3], with_metadata=True, last=False)
+        result_set = self._make_one(_MockCancellableIterator(partial))
+
+        collected = []
+        for row in result_set:
+            collected.append(row)
+            result_set._close()
+
+        self.assertEqual(collected, [[1]])
+        self.assertEqual(result_set._rows, [])
+        self.assertEqual(list(result_set), [])
+        self.assertIsNotNone(result_set.metadata)
+        self.assertEqual(len(result_set.fields), 1)
+        self.assertEqual(result_set.decode_row(partial._pb.values[:1]), [1])
+
+        closed_before_consume = self._make_one(_MockCancellableIterator(partial))
+        closed_before_consume._close()
+        self.assertIsNone(closed_before_consume.one_or_none())
+
+    def test_close_method_precedence(self):
+        calls = []
+
+        class DualCloseIterator:
+            async def aclose(self):
+                calls.append("aclose")
+
+            def close(self):
+                calls.append("close")
+
+            def cancel(self):
+                calls.append("cancel")
+
+        result_set = self._make_one(DualCloseIterator())
+        result_set._close()
+        self.assertEqual(calls, ["close"])
+
+    def test_stats_preserved_after_completion(self):
+        from google.cloud.spanner_v1.types import ResultSetStats
+
+        partial = self._make_int_partial([1], with_metadata=True, last=True)
+        partial.stats = ResultSetStats(query_stats={"rows_returned": "1"})
+        stats_result_set = self._make_one(_MockCancellableIterator(partial))
+        self.assertEqual(list(stats_result_set), [[1]])
+        self.assertEqual(stats_result_set.stats.query_stats["rows_returned"], "1")
+
+    def test_iter_closes_on_normal_completion(self):
+        generator_closed = []
+        partial = self._make_int_partial([1], with_metadata=True, last=True)
+
+        def generator():
+            try:
+                yield partial
+            finally:
+                generator_closed.append(True)
+
+        result_set = self._make_one(generator())
+        rows = list(result_set)
+
+        self.assertEqual(rows, [[1]])
+        self.assertEqual(generator_closed, [True])
+        self.assertTrue(result_set._closed)
+
+    def test_iter_closes_on_mid_stream_error(self):
+        from google.cloud.exceptions import NotFound
+
+        generator_closed = []
+        first_partial = self._make_int_partial([1], with_metadata=True, last=False)
+
+        def generator():
+            try:
+                yield first_partial
+                raise NotFound("row missing")
+            finally:
+                generator_closed.append(True)
+
+        result_set = self._make_one(generator())
+        collected_rows = []
+        with self.assertRaisesRegex(NotFound, "row missing"):
+            for row in result_set:
+                collected_rows.append(row)
+
+        self.assertEqual(collected_rows, [[1]])
+        self.assertEqual(generator_closed, [True])
+        self.assertTrue(result_set._closed)
+
+    def test_iter_closes_on_early_break(self):
+        generator_closed = []
+        first_partial = self._make_int_partial([1], with_metadata=True, last=False)
+        second_partial = self._make_int_partial([2], last=True)
+
+        def generator():
+            try:
+                yield first_partial
+                yield second_partial
+            finally:
+                generator_closed.append(True)
+
+        result_set = self._make_one(generator())
+        collected_rows = []
+        for row in result_set:
+            collected_rows.append(row)
+            break
+
+        self.assertEqual(collected_rows, [[1]])
+        self.assertEqual(generator_closed, [True])
+        self.assertTrue(result_set._closed)
+
+    def test_one_and_one_or_none_close_across_outcomes(self):
+        from google.cloud.exceptions import NotFound
+
+        empty_partial = self._make_int_partial([], with_metadata=True, last=True)
+        empty_iter = _MockCancellableIterator(empty_partial)
+        empty_result_set = self._make_one(empty_iter)
+        self.assertIsNone(empty_result_set.one_or_none())
+        self.assertEqual(empty_iter.cancel_calls, 1)
+
+        not_found_iter = _MockCancellableIterator(empty_partial)
+        not_found_result_set = self._make_one(not_found_iter)
+        with self.assertRaisesRegex(NotFound, "No rows matched the given query."):
+            not_found_result_set.one()
+        self.assertEqual(not_found_iter.cancel_calls, 1)
+
+        one_partial = self._make_int_partial([7], with_metadata=True, last=True)
+        single_iter = _MockCancellableIterator(one_partial)
+        single_result_set = self._make_one(single_iter)
+        self.assertEqual(single_result_set.one(), [7])
+        self.assertEqual(single_iter.cancel_calls, 1)
+
+        multi_partial = self._make_int_partial([7, 8], with_metadata=True, last=True)
+        multi_iter = _MockCancellableIterator(multi_partial)
+        multi_result_set = self._make_one(multi_iter)
+        with self.assertRaisesRegex(ValueError, "Expected one result; got more."):
+            multi_result_set.one_or_none()
+        self.assertEqual(multi_iter.cancel_calls, 1)
+
+        generator_closed = []
+        first_partial = self._make_int_partial([1], with_metadata=True, last=False)
+
+        def failing_generator():
+            try:
+                yield first_partial
+                raise NotFound("one failed")
+            finally:
+                generator_closed.append(True)
+
+        error_result_set = self._make_one(failing_generator())
+        with self.assertRaisesRegex(NotFound, "one failed"):
+            error_result_set.one()
+        self.assertEqual(generator_closed, [True])
+
+    def test_to_dict_list_closes_on_completion_and_error(self):
+        from google.cloud.exceptions import NotFound
+
+        partial = self._make_int_partial([1], with_metadata=True, last=True)
+        ok_iter = _MockCancellableIterator(partial)
+        ok_result_set = self._make_one(ok_iter)
+        self.assertEqual(ok_result_set.to_dict_list(), [{"id": 1}])
+        self.assertEqual(ok_iter.cancel_calls, 1)
+
+        generator_closed = []
+        first_partial = self._make_int_partial([1], with_metadata=True, last=False)
+
+        def failing_generator():
+            try:
+                yield first_partial
+                raise NotFound("stream failed")
+            finally:
+                generator_closed.append(True)
+
+        failing_result_set = self._make_one(failing_generator())
+        with self.assertRaisesRegex(NotFound, "stream failed"):
+            failing_result_set.to_dict_list()
+        self.assertEqual(generator_closed, [True])
+        self.assertTrue(failing_result_set._closed)
+
 
 class _MockCancellableIterator(object):
     cancel_calls = 0
 
     def __init__(self, *values):
         self.iter_values = iter(values)
+
+    def cancel(self):
+        self.cancel_calls += 1
 
     def next(self):
         return next(self.iter_values)
@@ -1152,6 +3550,15 @@ class TestStreamedResultSet_JSON_acceptance_tests(unittest.TestCase):
     def test_multiple_row_chunks_non_chunks_interleaved(self):
         self._match_results("Multiple Row Chunks/Non Chunks Interleaved")
 
+    def test_json_array_chunking(self):
+        self._match_results("JSON Array Chunking Test")
+
+    def test_numeric_array_chunking(self):
+        self._match_results("NUMERIC Array Chunking Test")
+
+    def test_nested_struct_array_chunking_with_null(self):
+        self._match_results("Nested Struct Array Chunking Test With null")
+
 
 def _generate_partial_result_sets(prs_text_pbs):
     from google.cloud.spanner_v1 import PartialResultSet
@@ -1187,7 +3594,9 @@ def _normalize_float(cell):
 
 def _normalize_results(rows_data, fields):
     """Helper for _parse_streaming_read_acceptance_tests"""
-    from google.cloud.spanner_v1 import TypeCode
+    import decimal
+
+    from google.cloud.spanner_v1 import JsonObject, TypeCode
 
     normalized = []
     for row_data in rows_data:
@@ -1195,16 +3604,32 @@ def _normalize_results(rows_data, fields):
         assert len(row_data) == len(fields)
         for cell, field in zip(row_data, fields):
             if field.type_.code == TypeCode.INT64:
-                cell = int(cell)
-            if field.type_.code == TypeCode.FLOAT64:
+                cell = int(cell) if cell is not None else None
+            elif field.type_.code == TypeCode.FLOAT64:
                 cell = _normalize_float(cell)
+            elif field.type_.code == TypeCode.NUMERIC:
+                cell = decimal.Decimal(cell) if cell is not None else None
+            elif field.type_.code == TypeCode.JSON:
+                cell = JsonObject.from_str(cell) if cell is not None else None
             elif field.type_.code == TypeCode.BYTES:
-                cell = cell.encode("utf8")
+                cell = cell.encode("utf8") if cell is not None else None
             elif field.type_.code == TypeCode.ARRAY:
-                if field.type_.array_element_type.code == TypeCode.INT64:
+                if cell is None:
+                    pass
+                elif field.type_.array_element_type.code == TypeCode.INT64:
                     cell = _normalize_int_array(cell)
                 elif field.type_.array_element_type.code == TypeCode.FLOAT64:
                     cell = [_normalize_float(subcell) for subcell in cell]
+                elif field.type_.array_element_type.code == TypeCode.NUMERIC:
+                    cell = [
+                        decimal.Decimal(subcell) if subcell is not None else None
+                        for subcell in cell
+                    ]
+                elif field.type_.array_element_type.code == TypeCode.JSON:
+                    cell = [
+                        JsonObject.from_str(subcell) if subcell is not None else None
+                        for subcell in cell
+                    ]
             row.append(cell)
         normalized.append(row)
     return normalized

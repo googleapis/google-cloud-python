@@ -16,7 +16,6 @@ from __future__ import division
 
 import collections
 import functools
-import inspect
 import itertools
 import logging
 import threading
@@ -78,6 +77,7 @@ _CALLBACK_EXCEPTION_LOGGER = logging.getLogger("callback-exceptions")
 _EXPIRY_LOGGER = logging.getLogger("expiry")
 _REGULAR_SHUTDOWN_THREAD_NAME = "Thread-RegularStreamShutdown"
 _RPC_ERROR_THREAD_NAME = "Thread-OnRpcTerminated"
+_FATAL_ERROR_THREAD_NAME = "Thread-OnConsumerFatalException"
 _RETRYABLE_STREAM_ERRORS = (
     exceptions.Aborted,
     exceptions.DeadlineExceeded,
@@ -122,13 +122,6 @@ _EXACTLY_ONCE_DELIVERY_TEMPORARY_RETRY_ERRORS = {
     code_pb2.INTERNAL,
     code_pb2.UNAVAILABLE,
 }
-
-# `on_fatal_exception` was added in `google-api-core v2.25.1``, which allows us to inform
-# callers on unrecoverable errors. We can only pass this arg if it's available in the
-# `BackgroundConsumer` spec.
-_SHOULD_USE_ON_FATAL_ERROR_CALLBACK = "on_fatal_exception" in inspect.getfullargspec(
-    bidi.BackgroundConsumer
-)
 
 
 def _wrap_as_exception(maybe_exception: Any) -> BaseException:
@@ -954,16 +947,11 @@ class StreamingPullManager(object):
         scheduler_queue = self._scheduler.queue
         self._dispatcher = dispatcher.Dispatcher(self, scheduler_queue)
 
-        # `on_fatal_exception` is only available in more recent library versions.
-        # For backwards compatibility reasons, we only pass it when `google-api-core` supports it.
-        if _SHOULD_USE_ON_FATAL_ERROR_CALLBACK:
-            self._consumer = bidi.BackgroundConsumer(
-                self._rpc,
-                self._on_response,
-                on_fatal_exception=self._on_fatal_exception,
-            )
-        else:
-            self._consumer = bidi.BackgroundConsumer(self._rpc, self._on_response)
+        self._consumer = bidi.BackgroundConsumer(
+            self._rpc,
+            self._on_response,
+            on_fatal_exception=self._on_fatal_exception,
+        )
 
         self._leaser = leaser.Leaser(self)
         self._heartbeater = heartbeater.Heartbeater(self)
@@ -971,14 +959,15 @@ class StreamingPullManager(object):
         # Start the thread to pass the requests.
         self._dispatcher.start()
 
-        # Start consuming messages.
-        self._consumer.start()
-
         # Start the lease maintainer thread.
         self._leaser.start()
 
         # Start the stream heartbeater thread.
         self._heartbeater.start()
+
+        # Start consuming messages last so helper threads are running before
+        # any immediate startup error can trigger shutdown.
+        self._consumer.start()
 
     def close(self, reason: Any = None) -> None:
         """Stop consuming messages and shutdown all helper threads.
@@ -1341,15 +1330,23 @@ class StreamingPullManager(object):
         self.maybe_pause_consumer()
 
     def _on_fatal_exception(self, exception: BaseException) -> None:
+        """Called whenever ``self._consumer`` exits due to an unhandled exception.
+
+        This method is *non-blocking*: it starts a dedicated shutdown thread so
+        the consumer thread can exit cleanly and be joined during shutdown.
         """
-        Called whenever `self.consumer` receives a non-retryable exception.
-        We close the manager on such non-retryable cases.
-        """
+        error = _wrap_as_exception(exception)
         _LOGGER.info(
             "Streaming pull terminating after receiving non-recoverable error: %s",
-            exception,
+            error,
         )
-        self.close(exception)
+        thread = threading.Thread(
+            name=_FATAL_ERROR_THREAD_NAME,
+            target=self._shutdown,
+            kwargs={"reason": error},
+            daemon=True,
+        )
+        thread.start()
 
     def _should_recover(self, exception: BaseException) -> bool:
         """Determine if an error on the RPC stream should be recovered.

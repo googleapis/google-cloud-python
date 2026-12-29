@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -20,6 +20,7 @@ import warnings
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 import google.protobuf
+from google.api_core import client_options as client_options_lib
 from google.api_core import exceptions as core_exceptions
 from google.api_core import gapic_v1, rest_helpers, rest_streaming
 from google.api_core import retry as retries
@@ -28,6 +29,10 @@ from google.auth.transport.requests import AuthorizedSession  # type: ignore
 from google.protobuf import json_format
 from requests import __version__ as requests_version
 
+from google.cloud.databasecenter_v1beta._compat import (
+    trace_http_request,
+    transcode_request,
+)
 from google.cloud.databasecenter_v1beta.types import service
 
 from .base import DEFAULT_CLIENT_INFO as BASE_DEFAULT_CLIENT_INFO
@@ -53,8 +58,7 @@ DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(
     rest_version=f"requests@{requests_version}",
 )
 
-if hasattr(DEFAULT_CLIENT_INFO, "protobuf_runtime_version"):  # pragma: NO COVER
-    DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
+DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
 
 
 class DatabaseCenterRestInterceptor:
@@ -85,6 +89,14 @@ class DatabaseCenterRestInterceptor:
                 return request, metadata
 
             def post_aggregate_issue_stats(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_aggregate_query_stats(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_aggregate_query_stats(self, response):
                 logging.log(f"Received response: {response}")
                 return response
 
@@ -211,6 +223,56 @@ class DatabaseCenterRestInterceptor:
         `post_aggregate_issue_stats` interceptor. The (possibly modified) response returned by
         `post_aggregate_issue_stats` will be passed to
         `post_aggregate_issue_stats_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_aggregate_query_stats(
+        self,
+        request: service.AggregateQueryStatsRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        service.AggregateQueryStatsRequest, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Pre-rpc interceptor for aggregate_query_stats
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the DatabaseCenter server.
+        """
+        return request, metadata
+
+    def post_aggregate_query_stats(
+        self, response: service.AggregateQueryStatsResponse
+    ) -> service.AggregateQueryStatsResponse:
+        """Post-rpc interceptor for aggregate_query_stats
+
+        DEPRECATED. Please use the `post_aggregate_query_stats_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the DatabaseCenter server but before
+        it is returned to user code. This `post_aggregate_query_stats` interceptor runs
+        before the `post_aggregate_query_stats_with_metadata` interceptor.
+        """
+        return response
+
+    def post_aggregate_query_stats_with_metadata(
+        self,
+        response: service.AggregateQueryStatsResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        service.AggregateQueryStatsResponse, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Post-rpc interceptor for aggregate_query_stats
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the DatabaseCenter server but before it is returned to user code.
+
+        We recommend only using this `post_aggregate_query_stats_with_metadata`
+        interceptor in new development instead of the `post_aggregate_query_stats` interceptor.
+        When both interceptors are used, this `post_aggregate_query_stats_with_metadata` interceptor runs after the
+        `post_aggregate_query_stats` interceptor. The (possibly modified) response returned by
+        `post_aggregate_query_stats` will be passed to
+        `post_aggregate_query_stats_with_metadata`.
         """
         return response, metadata
 
@@ -364,6 +426,7 @@ class DatabaseCenterRestStub:
     _session: AuthorizedSession
     _host: str
     _interceptor: DatabaseCenterRestInterceptor
+    _client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None
 
 
 class DatabaseCenterRestTransport(_BaseDatabaseCenterRestTransport):
@@ -393,6 +456,8 @@ class DatabaseCenterRestTransport(_BaseDatabaseCenterRestTransport):
         url_scheme: str = "https",
         interceptor: Optional[DatabaseCenterRestInterceptor] = None,
         api_audience: Optional[str] = None,
+        client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None,
+        **kwargs,
     ) -> None:
         """Instantiate the transport.
 
@@ -432,6 +497,9 @@ class DatabaseCenterRestTransport(_BaseDatabaseCenterRestTransport):
                 to the service that will be set when using certain 3rd party
                 authentication flows. Audience is typically a resource identifier.
                 If not set, the host value will be used as a default.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
         """
         # Run the base constructor
         # TODO(yon-mg): resolve other ctor params i.e. scopes, quota, etc.
@@ -444,6 +512,8 @@ class DatabaseCenterRestTransport(_BaseDatabaseCenterRestTransport):
             always_use_jwt_access=always_use_jwt_access,
             url_scheme=url_scheme,
             api_audience=api_audience,
+            client_options=client_options,
+            **kwargs,
         )
         self._session = AuthorizedSession(
             self._credentials, default_host=self.DEFAULT_HOST
@@ -468,18 +538,34 @@ class DatabaseCenterRestTransport(_BaseDatabaseCenterRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -513,15 +599,16 @@ class DatabaseCenterRestTransport(_BaseDatabaseCenterRestTransport):
             http_options = (
                 _BaseDatabaseCenterRestTransport._BaseAggregateFleet._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_aggregate_fleet(request, metadata)
-            transcoded_request = _BaseDatabaseCenterRestTransport._BaseAggregateFleet._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseDatabaseCenterRestTransport._BaseAggregateFleet._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDatabaseCenterRestTransport._BaseAggregateFleet,
+                    "_BaseAggregateFleet__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -559,6 +646,8 @@ class DatabaseCenterRestTransport(_BaseDatabaseCenterRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -571,7 +660,6 @@ class DatabaseCenterRestTransport(_BaseDatabaseCenterRestTransport):
             pb_resp = service.AggregateFleetResponse.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_aggregate_fleet(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_aggregate_fleet_with_metadata(
@@ -616,19 +704,35 @@ class DatabaseCenterRestTransport(_BaseDatabaseCenterRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -662,21 +766,18 @@ class DatabaseCenterRestTransport(_BaseDatabaseCenterRestTransport):
             """
 
             http_options = _BaseDatabaseCenterRestTransport._BaseAggregateIssueStats._get_http_options()
-
             request, metadata = self._interceptor.pre_aggregate_issue_stats(
                 request, metadata
             )
-            transcoded_request = _BaseDatabaseCenterRestTransport._BaseAggregateIssueStats._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseDatabaseCenterRestTransport._BaseAggregateIssueStats._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseDatabaseCenterRestTransport._BaseAggregateIssueStats._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDatabaseCenterRestTransport._BaseAggregateIssueStats,
+                    "_BaseAggregateIssueStats__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -715,6 +816,8 @@ class DatabaseCenterRestTransport(_BaseDatabaseCenterRestTransport):
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -727,7 +830,6 @@ class DatabaseCenterRestTransport(_BaseDatabaseCenterRestTransport):
             pb_resp = service.AggregateIssueStatsResponse.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_aggregate_issue_stats(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_aggregate_issue_stats_with_metadata(
@@ -758,6 +860,178 @@ class DatabaseCenterRestTransport(_BaseDatabaseCenterRestTransport):
                 )
             return resp
 
+    class _AggregateQueryStats(
+        _BaseDatabaseCenterRestTransport._BaseAggregateQueryStats,
+        DatabaseCenterRestStub,
+    ):
+        def __hash__(self):
+            return hash("DatabaseCenterRestTransport.AggregateQueryStats")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: service.AggregateQueryStatsRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> service.AggregateQueryStatsResponse:
+            r"""Call the aggregate query stats method over HTTP.
+
+            Args:
+                request (~.service.AggregateQueryStatsRequest):
+                    The request object. AggregateQueryStatsRequest represents
+                the input to the AggregateQueryStats
+                method.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.service.AggregateQueryStatsResponse:
+                    The response message containing
+                relevant query stats for database
+                resources.
+
+            """
+
+            http_options = _BaseDatabaseCenterRestTransport._BaseAggregateQueryStats._get_http_options()
+            request, metadata = self._interceptor.pre_aggregate_query_stats(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDatabaseCenterRestTransport._BaseAggregateQueryStats,
+                    "_BaseAggregateQueryStats__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.databasecenter_v1beta.DatabaseCenterClient.AggregateQueryStats",
+                    extra={
+                        "serviceName": "google.cloud.databasecenter.v1beta.DatabaseCenter",
+                        "rpcName": "AggregateQueryStats",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = DatabaseCenterRestTransport._AggregateQueryStats._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = service.AggregateQueryStatsResponse()
+            pb_resp = service.AggregateQueryStatsResponse.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_aggregate_query_stats(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_aggregate_query_stats_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = service.AggregateQueryStatsResponse.to_json(
+                        response
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.databasecenter_v1beta.DatabaseCenterClient.aggregate_query_stats",
+                    extra={
+                        "serviceName": "google.cloud.databasecenter.v1beta.DatabaseCenter",
+                        "rpcName": "AggregateQueryStats",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _QueryDatabaseResourceGroups(
         _BaseDatabaseCenterRestTransport._BaseQueryDatabaseResourceGroups,
         DatabaseCenterRestStub,
@@ -774,19 +1048,35 @@ class DatabaseCenterRestTransport(_BaseDatabaseCenterRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -821,21 +1111,18 @@ class DatabaseCenterRestTransport(_BaseDatabaseCenterRestTransport):
             """
 
             http_options = _BaseDatabaseCenterRestTransport._BaseQueryDatabaseResourceGroups._get_http_options()
-
             request, metadata = self._interceptor.pre_query_database_resource_groups(
                 request, metadata
             )
-            transcoded_request = _BaseDatabaseCenterRestTransport._BaseQueryDatabaseResourceGroups._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseDatabaseCenterRestTransport._BaseQueryDatabaseResourceGroups._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseDatabaseCenterRestTransport._BaseQueryDatabaseResourceGroups._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDatabaseCenterRestTransport._BaseQueryDatabaseResourceGroups,
+                    "_BaseQueryDatabaseResourceGroups__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -875,6 +1162,8 @@ class DatabaseCenterRestTransport(_BaseDatabaseCenterRestTransport):
                     timeout,
                     transcoded_request,
                     body,
+                    client_options=getattr(self, "_client_options", None),
+                    url_template=http_options[0].get("uri") if http_options else None,
                 )
             )
 
@@ -888,7 +1177,6 @@ class DatabaseCenterRestTransport(_BaseDatabaseCenterRestTransport):
             pb_resp = service.QueryDatabaseResourceGroupsResponse.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_query_database_resource_groups(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = (
@@ -936,19 +1224,35 @@ class DatabaseCenterRestTransport(_BaseDatabaseCenterRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -982,19 +1286,16 @@ class DatabaseCenterRestTransport(_BaseDatabaseCenterRestTransport):
             http_options = (
                 _BaseDatabaseCenterRestTransport._BaseQueryIssues._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_query_issues(request, metadata)
-            transcoded_request = _BaseDatabaseCenterRestTransport._BaseQueryIssues._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseDatabaseCenterRestTransport._BaseQueryIssues._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseDatabaseCenterRestTransport._BaseQueryIssues._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDatabaseCenterRestTransport._BaseQueryIssues,
+                    "_BaseQueryIssues__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -1033,6 +1334,8 @@ class DatabaseCenterRestTransport(_BaseDatabaseCenterRestTransport):
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -1045,7 +1348,6 @@ class DatabaseCenterRestTransport(_BaseDatabaseCenterRestTransport):
             pb_resp = service.QueryIssuesResponse.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_query_issues(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_query_issues_with_metadata(
@@ -1089,18 +1391,34 @@ class DatabaseCenterRestTransport(_BaseDatabaseCenterRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1134,15 +1452,16 @@ class DatabaseCenterRestTransport(_BaseDatabaseCenterRestTransport):
             http_options = (
                 _BaseDatabaseCenterRestTransport._BaseQueryProducts._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_query_products(request, metadata)
-            transcoded_request = _BaseDatabaseCenterRestTransport._BaseQueryProducts._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseDatabaseCenterRestTransport._BaseQueryProducts._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDatabaseCenterRestTransport._BaseQueryProducts,
+                    "_BaseQueryProducts__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -1180,6 +1499,8 @@ class DatabaseCenterRestTransport(_BaseDatabaseCenterRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -1192,7 +1513,6 @@ class DatabaseCenterRestTransport(_BaseDatabaseCenterRestTransport):
             pb_resp = service.QueryProductsResponse.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_query_products(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_query_products_with_metadata(
@@ -1227,7 +1547,12 @@ class DatabaseCenterRestTransport(_BaseDatabaseCenterRestTransport):
     ) -> Callable[[service.AggregateFleetRequest], service.AggregateFleetResponse]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._AggregateFleet(self._session, self._host, self._interceptor)  # type: ignore
+        return self._AggregateFleet(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def aggregate_issue_stats(
@@ -1237,7 +1562,27 @@ class DatabaseCenterRestTransport(_BaseDatabaseCenterRestTransport):
     ]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._AggregateIssueStats(self._session, self._host, self._interceptor)  # type: ignore
+        return self._AggregateIssueStats(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def aggregate_query_stats(
+        self,
+    ) -> Callable[
+        [service.AggregateQueryStatsRequest], service.AggregateQueryStatsResponse
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._AggregateQueryStats(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def query_database_resource_groups(
@@ -1249,7 +1594,10 @@ class DatabaseCenterRestTransport(_BaseDatabaseCenterRestTransport):
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._QueryDatabaseResourceGroups(
-            self._session, self._host, self._interceptor
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
         )  # type: ignore
 
     @property
@@ -1258,7 +1606,12 @@ class DatabaseCenterRestTransport(_BaseDatabaseCenterRestTransport):
     ) -> Callable[[service.QueryIssuesRequest], service.QueryIssuesResponse]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._QueryIssues(self._session, self._host, self._interceptor)  # type: ignore
+        return self._QueryIssues(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def query_products(
@@ -1266,7 +1619,12 @@ class DatabaseCenterRestTransport(_BaseDatabaseCenterRestTransport):
     ) -> Callable[[service.QueryProductsRequest], service.QueryProductsResponse]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._QueryProducts(self._session, self._host, self._interceptor)  # type: ignore
+        return self._QueryProducts(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def kind(self) -> str:

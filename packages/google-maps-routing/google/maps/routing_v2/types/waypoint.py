@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -59,7 +59,7 @@ class Waypoint(proto.Message):
             This field is a member of `oneof`_ ``location_type``.
         navigation_point_token (str):
             A token that identifies a
-            ```NavigationPoint`` <https://developers.google.com/maps/documentation/geocoding/reference/rest/v4alpha/geocode.destinations/searchDestinations#navigationpoint>`__,
+            ```NavigationPoint`` </maps/documentation/geocoding/reference/rest/v4alpha/geocode.destinations/searchDestinations#navigationpoint>`__,
             obtained from the ``SearchDestinations`` method of the
             Geocoding API.
 

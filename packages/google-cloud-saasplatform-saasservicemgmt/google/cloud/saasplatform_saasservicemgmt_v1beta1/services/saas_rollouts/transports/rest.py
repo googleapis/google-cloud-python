@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -21,6 +21,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 import google.protobuf
 import google.protobuf.empty_pb2 as empty_pb2  # type: ignore
+from google.api_core import client_options as client_options_lib
 from google.api_core import exceptions as core_exceptions
 from google.api_core import gapic_v1, rest_helpers, rest_streaming
 from google.api_core import retry as retries
@@ -31,6 +32,10 @@ from google.longrunning import operations_pb2  # type: ignore
 from google.protobuf import json_format
 from requests import __version__ as requests_version
 
+from google.cloud.saasplatform_saasservicemgmt_v1beta1._compat import (
+    trace_http_request,
+    transcode_request,
+)
 from google.cloud.saasplatform_saasservicemgmt_v1beta1.types import (
     rollouts_resources,
     rollouts_service,
@@ -59,8 +64,7 @@ DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(
     rest_version=f"requests@{requests_version}",
 )
 
-if hasattr(DEFAULT_CLIENT_INFO, "protobuf_runtime_version"):  # pragma: NO COVER
-    DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
+DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
 
 
 class SaasRolloutsRestInterceptor:
@@ -633,6 +637,7 @@ class SaasRolloutsRestStub:
     _session: AuthorizedSession
     _host: str
     _interceptor: SaasRolloutsRestInterceptor
+    _client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None
 
 
 class SaasRolloutsRestTransport(_BaseSaasRolloutsRestTransport):
@@ -661,6 +666,8 @@ class SaasRolloutsRestTransport(_BaseSaasRolloutsRestTransport):
         url_scheme: str = "https",
         interceptor: Optional[SaasRolloutsRestInterceptor] = None,
         api_audience: Optional[str] = None,
+        client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None,
+        **kwargs,
     ) -> None:
         """Instantiate the transport.
 
@@ -700,6 +707,9 @@ class SaasRolloutsRestTransport(_BaseSaasRolloutsRestTransport):
                 to the service that will be set when using certain 3rd party
                 authentication flows. Audience is typically a resource identifier.
                 If not set, the host value will be used as a default.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
         """
         # Run the base constructor
         # TODO(yon-mg): resolve other ctor params i.e. scopes, quota, etc.
@@ -712,6 +722,8 @@ class SaasRolloutsRestTransport(_BaseSaasRolloutsRestTransport):
             always_use_jwt_access=always_use_jwt_access,
             url_scheme=url_scheme,
             api_audience=api_audience,
+            client_options=client_options,
+            **kwargs,
         )
         self._session = AuthorizedSession(
             self._credentials, default_host=self.DEFAULT_HOST
@@ -736,19 +748,35 @@ class SaasRolloutsRestTransport(_BaseSaasRolloutsRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -782,19 +810,16 @@ class SaasRolloutsRestTransport(_BaseSaasRolloutsRestTransport):
             http_options = (
                 _BaseSaasRolloutsRestTransport._BaseCreateRollout._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_create_rollout(request, metadata)
-            transcoded_request = _BaseSaasRolloutsRestTransport._BaseCreateRollout._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseSaasRolloutsRestTransport._BaseCreateRollout._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseSaasRolloutsRestTransport._BaseCreateRollout._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSaasRolloutsRestTransport._BaseCreateRollout,
+                    "_BaseCreateRollout__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -833,6 +858,8 @@ class SaasRolloutsRestTransport(_BaseSaasRolloutsRestTransport):
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -845,7 +872,6 @@ class SaasRolloutsRestTransport(_BaseSaasRolloutsRestTransport):
             pb_resp = rollouts_resources.Rollout.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_create_rollout(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_create_rollout_with_metadata(
@@ -889,19 +915,35 @@ class SaasRolloutsRestTransport(_BaseSaasRolloutsRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -935,21 +977,18 @@ class SaasRolloutsRestTransport(_BaseSaasRolloutsRestTransport):
             """
 
             http_options = _BaseSaasRolloutsRestTransport._BaseCreateRolloutKind._get_http_options()
-
             request, metadata = self._interceptor.pre_create_rollout_kind(
                 request, metadata
             )
-            transcoded_request = _BaseSaasRolloutsRestTransport._BaseCreateRolloutKind._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseSaasRolloutsRestTransport._BaseCreateRolloutKind._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseSaasRolloutsRestTransport._BaseCreateRolloutKind._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSaasRolloutsRestTransport._BaseCreateRolloutKind,
+                    "_BaseCreateRolloutKind__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -988,6 +1027,8 @@ class SaasRolloutsRestTransport(_BaseSaasRolloutsRestTransport):
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -1000,7 +1041,6 @@ class SaasRolloutsRestTransport(_BaseSaasRolloutsRestTransport):
             pb_resp = rollouts_resources.RolloutKind.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_create_rollout_kind(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_create_rollout_kind_with_metadata(
@@ -1044,18 +1084,34 @@ class SaasRolloutsRestTransport(_BaseSaasRolloutsRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1083,15 +1139,16 @@ class SaasRolloutsRestTransport(_BaseSaasRolloutsRestTransport):
             http_options = (
                 _BaseSaasRolloutsRestTransport._BaseDeleteRollout._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_delete_rollout(request, metadata)
-            transcoded_request = _BaseSaasRolloutsRestTransport._BaseDeleteRollout._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseSaasRolloutsRestTransport._BaseDeleteRollout._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSaasRolloutsRestTransport._BaseDeleteRollout,
+                    "_BaseDeleteRollout__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -1129,6 +1186,8 @@ class SaasRolloutsRestTransport(_BaseSaasRolloutsRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -1151,18 +1210,34 @@ class SaasRolloutsRestTransport(_BaseSaasRolloutsRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1188,17 +1263,18 @@ class SaasRolloutsRestTransport(_BaseSaasRolloutsRestTransport):
             """
 
             http_options = _BaseSaasRolloutsRestTransport._BaseDeleteRolloutKind._get_http_options()
-
             request, metadata = self._interceptor.pre_delete_rollout_kind(
                 request, metadata
             )
-            transcoded_request = _BaseSaasRolloutsRestTransport._BaseDeleteRolloutKind._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseSaasRolloutsRestTransport._BaseDeleteRolloutKind._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSaasRolloutsRestTransport._BaseDeleteRolloutKind,
+                    "_BaseDeleteRolloutKind__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -1236,6 +1312,8 @@ class SaasRolloutsRestTransport(_BaseSaasRolloutsRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -1258,18 +1336,34 @@ class SaasRolloutsRestTransport(_BaseSaasRolloutsRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1303,19 +1397,16 @@ class SaasRolloutsRestTransport(_BaseSaasRolloutsRestTransport):
             http_options = (
                 _BaseSaasRolloutsRestTransport._BaseGetRollout._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_get_rollout(request, metadata)
-            transcoded_request = (
-                _BaseSaasRolloutsRestTransport._BaseGetRollout._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseSaasRolloutsRestTransport._BaseGetRollout._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSaasRolloutsRestTransport._BaseGetRollout,
+                    "_BaseGetRollout__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -1353,6 +1444,8 @@ class SaasRolloutsRestTransport(_BaseSaasRolloutsRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -1365,7 +1458,6 @@ class SaasRolloutsRestTransport(_BaseSaasRolloutsRestTransport):
             pb_resp = rollouts_resources.Rollout.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_get_rollout(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_get_rollout_with_metadata(
@@ -1409,18 +1501,34 @@ class SaasRolloutsRestTransport(_BaseSaasRolloutsRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1456,17 +1564,18 @@ class SaasRolloutsRestTransport(_BaseSaasRolloutsRestTransport):
             http_options = (
                 _BaseSaasRolloutsRestTransport._BaseGetRolloutKind._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_get_rollout_kind(
                 request, metadata
             )
-            transcoded_request = _BaseSaasRolloutsRestTransport._BaseGetRolloutKind._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseSaasRolloutsRestTransport._BaseGetRolloutKind._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSaasRolloutsRestTransport._BaseGetRolloutKind,
+                    "_BaseGetRolloutKind__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -1504,6 +1613,8 @@ class SaasRolloutsRestTransport(_BaseSaasRolloutsRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -1516,7 +1627,6 @@ class SaasRolloutsRestTransport(_BaseSaasRolloutsRestTransport):
             pb_resp = rollouts_resources.RolloutKind.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_get_rollout_kind(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_get_rollout_kind_with_metadata(
@@ -1560,18 +1670,34 @@ class SaasRolloutsRestTransport(_BaseSaasRolloutsRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1605,17 +1731,18 @@ class SaasRolloutsRestTransport(_BaseSaasRolloutsRestTransport):
             http_options = (
                 _BaseSaasRolloutsRestTransport._BaseListRolloutKinds._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_list_rollout_kinds(
                 request, metadata
             )
-            transcoded_request = _BaseSaasRolloutsRestTransport._BaseListRolloutKinds._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseSaasRolloutsRestTransport._BaseListRolloutKinds._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSaasRolloutsRestTransport._BaseListRolloutKinds,
+                    "_BaseListRolloutKinds__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -1653,6 +1780,8 @@ class SaasRolloutsRestTransport(_BaseSaasRolloutsRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -1665,7 +1794,6 @@ class SaasRolloutsRestTransport(_BaseSaasRolloutsRestTransport):
             pb_resp = rollouts_service.ListRolloutKindsResponse.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_list_rollout_kinds(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_list_rollout_kinds_with_metadata(
@@ -1711,18 +1839,34 @@ class SaasRolloutsRestTransport(_BaseSaasRolloutsRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1756,17 +1900,16 @@ class SaasRolloutsRestTransport(_BaseSaasRolloutsRestTransport):
             http_options = (
                 _BaseSaasRolloutsRestTransport._BaseListRollouts._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_list_rollouts(request, metadata)
-            transcoded_request = _BaseSaasRolloutsRestTransport._BaseListRollouts._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseSaasRolloutsRestTransport._BaseListRollouts._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSaasRolloutsRestTransport._BaseListRollouts,
+                    "_BaseListRollouts__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -1804,6 +1947,8 @@ class SaasRolloutsRestTransport(_BaseSaasRolloutsRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -1816,7 +1961,6 @@ class SaasRolloutsRestTransport(_BaseSaasRolloutsRestTransport):
             pb_resp = rollouts_service.ListRolloutsResponse.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_list_rollouts(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_list_rollouts_with_metadata(
@@ -1862,19 +2006,35 @@ class SaasRolloutsRestTransport(_BaseSaasRolloutsRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1908,19 +2068,16 @@ class SaasRolloutsRestTransport(_BaseSaasRolloutsRestTransport):
             http_options = (
                 _BaseSaasRolloutsRestTransport._BaseUpdateRollout._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_update_rollout(request, metadata)
-            transcoded_request = _BaseSaasRolloutsRestTransport._BaseUpdateRollout._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseSaasRolloutsRestTransport._BaseUpdateRollout._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseSaasRolloutsRestTransport._BaseUpdateRollout._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSaasRolloutsRestTransport._BaseUpdateRollout,
+                    "_BaseUpdateRollout__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -1959,6 +2116,8 @@ class SaasRolloutsRestTransport(_BaseSaasRolloutsRestTransport):
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -1971,7 +2130,6 @@ class SaasRolloutsRestTransport(_BaseSaasRolloutsRestTransport):
             pb_resp = rollouts_resources.Rollout.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_update_rollout(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_update_rollout_with_metadata(
@@ -2015,19 +2173,35 @@ class SaasRolloutsRestTransport(_BaseSaasRolloutsRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -2061,21 +2235,18 @@ class SaasRolloutsRestTransport(_BaseSaasRolloutsRestTransport):
             """
 
             http_options = _BaseSaasRolloutsRestTransport._BaseUpdateRolloutKind._get_http_options()
-
             request, metadata = self._interceptor.pre_update_rollout_kind(
                 request, metadata
             )
-            transcoded_request = _BaseSaasRolloutsRestTransport._BaseUpdateRolloutKind._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseSaasRolloutsRestTransport._BaseUpdateRolloutKind._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseSaasRolloutsRestTransport._BaseUpdateRolloutKind._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSaasRolloutsRestTransport._BaseUpdateRolloutKind,
+                    "_BaseUpdateRolloutKind__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2114,6 +2285,8 @@ class SaasRolloutsRestTransport(_BaseSaasRolloutsRestTransport):
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -2126,7 +2299,6 @@ class SaasRolloutsRestTransport(_BaseSaasRolloutsRestTransport):
             pb_resp = rollouts_resources.RolloutKind.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_update_rollout_kind(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_update_rollout_kind_with_metadata(
@@ -2161,7 +2333,12 @@ class SaasRolloutsRestTransport(_BaseSaasRolloutsRestTransport):
     ) -> Callable[[rollouts_service.CreateRolloutRequest], rollouts_resources.Rollout]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._CreateRollout(self._session, self._host, self._interceptor)  # type: ignore
+        return self._CreateRollout(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def create_rollout_kind(
@@ -2171,7 +2348,12 @@ class SaasRolloutsRestTransport(_BaseSaasRolloutsRestTransport):
     ]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._CreateRolloutKind(self._session, self._host, self._interceptor)  # type: ignore
+        return self._CreateRolloutKind(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def delete_rollout(
@@ -2179,7 +2361,12 @@ class SaasRolloutsRestTransport(_BaseSaasRolloutsRestTransport):
     ) -> Callable[[rollouts_service.DeleteRolloutRequest], empty_pb2.Empty]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._DeleteRollout(self._session, self._host, self._interceptor)  # type: ignore
+        return self._DeleteRollout(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def delete_rollout_kind(
@@ -2187,7 +2374,12 @@ class SaasRolloutsRestTransport(_BaseSaasRolloutsRestTransport):
     ) -> Callable[[rollouts_service.DeleteRolloutKindRequest], empty_pb2.Empty]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._DeleteRolloutKind(self._session, self._host, self._interceptor)  # type: ignore
+        return self._DeleteRolloutKind(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def get_rollout(
@@ -2195,7 +2387,12 @@ class SaasRolloutsRestTransport(_BaseSaasRolloutsRestTransport):
     ) -> Callable[[rollouts_service.GetRolloutRequest], rollouts_resources.Rollout]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._GetRollout(self._session, self._host, self._interceptor)  # type: ignore
+        return self._GetRollout(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def get_rollout_kind(
@@ -2205,7 +2402,12 @@ class SaasRolloutsRestTransport(_BaseSaasRolloutsRestTransport):
     ]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._GetRolloutKind(self._session, self._host, self._interceptor)  # type: ignore
+        return self._GetRolloutKind(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def list_rollout_kinds(
@@ -2216,7 +2418,12 @@ class SaasRolloutsRestTransport(_BaseSaasRolloutsRestTransport):
     ]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._ListRolloutKinds(self._session, self._host, self._interceptor)  # type: ignore
+        return self._ListRolloutKinds(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def list_rollouts(
@@ -2226,7 +2433,12 @@ class SaasRolloutsRestTransport(_BaseSaasRolloutsRestTransport):
     ]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._ListRollouts(self._session, self._host, self._interceptor)  # type: ignore
+        return self._ListRollouts(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def update_rollout(
@@ -2234,7 +2446,12 @@ class SaasRolloutsRestTransport(_BaseSaasRolloutsRestTransport):
     ) -> Callable[[rollouts_service.UpdateRolloutRequest], rollouts_resources.Rollout]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._UpdateRollout(self._session, self._host, self._interceptor)  # type: ignore
+        return self._UpdateRollout(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def update_rollout_kind(
@@ -2244,11 +2461,21 @@ class SaasRolloutsRestTransport(_BaseSaasRolloutsRestTransport):
     ]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._UpdateRolloutKind(self._session, self._host, self._interceptor)  # type: ignore
+        return self._UpdateRolloutKind(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def get_location(self):
-        return self._GetLocation(self._session, self._host, self._interceptor)  # type: ignore
+        return self._GetLocation(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     class _GetLocation(
         _BaseSaasRolloutsRestTransport._BaseGetLocation, SaasRolloutsRestStub
@@ -2265,18 +2492,34 @@ class SaasRolloutsRestTransport(_BaseSaasRolloutsRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -2306,19 +2549,16 @@ class SaasRolloutsRestTransport(_BaseSaasRolloutsRestTransport):
             http_options = (
                 _BaseSaasRolloutsRestTransport._BaseGetLocation._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_get_location(request, metadata)
-            transcoded_request = (
-                _BaseSaasRolloutsRestTransport._BaseGetLocation._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseSaasRolloutsRestTransport._BaseGetLocation._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSaasRolloutsRestTransport._BaseGetLocation,
+                    "_BaseGetLocation__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2356,6 +2596,8 @@ class SaasRolloutsRestTransport(_BaseSaasRolloutsRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -2392,7 +2634,12 @@ class SaasRolloutsRestTransport(_BaseSaasRolloutsRestTransport):
 
     @property
     def list_locations(self):
-        return self._ListLocations(self._session, self._host, self._interceptor)  # type: ignore
+        return self._ListLocations(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     class _ListLocations(
         _BaseSaasRolloutsRestTransport._BaseListLocations, SaasRolloutsRestStub
@@ -2409,18 +2656,34 @@ class SaasRolloutsRestTransport(_BaseSaasRolloutsRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -2450,15 +2713,16 @@ class SaasRolloutsRestTransport(_BaseSaasRolloutsRestTransport):
             http_options = (
                 _BaseSaasRolloutsRestTransport._BaseListLocations._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_list_locations(request, metadata)
-            transcoded_request = _BaseSaasRolloutsRestTransport._BaseListLocations._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseSaasRolloutsRestTransport._BaseListLocations._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSaasRolloutsRestTransport._BaseListLocations,
+                    "_BaseListLocations__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2496,6 +2760,8 @@ class SaasRolloutsRestTransport(_BaseSaasRolloutsRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception

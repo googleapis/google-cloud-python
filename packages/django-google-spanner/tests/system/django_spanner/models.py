@@ -10,8 +10,6 @@ Different models used by system tests in django-spanner code.
 
 from django.db import models
 
-from django_spanner import USING_DJANGO_3
-
 
 class Author(models.Model):
     first_name = models.CharField(max_length=20)
@@ -29,17 +27,17 @@ class Number(models.Model):
 class Event(models.Model):
     start_date = models.DateTimeField()
     end_date = models.DateTimeField()
+    event_date = models.DateField(null=True)
+    event_time = models.TimeField(null=True)
 
     class Meta:
         constraints = [
             models.CheckConstraint(
-                check=models.Q(end_date__gt=models.F("start_date")),
+                condition=models.Q(end_date__gt=models.F("start_date")),
                 name="check_start_date",
             ),
         ]
 
 
-if USING_DJANGO_3:
-
-    class Detail(models.Model):
-        value = models.JSONField()
+class Detail(models.Model):
+    value = models.JSONField()

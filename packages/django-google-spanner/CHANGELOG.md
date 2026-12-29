@@ -4,6 +4,70 @@
 
 [1]: https://pypi.org/project/django-google-spanner/#history
 
+## [5.2.3](https://github.com/googleapis/google-cloud-python/compare/django-google-spanner-v5.2.2...django-google-spanner-v5.2.3) (2026-12-10)
+
+
+### Bug Fixes
+
+* **django-google-spanner:** honor per-alias client options ([#19365](https://github.com/googleapis/google-cloud-python/issues/19365)) ([417b97c](https://github.com/googleapis/google-cloud-python/commit/417b97cf9d46a003bf5efad5fa7719eab7bdf904))
+* **django-google-spanner:** preserve connection options on connect ([#19398](https://github.com/googleapis/google-cloud-python/issues/19398)) ([904930c](https://github.com/googleapis/google-cloud-python/commit/904930c7b8dc3cced50ca2bfc423591d4de488aa))
+
+## [5.2.2](https://github.com/googleapis/google-cloud-python/compare/django-google-spanner-v5.2.1...django-google-spanner-v5.2.2) (2026-12-04)
+
+
+### Bug Fixes
+
+* **django-google-spanner:** fix column check constraint DDL ([#19070](https://github.com/googleapis/google-cloud-python/issues/19070)) ([0d1b31c](https://github.com/googleapis/google-cloud-python/commit/0d1b31cfa3fddaae49aaff87ccc897ee248a43b7))
+* **django-google-spanner:** harden identifier quoting ([#19069](https://github.com/googleapis/google-cloud-python/issues/19069)) ([f896935](https://github.com/googleapis/google-cloud-python/commit/f896935dd61e873bef8dea02c4fd59e200a94f4d))
+* **django-google-spanner:** harden literal quoting in schema DDL ([#19246](https://github.com/googleapis/google-cloud-python/issues/19246)) ([20cd844](https://github.com/googleapis/google-cloud-python/commit/20cd844bd25b5569bf306f7ecae706fc2d06e59f))
+* **django-google-spanner:** support CheckConstraint.validate() queries ([#19098](https://github.com/googleapis/google-cloud-python/issues/19098)) ([b6a090d](https://github.com/googleapis/google-cloud-python/commit/b6a090df22da37248f4a0cf3647a64ebce9123a7))
+* **django-google-spanner:** support JSONField read and write operations ([#19007](https://github.com/googleapis/google-cloud-python/issues/19007)) ([e92588b](https://github.com/googleapis/google-cloud-python/commit/e92588b50511c06fdb082652e70ec520822364cf))
+* **django-google-spanner:** use unquoted table names for OpenTelemetry model_name attributes ([#19096](https://github.com/googleapis/google-cloud-python/issues/19096)) ([58ae904](https://github.com/googleapis/google-cloud-python/commit/58ae904f323a91876b32cc1171aeb008b92cb972))
+
+## [5.2.1](https://github.com/googleapis/google-cloud-python/compare/django-google-spanner-v5.2.0...django-google-spanner-v5.2.1) (2026-11-12)
+
+
+### Bug Fixes
+
+* **spanner-django:** add WHERE 1=1 to unqualified DELETE and UPDATE ([8449bc1](https://github.com/googleapis/google-cloud-python/commit/8449bc1ef32e8e953bf3e7a779fb5f5f5bca8b54))
+
+## [5.2.0](https://github.com/googleapis/google-cloud-python/compare/django-google-spanner-v5.1.0...django-google-spanner-v5.2.0) (2026-09-29)
+
+
+### Features
+
+* declare Python3.15 support ([05b0c34](https://github.com/googleapis/google-cloud-python/commit/05b0c342683b2b0e1b8dccd201ec86ec89612edc))
+
+## [5.1.0](https://github.com/googleapis/google-cloud-python/compare/django-google-spanner-v5.0.1...django-google-spanner-v5.1.0) (2026-09-03)
+
+
+### Features
+
+* **django-google-spanner:** support Django 6.0 ([#18128](https://github.com/googleapis/google-cloud-python/issues/18128)) ([207d947](https://github.com/googleapis/google-cloud-python/commit/207d947231d16055dc8d3fecda47fa87f3cf949f))
+
+## [5.0.1](https://github.com/googleapis/google-cloud-python/compare/django-google-spanner-v5.0.0...django-google-spanner-v5.0.1) (2026-08-21)
+
+
+### Bug Fixes
+
+* **django-spanner:** declare django dependency in setup.py ([#18044](https://github.com/googleapis/google-cloud-python/issues/18044)) ([c341469](https://github.com/googleapis/google-cloud-python/commit/c3414690dc73a84e1028c3d05d9c723b2ffc3ef6))
+
+
+### Documentation
+
+* **django-spanner, common-protos:** centralize CONTRIBUTING.rst pointers ([#18041](https://github.com/googleapis/google-cloud-python/issues/18041)) ([2b056ab](https://github.com/googleapis/google-cloud-python/commit/2b056ab2788411bb555c6697a94d76c83ca2a863))
+
+## [5.0.0](https://github.com/googleapis/google-cloud-python/compare/django-google-spanner-v4.0.3...django-google-spanner-v5.0.0) (2026-05-01 )
+
+### Breaking changes
+
+* Dropped support for Django 3.2 and 4.2.
+* Minimum supported Python version is now 3.10 (as required by Django 5.2).
+
+### Features
+
+* Add support for Django 5.2
+
 ## [4.0.3](https://github.com/googleapis/google-cloud-python/compare/django-google-spanner-v4.0.2...django-google-spanner-v4.0.3) (2026-03-23)
 
 

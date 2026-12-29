@@ -16,8 +16,7 @@ import enum
 
 from google.protobuf import descriptor_pb2
 
-from proto import _file_info
-from proto import _package_info
+from proto import _file_info, _package_info
 from proto.marshal.rules.enums import EnumRule
 
 
@@ -55,8 +54,7 @@ class ProtoEnumMeta(enum.EnumMeta):
         opts = attrs.pop(pb_options, {})
         # This is the only portable way to remove the _pb_options name
         # from the enum attrs.
-        # In 3.7 onwards, we can define an _ignore_ attribute and do some
-        # mucking around with that.
+        # TODO: Use _ignore_ attribute to ignore _pb_options (Issue #16911)
         if pb_options in attrs._member_names:
             if isinstance(attrs._member_names, list):
                 idx = attrs._member_names.index(pb_options)

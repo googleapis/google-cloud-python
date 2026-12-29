@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -25,12 +25,15 @@ from .resource import (
     PhoneUser,
     Recording,
     SignedinUser,
+    SmartNote,
     Space,
     SpaceConfig,
     Transcript,
     TranscriptEntry,
 )
 from .service import (
+    BatchUpdateMembersRequest,
+    BatchUpdateMembersResponse,
     ConnectActiveConferenceRequest,
     ConnectActiveConferenceResponse,
     CreateMemberRequest,
@@ -42,6 +45,7 @@ from .service import (
     GetParticipantRequest,
     GetParticipantSessionRequest,
     GetRecordingRequest,
+    GetSmartNoteRequest,
     GetSpaceRequest,
     GetTranscriptEntryRequest,
     GetTranscriptRequest,
@@ -55,10 +59,13 @@ from .service import (
     ListParticipantsResponse,
     ListRecordingsRequest,
     ListRecordingsResponse,
+    ListSmartNotesRequest,
+    ListSmartNotesResponse,
     ListTranscriptEntriesRequest,
     ListTranscriptEntriesResponse,
     ListTranscriptsRequest,
     ListTranscriptsResponse,
+    UpdateMemberRequest,
     UpdateSpaceRequest,
 )
 
@@ -74,10 +81,13 @@ __all__ = (
     "PhoneUser",
     "Recording",
     "SignedinUser",
+    "SmartNote",
     "Space",
     "SpaceConfig",
     "Transcript",
     "TranscriptEntry",
+    "BatchUpdateMembersRequest",
+    "BatchUpdateMembersResponse",
     "ConnectActiveConferenceRequest",
     "ConnectActiveConferenceResponse",
     "CreateMemberRequest",
@@ -89,6 +99,7 @@ __all__ = (
     "GetParticipantRequest",
     "GetParticipantSessionRequest",
     "GetRecordingRequest",
+    "GetSmartNoteRequest",
     "GetSpaceRequest",
     "GetTranscriptEntryRequest",
     "GetTranscriptRequest",
@@ -102,9 +113,12 @@ __all__ = (
     "ListParticipantsResponse",
     "ListRecordingsRequest",
     "ListRecordingsResponse",
+    "ListSmartNotesRequest",
+    "ListSmartNotesResponse",
     "ListTranscriptEntriesRequest",
     "ListTranscriptEntriesResponse",
     "ListTranscriptsRequest",
     "ListTranscriptsResponse",
+    "UpdateMemberRequest",
     "UpdateSpaceRequest",
 )

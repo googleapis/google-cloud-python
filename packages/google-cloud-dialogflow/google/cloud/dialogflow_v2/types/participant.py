@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -24,11 +24,17 @@ import google.rpc.status_pb2 as status_pb2  # type: ignore
 import proto  # type: ignore
 
 from google.cloud.dialogflow_v2.types import audio_config as gcd_audio_config
-from google.cloud.dialogflow_v2.types import generator, session
+from google.cloud.dialogflow_v2.types import (
+    companion_agent,
+    generator,
+    grounding,
+    session,
+)
 
 __protobuf__ = proto.module(
     package="google.cloud.dialogflow.v2",
     manifest={
+        "DatastoreResponseReason",
         "Participant",
         "Message",
         "CreateParticipantRequest",
@@ -46,6 +52,10 @@ __protobuf__ = proto.module(
         "SuggestFaqAnswersRequest",
         "SuggestFaqAnswersResponse",
         "GenerateSuggestionsResponse",
+        "ToolCallSuggestion",
+        "ToolCallEvents",
+        "CompanionSuggestion",
+        "GenerateCompanionSuggestionsResponse",
         "SuggestSmartRepliesRequest",
         "SuggestSmartRepliesResponse",
         "AudioInput",
@@ -62,11 +72,63 @@ __protobuf__ = proto.module(
         "MessageAnnotation",
         "SuggestionInput",
         "AssistQueryParameters",
+        "ResponseMessage",
         "SuggestKnowledgeAssistRequest",
         "SuggestKnowledgeAssistResponse",
+        "IngestedContextReferenceDebugInfo",
+        "ServiceLatency",
+        "KnowledgeAssistDebugInfo",
         "KnowledgeAssistAnswer",
+        "StreamingReactiveCompanionSuggestionsRequest",
+        "CancelQuery",
+        "StreamingReactiveCompanionSuggestionsResponse",
+        "BidiStreamingAnalyzeContentRequest",
+        "BidiStreamingAnalyzeContentResponse",
     },
 )
+
+
+class DatastoreResponseReason(proto.Enum):
+    r"""Response reason from datastore which indicates data serving
+    status or answer quality degradation.
+
+    Values:
+        DATASTORE_RESPONSE_REASON_UNSPECIFIED (0):
+            Default value.
+        NONE (1):
+            No specific response reason from datastore.
+        SEARCH_OUT_OF_QUOTA (2):
+            Search is blocked due to out of quota.
+        SEARCH_EMPTY_RESULTS (3):
+            Search returns empty results.
+        ANSWER_GENERATION_GEN_AI_DISABLED (4):
+            Generative AI is disabled.
+        ANSWER_GENERATION_OUT_OF_QUOTA (5):
+            Answer generation is blocked due to out of
+            quota.
+        ANSWER_GENERATION_ERROR (6):
+            Answer generation encounters an error.
+        ANSWER_GENERATION_NOT_ENOUGH_INFO (7):
+            Answer generation does not have enough
+            information to generate answer.
+        ANSWER_GENERATION_RAI_FAILED (8):
+            Answer generation is blocked by RAI
+            (Responsible AI) failure.
+        ANSWER_GENERATION_NOT_GROUNDED (9):
+            Answer generation is not grounded on reliable
+            sources.
+    """
+
+    DATASTORE_RESPONSE_REASON_UNSPECIFIED = 0
+    NONE = 1
+    SEARCH_OUT_OF_QUOTA = 2
+    SEARCH_EMPTY_RESULTS = 3
+    ANSWER_GENERATION_GEN_AI_DISABLED = 4
+    ANSWER_GENERATION_OUT_OF_QUOTA = 5
+    ANSWER_GENERATION_ERROR = 6
+    ANSWER_GENERATION_NOT_ENOUGH_INFO = 7
+    ANSWER_GENERATION_RAI_FAILED = 8
+    ANSWER_GENERATION_NOT_GROUNDED = 9
 
 
 class Participant(proto.Message):
@@ -101,9 +163,9 @@ class Participant(proto.Message):
                participant.
 
             2. If you set this field in
-               [AnalyzeContent][google.cloud.dialogflow.v2.AnalyzeContentRequest.participant]
-               or
-               [StreamingAnalyzeContent][google.cloud.dialogflow.v2.StreamingAnalyzeContentRequest.participant],
+               [AnalyzeContent][google.cloud.dialogflow.v2.AnalyzeContentRequest.obfuscated_external_user_id]
+               or [StreamingAnalyzeContent]
+               [google.cloud.dialogflow.v2.StreamingAnalyzeContentRequest.obfuscated_external_user_id],
                Dialogflow will update
                [Participant.obfuscated_external_user_id][google.cloud.dialogflow.v2.Participant.obfuscated_external_user_id].
 
@@ -115,6 +177,12 @@ class Participant(proto.Message):
             Dialogflow uses this user id for billing and measurement
             purposes. For example, Dialogflow determines whether a user
             in one conversation returned in a later conversation.
+
+            Additionally, to link an escalated Virtual Agent
+            conversation with its corresponding Agent Assist
+            conversation for analytics, this field in Agent Assist
+            conversations should be populated to indicate the user id of
+            the ``END_USER`` participant in the escalated conversation.
 
             Note:
 
@@ -245,7 +313,10 @@ class Message(proto.Message):
             Optional. The unique identifier of the message. Format:
             ``projects/<Project ID>/locations/<Location ID>/conversations/<Conversation ID>/messages/<Message ID>``.
         content (str):
-            Required. The message content.
+            Optional. The message content. Only one of ``content`` and
+            ``companion_query`` should be set - not both.
+        response_messages (MutableSequence[google.cloud.dialogflow_v2.types.ResponseMessage]):
+            Optional. Automated agent responses.
         language_code (str):
             Optional. The message language. This should be a
             `BCP-47 <https://www.rfc-editor.org/rfc/bcp/bcp47.txt>`__
@@ -276,6 +347,11 @@ class Message(proto.Message):
     content: str = proto.Field(
         proto.STRING,
         number=2,
+    )
+    response_messages: MutableSequence["ResponseMessage"] = proto.RepeatedField(
+        proto.MESSAGE,
+        number=11,
+        message="ResponseMessage",
     )
     language_code: str = proto.Field(
         proto.STRING,
@@ -753,6 +829,11 @@ class StreamingAnalyzeContentRequest(proto.Message):
             indicated that DTMF input is not accepted.
 
             This field is a member of `oneof`_ ``input``.
+        suggestion_input (google.cloud.dialogflow_v2.types.SuggestionInput):
+            Optional. Input for confirming, revising, or
+            canceling a suggestion.
+
+            This field is a member of `oneof`_ ``input``.
         query_params (google.cloud.dialogflow_v2.types.QueryParameters):
             Parameters for a Dialogflow virtual-agent
             query.
@@ -794,6 +875,11 @@ class StreamingAnalyzeContentRequest(proto.Message):
             only one final response even if some ``Fulfillment``\ s in
             Dialogflow CX agent have been configured to return partial
             responses.
+        output_multiple_utterances (bool):
+            Optional. If multiple uttereances are
+            detected in the audio stream, process them
+            individually instead of stitching them together
+            to form a single utterance.
         enable_debugging_info (bool):
             If true, ``StreamingAnalyzeContentResponse.debugging_info``
             will get populated.
@@ -836,6 +922,12 @@ class StreamingAnalyzeContentRequest(proto.Message):
         oneof="input",
         message=gcd_audio_config.TelephonyDtmfEvents,
     )
+    suggestion_input: "SuggestionInput" = proto.Field(
+        proto.MESSAGE,
+        number=27,
+        oneof="input",
+        message="SuggestionInput",
+    )
     query_params: session.QueryParameters = proto.Field(
         proto.MESSAGE,
         number=7,
@@ -859,6 +951,10 @@ class StreamingAnalyzeContentRequest(proto.Message):
         proto.BOOL,
         number=12,
     )
+    output_multiple_utterances: bool = proto.Field(
+        proto.BOOL,
+        number=18,
+    )
     enable_debugging_info: bool = proto.Field(
         proto.BOOL,
         number=19,
@@ -874,8 +970,12 @@ class StreamingAnalyzeContentResponse(proto.Message):
     1. If the input was set to streaming audio, the first one or more
        messages contain ``recognition_result``. Each
        ``recognition_result`` represents a more complete transcript of
-       what the user said. The last ``recognition_result`` has
-       ``is_final`` set to ``true``.
+       what the user said. When a user speaks multiple sentences, the
+       API will emit multiple messages where ``is_final = true``. Each
+       time the system detects a distinct pause or completed thought, it
+       locks in that segment, marks it ``is_final = true``, and then
+       immediately starts a new recognition cycle for the next sentence
+       on the same stream.
 
     2. In virtual agent stage: if
        ``enable_partial_automated_agent_reply`` is true, the following N
@@ -1219,6 +1319,207 @@ class GenerateSuggestionsResponse(proto.Message):
     )
 
 
+class ToolCallSuggestion(proto.Message):
+    r"""Structured wrapper that pairs tool execution details with
+    strongly-typed citations.
+
+    Attributes:
+        tool_call_info (google.cloud.dialogflow_v2.types.GeneratorSuggestion.ToolCallInfo):
+            Optional. Tool execution request/response
+            details.
+        text_update (str):
+            Optional. The conversational text update
+            generated by the agent accompanying this tool
+            call (e.g. "The status of your order 12345 is
+            currently being retrieved..."). This is a status
+            update emitted alongside in-flight tool
+            execution and is not accumulated into the final
+            response.
+    """
+
+    tool_call_info: generator.GeneratorSuggestion.ToolCallInfo = proto.Field(
+        proto.MESSAGE,
+        number=1,
+        message=generator.GeneratorSuggestion.ToolCallInfo,
+    )
+    text_update: str = proto.Field(
+        proto.STRING,
+        number=2,
+    )
+
+
+class ToolCallEvents(proto.Message):
+    r"""Represents events containing tool call execution progress.
+
+    Attributes:
+        tool_call_suggestions (MutableSequence[google.cloud.dialogflow_v2.types.ToolCallSuggestion]):
+            Optional. Tool call suggestions associated
+            with these events.
+    """
+
+    tool_call_suggestions: MutableSequence["ToolCallSuggestion"] = proto.RepeatedField(
+        proto.MESSAGE,
+        number=1,
+        message="ToolCallSuggestion",
+    )
+
+
+class CompanionSuggestion(proto.Message):
+    r"""Represents a companion suggestion answer.
+
+    Attributes:
+        guidances (MutableSequence[google.cloud.dialogflow_v2.types.CompanionSuggestion.Guidance]):
+            List of guidances generated by the Companion
+            Agent.
+    """
+
+    class Guidance(proto.Message):
+        r"""Represents guidance for companion suggestion.
+
+        .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
+        Attributes:
+            suggested_reply (str):
+                Suggested reply for the agent to respond to
+                the customer.
+            suggested_action (str):
+                Suggested action to human agent. For example,
+                "Ask the customer for their shipping address" or
+                "Create a new case for the customer".
+            instruction_source (google.cloud.dialogflow_v2.types.GuidanceInstruction):
+                Guidance instruction source.
+            knowledge_sources (MutableSequence[google.cloud.dialogflow_v2.types.CompanionSuggestion.Guidance.KnowledgeSource]):
+                Knowledge sources.
+            explanation (str):
+                Optional. A brief explanation of why the
+                action is suggested.
+            grounding_metadata (google.cloud.dialogflow_v2.types.GroundingMetadata):
+                Optional. Grounding metadata for the
+                generated guidance.
+
+                This field is a member of `oneof`_ ``_grounding_metadata``.
+            tool_calls (MutableSequence[google.cloud.dialogflow_v2.types.ToolCallSuggestion]):
+                Optional. Rich structured tool calls and
+                their associated citations delivered directly as
+                suggestions.
+            triggering_tool_call_answer_records (MutableSequence[str]):
+                Optional. The AnswerRecords of the tool calls that triggered
+                this guidance. Format:
+                ``projects/<Project ID>/locations/<Location ID>/answerRecords/<Answer Record ID>``.
+        """
+
+        class KnowledgeSource(proto.Message):
+            r"""Represents a knowledge source for the guidance.
+
+            Attributes:
+                knowledge_article_url (str):
+                    URL of the knowledge article.
+                knowledge_article_title (str):
+                    Knowledge article title.
+                knowledge_snippet (str):
+                    Knowledge snippet.
+            """
+
+            knowledge_article_url: str = proto.Field(
+                proto.STRING,
+                number=1,
+            )
+            knowledge_article_title: str = proto.Field(
+                proto.STRING,
+                number=2,
+            )
+            knowledge_snippet: str = proto.Field(
+                proto.STRING,
+                number=3,
+            )
+
+        suggested_reply: str = proto.Field(
+            proto.STRING,
+            number=1,
+        )
+        suggested_action: str = proto.Field(
+            proto.STRING,
+            number=2,
+        )
+        instruction_source: companion_agent.GuidanceInstruction = proto.Field(
+            proto.MESSAGE,
+            number=3,
+            message=companion_agent.GuidanceInstruction,
+        )
+        knowledge_sources: MutableSequence[
+            "CompanionSuggestion.Guidance.KnowledgeSource"
+        ] = proto.RepeatedField(
+            proto.MESSAGE,
+            number=4,
+            message="CompanionSuggestion.Guidance.KnowledgeSource",
+        )
+        explanation: str = proto.Field(
+            proto.STRING,
+            number=12,
+        )
+        grounding_metadata: grounding.GroundingMetadata = proto.Field(
+            proto.MESSAGE,
+            number=6,
+            optional=True,
+            message=grounding.GroundingMetadata,
+        )
+        tool_calls: MutableSequence["ToolCallSuggestion"] = proto.RepeatedField(
+            proto.MESSAGE,
+            number=7,
+            message="ToolCallSuggestion",
+        )
+        triggering_tool_call_answer_records: MutableSequence[str] = proto.RepeatedField(
+            proto.STRING,
+            number=11,
+        )
+
+    guidances: MutableSequence[Guidance] = proto.RepeatedField(
+        proto.MESSAGE,
+        number=1,
+        message=Guidance,
+    )
+
+
+class GenerateCompanionSuggestionsResponse(proto.Message):
+    r"""Represents the response message for
+    GenerateCompanionSuggestions.
+
+    Attributes:
+        companion_suggestion (google.cloud.dialogflow_v2.types.CompanionSuggestion):
+            Contains the core suggestion generated by the
+            Companion Agent.
+        answer_record (str):
+            Answer record that uniquely identifies the suggestion.
+            Format:
+            ``projects/<Project ID>/locations/<Location ID>/answerRecords/<Answer Record ID>``.
+        latest_message (str):
+            The name of the latest conversation message used to compile
+            suggestion for. Format:
+            ``projects/<Project ID>/locations/<Location ID>/conversations/<Conversation ID>/messages/<Message ID>``.
+        suggestion_index (int):
+            Output only. The 1-based sequential index of
+            the suggestion generated in this session.
+    """
+
+    companion_suggestion: "CompanionSuggestion" = proto.Field(
+        proto.MESSAGE,
+        number=1,
+        message="CompanionSuggestion",
+    )
+    answer_record: str = proto.Field(
+        proto.STRING,
+        number=2,
+    )
+    latest_message: str = proto.Field(
+        proto.STRING,
+        number=3,
+    )
+    suggestion_index: int = proto.Field(
+        proto.INT32,
+        number=4,
+    )
+
+
 class SuggestSmartRepliesRequest(proto.Message):
     r"""The request message for
     [Participants.SuggestSmartReplies][google.cloud.dialogflow.v2.Participants.SuggestSmartReplies].
@@ -1364,6 +1665,30 @@ class AutomatedAgentReply(proto.Message):
             Response of the Dialogflow
             [Sessions.DetectIntent][google.cloud.dialogflow.v2.Sessions.DetectIntent]
             call.
+        response_messages (MutableSequence[google.cloud.dialogflow_v2.types.ResponseMessage]):
+            Response messages from the automated agent.
+        intent (str):
+            Name of the intent if an intent is matched for the query.
+            For a V2 query, the value format is
+            ``projects/<Project ID>/locations/ <Location ID>/agent/intents/<Intent ID>``.
+            For a V3 query, the value format is
+            ``projects/<Project ID>/locations/ <Location ID>/agents/<Agent ID>/intents/<Intent ID>``.
+        event (str):
+            Event name if an event is triggered for the
+            query.
+        match_confidence (float):
+            The confidence of the match. Values range
+            from 0.0 (completely uncertain) to 1.0
+            (completely certain). This value is for
+            informational purpose only and is only used to
+            help match the best intent within the
+            classification threshold. This value may change
+            for the same end-user expression at any time due
+            to a model retraining or change in
+            implementation.
+        parameters (google.protobuf.struct_pb2.Struct):
+            The collection of current parameters at the
+            time of this response.
         automated_agent_reply_type (google.cloud.dialogflow_v2.types.AutomatedAgentReply.AutomatedAgentReplyType):
             AutomatedAgentReply type.
         allow_cancellation (bool):
@@ -1376,6 +1701,9 @@ class AutomatedAgentReply(proto.Message):
             The unique identifier of the current Dialogflow CX
             conversation page. Format:
             ``projects/<Project ID>/locations/<Location ID>/agents/<Agent ID>/flows/<Flow ID>/pages/<Page ID>``.
+        call_companion_auth_code (bytes):
+            The auth code for accessing Call Companion
+            UI.
     """
 
     class AutomatedAgentReplyType(proto.Enum):
@@ -1402,6 +1730,28 @@ class AutomatedAgentReply(proto.Message):
         number=1,
         message=session.DetectIntentResponse,
     )
+    response_messages: MutableSequence["ResponseMessage"] = proto.RepeatedField(
+        proto.MESSAGE,
+        number=3,
+        message="ResponseMessage",
+    )
+    intent: str = proto.Field(
+        proto.STRING,
+        number=4,
+    )
+    event: str = proto.Field(
+        proto.STRING,
+        number=5,
+    )
+    match_confidence: float = proto.Field(
+        proto.FLOAT,
+        number=9,
+    )
+    parameters: struct_pb2.Struct = proto.Field(
+        proto.MESSAGE,
+        number=10,
+        message=struct_pb2.Struct,
+    )
     automated_agent_reply_type: AutomatedAgentReplyType = proto.Field(
         proto.ENUM,
         number=7,
@@ -1414,6 +1764,10 @@ class AutomatedAgentReply(proto.Message):
     cx_current_page: str = proto.Field(
         proto.STRING,
         number=11,
+    )
+    call_companion_auth_code: bytes = proto.Field(
+        proto.BYTES,
+        number=12,
     )
 
 
@@ -1679,6 +2033,10 @@ class SuggestionResult(proto.Message):
             triggered by customer or agent messages.
 
             This field is a member of `oneof`_ ``suggestion_response``.
+        generate_companion_suggestions_response (google.cloud.dialogflow_v2.types.GenerateCompanionSuggestionsResponse):
+            Suggestions generated by companion agent.
+
+            This field is a member of `oneof`_ ``suggestion_response``.
     """
 
     error: status_pb2.Status = proto.Field(
@@ -1716,6 +2074,14 @@ class SuggestionResult(proto.Message):
         number=9,
         oneof="suggestion_response",
         message="GenerateSuggestionsResponse",
+    )
+    generate_companion_suggestions_response: "GenerateCompanionSuggestionsResponse" = (
+        proto.Field(
+            proto.MESSAGE,
+            number=10,
+            oneof="suggestion_response",
+            message="GenerateCompanionSuggestionsResponse",
+        )
     )
 
 
@@ -1908,6 +2274,231 @@ class AssistQueryParameters(proto.Message):
     )
 
 
+class ResponseMessage(proto.Message):
+    r"""Response messages from an automated agent.
+
+    This message has `oneof`_ fields (mutually exclusive fields).
+    For each oneof, at most one member field can be set at the same time.
+    Setting any member of the oneof automatically clears all other
+    members.
+
+    .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
+    Attributes:
+        text (google.cloud.dialogflow_v2.types.ResponseMessage.Text):
+            Returns a text response.
+
+            This field is a member of `oneof`_ ``message``.
+        payload (google.protobuf.struct_pb2.Struct):
+            Returns a response containing a custom,
+            platform-specific payload.
+
+            This field is a member of `oneof`_ ``message``.
+        live_agent_handoff (google.cloud.dialogflow_v2.types.ResponseMessage.LiveAgentHandoff):
+            Hands off conversation to a live agent.
+
+            This field is a member of `oneof`_ ``message``.
+        end_interaction (google.cloud.dialogflow_v2.types.ResponseMessage.EndInteraction):
+            A signal that indicates the interaction with
+            the Dialogflow agent has ended.
+
+            This field is a member of `oneof`_ ``message``.
+        mixed_audio (google.cloud.dialogflow_v2.types.ResponseMessage.MixedAudio):
+            An audio response message composed of both
+            the synthesized Dialogflow agent responses and
+            the audios hosted in places known to the client.
+
+            This field is a member of `oneof`_ ``message``.
+        telephony_transfer_call (google.cloud.dialogflow_v2.types.ResponseMessage.TelephonyTransferCall):
+            A signal that the client should transfer the
+            phone call connected to this agent to a
+            third-party endpoint.
+
+            This field is a member of `oneof`_ ``message``.
+    """
+
+    class Text(proto.Message):
+        r"""The text response message.
+
+        Attributes:
+            text (MutableSequence[str]):
+                A collection of text response variants. If
+                multiple variants are defined, only one text
+                response variant is returned at runtime.
+        """
+
+        text: MutableSequence[str] = proto.RepeatedField(
+            proto.STRING,
+            number=1,
+        )
+
+    class LiveAgentHandoff(proto.Message):
+        r"""Indicates that the conversation should be handed off to a human
+        agent.
+
+        Dialogflow only uses this to determine which conversations were
+        handed off to a human agent for measurement purposes. What else to
+        do with this signal is up to you and your handoff procedures.
+
+        You may set this, for example:
+
+        - In the entry fulfillment of a CX Page if entering the page
+          indicates something went extremely wrong in the conversation.
+        - In a webhook response when you determine that the customer issue
+          can only be handled by a human.
+
+        Attributes:
+            metadata (google.protobuf.struct_pb2.Struct):
+                Custom metadata for your handoff procedure.
+                Dialogflow doesn't impose any structure on this.
+        """
+
+        metadata: struct_pb2.Struct = proto.Field(
+            proto.MESSAGE,
+            number=1,
+            message=struct_pb2.Struct,
+        )
+
+    class EndInteraction(proto.Message):
+        r"""Indicates that interaction with the Dialogflow agent has
+        ended.
+
+        """
+
+    class MixedAudio(proto.Message):
+        r"""Represents an audio message that is composed of both segments
+        synthesized from the Dialogflow agent prompts and ones hosted
+        externally at the specified URIs.
+
+        Attributes:
+            segments (MutableSequence[google.cloud.dialogflow_v2.types.ResponseMessage.MixedAudio.Segment]):
+                Segments this audio response is composed of.
+        """
+
+        class Segment(proto.Message):
+            r"""Represents one segment of audio.
+
+            This message has `oneof`_ fields (mutually exclusive fields).
+            For each oneof, at most one member field can be set at the same time.
+            Setting any member of the oneof automatically clears all other
+            members.
+
+            .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
+            Attributes:
+                audio (bytes):
+                    Raw audio synthesized from the Dialogflow
+                    agent's response using the output config
+                    specified in the request.
+
+                    This field is a member of `oneof`_ ``content``.
+                uri (str):
+                    Client-specific URI that points to an audio
+                    clip accessible to the client.
+
+                    This field is a member of `oneof`_ ``content``.
+                allow_playback_interruption (bool):
+                    Whether the playback of this segment can be
+                    interrupted by the end user's speech and the
+                    client should then start the next Dialogflow
+                    request.
+            """
+
+            audio: bytes = proto.Field(
+                proto.BYTES,
+                number=1,
+                oneof="content",
+            )
+            uri: str = proto.Field(
+                proto.STRING,
+                number=2,
+                oneof="content",
+            )
+            allow_playback_interruption: bool = proto.Field(
+                proto.BOOL,
+                number=3,
+            )
+
+        segments: MutableSequence["ResponseMessage.MixedAudio.Segment"] = (
+            proto.RepeatedField(
+                proto.MESSAGE,
+                number=1,
+                message="ResponseMessage.MixedAudio.Segment",
+            )
+        )
+
+    class TelephonyTransferCall(proto.Message):
+        r"""Represents the signal that telles the client to transfer the
+        phone call connected to the agent to a third-party endpoint.
+
+        This message has `oneof`_ fields (mutually exclusive fields).
+        For each oneof, at most one member field can be set at the same time.
+        Setting any member of the oneof automatically clears all other
+        members.
+
+        .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
+        Attributes:
+            phone_number (str):
+                Transfer the call to a phone number in `E.164
+                format <https://en.wikipedia.org/wiki/E.164>`__.
+
+                This field is a member of `oneof`_ ``endpoint``.
+            sip_uri (str):
+                Transfer the call to a SIP endpoint.
+
+                This field is a member of `oneof`_ ``endpoint``.
+        """
+
+        phone_number: str = proto.Field(
+            proto.STRING,
+            number=1,
+            oneof="endpoint",
+        )
+        sip_uri: str = proto.Field(
+            proto.STRING,
+            number=2,
+            oneof="endpoint",
+        )
+
+    text: Text = proto.Field(
+        proto.MESSAGE,
+        number=1,
+        oneof="message",
+        message=Text,
+    )
+    payload: struct_pb2.Struct = proto.Field(
+        proto.MESSAGE,
+        number=2,
+        oneof="message",
+        message=struct_pb2.Struct,
+    )
+    live_agent_handoff: LiveAgentHandoff = proto.Field(
+        proto.MESSAGE,
+        number=3,
+        oneof="message",
+        message=LiveAgentHandoff,
+    )
+    end_interaction: EndInteraction = proto.Field(
+        proto.MESSAGE,
+        number=4,
+        oneof="message",
+        message=EndInteraction,
+    )
+    mixed_audio: MixedAudio = proto.Field(
+        proto.MESSAGE,
+        number=5,
+        oneof="message",
+        message=MixedAudio,
+    )
+    telephony_transfer_call: TelephonyTransferCall = proto.Field(
+        proto.MESSAGE,
+        number=6,
+        oneof="message",
+        message=TelephonyTransferCall,
+    )
+
+
 class SuggestKnowledgeAssistRequest(proto.Message):
     r"""The request message for
     [Participants.SuggestKnowledgeAssist][google.cloud.dialogflow.v2.Participants.SuggestKnowledgeAssist].
@@ -1972,6 +2563,11 @@ class SuggestKnowledgeAssistResponse(proto.Message):
             [SuggestKnowledgeAssistRequest.context_size][google.cloud.dialogflow.v2.SuggestKnowledgeAssistRequest.context_size]
             field in the request if there are fewer messages in the
             conversation.
+        additional_suggested_query_results (MutableSequence[google.cloud.dialogflow_v2.types.KnowledgeAssistAnswer.AdditionalSuggestedQueryResult]):
+            Optional. The list of additional suggested
+            queries based on the context. This is used for
+            the cases when we want to generate multiple
+            queries for a single request.
     """
 
     knowledge_assist_answer: "KnowledgeAssistAnswer" = proto.Field(
@@ -1986,6 +2582,483 @@ class SuggestKnowledgeAssistResponse(proto.Message):
     context_size: int = proto.Field(
         proto.INT32,
         number=3,
+    )
+    additional_suggested_query_results: MutableSequence[
+        "KnowledgeAssistAnswer.AdditionalSuggestedQueryResult"
+    ] = proto.RepeatedField(
+        proto.MESSAGE,
+        number=4,
+        message="KnowledgeAssistAnswer.AdditionalSuggestedQueryResult",
+    )
+
+
+class IngestedContextReferenceDebugInfo(proto.Message):
+    r"""Debug information related to ingested context reference.
+
+    Attributes:
+        project_not_allowlisted (bool):
+            Indicates if the project is allowlisted to
+            use ingested context reference.
+        context_reference_retrieved (bool):
+            The status of context_reference retrieval from database.
+        ingested_parameters_debug_info (MutableSequence[google.cloud.dialogflow_v2.types.IngestedContextReferenceDebugInfo.IngestedParameterDebugInfo]):
+            Parameters ingested from the context
+            reference.
+    """
+
+    class IngestedParameterDebugInfo(proto.Message):
+        r"""Debug information related to ingested parameters from context
+        reference.
+
+        Attributes:
+            parameter (str):
+                The name of the parameter in the context
+                reference.
+            ingestion_status (google.cloud.dialogflow_v2.types.IngestedContextReferenceDebugInfo.IngestedParameterDebugInfo.IngestionStatus):
+                The ingestion status for this specific
+                parameter.
+        """
+
+        class IngestionStatus(proto.Enum):
+            r"""Enum representing the various states of parameter ingestion.
+
+            Values:
+                INGESTION_STATUS_UNSPECIFIED (0):
+                    Default value, indicates that the ingestion
+                    status is not specified.
+                INGESTION_STATUS_SUCCEEDED (1):
+                    Indicates that the parameter was successfully
+                    ingested.
+                INGESTION_STATUS_CONTEXT_NOT_AVAILABLE (2):
+                    Indicates that the parameter was not
+                    available for ingestion.
+                INGESTION_STATUS_PARSE_FAILED (3):
+                    Indicates that there was a failure parsing
+                    the parameter content.
+                INGESTION_STATUS_INVALID_ENTRY (4):
+                    Indicates that the context reference had an
+                    unexpected number of content entries as Context
+                    reference should only have one entry.
+                INGESTION_STATUS_INVALID_FORMAT (5):
+                    Indicates that the context reference content
+                    was not in the expected format (e.g., JSON).
+                INGESTION_STATUS_LANGUAGE_MISMATCH (6):
+                    Indicates that the context reference language
+                    does not match the conversation language.
+            """
+
+            INGESTION_STATUS_UNSPECIFIED = 0
+            INGESTION_STATUS_SUCCEEDED = 1
+            INGESTION_STATUS_CONTEXT_NOT_AVAILABLE = 2
+            INGESTION_STATUS_PARSE_FAILED = 3
+            INGESTION_STATUS_INVALID_ENTRY = 4
+            INGESTION_STATUS_INVALID_FORMAT = 5
+            INGESTION_STATUS_LANGUAGE_MISMATCH = 6
+
+        parameter: str = proto.Field(
+            proto.STRING,
+            number=1,
+        )
+        ingestion_status: "IngestedContextReferenceDebugInfo.IngestedParameterDebugInfo.IngestionStatus" = proto.Field(
+            proto.ENUM,
+            number=2,
+            enum="IngestedContextReferenceDebugInfo.IngestedParameterDebugInfo.IngestionStatus",
+        )
+
+    project_not_allowlisted: bool = proto.Field(
+        proto.BOOL,
+        number=1,
+    )
+    context_reference_retrieved: bool = proto.Field(
+        proto.BOOL,
+        number=2,
+    )
+    ingested_parameters_debug_info: MutableSequence[IngestedParameterDebugInfo] = (
+        proto.RepeatedField(
+            proto.MESSAGE,
+            number=3,
+            message=IngestedParameterDebugInfo,
+        )
+    )
+
+
+class ServiceLatency(proto.Message):
+    r"""Message to represent the latency of the service.
+
+    Attributes:
+        internal_service_latencies (MutableSequence[google.cloud.dialogflow_v2.types.ServiceLatency.InternalServiceLatency]):
+            A list of internal service latencies.
+    """
+
+    class InternalServiceLatency(proto.Message):
+        r"""Message to represent the latency of an internal service.
+
+        Attributes:
+            step (str):
+                The name of the internal service.
+            latency_ms (float):
+                The latency of the internal service in
+                milliseconds.
+            start_time (google.protobuf.timestamp_pb2.Timestamp):
+                The start time of the internal service.
+            complete_time (google.protobuf.timestamp_pb2.Timestamp):
+                The completion time of the internal service.
+        """
+
+        step: str = proto.Field(
+            proto.STRING,
+            number=1,
+        )
+        latency_ms: float = proto.Field(
+            proto.FLOAT,
+            number=2,
+        )
+        start_time: timestamp_pb2.Timestamp = proto.Field(
+            proto.MESSAGE,
+            number=3,
+            message=timestamp_pb2.Timestamp,
+        )
+        complete_time: timestamp_pb2.Timestamp = proto.Field(
+            proto.MESSAGE,
+            number=4,
+            message=timestamp_pb2.Timestamp,
+        )
+
+    internal_service_latencies: MutableSequence[InternalServiceLatency] = (
+        proto.RepeatedField(
+            proto.MESSAGE,
+            number=1,
+            message=InternalServiceLatency,
+        )
+    )
+
+
+class KnowledgeAssistDebugInfo(proto.Message):
+    r"""Debug information related to Knowledge Assist feature.
+
+    Attributes:
+        query_generation_failure_reason (google.cloud.dialogflow_v2.types.KnowledgeAssistDebugInfo.QueryGenerationFailureReason):
+            Reason for query generation.
+        query_categorization_failure_reason (google.cloud.dialogflow_v2.types.KnowledgeAssistDebugInfo.QueryCategorizationFailureReason):
+            Reason for query categorization.
+        datastore_response_reason (google.cloud.dialogflow_v2.types.DatastoreResponseReason):
+            Response reason from datastore which
+            indicates data serving status or answer quality
+            degradation.
+        knowledge_assist_behavior (google.cloud.dialogflow_v2.types.KnowledgeAssistDebugInfo.KnowledgeAssistBehavior):
+            Configured behaviors for Knowedge Assist.
+        ingested_context_reference_debug_info (google.cloud.dialogflow_v2.types.IngestedContextReferenceDebugInfo):
+            Information about parameters ingested for
+            search knowledge.
+        service_latency (google.cloud.dialogflow_v2.types.ServiceLatency):
+            The latency of the service.
+        query_generation_debug_info (google.cloud.dialogflow_v2.types.KnowledgeAssistDebugInfo.QueryGenerationDebugInfo):
+            Debug information and model metadata for
+            query generation.
+        ces_debug_info (google.protobuf.struct_pb2.Struct):
+            Debug information from CES runtime API.
+    """
+
+    class QueryGenerationFailureReason(proto.Enum):
+        r"""Reason for query generation failure.
+
+        Values:
+            QUERY_GENERATION_FAILURE_REASON_UNSPECIFIED (0):
+                Default value.
+            QUERY_GENERATION_OUT_OF_QUOTA (1):
+                Query generation is blocked due to out of
+                quota.
+            QUERY_GENERATION_FAILED (2):
+                Call to Knowedge Assist query generation
+                model fails.
+            QUERY_GENERATION_NO_QUERY_GENERATED (3):
+                Query generation model decides that there is
+                no new topic change or there has been similar
+                queries generated in the previous turns.
+            QUERY_GENERATION_RAI_FAILED (4):
+                Knowedge Assist generated query is blocked by
+                RAI (Responsible AI).
+            NOT_IN_ALLOWLIST (5):
+                Query generation is blocked by Knowledge
+                Assist conversation profile level / agent id
+                level filtering.
+            QUERY_GENERATION_QUERY_REDACTED (6):
+                The generated query is blocked due to
+                redaction.
+            QUERY_GENERATION_LLM_RESPONSE_PARSE_FAILED (10):
+                Query generation failed due to LLM response
+                parse failure.
+            QUERY_GENERATION_EMPTY_CONVERSATION (11):
+                The conversation has no messages.
+            QUERY_GENERATION_EMPTY_LAST_MESSAGE (12):
+                The last message in the conversation is
+                empty.
+            QUERY_GENERATION_TRIGGERING_EVENT_CONDITION_NOT_MET (13):
+                The trigger event condition is not met. This occurs in the
+                following scenarios:
+
+                1. The trigger_event is CUSTOMER_MESSAGE or UNSPECIFIED, but
+                   the last message is not from the customer.
+                2. The trigger_event is AGENT_MESSAGE, but the last message
+                   is not from the agent.
+        """
+
+        QUERY_GENERATION_FAILURE_REASON_UNSPECIFIED = 0
+        QUERY_GENERATION_OUT_OF_QUOTA = 1
+        QUERY_GENERATION_FAILED = 2
+        QUERY_GENERATION_NO_QUERY_GENERATED = 3
+        QUERY_GENERATION_RAI_FAILED = 4
+        NOT_IN_ALLOWLIST = 5
+        QUERY_GENERATION_QUERY_REDACTED = 6
+        QUERY_GENERATION_LLM_RESPONSE_PARSE_FAILED = 10
+        QUERY_GENERATION_EMPTY_CONVERSATION = 11
+        QUERY_GENERATION_EMPTY_LAST_MESSAGE = 12
+        QUERY_GENERATION_TRIGGERING_EVENT_CONDITION_NOT_MET = 13
+
+    class QueryCategorizationFailureReason(proto.Enum):
+        r"""Reason for query categorization failure.
+
+        Values:
+            QUERY_CATEGORIZATION_FAILURE_REASON_UNSPECIFIED (0):
+                Default value.
+            QUERY_CATEGORIZATION_INVALID_CONFIG (1):
+                Vertex AI Search config supplied for query
+                categorization is invalid.
+            QUERY_CATEGORIZATION_RESULT_NOT_FOUND (2):
+                Vertex AI Search result does not contain a
+                query categorization result.
+            QUERY_CATEGORIZATION_FAILED (3):
+                Vertex AI Search call fails.
+        """
+
+        QUERY_CATEGORIZATION_FAILURE_REASON_UNSPECIFIED = 0
+        QUERY_CATEGORIZATION_INVALID_CONFIG = 1
+        QUERY_CATEGORIZATION_RESULT_NOT_FOUND = 2
+        QUERY_CATEGORIZATION_FAILED = 3
+
+    class KnowledgeAssistBehavior(proto.Message):
+        r"""Configured behaviors for Knowedge Assist.
+
+        Attributes:
+            answer_generation_rewriter_on (bool):
+                Whether data store agent rewriter was turned
+                off for the request.
+            end_user_metadata_included (bool):
+                Whether end_user_metadata is included in the data store
+                agent call.
+            return_query_only (bool):
+                Whether customers configured to return query
+                only in the conversation profile.
+            use_pubsub_delivery (bool):
+                Whether customers configured to use pubsub to
+                deliver.
+            disable_sync_delivery (bool):
+                Whether customers configured to disable the
+                synchronous delivery of Knowedge Assist
+                response.
+            previous_queries_included (bool):
+                Whether previously suggested queries are
+                included in the query generation process.
+            use_translated_message (bool):
+                Translated message is included in query
+                generation process.
+            use_custom_safety_filter_level (bool):
+                Safety filter is adjusted by user.
+            conversation_transcript_has_mixed_languages (bool):
+                Conversation transcript has mixed languages.
+            query_generation_agent_language_mismatch (bool):
+                Whether the agent language from the
+                translation generator mismatches the end-user
+                language.
+            query_generation_end_user_language_mismatch (bool):
+                Whether the end-user language from the
+                translation generator mismatches the end-user
+                language.
+            third_party_connector_allowed (bool):
+                This field indicates whether third party
+                connectors are enabled for the project
+            multiple_queries_generated (bool):
+                Indicates that the query generation model
+                generated multiple queries.
+            query_contained_search_context (bool):
+                Indicates that the generated query contains
+                search context.
+            invalid_items_query_suggestion_skipped (bool):
+                Indicates that invalid items were skipped
+                when parsing the LLM response.
+            primary_query_redacted_and_replaced (bool):
+                True if the primary suggested query was
+                redacted and replaced by an additional query.
+            appended_search_context_count (int):
+                The number of search contexts appended to the
+                query.
+        """
+
+        answer_generation_rewriter_on: bool = proto.Field(
+            proto.BOOL,
+            number=1,
+        )
+        end_user_metadata_included: bool = proto.Field(
+            proto.BOOL,
+            number=2,
+        )
+        return_query_only: bool = proto.Field(
+            proto.BOOL,
+            number=4,
+        )
+        use_pubsub_delivery: bool = proto.Field(
+            proto.BOOL,
+            number=5,
+        )
+        disable_sync_delivery: bool = proto.Field(
+            proto.BOOL,
+            number=6,
+        )
+        previous_queries_included: bool = proto.Field(
+            proto.BOOL,
+            number=7,
+        )
+        use_translated_message: bool = proto.Field(
+            proto.BOOL,
+            number=8,
+        )
+        use_custom_safety_filter_level: bool = proto.Field(
+            proto.BOOL,
+            number=9,
+        )
+        conversation_transcript_has_mixed_languages: bool = proto.Field(
+            proto.BOOL,
+            number=10,
+        )
+        query_generation_agent_language_mismatch: bool = proto.Field(
+            proto.BOOL,
+            number=11,
+        )
+        query_generation_end_user_language_mismatch: bool = proto.Field(
+            proto.BOOL,
+            number=12,
+        )
+        third_party_connector_allowed: bool = proto.Field(
+            proto.BOOL,
+            number=13,
+        )
+        multiple_queries_generated: bool = proto.Field(
+            proto.BOOL,
+            number=14,
+        )
+        query_contained_search_context: bool = proto.Field(
+            proto.BOOL,
+            number=15,
+        )
+        invalid_items_query_suggestion_skipped: bool = proto.Field(
+            proto.BOOL,
+            number=16,
+        )
+        primary_query_redacted_and_replaced: bool = proto.Field(
+            proto.BOOL,
+            number=17,
+        )
+        appended_search_context_count: int = proto.Field(
+            proto.INT32,
+            number=18,
+        )
+
+    class QueryGenerationDebugInfo(proto.Message):
+        r"""Debug information and model metadata for query generation.
+
+        Attributes:
+            prompt_token_count (int):
+                The total number of tokens in the prompt.
+            candidates_token_count (int):
+                The total number of tokens in the generated
+                candidates.
+            total_token_count (int):
+                The total number of tokens for the entire
+                request.
+            thinking_level (str):
+                The thinking level configured for the Gemini
+                model.
+            thinking_budget_tokens (int):
+                The thinking budget (in number of tokens)
+                configured for the Gemini model.
+            similarity_to_last_query (float):
+                The similarity score of the suggested query
+                to the last suggested query.
+            similarity_to_last_query_threshold (float):
+                The similarity threshold used to filter out
+                queries similar to the last suggestion.
+        """
+
+        prompt_token_count: int = proto.Field(
+            proto.INT32,
+            number=1,
+        )
+        candidates_token_count: int = proto.Field(
+            proto.INT32,
+            number=2,
+        )
+        total_token_count: int = proto.Field(
+            proto.INT32,
+            number=3,
+        )
+        thinking_level: str = proto.Field(
+            proto.STRING,
+            number=4,
+        )
+        thinking_budget_tokens: int = proto.Field(
+            proto.INT32,
+            number=5,
+        )
+        similarity_to_last_query: float = proto.Field(
+            proto.FLOAT,
+            number=6,
+        )
+        similarity_to_last_query_threshold: float = proto.Field(
+            proto.FLOAT,
+            number=7,
+        )
+
+    query_generation_failure_reason: QueryGenerationFailureReason = proto.Field(
+        proto.ENUM,
+        number=1,
+        enum=QueryGenerationFailureReason,
+    )
+    query_categorization_failure_reason: QueryCategorizationFailureReason = proto.Field(
+        proto.ENUM,
+        number=2,
+        enum=QueryCategorizationFailureReason,
+    )
+    datastore_response_reason: "DatastoreResponseReason" = proto.Field(
+        proto.ENUM,
+        number=3,
+        enum="DatastoreResponseReason",
+    )
+    knowledge_assist_behavior: KnowledgeAssistBehavior = proto.Field(
+        proto.MESSAGE,
+        number=4,
+        message=KnowledgeAssistBehavior,
+    )
+    ingested_context_reference_debug_info: "IngestedContextReferenceDebugInfo" = (
+        proto.Field(
+            proto.MESSAGE,
+            number=5,
+            message="IngestedContextReferenceDebugInfo",
+        )
+    )
+    service_latency: "ServiceLatency" = proto.Field(
+        proto.MESSAGE,
+        number=6,
+        message="ServiceLatency",
+    )
+    query_generation_debug_info: QueryGenerationDebugInfo = proto.Field(
+        proto.MESSAGE,
+        number=7,
+        message=QueryGenerationDebugInfo,
+    )
+    ces_debug_info: struct_pb2.Struct = proto.Field(
+        proto.MESSAGE,
+        number=8,
+        message=struct_pb2.Struct,
     )
 
 
@@ -2004,6 +3077,9 @@ class KnowledgeAssistAnswer(proto.Message):
         answer_record (str):
             The name of the answer record. Format:
             ``projects/<Project ID>/locations/<location ID>/answer Records/<Answer Record ID>``.
+        knowledge_assist_debug_info (google.cloud.dialogflow_v2.types.KnowledgeAssistDebugInfo):
+            Debug information related to Knowledge Assist
+            feature.
     """
 
     class SuggestedQuery(proto.Message):
@@ -2012,11 +3088,65 @@ class KnowledgeAssistAnswer(proto.Message):
         Attributes:
             query_text (str):
                 Suggested query text.
+            search_contexts (MutableSequence[google.cloud.dialogflow_v2.types.KnowledgeAssistAnswer.SuggestedQuery.SearchContext]):
+                Optional. The search contexts for the query.
         """
+
+        class SearchContext(proto.Message):
+            r"""Search context is information useful for knowledge search that helps
+            enrich the query. Example: search_context { key: "application name"
+            value: "DesignApp" }
+
+            Attributes:
+                key (str):
+                    Optional. The key of the search context, e.g.
+                    "application name".
+                value (str):
+                    Optional. The value of the search context,
+                    e.g. "DesignApp".
+            """
+
+            key: str = proto.Field(
+                proto.STRING,
+                number=1,
+            )
+            value: str = proto.Field(
+                proto.STRING,
+                number=2,
+            )
 
         query_text: str = proto.Field(
             proto.STRING,
             number=1,
+        )
+        search_contexts: MutableSequence[
+            "KnowledgeAssistAnswer.SuggestedQuery.SearchContext"
+        ] = proto.RepeatedField(
+            proto.MESSAGE,
+            number=4,
+            message="KnowledgeAssistAnswer.SuggestedQuery.SearchContext",
+        )
+
+    class AdditionalSuggestedQueryResult(proto.Message):
+        r"""Represents a single suggested query result.
+
+        Attributes:
+            suggested_query (google.cloud.dialogflow_v2.types.KnowledgeAssistAnswer.SuggestedQuery):
+                Output only. The suggested query based on the
+                context.
+            answer_record (str):
+                Output only. The name of the answer record. Format:
+                ``projects/<Project ID>/locations/<Location ID>/answerRecords/<Answer Record ID>``
+        """
+
+        suggested_query: "KnowledgeAssistAnswer.SuggestedQuery" = proto.Field(
+            proto.MESSAGE,
+            number=1,
+            message="KnowledgeAssistAnswer.SuggestedQuery",
+        )
+        answer_record: str = proto.Field(
+            proto.STRING,
+            number=5,
         )
 
     class KnowledgeAnswer(proto.Message):
@@ -2040,6 +3170,16 @@ class KnowledgeAssistAnswer(proto.Message):
                 This field is a member of `oneof`_ ``source``.
             generative_source (google.cloud.dialogflow_v2.types.KnowledgeAssistAnswer.KnowledgeAnswer.GenerativeSource):
                 Populated if the prediction was Generative.
+
+                This field is a member of `oneof`_ ``source``.
+            playbook_source (google.cloud.dialogflow_v2.types.KnowledgeAssistAnswer.KnowledgeAnswer.GenerativeSource):
+                Populated if the prediction was from
+                Playbook.
+
+                This field is a member of `oneof`_ ``source``.
+            event_source (google.cloud.dialogflow_v2.types.KnowledgeAssistAnswer.KnowledgeAnswer.EventSource):
+                Populated if the prediction was from an
+                event.
 
                 This field is a member of `oneof`_ ``source``.
         """
@@ -2106,6 +3246,28 @@ class KnowledgeAssistAnswer(proto.Message):
                 message="KnowledgeAssistAnswer.KnowledgeAnswer.GenerativeSource.Snippet",
             )
 
+        class EventSource(proto.Message):
+            r"""Details about source of Event answer.
+
+            Attributes:
+                event (str):
+                    Name of the triggered event.
+                snippets (google.cloud.dialogflow_v2.types.KnowledgeAssistAnswer.KnowledgeAnswer.GenerativeSource):
+                    Sources used in event fulfillment.
+            """
+
+            event: str = proto.Field(
+                proto.STRING,
+                number=1,
+            )
+            snippets: "KnowledgeAssistAnswer.KnowledgeAnswer.GenerativeSource" = (
+                proto.Field(
+                    proto.MESSAGE,
+                    number=2,
+                    message="KnowledgeAssistAnswer.KnowledgeAnswer.GenerativeSource",
+                )
+            )
+
         answer_text: str = proto.Field(
             proto.STRING,
             number=1,
@@ -2124,6 +3286,20 @@ class KnowledgeAssistAnswer(proto.Message):
                 message="KnowledgeAssistAnswer.KnowledgeAnswer.GenerativeSource",
             )
         )
+        playbook_source: "KnowledgeAssistAnswer.KnowledgeAnswer.GenerativeSource" = (
+            proto.Field(
+                proto.MESSAGE,
+                number=7,
+                oneof="source",
+                message="KnowledgeAssistAnswer.KnowledgeAnswer.GenerativeSource",
+            )
+        )
+        event_source: "KnowledgeAssistAnswer.KnowledgeAnswer.EventSource" = proto.Field(
+            proto.MESSAGE,
+            number=8,
+            oneof="source",
+            message="KnowledgeAssistAnswer.KnowledgeAnswer.EventSource",
+        )
 
     suggested_query: SuggestedQuery = proto.Field(
         proto.MESSAGE,
@@ -2138,6 +3314,559 @@ class KnowledgeAssistAnswer(proto.Message):
     answer_record: str = proto.Field(
         proto.STRING,
         number=3,
+    )
+    knowledge_assist_debug_info: "KnowledgeAssistDebugInfo" = proto.Field(
+        proto.MESSAGE,
+        number=7,
+        message="KnowledgeAssistDebugInfo",
+    )
+
+
+class StreamingReactiveCompanionSuggestionsRequest(proto.Message):
+    r"""The request message for
+    [Participants.StreamingReactiveCompanionSuggestions][google.cloud.dialogflow.v2.Participants.StreamingReactiveCompanionSuggestions].
+
+    This message has `oneof`_ fields (mutually exclusive fields).
+    For each oneof, at most one member field can be set at the same time.
+    Setting any member of the oneof automatically clears all other
+    members.
+
+    .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
+    Attributes:
+        participant (str):
+            Required. The human-agent participant name. Format:
+            ``projects/<Project ID>/locations/<Location ID>/conversations/<Conversation ID>/participants/<Participant ID>``.
+        text_input (str):
+            The natural language text to be processed.
+
+            This field is a member of `oneof`_ ``input``.
+        cancel_reactive_query (google.cloud.dialogflow_v2.types.CancelQuery):
+            Signals to cancel the current ongoing
+            reactive query processing.
+
+            This field is a member of `oneof`_ ``input``.
+        suggestion_input (google.cloud.dialogflow_v2.types.SuggestionInput):
+            An input representing the selection of a
+            suggestion.
+
+            This field is a member of `oneof`_ ``input``.
+    """
+
+    participant: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    text_input: str = proto.Field(
+        proto.STRING,
+        number=2,
+        oneof="input",
+    )
+    cancel_reactive_query: "CancelQuery" = proto.Field(
+        proto.MESSAGE,
+        number=3,
+        oneof="input",
+        message="CancelQuery",
+    )
+    suggestion_input: "SuggestionInput" = proto.Field(
+        proto.MESSAGE,
+        number=5,
+        oneof="input",
+        message="SuggestionInput",
+    )
+
+
+class CancelQuery(proto.Message):
+    r"""Message to signal cancellation of the current query turn.
+    Cancels the currently active interactive query, not any query
+    running in the background.
+
+    """
+
+
+class StreamingReactiveCompanionSuggestionsResponse(proto.Message):
+    r"""The response message for
+    [Participants.StreamingReactiveCompanionSuggestions][google.cloud.dialogflow.v2.Participants.StreamingReactiveCompanionSuggestions].
+
+    This message has `oneof`_ fields (mutually exclusive fields).
+    For each oneof, at most one member field can be set at the same time.
+    Setting any member of the oneof automatically clears all other
+    members.
+
+    .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
+    Attributes:
+        response_chunk (str):
+            Streamed response text chunks.
+
+            This field is a member of `oneof`_ ``response``.
+        status (google.rpc.status_pb2.Status):
+            Status of the response for the current query.
+            If set and non-ok, indicates an error occurred
+            during processing of the current query, or
+            confirms that a requested cancellation has
+            successfully completed (status code CANCELLED).
+
+            This field is a member of `oneof`_ ``response``.
+        reactive_mode_final_response (google.cloud.dialogflow_v2.types.StreamingReactiveCompanionSuggestionsResponse.ReactiveModeResponse):
+            Output only. The final response from the reactive mode
+            capturing the entire accumulated streaming response,
+            grounding metadata, and tool calls. Only set when
+            ``is_final`` is ``true`` and conversational processing for
+            the query turn completes.
+
+            This field is a member of `oneof`_ ``response``.
+        intermediate_tool_call_events (google.cloud.dialogflow_v2.types.ToolCallEvents):
+            Output only. Captures intermediate tool call events that
+            occur during the execution of the reactive query turn. Note
+            that conversational messages within tool calls are displayed
+            within the tool cards and hence are not accumulated within
+            the ``reactive_mode_final_response.response`` string.
+
+            This field is a member of `oneof`_ ``response``.
+        is_final (bool):
+            Output only. Indicates whether the client/UI can accept a
+            new query for reactive chat. When ``is_final`` is ``true``,
+            the reactive chat interface is unblocked and ready to
+            receive new human agent queries. For synchronous turns, this
+            is set to ``true`` on the final response chunk. For
+            asynchronous tool calls running in the background, this is
+            set to ``true`` on the intermediate trigger chunk to unblock
+            the UI while the background tool execution is in progress.
+        answer_record (str):
+            Output only. Only set when ``is_final`` is ``true`` and
+            conversational turn processing completes. The final answer
+            record representing the completed suggestion. Only present
+            in the last chunk of the completed response.
+        text_message_id (str):
+            Required. The unique message identifier
+            corresponding to the human agent query that
+            generated this response chunk.
+        send_time (google.protobuf.timestamp_pb2.Timestamp):
+            The timestamp when the response chunk was
+            sent by the service.
+    """
+
+    class ReactiveModeResponse(proto.Message):
+        r"""The complete response generated by the reactive mode
+        capturing the entire accumulated streaming response, grounding
+        metadata, and tool calls.
+
+        Attributes:
+            response (str):
+                Optional. The full reactive suggestion
+                generated by the Companion Agent. After the last
+                streaming chunk is sent, this is the final
+                response concatenating all the streaming
+                response chunks together to represent the full
+                reactive suggestion.
+            grounding_metadata (google.cloud.dialogflow_v2.types.GroundingMetadata):
+                Optional. Grounding metadata for the
+                generated response.
+            tool_calls (MutableSequence[google.cloud.dialogflow_v2.types.ToolCallSuggestion]):
+                Optional. Captures all the rich structured
+                tool calls and their associated citations used
+                by the reactive agent to generate the reactive
+                suggestion.
+        """
+
+        response: str = proto.Field(
+            proto.STRING,
+            number=1,
+        )
+        grounding_metadata: grounding.GroundingMetadata = proto.Field(
+            proto.MESSAGE,
+            number=2,
+            message=grounding.GroundingMetadata,
+        )
+        tool_calls: MutableSequence["ToolCallSuggestion"] = proto.RepeatedField(
+            proto.MESSAGE,
+            number=3,
+            message="ToolCallSuggestion",
+        )
+
+    response_chunk: str = proto.Field(
+        proto.STRING,
+        number=1,
+        oneof="response",
+    )
+    status: status_pb2.Status = proto.Field(
+        proto.MESSAGE,
+        number=3,
+        oneof="response",
+        message=status_pb2.Status,
+    )
+    reactive_mode_final_response: ReactiveModeResponse = proto.Field(
+        proto.MESSAGE,
+        number=6,
+        oneof="response",
+        message=ReactiveModeResponse,
+    )
+    intermediate_tool_call_events: "ToolCallEvents" = proto.Field(
+        proto.MESSAGE,
+        number=7,
+        oneof="response",
+        message="ToolCallEvents",
+    )
+    is_final: bool = proto.Field(
+        proto.BOOL,
+        number=4,
+    )
+    answer_record: str = proto.Field(
+        proto.STRING,
+        number=5,
+    )
+    text_message_id: str = proto.Field(
+        proto.STRING,
+        number=8,
+    )
+    send_time: timestamp_pb2.Timestamp = proto.Field(
+        proto.MESSAGE,
+        number=9,
+        message=timestamp_pb2.Timestamp,
+    )
+
+
+class BidiStreamingAnalyzeContentRequest(proto.Message):
+    r"""The request message for
+    [Participants.BidiStreamingAnalyzeContent][google.cloud.dialogflow.v2.Participants.BidiStreamingAnalyzeContent].
+
+    This message has `oneof`_ fields (mutually exclusive fields).
+    For each oneof, at most one member field can be set at the same time.
+    Setting any member of the oneof automatically clears all other
+    members.
+
+    .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
+    Attributes:
+        config (google.cloud.dialogflow_v2.types.BidiStreamingAnalyzeContentRequest.Config):
+            The config message for this conversation.
+
+            This field is a member of `oneof`_ ``request``.
+        input (google.cloud.dialogflow_v2.types.BidiStreamingAnalyzeContentRequest.Input):
+            Text, audio or other multi-modality inputs.
+            This is the second and following messages sent
+            by the client.
+
+            This field is a member of `oneof`_ ``request``.
+    """
+
+    class Config(proto.Message):
+        r"""The config of the session.
+
+        .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
+        Attributes:
+            participant (str):
+                Required. The name of the participant to fetch response for.
+                Format:
+                ``projects/<Project ID>/locations/<Location ID>/conversations/<Conversation ID>/participants/<Participant ID>``.
+            voice_session_config (google.cloud.dialogflow_v2.types.BidiStreamingAnalyzeContentRequest.Config.VoiceSessionConfig):
+                Configure a voice-based session.
+
+                This field is a member of `oneof`_ ``config``.
+            initial_virtual_agent_parameters (google.protobuf.struct_pb2.Struct):
+                Optional. Parameters to be passed to the
+                virtual agent at the beginning.
+            initial_virtual_agent_query_params (google.cloud.dialogflow_v2.types.QueryParameters):
+                Optional. Initial parameters for the
+                virtual-agent.
+        """
+
+        class VoiceSessionConfig(proto.Message):
+            r"""The config about how to process the audio for a voice-based
+            session.
+
+
+            .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
+            Attributes:
+                input_audio_encoding (google.cloud.dialogflow_v2.types.AudioEncoding):
+                    Required. The encoding of input audio.
+                input_audio_sample_rate_hertz (int):
+                    Required. The sample rate of input audio.
+                output_audio_encoding (google.cloud.dialogflow_v2.types.OutputAudioEncoding):
+                    Required. The encoding of output audio.
+                output_audio_sample_rate_hertz (int):
+                    Required. The sample rate of output audio.
+                enable_cx_proactive_processing (bool):
+                    Optional. Whether to enable CX proactive
+                    processing.
+                enable_streaming_synthesize (bool):
+                    Optional. If true, Dialogflow will stream the
+                    audio bytes from Cloud TTS for speech synthesis
+                    using the StreamingSynthesize api.
+                gemini_asr_config (google.cloud.dialogflow_v2.types.SpeechToTextConfig.GeminiAsrConfig):
+                    Optional. Configuration for using Gemini ASR models served
+                    via Vertex AI. This field is only used when
+                    ``use_gemini_asr`` is true.
+                use_gemini_asr (bool):
+                    Optional. If true, Gemini ASR will be used
+                    for transcription instead of Cloud
+                    Speech-to-Text. If false, Cloud Speech-to-Text
+                    will be used. If unset, this setting is
+                    inherited from the ConversationProfile.
+
+                    This field is a member of `oneof`_ ``_use_gemini_asr``.
+                disable_interim_input_transcripts (bool):
+                    Optional. Disables emission of interim input transcriptions
+                    when set to ``true``.
+
+                    This field is a member of `oneof`_ ``_disable_interim_input_transcripts``.
+            """
+
+            input_audio_encoding: gcd_audio_config.AudioEncoding = proto.Field(
+                proto.ENUM,
+                number=1,
+                enum=gcd_audio_config.AudioEncoding,
+            )
+            input_audio_sample_rate_hertz: int = proto.Field(
+                proto.INT32,
+                number=2,
+            )
+            output_audio_encoding: gcd_audio_config.OutputAudioEncoding = proto.Field(
+                proto.ENUM,
+                number=3,
+                enum=gcd_audio_config.OutputAudioEncoding,
+            )
+            output_audio_sample_rate_hertz: int = proto.Field(
+                proto.INT32,
+                number=4,
+            )
+            enable_cx_proactive_processing: bool = proto.Field(
+                proto.BOOL,
+                number=5,
+            )
+            enable_streaming_synthesize: bool = proto.Field(
+                proto.BOOL,
+                number=23,
+            )
+            gemini_asr_config: gcd_audio_config.SpeechToTextConfig.GeminiAsrConfig = (
+                proto.Field(
+                    proto.MESSAGE,
+                    number=24,
+                    message=gcd_audio_config.SpeechToTextConfig.GeminiAsrConfig,
+                )
+            )
+            use_gemini_asr: bool = proto.Field(
+                proto.BOOL,
+                number=25,
+                optional=True,
+            )
+            disable_interim_input_transcripts: bool = proto.Field(
+                proto.BOOL,
+                number=26,
+                optional=True,
+            )
+
+        participant: str = proto.Field(
+            proto.STRING,
+            number=1,
+        )
+        voice_session_config: "BidiStreamingAnalyzeContentRequest.Config.VoiceSessionConfig" = proto.Field(
+            proto.MESSAGE,
+            number=2,
+            oneof="config",
+            message="BidiStreamingAnalyzeContentRequest.Config.VoiceSessionConfig",
+        )
+        initial_virtual_agent_parameters: struct_pb2.Struct = proto.Field(
+            proto.MESSAGE,
+            number=3,
+            message=struct_pb2.Struct,
+        )
+        initial_virtual_agent_query_params: session.QueryParameters = proto.Field(
+            proto.MESSAGE,
+            number=4,
+            message=session.QueryParameters,
+        )
+
+    class TurnInput(proto.Message):
+        r"""Input that forms data for a single turn.
+
+        This message has `oneof`_ fields (mutually exclusive fields).
+        For each oneof, at most one member field can be set at the same time.
+        Setting any member of the oneof automatically clears all other
+        members.
+
+        .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
+        Attributes:
+            text (str):
+                The UTF-8 encoded natural language text to be
+                processed.
+
+                This field is a member of `oneof`_ ``main_content``.
+            intent (str):
+                The intent to be triggered on V3 agent. Format:
+                ``projects/<Project ID>/locations/<Location ID>/locations/ <Location ID>/agents/<Agent ID>/intents/<Intent ID>``.
+                This can only be used to trigger the Welcome intent id if
+                the modality is text.
+
+                This field is a member of `oneof`_ ``main_content``.
+            event (str):
+                The input event name.
+                This can only be sent once and would cancel the
+                ongoing speech recognition if any. To trigger
+                the Welcome intent use the event "WELCOME".
+
+                This field is a member of `oneof`_ ``main_content``.
+            suggestion_input (google.cloud.dialogflow_v2.types.SuggestionInput):
+                Optional. Input for confirming, revising, or
+                canceling a suggestion.
+
+                This field is a member of `oneof`_ ``main_content``.
+            virtual_agent_parameters (google.protobuf.struct_pb2.Struct):
+                Optional. Parameters to be passed to the
+                virtual agent.
+        """
+
+        text: str = proto.Field(
+            proto.STRING,
+            number=1,
+            oneof="main_content",
+        )
+        intent: str = proto.Field(
+            proto.STRING,
+            number=2,
+            oneof="main_content",
+        )
+        event: str = proto.Field(
+            proto.STRING,
+            number=3,
+            oneof="main_content",
+        )
+        suggestion_input: "SuggestionInput" = proto.Field(
+            proto.MESSAGE,
+            number=6,
+            oneof="main_content",
+            message="SuggestionInput",
+        )
+        virtual_agent_parameters: struct_pb2.Struct = proto.Field(
+            proto.MESSAGE,
+            number=4,
+            message=struct_pb2.Struct,
+        )
+
+    class Input(proto.Message):
+        r"""Input for the conversation.
+
+        This message has `oneof`_ fields (mutually exclusive fields).
+        For each oneof, at most one member field can be set at the same time.
+        Setting any member of the oneof automatically clears all other
+        members.
+
+        .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
+        Attributes:
+            audio (bytes):
+                The content of audio stream to be recognized.
+
+                This field is a member of `oneof`_ ``input``.
+            dtmf (google.cloud.dialogflow_v2.types.TelephonyDtmfEvents):
+                The DTMF digits used to invoke intent and
+                fill in parameter value.
+                This input is ignored if the previous response
+                indicated that DTMF input is not accepted.
+
+                This field is a member of `oneof`_ ``input``.
+            turn (google.cloud.dialogflow_v2.types.BidiStreamingAnalyzeContentRequest.TurnInput):
+                Turn input.
+
+                This field is a member of `oneof`_ ``input``.
+        """
+
+        audio: bytes = proto.Field(
+            proto.BYTES,
+            number=1,
+            oneof="input",
+        )
+        dtmf: gcd_audio_config.TelephonyDtmfEvents = proto.Field(
+            proto.MESSAGE,
+            number=2,
+            oneof="input",
+            message=gcd_audio_config.TelephonyDtmfEvents,
+        )
+        turn: "BidiStreamingAnalyzeContentRequest.TurnInput" = proto.Field(
+            proto.MESSAGE,
+            number=3,
+            oneof="input",
+            message="BidiStreamingAnalyzeContentRequest.TurnInput",
+        )
+
+    config: Config = proto.Field(
+        proto.MESSAGE,
+        number=1,
+        oneof="request",
+        message=Config,
+    )
+    input: Input = proto.Field(
+        proto.MESSAGE,
+        number=2,
+        oneof="request",
+        message=Input,
+    )
+
+
+class BidiStreamingAnalyzeContentResponse(proto.Message):
+    r"""The response message for
+    [Participants.BidiStreamingAnalyzeContent][google.cloud.dialogflow.v2.Participants.BidiStreamingAnalyzeContent].
+
+    This message has `oneof`_ fields (mutually exclusive fields).
+    For each oneof, at most one member field can be set at the same time.
+    Setting any member of the oneof automatically clears all other
+    members.
+
+    .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
+    Attributes:
+        recognition_result (google.cloud.dialogflow_v2.types.StreamingRecognitionResult):
+            The result of speech recognition.
+
+            This field is a member of `oneof`_ ``response``.
+        barge_in_signal (google.cloud.dialogflow_v2.types.BidiStreamingAnalyzeContentResponse.BargeInSignal):
+            Indicate the user barge-in has been detected,
+            and client should stop playing back the audio.
+
+            This field is a member of `oneof`_ ``response``.
+        analyze_content_response (google.cloud.dialogflow_v2.types.AnalyzeContentResponse):
+            The agent response from analyze content.
+
+            This field is a member of `oneof`_ ``response``.
+        turn_complete (google.cloud.dialogflow_v2.types.BidiStreamingAnalyzeContentResponse.TurnComplete):
+            Indicate that the turn is complete.
+
+            This field is a member of `oneof`_ ``response``.
+    """
+
+    class BargeInSignal(proto.Message):
+        r"""Indicate the user barge-in has been detected."""
+
+    class TurnComplete(proto.Message):
+        r"""Indicate that the turn is complete."""
+
+    recognition_result: session.StreamingRecognitionResult = proto.Field(
+        proto.MESSAGE,
+        number=1,
+        oneof="response",
+        message=session.StreamingRecognitionResult,
+    )
+    barge_in_signal: BargeInSignal = proto.Field(
+        proto.MESSAGE,
+        number=2,
+        oneof="response",
+        message=BargeInSignal,
+    )
+    analyze_content_response: "AnalyzeContentResponse" = proto.Field(
+        proto.MESSAGE,
+        number=3,
+        oneof="response",
+        message="AnalyzeContentResponse",
+    )
+    turn_complete: TurnComplete = proto.Field(
+        proto.MESSAGE,
+        number=4,
+        oneof="response",
+        message=TurnComplete,
     )
 
 

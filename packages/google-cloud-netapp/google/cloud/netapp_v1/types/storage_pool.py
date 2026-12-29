@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -356,11 +356,14 @@ class StoragePool(proto.Message):
             This field is a member of `oneof`_ ``_type``.
         mode (google.cloud.netapp_v1.types.Mode):
             Optional. Mode of the storage pool. This field is used to
-            control whether the user can perform the ONTAP operations on
-            the storage pool using the GCNV ONTAP Mode APIs. If not
+            control whether the user can perform ONTAP operations on the
+            storage pool using the GCNV ONTAP Mode APIs. If not
             specified during creation, it defaults to ``DEFAULT``.
 
             This field is a member of `oneof`_ ``_mode``.
+        scale_type (google.cloud.netapp_v1.types.ScaleType):
+            Optional. The scale type of the storage pool. Defaults to
+            ``SCALE_TYPE_DEFAULT`` if not specified.
     """
 
     class State(proto.Enum):
@@ -537,6 +540,11 @@ class StoragePool(proto.Message):
         number=36,
         optional=True,
         enum="Mode",
+    )
+    scale_type: common.ScaleType = proto.Field(
+        proto.ENUM,
+        number=38,
+        enum=common.ScaleType,
     )
 
 

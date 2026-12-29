@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -20,15 +20,38 @@ __version__ = package_version.__version__
 
 from google.cloud.lustre_v1.services.lustre.async_client import LustreAsyncClient
 from google.cloud.lustre_v1.services.lustre.client import LustreClient
+from google.cloud.lustre_v1.types.directory_policy import (
+    CreateDirectoryPolicyRequest,
+    DeleteDirectoryPolicyRequest,
+    DirectoryPolicy,
+    GetDirectoryPolicyRequest,
+    ListDirectoryPoliciesRequest,
+    ListDirectoryPoliciesResponse,
+)
 from google.cloud.lustre_v1.types.instance import (
+    AccessRulesOptions,
     CreateInstanceRequest,
     DeleteInstanceRequest,
+    DynamicTierOptions,
     GetInstanceRequest,
     Instance,
     ListInstancesRequest,
     ListInstancesResponse,
+    MaintenancePolicy,
+    MaintenanceSchedule,
     OperationMetadata,
+    RescheduleMaintenanceRequest,
     UpdateInstanceRequest,
+)
+from google.cloud.lustre_v1.types.mirror import (
+    CreateMirrorMetadata,
+    CreateMirrorRequest,
+    DeleteMirrorRequest,
+    GetMirrorRequest,
+    ListMirrorsRequest,
+    ListMirrorsResponse,
+    Mirror,
+    UpdateMirrorRequest,
 )
 from google.cloud.lustre_v1.types.transfer import (
     ErrorLogEntry,
@@ -49,14 +72,33 @@ from google.cloud.lustre_v1.types.transfer import (
 __all__ = (
     "LustreClient",
     "LustreAsyncClient",
+    "CreateDirectoryPolicyRequest",
+    "DeleteDirectoryPolicyRequest",
+    "DirectoryPolicy",
+    "GetDirectoryPolicyRequest",
+    "ListDirectoryPoliciesRequest",
+    "ListDirectoryPoliciesResponse",
+    "AccessRulesOptions",
     "CreateInstanceRequest",
     "DeleteInstanceRequest",
+    "DynamicTierOptions",
     "GetInstanceRequest",
     "Instance",
     "ListInstancesRequest",
     "ListInstancesResponse",
+    "MaintenancePolicy",
+    "MaintenanceSchedule",
     "OperationMetadata",
+    "RescheduleMaintenanceRequest",
     "UpdateInstanceRequest",
+    "CreateMirrorMetadata",
+    "CreateMirrorRequest",
+    "DeleteMirrorRequest",
+    "GetMirrorRequest",
+    "ListMirrorsRequest",
+    "ListMirrorsResponse",
+    "Mirror",
+    "UpdateMirrorRequest",
     "ErrorLogEntry",
     "ErrorSummary",
     "ExportDataMetadata",

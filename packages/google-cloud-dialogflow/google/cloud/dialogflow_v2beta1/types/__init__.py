@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -58,6 +58,22 @@ from .audio_config import (
     TelephonyDtmfEvents,
     VoiceSelectionParams,
 )
+from .ces_app import (
+    CesAppSpec,
+)
+from .ces_tool import (
+    CesToolSpec,
+)
+from .companion_agent import (
+    CompanionAgent,
+    CreateCompanionAgentRequest,
+    DeleteCompanionAgentRequest,
+    GetCompanionAgentRequest,
+    GuidanceInstruction,
+    ListCompanionAgentsRequest,
+    ListCompanionAgentsResponse,
+    UpdateCompanionAgentRequest,
+)
 from .context import (
     Context,
     CreateContextRequest,
@@ -89,6 +105,7 @@ from .conversation import (
     ListMessagesRequest,
     ListMessagesResponse,
     SearchKnowledgeAnswer,
+    SearchKnowledgeDebugInfo,
     SearchKnowledgeRequest,
     SearchKnowledgeResponse,
     SuggestConversationSummaryRequest,
@@ -113,6 +130,7 @@ from .conversation_profile import (
     NotificationConfig,
     SetSuggestionFeatureConfigOperationMetadata,
     SetSuggestionFeatureConfigRequest,
+    SipConfig,
     UpdateConversationProfileRequest,
 )
 from .document import (
@@ -211,6 +229,13 @@ from .generator_evaluation import (
     ListGeneratorEvaluationsResponse,
     SummarizationEvaluationMetrics,
 )
+from .grounding import (
+    GroundingChunk,
+    GroundingMetadata,
+    GroundingSupport,
+    SearchEntryPoint,
+    Segment,
+)
 from .human_agent_assistant_event import (
     HumanAgentAssistantEvent,
 )
@@ -250,18 +275,24 @@ from .participant import (
     AutomatedAgentReply,
     BidiStreamingAnalyzeContentRequest,
     BidiStreamingAnalyzeContentResponse,
+    CancelQuery,
+    CompanionSuggestion,
     CompileSuggestionRequest,
     CompileSuggestionResponse,
     CreateParticipantRequest,
+    DatastoreResponseReason,
     DialogflowAssistAnswer,
     DtmfParameters,
     FaqAnswer,
+    GenerateCompanionSuggestionsResponse,
     GenerateSuggestionsResponse,
     GetParticipantRequest,
+    IngestedContextReferenceDebugInfo,
     InputTextConfig,
     IntentInput,
     IntentSuggestion,
     KnowledgeAssistAnswer,
+    KnowledgeAssistDebugInfo,
     ListParticipantsRequest,
     ListParticipantsResponse,
     ListSuggestionsRequest,
@@ -271,9 +302,12 @@ from .participant import (
     OutputAudio,
     Participant,
     ResponseMessage,
+    ServiceLatency,
     SmartReplyAnswer,
     StreamingAnalyzeContentRequest,
     StreamingAnalyzeContentResponse,
+    StreamingReactiveCompanionSuggestionsRequest,
+    StreamingReactiveCompanionSuggestionsResponse,
     SuggestArticlesRequest,
     SuggestArticlesResponse,
     SuggestDialogflowAssistsResponse,
@@ -287,6 +321,8 @@ from .participant import (
     SuggestKnowledgeAssistResponse,
     SuggestSmartRepliesRequest,
     SuggestSmartRepliesResponse,
+    ToolCallEvents,
+    ToolCallSuggestion,
     UpdateParticipantRequest,
 )
 from .phone_number import (
@@ -330,6 +366,8 @@ from .sip_trunk import (
     GetSipTrunkRequest,
     ListSipTrunksRequest,
     ListSipTrunksResponse,
+    ProbeDetails,
+    SipHostname,
     SipTrunk,
     UpdateSipTrunkRequest,
 )
@@ -345,6 +383,9 @@ from .tool import (
 from .tool_call import (
     ToolCall,
     ToolCallResult,
+)
+from .toolset import (
+    ToolsetTool,
 )
 from .validation_result import (
     ValidationError,
@@ -403,6 +444,16 @@ __all__ = (
     "SpeechModelVariant",
     "SsmlVoiceGender",
     "TelephonyDtmf",
+    "CesAppSpec",
+    "CesToolSpec",
+    "CompanionAgent",
+    "CreateCompanionAgentRequest",
+    "DeleteCompanionAgentRequest",
+    "GetCompanionAgentRequest",
+    "GuidanceInstruction",
+    "ListCompanionAgentsRequest",
+    "ListCompanionAgentsResponse",
+    "UpdateCompanionAgentRequest",
     "Context",
     "CreateContextRequest",
     "DeleteAllContextsRequest",
@@ -431,6 +482,7 @@ __all__ = (
     "ListMessagesRequest",
     "ListMessagesResponse",
     "SearchKnowledgeAnswer",
+    "SearchKnowledgeDebugInfo",
     "SearchKnowledgeRequest",
     "SearchKnowledgeResponse",
     "SuggestConversationSummaryRequest",
@@ -451,6 +503,7 @@ __all__ = (
     "NotificationConfig",
     "SetSuggestionFeatureConfigOperationMetadata",
     "SetSuggestionFeatureConfigRequest",
+    "SipConfig",
     "UpdateConversationProfileRequest",
     "CreateDocumentRequest",
     "DeleteDocumentRequest",
@@ -532,6 +585,11 @@ __all__ = (
     "ListGeneratorEvaluationsRequest",
     "ListGeneratorEvaluationsResponse",
     "SummarizationEvaluationMetrics",
+    "GroundingChunk",
+    "GroundingMetadata",
+    "GroundingSupport",
+    "SearchEntryPoint",
+    "Segment",
     "HumanAgentAssistantEvent",
     "BatchDeleteIntentsRequest",
     "BatchUpdateIntentsRequest",
@@ -562,18 +620,23 @@ __all__ = (
     "AutomatedAgentReply",
     "BidiStreamingAnalyzeContentRequest",
     "BidiStreamingAnalyzeContentResponse",
+    "CancelQuery",
+    "CompanionSuggestion",
     "CompileSuggestionRequest",
     "CompileSuggestionResponse",
     "CreateParticipantRequest",
     "DialogflowAssistAnswer",
     "DtmfParameters",
     "FaqAnswer",
+    "GenerateCompanionSuggestionsResponse",
     "GenerateSuggestionsResponse",
     "GetParticipantRequest",
+    "IngestedContextReferenceDebugInfo",
     "InputTextConfig",
     "IntentInput",
     "IntentSuggestion",
     "KnowledgeAssistAnswer",
+    "KnowledgeAssistDebugInfo",
     "ListParticipantsRequest",
     "ListParticipantsResponse",
     "ListSuggestionsRequest",
@@ -583,9 +646,12 @@ __all__ = (
     "OutputAudio",
     "Participant",
     "ResponseMessage",
+    "ServiceLatency",
     "SmartReplyAnswer",
     "StreamingAnalyzeContentRequest",
     "StreamingAnalyzeContentResponse",
+    "StreamingReactiveCompanionSuggestionsRequest",
+    "StreamingReactiveCompanionSuggestionsResponse",
     "SuggestArticlesRequest",
     "SuggestArticlesResponse",
     "SuggestDialogflowAssistsResponse",
@@ -599,7 +665,10 @@ __all__ = (
     "SuggestKnowledgeAssistResponse",
     "SuggestSmartRepliesRequest",
     "SuggestSmartRepliesResponse",
+    "ToolCallEvents",
+    "ToolCallSuggestion",
     "UpdateParticipantRequest",
+    "DatastoreResponseReason",
     "DeletePhoneNumberRequest",
     "ListPhoneNumbersRequest",
     "ListPhoneNumbersResponse",
@@ -634,6 +703,8 @@ __all__ = (
     "GetSipTrunkRequest",
     "ListSipTrunksRequest",
     "ListSipTrunksResponse",
+    "ProbeDetails",
+    "SipHostname",
     "SipTrunk",
     "UpdateSipTrunkRequest",
     "CreateToolRequest",
@@ -645,6 +716,7 @@ __all__ = (
     "UpdateToolRequest",
     "ToolCall",
     "ToolCallResult",
+    "ToolsetTool",
     "ValidationError",
     "ValidationResult",
     "CreateVersionRequest",

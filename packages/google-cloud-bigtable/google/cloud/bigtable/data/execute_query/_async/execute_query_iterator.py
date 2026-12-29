@@ -14,19 +14,21 @@
 
 from __future__ import annotations
 
+import logging
 from typing import (
+    TYPE_CHECKING,
     Any,
     Dict,
     Optional,
     Sequence,
     Tuple,
-    TYPE_CHECKING,
 )
-from google.api_core import retry as retries
-from google.protobuf.message import Message
-from google.protobuf.internal.enum_type_wrapper import EnumTypeWrapper
 
-from google.cloud.bigtable.data.execute_query._byte_cursor import _ByteCursor
+from google.api_core import retry as retries
+from google.protobuf.internal.enum_type_wrapper import EnumTypeWrapper
+from google.protobuf.message import Message
+
+from google.cloud.bigtable.data._cross_sync import CrossSync
 from google.cloud.bigtable.data._helpers import (
     _attempt_timeout_generator,
     _retry_exception_factory,
@@ -35,18 +37,19 @@ from google.cloud.bigtable.data.exceptions import (
     EarlyMetadataCallError,
     InvalidExecuteQueryResponse,
 )
-from google.cloud.bigtable.data.execute_query.values import QueryResultRow
-from google.cloud.bigtable.data.execute_query.metadata import Metadata
+from google.cloud.bigtable.data.execute_query._byte_cursor import _ByteCursor
 from google.cloud.bigtable.data.execute_query._reader import (
     _QueryResultRowReader,
     _Reader,
 )
+from google.cloud.bigtable.data.execute_query.metadata import Metadata
+from google.cloud.bigtable.data.execute_query.values import QueryResultRow
 from google.cloud.bigtable_v2.types.bigtable import (
     ExecuteQueryRequest as ExecuteQueryRequestPB,
+)
+from google.cloud.bigtable_v2.types.bigtable import (
     ExecuteQueryResponse,
 )
-
-from google.cloud.bigtable.data._cross_sync import CrossSync
 
 if TYPE_CHECKING:
     if CrossSync.is_async:
@@ -57,6 +60,8 @@ if TYPE_CHECKING:
 __CROSS_SYNC_OUTPUT__ = (
     "google.cloud.bigtable.data.execute_query._sync_autogen.execute_query_iterator"
 )
+
+_LOGGER = logging.getLogger(__name__)
 
 
 def _has_resume_token(response: ExecuteQueryResponse) -> bool:
@@ -142,6 +147,13 @@ class ExecuteQueryIteratorAsync:
         )
         self._req_metadata = req_metadata
         self._column_info = column_info
+        if CrossSync.is_async:
+            try:
+                CrossSync.verify_async_event_loop()
+            except RuntimeError as e:
+                raise RuntimeError(
+                    f"{self.__class__.__name__} must be created within an async event loop context."
+                ) from e
         try:
             self._register_instance_task = CrossSync.create_task(
                 self._client._register_instance,
@@ -150,10 +162,12 @@ class ExecuteQueryIteratorAsync:
                 id(self),
                 sync_executor=self._client._executor,
             )
-        except RuntimeError as e:
-            raise RuntimeError(
-                f"{self.__class__.__name__} must be created within an async event loop context."
-            ) from e
+        except Exception as e:
+            _LOGGER.warning(
+                f"Failed to start background instance registration: {e}. "
+                "Requests will proceed without proactive channel warming."
+            )
+            self._register_instance_task = None
 
     @property
     def is_closed(self) -> bool:

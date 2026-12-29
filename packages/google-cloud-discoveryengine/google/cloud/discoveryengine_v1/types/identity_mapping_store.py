@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -101,6 +101,8 @@ class IdentityMappingEntry(proto.Message):
             Required. Identity outside the customer
             identity provider. The length limit of external
             identity will be of 100 characters.
+        external_identity_name (str):
+            Optional. The name of the external identity.
     """
 
     user_id: str = proto.Field(
@@ -116,6 +118,10 @@ class IdentityMappingEntry(proto.Message):
     external_identity: str = proto.Field(
         proto.STRING,
         number=1,
+    )
+    external_identity_name: str = proto.Field(
+        proto.STRING,
+        number=4,
     )
 
 

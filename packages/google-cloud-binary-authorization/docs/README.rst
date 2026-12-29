@@ -3,7 +3,10 @@ Python Client for Binary Authorization
 
 |stable| |pypi| |versions|
 
-`Binary Authorization`_:  is a service on Google Cloud that provides centralized software supply-chain security for applications that run on Google Kubernetes Engine (GKE) and Anthos clusters on VMware
+`Binary Authorization`_: The management interface for Binary Authorization, a service that provides
+policy-based deployment validation and control for images deployed to
+Google Kubernetes Engine (GKE), Anthos Service Mesh, Anthos Clusters, and
+Cloud Run.
 
 - `Client Library Documentation`_
 - `Product Documentation`_
@@ -54,26 +57,6 @@ Code samples and snippets
 Code samples and snippets live in the `samples/`_ folder.
 
 .. _samples/: https://github.com/googleapis/google-cloud-python/tree/main/packages/google-cloud-binary-authorization/samples
-
-
-Supported Python Versions
-^^^^^^^^^^^^^^^^^^^^^^^^^
-Our client libraries are compatible with all current `active`_ and `maintenance`_ versions of
-Python.
-
-Python >= 3.9, including 3.14
-
-.. _active: https://devguide.python.org/devcycle/#in-development-main-branch
-.. _maintenance: https://devguide.python.org/devcycle/#maintenance-branches
-
-Unsupported Python Versions
-^^^^^^^^^^^^^^^^^^^^^^^^^^^
-Python <= 3.8
-
-If you are using an `end-of-life`_
-version of Python, we recommend that you update as soon as possible to an actively supported version.
-
-.. _end-of-life: https://devguide.python.org/devcycle/#end-of-life-branches
 
 Mac/Linux
 ^^^^^^^^^

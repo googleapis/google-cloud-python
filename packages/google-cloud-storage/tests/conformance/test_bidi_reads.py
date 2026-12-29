@@ -1,8 +1,5 @@
 import io
-import subprocess
-import time
 import traceback
-import urllib
 import uuid
 
 import pytest
@@ -17,7 +14,7 @@ from google.cloud.storage.asyncio.async_grpc_client import AsyncGrpcClient
 from google.cloud.storage.asyncio.async_multi_range_downloader import (
     AsyncMultiRangeDownloader,
 )
-from tests.conformance._utils import start_grpc_server
+from tests.conformance._utils import start_grpc_server, start_testbench, stop_testbench
 
 # --- Configuration ---
 
@@ -25,45 +22,29 @@ from tests.conformance._utils import start_grpc_server
 TEST_BENCH_ENDPOINT = (
     "http://localhost:9001"  # 9000 in VM is taken by test_conformance.py
 )
-_PORT = urllib.parse.urlsplit(TEST_BENCH_ENDPOINT).port
+_HTTP_PORT = 9001
 _GRPC_PORT = 8888
 
 PROJECT_NUMBER = "12345"  # A dummy project number is fine for the testbench.
 GRPC_ENDPOINT = f"localhost:{_GRPC_PORT}"
 CONTENT_LENGTH = 1024 * 10  # 10 KB
 
-_DEFAULT_IMAGE_NAME = "gcr.io/cloud-devrel-public-resources/storage-testbench"
-_DEFAULT_IMAGE_TAG = "latest"
-_DOCKER_IMAGE = f"{_DEFAULT_IMAGE_NAME}:{_DEFAULT_IMAGE_TAG}"
-_PULL_CMD = ["docker", "pull", _DOCKER_IMAGE]
-_RUN_CMD = [
-    "docker",
-    "run",
-    "--name",
-    "bidi_reads_container",
-    "--rm",
-    "-d",
-    "-p",
-    f"{_PORT}:9000",
-    "-p",
-    f"{_GRPC_PORT}:{_GRPC_PORT}",
-    _DOCKER_IMAGE,
-]
-_DOCKER_STOP_CMD = [
-    "docker",
-    "stop",
-    "bidi_reads_container",
-]
-
 
 @pytest.fixture(scope="module")
 def testbench():
-    subprocess.run(_PULL_CMD)
-    proc = subprocess.Popen(_RUN_CMD)
-    time.sleep(10)
-    yield GRPC_ENDPOINT, TEST_BENCH_ENDPOINT
-    subprocess.run(_DOCKER_STOP_CMD)
-    proc.kill()
+    global TEST_BENCH_ENDPOINT, GRPC_ENDPOINT
+    container_name = f"bidi-reads-{uuid.uuid4().hex[:8]}"
+    http_endpoint, grpc_endpoint = start_testbench(
+        container_name,
+        host_http_port=_HTTP_PORT,
+        host_grpc_port=_GRPC_PORT,
+    )
+    TEST_BENCH_ENDPOINT = http_endpoint
+    GRPC_ENDPOINT = grpc_endpoint
+    try:
+        yield GRPC_ENDPOINT, TEST_BENCH_ENDPOINT
+    finally:
+        stop_testbench(container_name)
 
 
 def _is_retriable(exc):
@@ -291,3 +272,101 @@ async def run_open_test_scenario(http_client, bucket_name, object_name, scenario
         # 4. Clean up the Retry Test resource.
         if retry_test_id:
             http_client.delete(f"{TEST_BENCH_ENDPOINT}/retry_test/{retry_test_id}")
+
+
+@pytest.mark.parametrize(
+    "instructions,download_metadata",
+    [
+        pytest.param(
+            ["return-broken-stream-after-2K", "return-broken-stream-after-2K"],
+            None,
+            id="broken-stream-open-metadata-only",
+        ),
+        pytest.param(
+            [
+                "redirect-send-handle-and-token-tokenval",
+                "return-broken-stream-after-2K",
+            ],
+            (("x-per-call", "1"),),
+            id="redirect-and-broken-stream-with-per-call-metadata",
+        ),
+    ],
+)
+@pytest.mark.asyncio
+async def test_bidi_reads_open_metadata_preserved_on_reconnect(
+    testbench, instructions, download_metadata
+):
+    """Verify open-time metadata is re-sent and layered across MRD reconnects."""
+    grpc_endpoint, test_bench_endpoint = testbench
+    start_grpc_server(grpc_endpoint, test_bench_endpoint)
+
+    grpc_client = AsyncGrpcClient._create_insecure_grpc_client(
+        client_options=client_options.ClientOptions(api_endpoint=grpc_endpoint),
+    )
+    gapic_client = grpc_client.grpc_client
+    http_client = requests.Session()
+
+    bucket_name = f"grpc-test-bucket-{uuid.uuid4().hex[:8]}"
+    object_name = "retry-test-object"
+    content = b"A" * CONTENT_LENGTH
+    retry_test_id = None
+
+    try:
+        bucket_resource = storage_v2.Bucket(project=f"projects/{PROJECT_NUMBER}")
+        await gapic_client.create_bucket(
+            request=storage_v2.CreateBucketRequest(
+                parent="projects/_", bucket_id=bucket_name, bucket=bucket_resource
+            )
+        )
+        writer = AsyncAppendableObjectWriter(grpc_client, bucket_name, object_name)
+        await writer.open()
+        await writer.append(content)
+        await writer.close(finalize_on_close=True)
+
+        resp = http_client.post(
+            f"{test_bench_endpoint}/retry_test",
+            json={
+                "instructions": {"storage.objects.get": instructions},
+                "transport": "GRPC",
+            },
+        )
+        resp.raise_for_status()
+        retry_test_id = resp.json()["id"]
+
+        downloader = await AsyncMultiRangeDownloader.create_mrd(
+            grpc_client,
+            bucket_name,
+            object_name,
+            metadata=(("x-retry-test-id", retry_test_id),),
+        )
+        buffer = io.BytesIO()
+        try:
+            await downloader.download_ranges(
+                [(0, 5 * 1024, buffer), (6 * 1024, 4 * 1024, buffer)],
+                metadata=download_metadata,
+            )
+        finally:
+            await downloader.close()
+
+        assert buffer.getvalue() == content[: 5 * 1024] + content[6 * 1024 :]
+        status_resp = http_client.get(
+            f"{test_bench_endpoint}/retry_test/{retry_test_id}"
+        )
+        status_resp.raise_for_status()
+        assert status_resp.json()["completed"] is True
+    finally:
+        if retry_test_id:
+            http_client.delete(f"{test_bench_endpoint}/retry_test/{retry_test_id}")
+        try:
+            await gapic_client.delete_object(
+                request=storage_v2.DeleteObjectRequest(
+                    bucket=f"projects/_/buckets/{bucket_name}", object=object_name
+                )
+            )
+            await gapic_client.delete_bucket(
+                request=storage_v2.DeleteBucketRequest(
+                    name=f"projects/_/buckets/{bucket_name}"
+                )
+            )
+        except Exception as e:
+            print(f"Warning: Cleanup failed: {e}")

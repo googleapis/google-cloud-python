@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -38,10 +38,6 @@ class PrivateAuction(proto.Message):
             Identifier. The resource name of the ``PrivateAuction``.
             Format:
             ``networks/{network_code}/privateAuctions/{private_auction_id}``
-        private_auction_id (int):
-            Output only. ``PrivateAuction`` ID.
-
-            This field is a member of `oneof`_ ``_private_auction_id``.
         display_name (str):
             Required. Display name of the ``PrivateAuction``. This
             attribute has a maximum length of 255 bytes.
@@ -75,11 +71,6 @@ class PrivateAuction(proto.Message):
     name: str = proto.Field(
         proto.STRING,
         number=1,
-    )
-    private_auction_id: int = proto.Field(
-        proto.INT64,
-        number=2,
-        optional=True,
     )
     display_name: str = proto.Field(
         proto.STRING,

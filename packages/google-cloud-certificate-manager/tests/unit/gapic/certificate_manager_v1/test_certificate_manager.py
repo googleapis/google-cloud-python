@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -13,18 +13,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-import os
-
-# try/except added for compatibility with python < 3.8
-try:
-    from unittest import mock
-    from unittest.mock import AsyncMock  # pragma: NO COVER
-except ImportError:  # pragma: NO COVER
-    import mock
-
+import asyncio
 import json
 import math
+import os
 from collections.abc import AsyncIterable, Iterable, Mapping, Sequence
+from unittest import mock
+from unittest.mock import AsyncMock
 
 import grpc
 import pytest
@@ -73,6 +68,9 @@ from google.cloud.certificate_manager_v1.services.certificate_manager import (
     pagers,
     transports,
 )
+from google.cloud.certificate_manager_v1.services.certificate_manager.client import (
+    _observability,
+)
 from google.cloud.certificate_manager_v1.types import (
     certificate_issuance_config,
     certificate_manager,
@@ -89,6 +87,18 @@ CRED_INFO_JSON = {
     "principal": "service-account@example.com",
 }
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
+
+
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
 
 
 async def mock_async_gen(data, chunk_size=1):
@@ -131,213 +141,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-    custom_endpoint = ".custom"
-
-    assert CertificateManagerClient._get_default_mtls_endpoint(None) is None
-    assert (
-        CertificateManagerClient._get_default_mtls_endpoint(api_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        CertificateManagerClient._get_default_mtls_endpoint(api_mtls_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        CertificateManagerClient._get_default_mtls_endpoint(sandbox_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        CertificateManagerClient._get_default_mtls_endpoint(sandbox_mtls_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        CertificateManagerClient._get_default_mtls_endpoint(non_googleapi)
-        == non_googleapi
-    )
-    assert (
-        CertificateManagerClient._get_default_mtls_endpoint(custom_endpoint)
-        == custom_endpoint
-    )
-
-
-def test__read_environment_variables():
-    assert CertificateManagerClient._read_environment_variables() == (
-        False,
-        "auto",
-        None,
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert CertificateManagerClient._read_environment_variables() == (
-            True,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert CertificateManagerClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                CertificateManagerClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert CertificateManagerClient._read_environment_variables() == (
-                False,
-                "auto",
-                None,
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert CertificateManagerClient._read_environment_variables() == (
-            False,
-            "never",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert CertificateManagerClient._read_environment_variables() == (
-            False,
-            "always",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert CertificateManagerClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            CertificateManagerClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert CertificateManagerClient._read_environment_variables() == (
-            False,
-            "auto",
-            "foo.com",
-        )
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert CertificateManagerClient._use_client_cert_effective() is True
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert CertificateManagerClient._use_client_cert_effective() is False
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert CertificateManagerClient._use_client_cert_effective() is True
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert CertificateManagerClient._use_client_cert_effective() is False
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert CertificateManagerClient._use_client_cert_effective() is True
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert CertificateManagerClient._use_client_cert_effective() is False
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert CertificateManagerClient._use_client_cert_effective() is True
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert CertificateManagerClient._use_client_cert_effective() is False
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert CertificateManagerClient._use_client_cert_effective() is False
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                CertificateManagerClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert CertificateManagerClient._use_client_cert_effective() is False
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert CertificateManagerClient._use_client_cert_effective() is False
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -375,101 +191,6 @@ def test__get_client_cert_source():
                 )
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    CertificateManagerClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(CertificateManagerClient),
-)
-@mock.patch.object(
-    CertificateManagerAsyncClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(CertificateManagerAsyncClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = CertificateManagerClient._DEFAULT_UNIVERSE
-    default_endpoint = CertificateManagerClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=default_universe
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = CertificateManagerClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=mock_universe
-    )
-
-    assert (
-        CertificateManagerClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        CertificateManagerClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == CertificateManagerClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        CertificateManagerClient._get_api_endpoint(None, None, default_universe, "auto")
-        == default_endpoint
-    )
-    assert (
-        CertificateManagerClient._get_api_endpoint(
-            None, None, default_universe, "always"
-        )
-        == CertificateManagerClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        CertificateManagerClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == CertificateManagerClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        CertificateManagerClient._get_api_endpoint(None, None, mock_universe, "never")
-        == mock_endpoint
-    )
-    assert (
-        CertificateManagerClient._get_api_endpoint(
-            None, None, default_universe, "never"
-        )
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        CertificateManagerClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        CertificateManagerClient._get_universe_domain(
-            client_universe_domain, universe_domain_env
-        )
-        == client_universe_domain
-    )
-    assert (
-        CertificateManagerClient._get_universe_domain(None, universe_domain_env)
-        == universe_domain_env
-    )
-    assert (
-        CertificateManagerClient._get_universe_domain(None, None)
-        == CertificateManagerClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        CertificateManagerClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -997,11 +718,19 @@ def test_certificate_manager_client_get_mtls_endpoint_and_cert_source(client_cla
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1044,11 +773,19 @@ def test_certificate_manager_client_get_mtls_endpoint_and_cert_source(client_cla
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1304,6 +1041,210 @@ def test_certificate_manager_client_client_options_from_dict():
         )
 
 
+@pytest.mark.skipif(
+    _observability is None,
+    reason="Requires google-api-core with OpenTelemetry support (>= 2.36.0)",
+)
+@pytest.mark.parametrize(
+    "capabilities_enabled, expected_options_injected",
+    [
+        pytest.param(True, True, id="otel_injection_enabled"),
+        pytest.param(False, False, id="otel_injection_disabled"),
+    ],
+)
+def test_certificate_manager_client_otel_channel_injection(
+    capabilities_enabled, expected_options_injected
+):
+    with (
+        mock.patch.object(
+            _observability,
+            "is_otel_capabilities_enabled",
+            return_value=capabilities_enabled,
+            autospec=True,
+        ) as mock_is_otel_enabled,
+        mock.patch.object(
+            transports.CertificateManagerGrpcTransport, "__init__", return_value=None
+        ) as patched_transport_init,
+    ):
+        client = CertificateManagerClient(transport="grpc")
+
+        mock_is_otel_enabled.assert_called_once_with(client._client_options)
+        called_kwargs = patched_transport_init.call_args.kwargs
+        if expected_options_injected:
+            assert called_kwargs.get("client_options") == client._client_options
+        else:
+            assert not called_kwargs.get("client_options")
+
+
+def test_certificate_manager_grpc_transport_channel_interceptors():
+    mock_interceptor = mock.Mock()
+    mock_channel = mock.Mock()
+
+    with (
+        mock.patch.object(
+            transports.CertificateManagerGrpcTransport,
+            "create_channel",
+            return_value=mock_channel,
+        ),
+        mock.patch.object(
+            grpc_helpers,
+            "apply_channel_interceptors",
+            return_value=mock_channel,
+            create=True,
+        ) as mock_apply_interceptors,
+    ):
+        transport = transports.CertificateManagerGrpcTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            interceptors=[mock_interceptor],
+        )
+
+        mock_apply_interceptors.assert_called_once_with(
+            mock_channel, [mock_interceptor]
+        )
+        assert transport.grpc_channel == mock_channel
+
+
+@pytest.mark.skipif(
+    _observability is None,
+    reason="Requires google-api-core with OpenTelemetry support (>= 2.36.0)",
+)
+def test_certificate_manager_grpc_transport_otel_channel_interceptor():
+    mock_otel_interceptor = mock.Mock()
+    mock_channel = mock.Mock()
+
+    with (
+        mock.patch.object(
+            _observability,
+            "get_otel_interceptor",
+            return_value=mock_otel_interceptor,
+        ) as mock_get_interceptor,
+        mock.patch.object(
+            transports.CertificateManagerGrpcTransport,
+            "create_channel",
+            return_value=mock_channel,
+        ),
+        mock.patch.object(
+            grpc_helpers,
+            "apply_channel_interceptors",
+            return_value=mock_channel,
+            create=True,
+        ) as mock_apply_interceptors,
+    ):
+        options = client_options.ClientOptions()
+        transport = transports.CertificateManagerGrpcTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            client_options=options,
+        )
+
+        expected_kwargs = (
+            {"default_host": transport._default_host}
+            if transports.grpc._SUPPORTS_DEFAULT_HOST
+            else {}
+        )
+        mock_get_interceptor.assert_called_once_with(
+            transport._client_options, **expected_kwargs
+        )
+        mock_apply_interceptors.assert_called_once_with(
+            mock_channel, [mock_otel_interceptor]
+        )
+        assert transport.grpc_channel == mock_channel
+
+
+def test_certificate_manager_grpc_transport_custom_channel_interceptors():
+    mock_interceptor = mock.Mock()
+    mock_custom_channel = mock.Mock(spec=grpc.Channel)
+
+    with mock.patch.object(
+        grpc_helpers,
+        "apply_channel_interceptors",
+        return_value=mock_custom_channel,
+        create=True,
+    ) as mock_apply_interceptors:
+        transport = transports.CertificateManagerGrpcTransport(
+            channel=mock_custom_channel,
+            interceptors=[mock_interceptor],
+        )
+
+        mock_apply_interceptors.assert_called_once_with(
+            mock_custom_channel, [mock_interceptor]
+        )
+        assert transport.grpc_channel == mock_custom_channel
+
+
+def test_certificate_manager_grpc_asyncio_transport_channel_interceptors():
+    mock_interceptor = mock.Mock()
+    mock_channel = mock.Mock()
+    mock_channel._unary_unary_interceptors = []
+
+    with mock.patch.object(
+        transports.CertificateManagerGrpcAsyncIOTransport,
+        "create_channel",
+        return_value=mock_channel,
+    ) as mock_create_channel:
+        transport = transports.CertificateManagerGrpcAsyncIOTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            interceptors=[mock_interceptor],
+        )
+
+        assert mock_create_channel.call_count == 1
+        assert mock_interceptor in transport.grpc_channel._unary_unary_interceptors
+        assert transport.grpc_channel == mock_channel
+
+
+@pytest.mark.skipif(
+    _observability is None
+    or not hasattr(_observability, "apply_otel_async_channel_interceptors"),
+    reason="Requires google-api-core with OpenTelemetry async channel interceptors support (>= v2.43.0)",
+)
+def test_certificate_manager_grpc_asyncio_transport_otel_channel_interceptor():
+    mock_channel = mock.Mock()
+    mock_channel._unary_unary_interceptors = []
+
+    with (
+        mock.patch.object(
+            _observability,
+            "apply_otel_async_channel_interceptors",
+            return_value=mock_channel,
+        ) as mock_apply_async_interceptors,
+        mock.patch.object(
+            transports.CertificateManagerGrpcAsyncIOTransport,
+            "create_channel",
+            return_value=mock_channel,
+        ) as mock_create_channel,
+    ):
+        options = client_options.ClientOptions()
+        transport = transports.CertificateManagerGrpcAsyncIOTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            client_options=options,
+        )
+
+        expected_kwargs = (
+            {"default_host": transport._default_host}
+            if transports.grpc_asyncio._SUPPORTS_DEFAULT_HOST
+            else {}
+        )
+        mock_apply_async_interceptors.assert_called_once_with(
+            mock_channel, transport._client_options, **expected_kwargs
+        )
+        assert mock_create_channel.call_count == 1
+        assert transport.grpc_channel == mock_channel
+
+
+def test_certificate_manager_grpc_asyncio_transport_custom_channel():
+    mock_custom_channel = mock.Mock(spec=aio.Channel)
+
+    with mock.patch.object(
+        transports.CertificateManagerGrpcAsyncIOTransport,
+        "create_channel",
+    ) as mock_create_channel:
+        transport = transports.CertificateManagerGrpcAsyncIOTransport(
+            channel=mock_custom_channel,
+        )
+
+        assert mock_create_channel.call_count == 0
+        assert transport.grpc_channel == mock_custom_channel
+
+
 @pytest.mark.parametrize(
     "client_class,transport_class,transport_name,grpc_helpers",
     [
@@ -1376,8 +1317,8 @@ def test_certificate_manager_client_create_channel_credentials_file(
 @pytest.mark.parametrize(
     "request_type",
     [
-        certificate_manager.ListCertificatesRequest,
-        dict,
+        certificate_manager.ListCertificatesRequest(),
+        {},
     ],
 )
 def test_list_certificates(request_type, transport: str = "grpc"):
@@ -1388,7 +1329,7 @@ def test_list_certificates(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1441,12 +1382,13 @@ def test_list_certificates_non_empty_request_with_auto_populated_field():
         client.list_certificates(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == certificate_manager.ListCertificatesRequest(
+        request_msg = certificate_manager.ListCertificatesRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_certificates_use_cached_wrapped_rpc():
@@ -1529,10 +1471,14 @@ async def test_list_certificates_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_certificates_async(
-    transport: str = "grpc_asyncio",
-    request_type=certificate_manager.ListCertificatesRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        certificate_manager.ListCertificatesRequest(),
+        {},
+    ],
+)
+async def test_list_certificates_async(request_type, transport: str = "grpc_asyncio"):
     client = CertificateManagerAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1540,7 +1486,7 @@ async def test_list_certificates_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1565,11 +1511,6 @@ async def test_list_certificates_async(
     assert isinstance(response, pagers.ListCertificatesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_certificates_async_from_dict():
-    await test_list_certificates_async(request_type=dict)
 
 
 def test_list_certificates_field_headers():
@@ -1774,6 +1715,9 @@ def test_list_certificates_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, certificate_manager.Certificate) for i in results)
@@ -1866,6 +1810,8 @@ async def test_list_certificates_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -1915,11 +1861,7 @@ async def test_list_certificates_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_certificates(request={})
-        ).pages:
+        async for page_ in (await client.list_certificates(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -1928,8 +1870,8 @@ async def test_list_certificates_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        certificate_manager.GetCertificateRequest,
-        dict,
+        certificate_manager.GetCertificateRequest(),
+        {},
     ],
 )
 def test_get_certificate(request_type, transport: str = "grpc"):
@@ -1940,7 +1882,7 @@ def test_get_certificate(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_certificate), "__call__") as call:
@@ -1992,9 +1934,10 @@ def test_get_certificate_non_empty_request_with_auto_populated_field():
         client.get_certificate(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == certificate_manager.GetCertificateRequest(
+        request_msg = certificate_manager.GetCertificateRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_certificate_use_cached_wrapped_rpc():
@@ -2075,10 +2018,14 @@ async def test_get_certificate_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_certificate_async(
-    transport: str = "grpc_asyncio",
-    request_type=certificate_manager.GetCertificateRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        certificate_manager.GetCertificateRequest(),
+        {},
+    ],
+)
+async def test_get_certificate_async(request_type, transport: str = "grpc_asyncio"):
     client = CertificateManagerAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2086,7 +2033,7 @@ async def test_get_certificate_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_certificate), "__call__") as call:
@@ -2115,11 +2062,6 @@ async def test_get_certificate_async(
     assert response.san_dnsnames == ["san_dnsnames_value"]
     assert response.pem_certificate == "pem_certificate_value"
     assert response.scope == certificate_manager.Certificate.Scope.EDGE_CACHE
-
-
-@pytest.mark.asyncio
-async def test_get_certificate_async_from_dict():
-    await test_get_certificate_async(request_type=dict)
 
 
 def test_get_certificate_field_headers():
@@ -2268,8 +2210,8 @@ async def test_get_certificate_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        certificate_manager.CreateCertificateRequest,
-        dict,
+        certificate_manager.CreateCertificateRequest(),
+        {},
     ],
 )
 def test_create_certificate(request_type, transport: str = "grpc"):
@@ -2280,7 +2222,7 @@ def test_create_certificate(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2326,10 +2268,11 @@ def test_create_certificate_non_empty_request_with_auto_populated_field():
         client.create_certificate(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == certificate_manager.CreateCertificateRequest(
+        request_msg = certificate_manager.CreateCertificateRequest(
             parent="parent_value",
             certificate_id="certificate_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_certificate_use_cached_wrapped_rpc():
@@ -2424,10 +2367,14 @@ async def test_create_certificate_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_certificate_async(
-    transport: str = "grpc_asyncio",
-    request_type=certificate_manager.CreateCertificateRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        certificate_manager.CreateCertificateRequest(),
+        {},
+    ],
+)
+async def test_create_certificate_async(request_type, transport: str = "grpc_asyncio"):
     client = CertificateManagerAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2435,7 +2382,7 @@ async def test_create_certificate_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2455,11 +2402,6 @@ async def test_create_certificate_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_certificate_async_from_dict():
-    await test_create_certificate_async(request_type=dict)
 
 
 def test_create_certificate_field_headers():
@@ -2636,8 +2578,8 @@ async def test_create_certificate_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        certificate_manager.UpdateCertificateRequest,
-        dict,
+        certificate_manager.UpdateCertificateRequest(),
+        {},
     ],
 )
 def test_update_certificate(request_type, transport: str = "grpc"):
@@ -2648,7 +2590,7 @@ def test_update_certificate(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2691,7 +2633,8 @@ def test_update_certificate_non_empty_request_with_auto_populated_field():
         client.update_certificate(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == certificate_manager.UpdateCertificateRequest()
+        request_msg = certificate_manager.UpdateCertificateRequest()
+        assert args[0] == request_msg
 
 
 def test_update_certificate_use_cached_wrapped_rpc():
@@ -2786,10 +2729,14 @@ async def test_update_certificate_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_certificate_async(
-    transport: str = "grpc_asyncio",
-    request_type=certificate_manager.UpdateCertificateRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        certificate_manager.UpdateCertificateRequest(),
+        {},
+    ],
+)
+async def test_update_certificate_async(request_type, transport: str = "grpc_asyncio"):
     client = CertificateManagerAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2797,7 +2744,7 @@ async def test_update_certificate_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2817,11 +2764,6 @@ async def test_update_certificate_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_certificate_async_from_dict():
-    await test_update_certificate_async(request_type=dict)
 
 
 def test_update_certificate_field_headers():
@@ -2988,8 +2930,8 @@ async def test_update_certificate_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        certificate_manager.DeleteCertificateRequest,
-        dict,
+        certificate_manager.DeleteCertificateRequest(),
+        {},
     ],
 )
 def test_delete_certificate(request_type, transport: str = "grpc"):
@@ -3000,7 +2942,7 @@ def test_delete_certificate(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3045,9 +2987,10 @@ def test_delete_certificate_non_empty_request_with_auto_populated_field():
         client.delete_certificate(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == certificate_manager.DeleteCertificateRequest(
+        request_msg = certificate_manager.DeleteCertificateRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_certificate_use_cached_wrapped_rpc():
@@ -3142,10 +3085,14 @@ async def test_delete_certificate_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_certificate_async(
-    transport: str = "grpc_asyncio",
-    request_type=certificate_manager.DeleteCertificateRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        certificate_manager.DeleteCertificateRequest(),
+        {},
+    ],
+)
+async def test_delete_certificate_async(request_type, transport: str = "grpc_asyncio"):
     client = CertificateManagerAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3153,7 +3100,7 @@ async def test_delete_certificate_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3173,11 +3120,6 @@ async def test_delete_certificate_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_certificate_async_from_dict():
-    await test_delete_certificate_async(request_type=dict)
 
 
 def test_delete_certificate_field_headers():
@@ -3334,8 +3276,8 @@ async def test_delete_certificate_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        certificate_manager.ListCertificateMapsRequest,
-        dict,
+        certificate_manager.ListCertificateMapsRequest(),
+        {},
     ],
 )
 def test_list_certificate_maps(request_type, transport: str = "grpc"):
@@ -3346,7 +3288,7 @@ def test_list_certificate_maps(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3399,12 +3341,13 @@ def test_list_certificate_maps_non_empty_request_with_auto_populated_field():
         client.list_certificate_maps(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == certificate_manager.ListCertificateMapsRequest(
+        request_msg = certificate_manager.ListCertificateMapsRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_certificate_maps_use_cached_wrapped_rpc():
@@ -3490,9 +3433,15 @@ async def test_list_certificate_maps_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        certificate_manager.ListCertificateMapsRequest(),
+        {},
+    ],
+)
 async def test_list_certificate_maps_async(
-    transport: str = "grpc_asyncio",
-    request_type=certificate_manager.ListCertificateMapsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = CertificateManagerAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -3501,7 +3450,7 @@ async def test_list_certificate_maps_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3526,11 +3475,6 @@ async def test_list_certificate_maps_async(
     assert isinstance(response, pagers.ListCertificateMapsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_certificate_maps_async_from_dict():
-    await test_list_certificate_maps_async(request_type=dict)
 
 
 def test_list_certificate_maps_field_headers():
@@ -3735,6 +3679,9 @@ def test_list_certificate_maps_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, certificate_manager.CertificateMap) for i in results)
@@ -3827,6 +3774,8 @@ async def test_list_certificate_maps_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -3876,11 +3825,7 @@ async def test_list_certificate_maps_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_certificate_maps(request={})
-        ).pages:
+        async for page_ in (await client.list_certificate_maps(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -3889,8 +3834,8 @@ async def test_list_certificate_maps_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        certificate_manager.GetCertificateMapRequest,
-        dict,
+        certificate_manager.GetCertificateMapRequest(),
+        {},
     ],
 )
 def test_get_certificate_map(request_type, transport: str = "grpc"):
@@ -3901,7 +3846,7 @@ def test_get_certificate_map(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3951,9 +3896,10 @@ def test_get_certificate_map_non_empty_request_with_auto_populated_field():
         client.get_certificate_map(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == certificate_manager.GetCertificateMapRequest(
+        request_msg = certificate_manager.GetCertificateMapRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_certificate_map_use_cached_wrapped_rpc():
@@ -4038,10 +3984,14 @@ async def test_get_certificate_map_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_certificate_map_async(
-    transport: str = "grpc_asyncio",
-    request_type=certificate_manager.GetCertificateMapRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        certificate_manager.GetCertificateMapRequest(),
+        {},
+    ],
+)
+async def test_get_certificate_map_async(request_type, transport: str = "grpc_asyncio"):
     client = CertificateManagerAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4049,7 +3999,7 @@ async def test_get_certificate_map_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4074,11 +4024,6 @@ async def test_get_certificate_map_async(
     assert isinstance(response, certificate_manager.CertificateMap)
     assert response.name == "name_value"
     assert response.description == "description_value"
-
-
-@pytest.mark.asyncio
-async def test_get_certificate_map_async_from_dict():
-    await test_get_certificate_map_async(request_type=dict)
 
 
 def test_get_certificate_map_field_headers():
@@ -4235,8 +4180,8 @@ async def test_get_certificate_map_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        certificate_manager.CreateCertificateMapRequest,
-        dict,
+        certificate_manager.CreateCertificateMapRequest(),
+        {},
     ],
 )
 def test_create_certificate_map(request_type, transport: str = "grpc"):
@@ -4247,7 +4192,7 @@ def test_create_certificate_map(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4293,10 +4238,11 @@ def test_create_certificate_map_non_empty_request_with_auto_populated_field():
         client.create_certificate_map(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == certificate_manager.CreateCertificateMapRequest(
+        request_msg = certificate_manager.CreateCertificateMapRequest(
             parent="parent_value",
             certificate_map_id="certificate_map_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_certificate_map_use_cached_wrapped_rpc():
@@ -4392,9 +4338,15 @@ async def test_create_certificate_map_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        certificate_manager.CreateCertificateMapRequest(),
+        {},
+    ],
+)
 async def test_create_certificate_map_async(
-    transport: str = "grpc_asyncio",
-    request_type=certificate_manager.CreateCertificateMapRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = CertificateManagerAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -4403,7 +4355,7 @@ async def test_create_certificate_map_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4423,11 +4375,6 @@ async def test_create_certificate_map_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_certificate_map_async_from_dict():
-    await test_create_certificate_map_async(request_type=dict)
 
 
 def test_create_certificate_map_field_headers():
@@ -4604,8 +4551,8 @@ async def test_create_certificate_map_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        certificate_manager.UpdateCertificateMapRequest,
-        dict,
+        certificate_manager.UpdateCertificateMapRequest(),
+        {},
     ],
 )
 def test_update_certificate_map(request_type, transport: str = "grpc"):
@@ -4616,7 +4563,7 @@ def test_update_certificate_map(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4659,7 +4606,8 @@ def test_update_certificate_map_non_empty_request_with_auto_populated_field():
         client.update_certificate_map(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == certificate_manager.UpdateCertificateMapRequest()
+        request_msg = certificate_manager.UpdateCertificateMapRequest()
+        assert args[0] == request_msg
 
 
 def test_update_certificate_map_use_cached_wrapped_rpc():
@@ -4755,9 +4703,15 @@ async def test_update_certificate_map_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        certificate_manager.UpdateCertificateMapRequest(),
+        {},
+    ],
+)
 async def test_update_certificate_map_async(
-    transport: str = "grpc_asyncio",
-    request_type=certificate_manager.UpdateCertificateMapRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = CertificateManagerAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -4766,7 +4720,7 @@ async def test_update_certificate_map_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4786,11 +4740,6 @@ async def test_update_certificate_map_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_certificate_map_async_from_dict():
-    await test_update_certificate_map_async(request_type=dict)
 
 
 def test_update_certificate_map_field_headers():
@@ -4957,8 +4906,8 @@ async def test_update_certificate_map_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        certificate_manager.DeleteCertificateMapRequest,
-        dict,
+        certificate_manager.DeleteCertificateMapRequest(),
+        {},
     ],
 )
 def test_delete_certificate_map(request_type, transport: str = "grpc"):
@@ -4969,7 +4918,7 @@ def test_delete_certificate_map(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5014,9 +4963,10 @@ def test_delete_certificate_map_non_empty_request_with_auto_populated_field():
         client.delete_certificate_map(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == certificate_manager.DeleteCertificateMapRequest(
+        request_msg = certificate_manager.DeleteCertificateMapRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_certificate_map_use_cached_wrapped_rpc():
@@ -5112,9 +5062,15 @@ async def test_delete_certificate_map_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        certificate_manager.DeleteCertificateMapRequest(),
+        {},
+    ],
+)
 async def test_delete_certificate_map_async(
-    transport: str = "grpc_asyncio",
-    request_type=certificate_manager.DeleteCertificateMapRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = CertificateManagerAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -5123,7 +5079,7 @@ async def test_delete_certificate_map_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5143,11 +5099,6 @@ async def test_delete_certificate_map_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_certificate_map_async_from_dict():
-    await test_delete_certificate_map_async(request_type=dict)
 
 
 def test_delete_certificate_map_field_headers():
@@ -5304,8 +5255,8 @@ async def test_delete_certificate_map_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        certificate_manager.ListCertificateMapEntriesRequest,
-        dict,
+        certificate_manager.ListCertificateMapEntriesRequest(),
+        {},
     ],
 )
 def test_list_certificate_map_entries(request_type, transport: str = "grpc"):
@@ -5316,7 +5267,7 @@ def test_list_certificate_map_entries(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5369,12 +5320,13 @@ def test_list_certificate_map_entries_non_empty_request_with_auto_populated_fiel
         client.list_certificate_map_entries(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == certificate_manager.ListCertificateMapEntriesRequest(
+        request_msg = certificate_manager.ListCertificateMapEntriesRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_certificate_map_entries_use_cached_wrapped_rpc():
@@ -5460,9 +5412,15 @@ async def test_list_certificate_map_entries_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        certificate_manager.ListCertificateMapEntriesRequest(),
+        {},
+    ],
+)
 async def test_list_certificate_map_entries_async(
-    transport: str = "grpc_asyncio",
-    request_type=certificate_manager.ListCertificateMapEntriesRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = CertificateManagerAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -5471,7 +5429,7 @@ async def test_list_certificate_map_entries_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5496,11 +5454,6 @@ async def test_list_certificate_map_entries_async(
     assert isinstance(response, pagers.ListCertificateMapEntriesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_certificate_map_entries_async_from_dict():
-    await test_list_certificate_map_entries_async(request_type=dict)
 
 
 def test_list_certificate_map_entries_field_headers():
@@ -5707,6 +5660,9 @@ def test_list_certificate_map_entries_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(
@@ -5801,6 +5757,8 @@ async def test_list_certificate_map_entries_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -5852,9 +5810,7 @@ async def test_list_certificate_map_entries_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
+        async for page_ in (
             await client.list_certificate_map_entries(request={})
         ).pages:
             pages.append(page_)
@@ -5865,8 +5821,8 @@ async def test_list_certificate_map_entries_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        certificate_manager.GetCertificateMapEntryRequest,
-        dict,
+        certificate_manager.GetCertificateMapEntryRequest(),
+        {},
     ],
 )
 def test_get_certificate_map_entry(request_type, transport: str = "grpc"):
@@ -5877,7 +5833,7 @@ def test_get_certificate_map_entry(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5932,9 +5888,10 @@ def test_get_certificate_map_entry_non_empty_request_with_auto_populated_field()
         client.get_certificate_map_entry(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == certificate_manager.GetCertificateMapEntryRequest(
+        request_msg = certificate_manager.GetCertificateMapEntryRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_certificate_map_entry_use_cached_wrapped_rpc():
@@ -6020,9 +5977,15 @@ async def test_get_certificate_map_entry_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        certificate_manager.GetCertificateMapEntryRequest(),
+        {},
+    ],
+)
 async def test_get_certificate_map_entry_async(
-    transport: str = "grpc_asyncio",
-    request_type=certificate_manager.GetCertificateMapEntryRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = CertificateManagerAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -6031,7 +5994,7 @@ async def test_get_certificate_map_entry_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6060,11 +6023,6 @@ async def test_get_certificate_map_entry_async(
     assert response.description == "description_value"
     assert response.certificates == ["certificates_value"]
     assert response.state == certificate_manager.ServingState.ACTIVE
-
-
-@pytest.mark.asyncio
-async def test_get_certificate_map_entry_async_from_dict():
-    await test_get_certificate_map_entry_async(request_type=dict)
 
 
 def test_get_certificate_map_entry_field_headers():
@@ -6221,8 +6179,8 @@ async def test_get_certificate_map_entry_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        certificate_manager.CreateCertificateMapEntryRequest,
-        dict,
+        certificate_manager.CreateCertificateMapEntryRequest(),
+        {},
     ],
 )
 def test_create_certificate_map_entry(request_type, transport: str = "grpc"):
@@ -6233,7 +6191,7 @@ def test_create_certificate_map_entry(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6279,10 +6237,11 @@ def test_create_certificate_map_entry_non_empty_request_with_auto_populated_fiel
         client.create_certificate_map_entry(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == certificate_manager.CreateCertificateMapEntryRequest(
+        request_msg = certificate_manager.CreateCertificateMapEntryRequest(
             parent="parent_value",
             certificate_map_entry_id="certificate_map_entry_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_certificate_map_entry_use_cached_wrapped_rpc():
@@ -6378,9 +6337,15 @@ async def test_create_certificate_map_entry_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        certificate_manager.CreateCertificateMapEntryRequest(),
+        {},
+    ],
+)
 async def test_create_certificate_map_entry_async(
-    transport: str = "grpc_asyncio",
-    request_type=certificate_manager.CreateCertificateMapEntryRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = CertificateManagerAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -6389,7 +6354,7 @@ async def test_create_certificate_map_entry_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6409,11 +6374,6 @@ async def test_create_certificate_map_entry_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_certificate_map_entry_async_from_dict():
-    await test_create_certificate_map_entry_async(request_type=dict)
 
 
 def test_create_certificate_map_entry_field_headers():
@@ -6598,8 +6558,8 @@ async def test_create_certificate_map_entry_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        certificate_manager.UpdateCertificateMapEntryRequest,
-        dict,
+        certificate_manager.UpdateCertificateMapEntryRequest(),
+        {},
     ],
 )
 def test_update_certificate_map_entry(request_type, transport: str = "grpc"):
@@ -6610,7 +6570,7 @@ def test_update_certificate_map_entry(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6653,7 +6613,8 @@ def test_update_certificate_map_entry_non_empty_request_with_auto_populated_fiel
         client.update_certificate_map_entry(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == certificate_manager.UpdateCertificateMapEntryRequest()
+        request_msg = certificate_manager.UpdateCertificateMapEntryRequest()
+        assert args[0] == request_msg
 
 
 def test_update_certificate_map_entry_use_cached_wrapped_rpc():
@@ -6749,9 +6710,15 @@ async def test_update_certificate_map_entry_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        certificate_manager.UpdateCertificateMapEntryRequest(),
+        {},
+    ],
+)
 async def test_update_certificate_map_entry_async(
-    transport: str = "grpc_asyncio",
-    request_type=certificate_manager.UpdateCertificateMapEntryRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = CertificateManagerAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -6760,7 +6727,7 @@ async def test_update_certificate_map_entry_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6780,11 +6747,6 @@ async def test_update_certificate_map_entry_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_certificate_map_entry_async_from_dict():
-    await test_update_certificate_map_entry_async(request_type=dict)
 
 
 def test_update_certificate_map_entry_field_headers():
@@ -6959,8 +6921,8 @@ async def test_update_certificate_map_entry_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        certificate_manager.DeleteCertificateMapEntryRequest,
-        dict,
+        certificate_manager.DeleteCertificateMapEntryRequest(),
+        {},
     ],
 )
 def test_delete_certificate_map_entry(request_type, transport: str = "grpc"):
@@ -6971,7 +6933,7 @@ def test_delete_certificate_map_entry(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7016,9 +6978,10 @@ def test_delete_certificate_map_entry_non_empty_request_with_auto_populated_fiel
         client.delete_certificate_map_entry(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == certificate_manager.DeleteCertificateMapEntryRequest(
+        request_msg = certificate_manager.DeleteCertificateMapEntryRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_certificate_map_entry_use_cached_wrapped_rpc():
@@ -7114,9 +7077,15 @@ async def test_delete_certificate_map_entry_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        certificate_manager.DeleteCertificateMapEntryRequest(),
+        {},
+    ],
+)
 async def test_delete_certificate_map_entry_async(
-    transport: str = "grpc_asyncio",
-    request_type=certificate_manager.DeleteCertificateMapEntryRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = CertificateManagerAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -7125,7 +7094,7 @@ async def test_delete_certificate_map_entry_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7145,11 +7114,6 @@ async def test_delete_certificate_map_entry_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_certificate_map_entry_async_from_dict():
-    await test_delete_certificate_map_entry_async(request_type=dict)
 
 
 def test_delete_certificate_map_entry_field_headers():
@@ -7306,8 +7270,8 @@ async def test_delete_certificate_map_entry_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        certificate_manager.ListDnsAuthorizationsRequest,
-        dict,
+        certificate_manager.ListDnsAuthorizationsRequest(),
+        {},
     ],
 )
 def test_list_dns_authorizations(request_type, transport: str = "grpc"):
@@ -7318,7 +7282,7 @@ def test_list_dns_authorizations(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7371,12 +7335,13 @@ def test_list_dns_authorizations_non_empty_request_with_auto_populated_field():
         client.list_dns_authorizations(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == certificate_manager.ListDnsAuthorizationsRequest(
+        request_msg = certificate_manager.ListDnsAuthorizationsRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_dns_authorizations_use_cached_wrapped_rpc():
@@ -7462,9 +7427,15 @@ async def test_list_dns_authorizations_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        certificate_manager.ListDnsAuthorizationsRequest(),
+        {},
+    ],
+)
 async def test_list_dns_authorizations_async(
-    transport: str = "grpc_asyncio",
-    request_type=certificate_manager.ListDnsAuthorizationsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = CertificateManagerAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -7473,7 +7444,7 @@ async def test_list_dns_authorizations_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7498,11 +7469,6 @@ async def test_list_dns_authorizations_async(
     assert isinstance(response, pagers.ListDnsAuthorizationsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_dns_authorizations_async_from_dict():
-    await test_list_dns_authorizations_async(request_type=dict)
 
 
 def test_list_dns_authorizations_field_headers():
@@ -7707,6 +7673,9 @@ def test_list_dns_authorizations_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, certificate_manager.DnsAuthorization) for i in results)
@@ -7799,6 +7768,8 @@ async def test_list_dns_authorizations_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -7850,11 +7821,7 @@ async def test_list_dns_authorizations_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_dns_authorizations(request={})
-        ).pages:
+        async for page_ in (await client.list_dns_authorizations(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -7863,8 +7830,8 @@ async def test_list_dns_authorizations_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        certificate_manager.GetDnsAuthorizationRequest,
-        dict,
+        certificate_manager.GetDnsAuthorizationRequest(),
+        {},
     ],
 )
 def test_get_dns_authorization(request_type, transport: str = "grpc"):
@@ -7875,7 +7842,7 @@ def test_get_dns_authorization(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7929,9 +7896,10 @@ def test_get_dns_authorization_non_empty_request_with_auto_populated_field():
         client.get_dns_authorization(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == certificate_manager.GetDnsAuthorizationRequest(
+        request_msg = certificate_manager.GetDnsAuthorizationRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_dns_authorization_use_cached_wrapped_rpc():
@@ -8017,9 +7985,15 @@ async def test_get_dns_authorization_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        certificate_manager.GetDnsAuthorizationRequest(),
+        {},
+    ],
+)
 async def test_get_dns_authorization_async(
-    transport: str = "grpc_asyncio",
-    request_type=certificate_manager.GetDnsAuthorizationRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = CertificateManagerAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -8028,7 +8002,7 @@ async def test_get_dns_authorization_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -8057,11 +8031,6 @@ async def test_get_dns_authorization_async(
     assert response.description == "description_value"
     assert response.domain == "domain_value"
     assert response.type_ == certificate_manager.DnsAuthorization.Type.FIXED_RECORD
-
-
-@pytest.mark.asyncio
-async def test_get_dns_authorization_async_from_dict():
-    await test_get_dns_authorization_async(request_type=dict)
 
 
 def test_get_dns_authorization_field_headers():
@@ -8218,8 +8187,8 @@ async def test_get_dns_authorization_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        certificate_manager.CreateDnsAuthorizationRequest,
-        dict,
+        certificate_manager.CreateDnsAuthorizationRequest(),
+        {},
     ],
 )
 def test_create_dns_authorization(request_type, transport: str = "grpc"):
@@ -8230,7 +8199,7 @@ def test_create_dns_authorization(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -8276,10 +8245,11 @@ def test_create_dns_authorization_non_empty_request_with_auto_populated_field():
         client.create_dns_authorization(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == certificate_manager.CreateDnsAuthorizationRequest(
+        request_msg = certificate_manager.CreateDnsAuthorizationRequest(
             parent="parent_value",
             dns_authorization_id="dns_authorization_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_dns_authorization_use_cached_wrapped_rpc():
@@ -8375,9 +8345,15 @@ async def test_create_dns_authorization_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        certificate_manager.CreateDnsAuthorizationRequest(),
+        {},
+    ],
+)
 async def test_create_dns_authorization_async(
-    transport: str = "grpc_asyncio",
-    request_type=certificate_manager.CreateDnsAuthorizationRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = CertificateManagerAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -8386,7 +8362,7 @@ async def test_create_dns_authorization_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -8406,11 +8382,6 @@ async def test_create_dns_authorization_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_dns_authorization_async_from_dict():
-    await test_create_dns_authorization_async(request_type=dict)
 
 
 def test_create_dns_authorization_field_headers():
@@ -8587,8 +8558,8 @@ async def test_create_dns_authorization_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        certificate_manager.UpdateDnsAuthorizationRequest,
-        dict,
+        certificate_manager.UpdateDnsAuthorizationRequest(),
+        {},
     ],
 )
 def test_update_dns_authorization(request_type, transport: str = "grpc"):
@@ -8599,7 +8570,7 @@ def test_update_dns_authorization(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -8642,7 +8613,8 @@ def test_update_dns_authorization_non_empty_request_with_auto_populated_field():
         client.update_dns_authorization(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == certificate_manager.UpdateDnsAuthorizationRequest()
+        request_msg = certificate_manager.UpdateDnsAuthorizationRequest()
+        assert args[0] == request_msg
 
 
 def test_update_dns_authorization_use_cached_wrapped_rpc():
@@ -8738,9 +8710,15 @@ async def test_update_dns_authorization_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        certificate_manager.UpdateDnsAuthorizationRequest(),
+        {},
+    ],
+)
 async def test_update_dns_authorization_async(
-    transport: str = "grpc_asyncio",
-    request_type=certificate_manager.UpdateDnsAuthorizationRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = CertificateManagerAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -8749,7 +8727,7 @@ async def test_update_dns_authorization_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -8769,11 +8747,6 @@ async def test_update_dns_authorization_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_dns_authorization_async_from_dict():
-    await test_update_dns_authorization_async(request_type=dict)
 
 
 def test_update_dns_authorization_field_headers():
@@ -8940,8 +8913,8 @@ async def test_update_dns_authorization_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        certificate_manager.DeleteDnsAuthorizationRequest,
-        dict,
+        certificate_manager.DeleteDnsAuthorizationRequest(),
+        {},
     ],
 )
 def test_delete_dns_authorization(request_type, transport: str = "grpc"):
@@ -8952,7 +8925,7 @@ def test_delete_dns_authorization(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -8997,9 +8970,10 @@ def test_delete_dns_authorization_non_empty_request_with_auto_populated_field():
         client.delete_dns_authorization(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == certificate_manager.DeleteDnsAuthorizationRequest(
+        request_msg = certificate_manager.DeleteDnsAuthorizationRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_dns_authorization_use_cached_wrapped_rpc():
@@ -9095,9 +9069,15 @@ async def test_delete_dns_authorization_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        certificate_manager.DeleteDnsAuthorizationRequest(),
+        {},
+    ],
+)
 async def test_delete_dns_authorization_async(
-    transport: str = "grpc_asyncio",
-    request_type=certificate_manager.DeleteDnsAuthorizationRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = CertificateManagerAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -9106,7 +9086,7 @@ async def test_delete_dns_authorization_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9126,11 +9106,6 @@ async def test_delete_dns_authorization_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_dns_authorization_async_from_dict():
-    await test_delete_dns_authorization_async(request_type=dict)
 
 
 def test_delete_dns_authorization_field_headers():
@@ -9287,8 +9262,8 @@ async def test_delete_dns_authorization_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        certificate_issuance_config.ListCertificateIssuanceConfigsRequest,
-        dict,
+        certificate_issuance_config.ListCertificateIssuanceConfigsRequest(),
+        {},
     ],
 )
 def test_list_certificate_issuance_configs(request_type, transport: str = "grpc"):
@@ -9299,7 +9274,7 @@ def test_list_certificate_issuance_configs(request_type, transport: str = "grpc"
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9354,14 +9329,13 @@ def test_list_certificate_issuance_configs_non_empty_request_with_auto_populated
         client.list_certificate_issuance_configs(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[
-            0
-        ] == certificate_issuance_config.ListCertificateIssuanceConfigsRequest(
+        request_msg = certificate_issuance_config.ListCertificateIssuanceConfigsRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_certificate_issuance_configs_use_cached_wrapped_rpc():
@@ -9447,9 +9421,15 @@ async def test_list_certificate_issuance_configs_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        certificate_issuance_config.ListCertificateIssuanceConfigsRequest(),
+        {},
+    ],
+)
 async def test_list_certificate_issuance_configs_async(
-    transport: str = "grpc_asyncio",
-    request_type=certificate_issuance_config.ListCertificateIssuanceConfigsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = CertificateManagerAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -9458,7 +9438,7 @@ async def test_list_certificate_issuance_configs_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9483,11 +9463,6 @@ async def test_list_certificate_issuance_configs_async(
     assert isinstance(response, pagers.ListCertificateIssuanceConfigsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_certificate_issuance_configs_async_from_dict():
-    await test_list_certificate_issuance_configs_async(request_type=dict)
 
 
 def test_list_certificate_issuance_configs_field_headers():
@@ -9700,6 +9675,9 @@ def test_list_certificate_issuance_configs_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(
@@ -9795,6 +9773,8 @@ async def test_list_certificate_issuance_configs_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -9847,9 +9827,7 @@ async def test_list_certificate_issuance_configs_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
+        async for page_ in (
             await client.list_certificate_issuance_configs(request={})
         ).pages:
             pages.append(page_)
@@ -9860,8 +9838,8 @@ async def test_list_certificate_issuance_configs_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        certificate_issuance_config.GetCertificateIssuanceConfigRequest,
-        dict,
+        certificate_issuance_config.GetCertificateIssuanceConfigRequest(),
+        {},
     ],
 )
 def test_get_certificate_issuance_config(request_type, transport: str = "grpc"):
@@ -9872,7 +9850,7 @@ def test_get_certificate_issuance_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9929,11 +9907,10 @@ def test_get_certificate_issuance_config_non_empty_request_with_auto_populated_f
         client.get_certificate_issuance_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[
-            0
-        ] == certificate_issuance_config.GetCertificateIssuanceConfigRequest(
+        request_msg = certificate_issuance_config.GetCertificateIssuanceConfigRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_certificate_issuance_config_use_cached_wrapped_rpc():
@@ -10019,9 +9996,15 @@ async def test_get_certificate_issuance_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        certificate_issuance_config.GetCertificateIssuanceConfigRequest(),
+        {},
+    ],
+)
 async def test_get_certificate_issuance_config_async(
-    transport: str = "grpc_asyncio",
-    request_type=certificate_issuance_config.GetCertificateIssuanceConfigRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = CertificateManagerAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -10030,7 +10013,7 @@ async def test_get_certificate_issuance_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -10062,11 +10045,6 @@ async def test_get_certificate_issuance_config_async(
         response.key_algorithm
         == certificate_issuance_config.CertificateIssuanceConfig.KeyAlgorithm.RSA_2048
     )
-
-
-@pytest.mark.asyncio
-async def test_get_certificate_issuance_config_async_from_dict():
-    await test_get_certificate_issuance_config_async(request_type=dict)
 
 
 def test_get_certificate_issuance_config_field_headers():
@@ -10223,8 +10201,8 @@ async def test_get_certificate_issuance_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gcc_certificate_issuance_config.CreateCertificateIssuanceConfigRequest,
-        dict,
+        gcc_certificate_issuance_config.CreateCertificateIssuanceConfigRequest(),
+        {},
     ],
 )
 def test_create_certificate_issuance_config(request_type, transport: str = "grpc"):
@@ -10235,7 +10213,7 @@ def test_create_certificate_issuance_config(request_type, transport: str = "grpc
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -10283,12 +10261,13 @@ def test_create_certificate_issuance_config_non_empty_request_with_auto_populate
         client.create_certificate_issuance_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[
-            0
-        ] == gcc_certificate_issuance_config.CreateCertificateIssuanceConfigRequest(
-            parent="parent_value",
-            certificate_issuance_config_id="certificate_issuance_config_id_value",
+        request_msg = (
+            gcc_certificate_issuance_config.CreateCertificateIssuanceConfigRequest(
+                parent="parent_value",
+                certificate_issuance_config_id="certificate_issuance_config_id_value",
+            )
         )
+        assert args[0] == request_msg
 
 
 def test_create_certificate_issuance_config_use_cached_wrapped_rpc():
@@ -10384,9 +10363,15 @@ async def test_create_certificate_issuance_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gcc_certificate_issuance_config.CreateCertificateIssuanceConfigRequest(),
+        {},
+    ],
+)
 async def test_create_certificate_issuance_config_async(
-    transport: str = "grpc_asyncio",
-    request_type=gcc_certificate_issuance_config.CreateCertificateIssuanceConfigRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = CertificateManagerAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -10395,7 +10380,7 @@ async def test_create_certificate_issuance_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -10417,11 +10402,6 @@ async def test_create_certificate_issuance_config_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_certificate_issuance_config_async_from_dict():
-    await test_create_certificate_issuance_config_async(request_type=dict)
 
 
 def test_create_certificate_issuance_config_field_headers():
@@ -10610,8 +10590,381 @@ async def test_create_certificate_issuance_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        certificate_issuance_config.DeleteCertificateIssuanceConfigRequest,
-        dict,
+        gcc_certificate_issuance_config.UpdateCertificateIssuanceConfigRequest(),
+        {},
+    ],
+)
+def test_update_certificate_issuance_config(request_type, transport: str = "grpc"):
+    client = CertificateManagerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_certificate_issuance_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/spam")
+        response = client.update_certificate_issuance_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = (
+            gcc_certificate_issuance_config.UpdateCertificateIssuanceConfigRequest()
+        )
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, future.Future)
+
+
+def test_update_certificate_issuance_config_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = CertificateManagerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = gcc_certificate_issuance_config.UpdateCertificateIssuanceConfigRequest()
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_certificate_issuance_config), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.update_certificate_issuance_config(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = (
+            gcc_certificate_issuance_config.UpdateCertificateIssuanceConfigRequest()
+        )
+        assert args[0] == request_msg
+
+
+def test_update_certificate_issuance_config_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = CertificateManagerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.update_certificate_issuance_config
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.update_certificate_issuance_config
+        ] = mock_rpc
+        request = {}
+        client.update_certificate_issuance_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods call wrapper_fn to build a cached
+        # client._transport.operations_client instance on first rpc call.
+        # Subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        client.update_certificate_issuance_config(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_update_certificate_issuance_config_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = CertificateManagerAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.update_certificate_issuance_config
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.update_certificate_issuance_config
+        ] = mock_rpc
+
+        request = {}
+        await client.update_certificate_issuance_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods call wrapper_fn to build a cached
+        # client._transport.operations_client instance on first rpc call.
+        # Subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        await client.update_certificate_issuance_config(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gcc_certificate_issuance_config.UpdateCertificateIssuanceConfigRequest(),
+        {},
+    ],
+)
+async def test_update_certificate_issuance_config_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = CertificateManagerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_certificate_issuance_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        response = await client.update_certificate_issuance_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = (
+            gcc_certificate_issuance_config.UpdateCertificateIssuanceConfigRequest()
+        )
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, future.Future)
+
+
+def test_update_certificate_issuance_config_field_headers():
+    client = CertificateManagerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = gcc_certificate_issuance_config.UpdateCertificateIssuanceConfigRequest()
+
+    request.certificate_issuance_config.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_certificate_issuance_config), "__call__"
+    ) as call:
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        client.update_certificate_issuance_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "certificate_issuance_config.name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_update_certificate_issuance_config_field_headers_async():
+    client = CertificateManagerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = gcc_certificate_issuance_config.UpdateCertificateIssuanceConfigRequest()
+
+    request.certificate_issuance_config.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_certificate_issuance_config), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/op")
+        )
+        await client.update_certificate_issuance_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "certificate_issuance_config.name=name_value",
+    ) in kw["metadata"]
+
+
+def test_update_certificate_issuance_config_flattened():
+    client = CertificateManagerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_certificate_issuance_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.update_certificate_issuance_config(
+            certificate_issuance_config=gcc_certificate_issuance_config.CertificateIssuanceConfig(
+                name="name_value"
+            ),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].certificate_issuance_config
+        mock_val = gcc_certificate_issuance_config.CertificateIssuanceConfig(
+            name="name_value"
+        )
+        assert arg == mock_val
+        arg = args[0].update_mask
+        mock_val = field_mask_pb2.FieldMask(paths=["paths_value"])
+        assert arg == mock_val
+
+
+def test_update_certificate_issuance_config_flattened_error():
+    client = CertificateManagerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.update_certificate_issuance_config(
+            gcc_certificate_issuance_config.UpdateCertificateIssuanceConfigRequest(),
+            certificate_issuance_config=gcc_certificate_issuance_config.CertificateIssuanceConfig(
+                name="name_value"
+            ),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+
+
+@pytest.mark.asyncio
+async def test_update_certificate_issuance_config_flattened_async():
+    client = CertificateManagerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_certificate_issuance_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/op")
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.update_certificate_issuance_config(
+            certificate_issuance_config=gcc_certificate_issuance_config.CertificateIssuanceConfig(
+                name="name_value"
+            ),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].certificate_issuance_config
+        mock_val = gcc_certificate_issuance_config.CertificateIssuanceConfig(
+            name="name_value"
+        )
+        assert arg == mock_val
+        arg = args[0].update_mask
+        mock_val = field_mask_pb2.FieldMask(paths=["paths_value"])
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_update_certificate_issuance_config_flattened_error_async():
+    client = CertificateManagerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.update_certificate_issuance_config(
+            gcc_certificate_issuance_config.UpdateCertificateIssuanceConfigRequest(),
+            certificate_issuance_config=gcc_certificate_issuance_config.CertificateIssuanceConfig(
+                name="name_value"
+            ),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        certificate_issuance_config.DeleteCertificateIssuanceConfigRequest(),
+        {},
     ],
 )
 def test_delete_certificate_issuance_config(request_type, transport: str = "grpc"):
@@ -10622,7 +10975,7 @@ def test_delete_certificate_issuance_config(request_type, transport: str = "grpc
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -10667,11 +11020,12 @@ def test_delete_certificate_issuance_config_non_empty_request_with_auto_populate
         client.delete_certificate_issuance_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[
-            0
-        ] == certificate_issuance_config.DeleteCertificateIssuanceConfigRequest(
-            name="name_value",
+        request_msg = (
+            certificate_issuance_config.DeleteCertificateIssuanceConfigRequest(
+                name="name_value",
+            )
         )
+        assert args[0] == request_msg
 
 
 def test_delete_certificate_issuance_config_use_cached_wrapped_rpc():
@@ -10767,9 +11121,15 @@ async def test_delete_certificate_issuance_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        certificate_issuance_config.DeleteCertificateIssuanceConfigRequest(),
+        {},
+    ],
+)
 async def test_delete_certificate_issuance_config_async(
-    transport: str = "grpc_asyncio",
-    request_type=certificate_issuance_config.DeleteCertificateIssuanceConfigRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = CertificateManagerAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -10778,7 +11138,7 @@ async def test_delete_certificate_issuance_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -10798,11 +11158,6 @@ async def test_delete_certificate_issuance_config_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_certificate_issuance_config_async_from_dict():
-    await test_delete_certificate_issuance_config_async(request_type=dict)
 
 
 def test_delete_certificate_issuance_config_field_headers():
@@ -10959,8 +11314,8 @@ async def test_delete_certificate_issuance_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        trust_config.ListTrustConfigsRequest,
-        dict,
+        trust_config.ListTrustConfigsRequest(),
+        {},
     ],
 )
 def test_list_trust_configs(request_type, transport: str = "grpc"):
@@ -10971,7 +11326,7 @@ def test_list_trust_configs(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -11024,12 +11379,13 @@ def test_list_trust_configs_non_empty_request_with_auto_populated_field():
         client.list_trust_configs(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == trust_config.ListTrustConfigsRequest(
+        request_msg = trust_config.ListTrustConfigsRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_trust_configs_use_cached_wrapped_rpc():
@@ -11114,9 +11470,14 @@ async def test_list_trust_configs_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_trust_configs_async(
-    transport: str = "grpc_asyncio", request_type=trust_config.ListTrustConfigsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        trust_config.ListTrustConfigsRequest(),
+        {},
+    ],
+)
+async def test_list_trust_configs_async(request_type, transport: str = "grpc_asyncio"):
     client = CertificateManagerAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -11124,7 +11485,7 @@ async def test_list_trust_configs_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -11149,11 +11510,6 @@ async def test_list_trust_configs_async(
     assert isinstance(response, pagers.ListTrustConfigsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_trust_configs_async_from_dict():
-    await test_list_trust_configs_async(request_type=dict)
 
 
 def test_list_trust_configs_field_headers():
@@ -11358,6 +11714,9 @@ def test_list_trust_configs_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, trust_config.TrustConfig) for i in results)
@@ -11450,6 +11809,8 @@ async def test_list_trust_configs_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -11499,11 +11860,7 @@ async def test_list_trust_configs_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_trust_configs(request={})
-        ).pages:
+        async for page_ in (await client.list_trust_configs(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -11512,8 +11869,8 @@ async def test_list_trust_configs_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        trust_config.GetTrustConfigRequest,
-        dict,
+        trust_config.GetTrustConfigRequest(),
+        {},
     ],
 )
 def test_get_trust_config(request_type, transport: str = "grpc"):
@@ -11524,7 +11881,7 @@ def test_get_trust_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_trust_config), "__call__") as call:
@@ -11572,9 +11929,10 @@ def test_get_trust_config_non_empty_request_with_auto_populated_field():
         client.get_trust_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == trust_config.GetTrustConfigRequest(
+        request_msg = trust_config.GetTrustConfigRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_trust_config_use_cached_wrapped_rpc():
@@ -11657,9 +12015,14 @@ async def test_get_trust_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_trust_config_async(
-    transport: str = "grpc_asyncio", request_type=trust_config.GetTrustConfigRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        trust_config.GetTrustConfigRequest(),
+        {},
+    ],
+)
+async def test_get_trust_config_async(request_type, transport: str = "grpc_asyncio"):
     client = CertificateManagerAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -11667,7 +12030,7 @@ async def test_get_trust_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_trust_config), "__call__") as call:
@@ -11692,11 +12055,6 @@ async def test_get_trust_config_async(
     assert response.name == "name_value"
     assert response.description == "description_value"
     assert response.etag == "etag_value"
-
-
-@pytest.mark.asyncio
-async def test_get_trust_config_async_from_dict():
-    await test_get_trust_config_async(request_type=dict)
 
 
 def test_get_trust_config_field_headers():
@@ -11845,8 +12203,8 @@ async def test_get_trust_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gcc_trust_config.CreateTrustConfigRequest,
-        dict,
+        gcc_trust_config.CreateTrustConfigRequest(),
+        {},
     ],
 )
 def test_create_trust_config(request_type, transport: str = "grpc"):
@@ -11857,7 +12215,7 @@ def test_create_trust_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -11903,10 +12261,11 @@ def test_create_trust_config_non_empty_request_with_auto_populated_field():
         client.create_trust_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gcc_trust_config.CreateTrustConfigRequest(
+        request_msg = gcc_trust_config.CreateTrustConfigRequest(
             parent="parent_value",
             trust_config_id="trust_config_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_trust_config_use_cached_wrapped_rpc():
@@ -12001,10 +12360,14 @@ async def test_create_trust_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_trust_config_async(
-    transport: str = "grpc_asyncio",
-    request_type=gcc_trust_config.CreateTrustConfigRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gcc_trust_config.CreateTrustConfigRequest(),
+        {},
+    ],
+)
+async def test_create_trust_config_async(request_type, transport: str = "grpc_asyncio"):
     client = CertificateManagerAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -12012,7 +12375,7 @@ async def test_create_trust_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -12032,11 +12395,6 @@ async def test_create_trust_config_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_trust_config_async_from_dict():
-    await test_create_trust_config_async(request_type=dict)
 
 
 def test_create_trust_config_field_headers():
@@ -12213,8 +12571,8 @@ async def test_create_trust_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gcc_trust_config.UpdateTrustConfigRequest,
-        dict,
+        gcc_trust_config.UpdateTrustConfigRequest(),
+        {},
     ],
 )
 def test_update_trust_config(request_type, transport: str = "grpc"):
@@ -12225,7 +12583,7 @@ def test_update_trust_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -12268,7 +12626,8 @@ def test_update_trust_config_non_empty_request_with_auto_populated_field():
         client.update_trust_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gcc_trust_config.UpdateTrustConfigRequest()
+        request_msg = gcc_trust_config.UpdateTrustConfigRequest()
+        assert args[0] == request_msg
 
 
 def test_update_trust_config_use_cached_wrapped_rpc():
@@ -12363,10 +12722,14 @@ async def test_update_trust_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_trust_config_async(
-    transport: str = "grpc_asyncio",
-    request_type=gcc_trust_config.UpdateTrustConfigRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gcc_trust_config.UpdateTrustConfigRequest(),
+        {},
+    ],
+)
+async def test_update_trust_config_async(request_type, transport: str = "grpc_asyncio"):
     client = CertificateManagerAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -12374,7 +12737,7 @@ async def test_update_trust_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -12394,11 +12757,6 @@ async def test_update_trust_config_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_trust_config_async_from_dict():
-    await test_update_trust_config_async(request_type=dict)
 
 
 def test_update_trust_config_field_headers():
@@ -12565,8 +12923,8 @@ async def test_update_trust_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        trust_config.DeleteTrustConfigRequest,
-        dict,
+        trust_config.DeleteTrustConfigRequest(),
+        {},
     ],
 )
 def test_delete_trust_config(request_type, transport: str = "grpc"):
@@ -12577,7 +12935,7 @@ def test_delete_trust_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -12623,10 +12981,11 @@ def test_delete_trust_config_non_empty_request_with_auto_populated_field():
         client.delete_trust_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == trust_config.DeleteTrustConfigRequest(
+        request_msg = trust_config.DeleteTrustConfigRequest(
             name="name_value",
             etag="etag_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_trust_config_use_cached_wrapped_rpc():
@@ -12721,9 +13080,14 @@ async def test_delete_trust_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_trust_config_async(
-    transport: str = "grpc_asyncio", request_type=trust_config.DeleteTrustConfigRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        trust_config.DeleteTrustConfigRequest(),
+        {},
+    ],
+)
+async def test_delete_trust_config_async(request_type, transport: str = "grpc_asyncio"):
     client = CertificateManagerAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -12731,7 +13095,7 @@ async def test_delete_trust_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -12751,11 +13115,6 @@ async def test_delete_trust_config_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_trust_config_async_from_dict():
-    await test_delete_trust_config_async(request_type=dict)
 
 
 def test_delete_trust_config_field_headers():
@@ -12962,28 +13321,29 @@ def test_list_certificates_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_certificates._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListCertificates,
+        "_BaseListCertificates__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_certificates._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -13028,26 +13388,7 @@ def test_list_certificates_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_certificates_rest_unset_required_fields():
-    transport = transports.CertificateManagerRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_certificates._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_certificates_rest_flattened():
@@ -13162,6 +13503,9 @@ def test_list_certificates_rest_pager(transport: str = "rest"):
 
         pager = client.list_certificates(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, certificate_manager.Certificate) for i in results)
@@ -13222,19 +13566,19 @@ def test_get_certificate_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_certificate._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetCertificate,
+        "_BaseGetCertificate__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_certificate._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -13279,16 +13623,7 @@ def test_get_certificate_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_certificate_rest_unset_required_fields():
-    transport = transports.CertificateManagerRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_certificate._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_certificate_rest_flattened():
@@ -13412,9 +13747,14 @@ def test_create_certificate_rest_required_fields(
     # verify fields with default values are dropped
     assert "certificateId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_certificate._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateCertificate,
+        "_BaseCreateCertificate__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -13424,12 +13764,8 @@ def test_create_certificate_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["certificateId"] = "certificate_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_certificate._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("certificate_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("certificateId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -13480,25 +13816,7 @@ def test_create_certificate_rest_required_fields(
                 ("$alt", "json;enum-encoding=int"),
             ]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_create_certificate_rest_unset_required_fields():
-    transport = transports.CertificateManagerRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_certificate._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("certificateId",))
-        & set(
-            (
-                "parent",
-                "certificateId",
-                "certificate",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_create_certificate_rest_flattened():
@@ -13619,19 +13937,20 @@ def test_update_certificate_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_certificate._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateCertificate,
+        "_BaseUpdateCertificate__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_certificate._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -13672,24 +13991,7 @@ def test_update_certificate_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_update_certificate_rest_unset_required_fields():
-    transport = transports.CertificateManagerRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_certificate._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("updateMask",))
-        & set(
-            (
-                "certificate",
-                "updateMask",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_update_certificate_rest_flattened():
@@ -13813,19 +14115,19 @@ def test_delete_certificate_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_certificate._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteCertificate,
+        "_BaseDeleteCertificate__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_certificate._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -13867,16 +14169,7 @@ def test_delete_certificate_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_delete_certificate_rest_unset_required_fields():
-    transport = transports.CertificateManagerRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_certificate._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_delete_certificate_rest_flattened():
@@ -13993,28 +14286,29 @@ def test_list_certificate_maps_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_certificate_maps._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListCertificateMaps,
+        "_BaseListCertificateMaps__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_certificate_maps._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -14061,26 +14355,7 @@ def test_list_certificate_maps_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_certificate_maps_rest_unset_required_fields():
-    transport = transports.CertificateManagerRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_certificate_maps._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_certificate_maps_rest_flattened():
@@ -14195,6 +14470,9 @@ def test_list_certificate_maps_rest_pager(transport: str = "rest"):
 
         pager = client.list_certificate_maps(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, certificate_manager.CertificateMap) for i in results)
@@ -14259,19 +14537,19 @@ def test_get_certificate_map_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_certificate_map._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetCertificateMap,
+        "_BaseGetCertificateMap__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_certificate_map._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -14316,16 +14594,7 @@ def test_get_certificate_map_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_certificate_map_rest_unset_required_fields():
-    transport = transports.CertificateManagerRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_certificate_map._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_certificate_map_rest_flattened():
@@ -14450,9 +14719,14 @@ def test_create_certificate_map_rest_required_fields(
     # verify fields with default values are dropped
     assert "certificateMapId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_certificate_map._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateCertificateMap,
+        "_BaseCreateCertificateMap__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -14462,12 +14736,8 @@ def test_create_certificate_map_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["certificateMapId"] = "certificate_map_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_certificate_map._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("certificate_map_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("certificateMapId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -14518,25 +14788,7 @@ def test_create_certificate_map_rest_required_fields(
                 ("$alt", "json;enum-encoding=int"),
             ]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_create_certificate_map_rest_unset_required_fields():
-    transport = transports.CertificateManagerRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_certificate_map._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("certificateMapId",))
-        & set(
-            (
-                "parent",
-                "certificateMapId",
-                "certificateMap",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_create_certificate_map_rest_flattened():
@@ -14658,19 +14910,20 @@ def test_update_certificate_map_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_certificate_map._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateCertificateMap,
+        "_BaseUpdateCertificateMap__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_certificate_map._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -14711,24 +14964,7 @@ def test_update_certificate_map_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_update_certificate_map_rest_unset_required_fields():
-    transport = transports.CertificateManagerRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_certificate_map._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("updateMask",))
-        & set(
-            (
-                "certificateMap",
-                "updateMask",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_update_certificate_map_rest_flattened():
@@ -14853,19 +15089,19 @@ def test_delete_certificate_map_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_certificate_map._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteCertificateMap,
+        "_BaseDeleteCertificateMap__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_certificate_map._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -14907,16 +15143,7 @@ def test_delete_certificate_map_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_delete_certificate_map_rest_unset_required_fields():
-    transport = transports.CertificateManagerRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_certificate_map._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_delete_certificate_map_rest_flattened():
@@ -15033,28 +15260,29 @@ def test_list_certificate_map_entries_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_certificate_map_entries._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListCertificateMapEntries,
+        "_BaseListCertificateMapEntries__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_certificate_map_entries._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -15101,26 +15329,7 @@ def test_list_certificate_map_entries_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_certificate_map_entries_rest_unset_required_fields():
-    transport = transports.CertificateManagerRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_certificate_map_entries._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_certificate_map_entries_rest_flattened():
@@ -15242,6 +15451,9 @@ def test_list_certificate_map_entries_rest_pager(transport: str = "rest"):
 
         pager = client.list_certificate_map_entries(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(
@@ -15309,19 +15521,19 @@ def test_get_certificate_map_entry_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_certificate_map_entry._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetCertificateMapEntry,
+        "_BaseGetCertificateMapEntry__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_certificate_map_entry._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -15366,16 +15578,7 @@ def test_get_certificate_map_entry_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_certificate_map_entry_rest_unset_required_fields():
-    transport = transports.CertificateManagerRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_certificate_map_entry._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_certificate_map_entry_rest_flattened():
@@ -15500,9 +15703,14 @@ def test_create_certificate_map_entry_rest_required_fields(
     # verify fields with default values are dropped
     assert "certificateMapEntryId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_certificate_map_entry._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateCertificateMapEntry,
+        "_BaseCreateCertificateMapEntry__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -15515,12 +15723,8 @@ def test_create_certificate_map_entry_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["certificateMapEntryId"] = "certificate_map_entry_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_certificate_map_entry._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("certificate_map_entry_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("certificateMapEntryId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -15573,25 +15777,7 @@ def test_create_certificate_map_entry_rest_required_fields(
                 ("$alt", "json;enum-encoding=int"),
             ]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_create_certificate_map_entry_rest_unset_required_fields():
-    transport = transports.CertificateManagerRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_certificate_map_entry._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("certificateMapEntryId",))
-        & set(
-            (
-                "parent",
-                "certificateMapEntryId",
-                "certificateMapEntry",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_create_certificate_map_entry_rest_flattened():
@@ -15719,19 +15905,20 @@ def test_update_certificate_map_entry_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_certificate_map_entry._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateCertificateMapEntry,
+        "_BaseUpdateCertificateMapEntry__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_certificate_map_entry._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -15772,24 +15959,7 @@ def test_update_certificate_map_entry_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_update_certificate_map_entry_rest_unset_required_fields():
-    transport = transports.CertificateManagerRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_certificate_map_entry._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("updateMask",))
-        & set(
-            (
-                "certificateMapEntry",
-                "updateMask",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_update_certificate_map_entry_rest_flattened():
@@ -15918,19 +16088,19 @@ def test_delete_certificate_map_entry_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_certificate_map_entry._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteCertificateMapEntry,
+        "_BaseDeleteCertificateMapEntry__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_certificate_map_entry._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -15972,16 +16142,7 @@ def test_delete_certificate_map_entry_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_delete_certificate_map_entry_rest_unset_required_fields():
-    transport = transports.CertificateManagerRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_certificate_map_entry._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_delete_certificate_map_entry_rest_flattened():
@@ -16098,28 +16259,29 @@ def test_list_dns_authorizations_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_dns_authorizations._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListDnsAuthorizations,
+        "_BaseListDnsAuthorizations__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_dns_authorizations._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -16166,26 +16328,7 @@ def test_list_dns_authorizations_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_dns_authorizations_rest_unset_required_fields():
-    transport = transports.CertificateManagerRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_dns_authorizations._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_dns_authorizations_rest_flattened():
@@ -16303,6 +16446,9 @@ def test_list_dns_authorizations_rest_pager(transport: str = "rest"):
 
         pager = client.list_dns_authorizations(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, certificate_manager.DnsAuthorization) for i in results)
@@ -16368,19 +16514,19 @@ def test_get_dns_authorization_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_dns_authorization._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetDnsAuthorization,
+        "_BaseGetDnsAuthorization__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_dns_authorization._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -16425,16 +16571,7 @@ def test_get_dns_authorization_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_dns_authorization_rest_unset_required_fields():
-    transport = transports.CertificateManagerRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_dns_authorization._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_dns_authorization_rest_flattened():
@@ -16559,9 +16696,14 @@ def test_create_dns_authorization_rest_required_fields(
     # verify fields with default values are dropped
     assert "dnsAuthorizationId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_dns_authorization._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateDnsAuthorization,
+        "_BaseCreateDnsAuthorization__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -16573,12 +16715,8 @@ def test_create_dns_authorization_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["dnsAuthorizationId"] = "dns_authorization_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_dns_authorization._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("dns_authorization_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("dnsAuthorizationId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -16629,25 +16767,7 @@ def test_create_dns_authorization_rest_required_fields(
                 ("$alt", "json;enum-encoding=int"),
             ]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_create_dns_authorization_rest_unset_required_fields():
-    transport = transports.CertificateManagerRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_dns_authorization._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("dnsAuthorizationId",))
-        & set(
-            (
-                "parent",
-                "dnsAuthorizationId",
-                "dnsAuthorization",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_create_dns_authorization_rest_flattened():
@@ -16769,19 +16889,20 @@ def test_update_dns_authorization_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_dns_authorization._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateDnsAuthorization,
+        "_BaseUpdateDnsAuthorization__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_dns_authorization._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -16822,24 +16943,7 @@ def test_update_dns_authorization_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_update_dns_authorization_rest_unset_required_fields():
-    transport = transports.CertificateManagerRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_dns_authorization._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("updateMask",))
-        & set(
-            (
-                "dnsAuthorization",
-                "updateMask",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_update_dns_authorization_rest_flattened():
@@ -16964,19 +17068,19 @@ def test_delete_dns_authorization_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_dns_authorization._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteDnsAuthorization,
+        "_BaseDeleteDnsAuthorization__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_dns_authorization._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -17018,16 +17122,7 @@ def test_delete_dns_authorization_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_delete_dns_authorization_rest_unset_required_fields():
-    transport = transports.CertificateManagerRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_dns_authorization._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_delete_dns_authorization_rest_flattened():
@@ -17144,28 +17239,29 @@ def test_list_certificate_issuance_configs_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_certificate_issuance_configs._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListCertificateIssuanceConfigs,
+        "_BaseListCertificateIssuanceConfigs__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_certificate_issuance_configs._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -17214,28 +17310,7 @@ def test_list_certificate_issuance_configs_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_certificate_issuance_configs_rest_unset_required_fields():
-    transport = transports.CertificateManagerRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = (
-        transport.list_certificate_issuance_configs._get_unset_required_fields({})
-    )
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_certificate_issuance_configs_rest_flattened():
@@ -17361,6 +17436,9 @@ def test_list_certificate_issuance_configs_rest_pager(transport: str = "rest"):
 
         pager = client.list_certificate_issuance_configs(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(
@@ -17431,19 +17509,19 @@ def test_get_certificate_issuance_config_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_certificate_issuance_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetCertificateIssuanceConfig,
+        "_BaseGetCertificateIssuanceConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_certificate_issuance_config._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -17490,18 +17568,7 @@ def test_get_certificate_issuance_config_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_certificate_issuance_config_rest_unset_required_fields():
-    transport = transports.CertificateManagerRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_certificate_issuance_config._get_unset_required_fields(
-        {}
-    )
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_certificate_issuance_config_rest_flattened():
@@ -17628,9 +17695,14 @@ def test_create_certificate_issuance_config_rest_required_fields(
     # verify fields with default values are dropped
     assert "certificateIssuanceConfigId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_certificate_issuance_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateCertificateIssuanceConfig,
+        "_BaseCreateCertificateIssuanceConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -17645,12 +17717,8 @@ def test_create_certificate_issuance_config_rest_required_fields(
         "certificate_issuance_config_id_value"
     )
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_certificate_issuance_config._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("certificate_issuance_config_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("certificateIssuanceConfigId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -17704,27 +17772,7 @@ def test_create_certificate_issuance_config_rest_required_fields(
                 ("$alt", "json;enum-encoding=int"),
             ]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_create_certificate_issuance_config_rest_unset_required_fields():
-    transport = transports.CertificateManagerRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = (
-        transport.create_certificate_issuance_config._get_unset_required_fields({})
-    )
-    assert set(unset_fields) == (
-        set(("certificateIssuanceConfigId",))
-        & set(
-            (
-                "parent",
-                "certificateIssuanceConfigId",
-                "certificateIssuanceConfig",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_create_certificate_issuance_config_rest_flattened():
@@ -17793,6 +17841,190 @@ def test_create_certificate_issuance_config_rest_flattened_error(
         )
 
 
+def test_update_certificate_issuance_config_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = CertificateManagerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.update_certificate_issuance_config
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.update_certificate_issuance_config
+        ] = mock_rpc
+
+        request = {}
+        client.update_certificate_issuance_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods build a cached wrapper on first rpc call
+        # subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        client.update_certificate_issuance_config(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_update_certificate_issuance_config_rest_required_fields(
+    request_type=gcc_certificate_issuance_config.UpdateCertificateIssuanceConfigRequest,
+):
+    transport_class = transports.CertificateManagerRestTransport
+
+    request_init = {}
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseUpdateCertificateIssuanceConfig,
+        "_BaseUpdateCertificateIssuanceConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(("updateMask",))
+
+    # verify required fields with non-default values are left alone
+
+    client = CertificateManagerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = operations_pb2.Operation(name="operations/spam")
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "patch",
+                "query_params": pb_request,
+            }
+            transcode_result["body"] = pb_request
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.update_certificate_issuance_config(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_update_certificate_issuance_config_rest_flattened():
+    client = CertificateManagerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = operations_pb2.Operation(name="operations/spam")
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "certificate_issuance_config": {
+                "name": "projects/sample1/locations/sample2/certificateIssuanceConfigs/sample3"
+            }
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            certificate_issuance_config=gcc_certificate_issuance_config.CertificateIssuanceConfig(
+                name="name_value"
+            ),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.update_certificate_issuance_config(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{certificate_issuance_config.name=projects/*/locations/*/certificateIssuanceConfigs/*}"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_update_certificate_issuance_config_rest_flattened_error(
+    transport: str = "rest",
+):
+    client = CertificateManagerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.update_certificate_issuance_config(
+            gcc_certificate_issuance_config.UpdateCertificateIssuanceConfigRequest(),
+            certificate_issuance_config=gcc_certificate_issuance_config.CertificateIssuanceConfig(
+                name="name_value"
+            ),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+
+
 def test_delete_certificate_issuance_config_rest_use_cached_wrapped_rpc():
     # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
     # instead of constructing them on each call
@@ -17853,19 +18085,19 @@ def test_delete_certificate_issuance_config_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_certificate_issuance_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteCertificateIssuanceConfig,
+        "_BaseDeleteCertificateIssuanceConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_certificate_issuance_config._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -17907,18 +18139,7 @@ def test_delete_certificate_issuance_config_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_delete_certificate_issuance_config_rest_unset_required_fields():
-    transport = transports.CertificateManagerRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = (
-        transport.delete_certificate_issuance_config._get_unset_required_fields({})
-    )
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_delete_certificate_issuance_config_rest_flattened():
@@ -18036,28 +18257,29 @@ def test_list_trust_configs_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_trust_configs._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListTrustConfigs,
+        "_BaseListTrustConfigs__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_trust_configs._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -18102,26 +18324,7 @@ def test_list_trust_configs_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_trust_configs_rest_unset_required_fields():
-    transport = transports.CertificateManagerRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_trust_configs._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_trust_configs_rest_flattened():
@@ -18236,6 +18439,9 @@ def test_list_trust_configs_rest_pager(transport: str = "rest"):
 
         pager = client.list_trust_configs(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, trust_config.TrustConfig) for i in results)
@@ -18298,19 +18504,19 @@ def test_get_trust_config_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_trust_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetTrustConfig,
+        "_BaseGetTrustConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_trust_config._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -18355,16 +18561,7 @@ def test_get_trust_config_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_trust_config_rest_unset_required_fields():
-    transport = transports.CertificateManagerRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_trust_config._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_trust_config_rest_flattened():
@@ -18488,9 +18685,14 @@ def test_create_trust_config_rest_required_fields(
     # verify fields with default values are dropped
     assert "trustConfigId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_trust_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateTrustConfig,
+        "_BaseCreateTrustConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -18500,12 +18702,8 @@ def test_create_trust_config_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["trustConfigId"] = "trust_config_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_trust_config._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("trust_config_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("trustConfigId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -18556,25 +18754,7 @@ def test_create_trust_config_rest_required_fields(
                 ("$alt", "json;enum-encoding=int"),
             ]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_create_trust_config_rest_unset_required_fields():
-    transport = transports.CertificateManagerRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_trust_config._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("trustConfigId",))
-        & set(
-            (
-                "parent",
-                "trustConfigId",
-                "trustConfig",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_create_trust_config_rest_flattened():
@@ -18695,19 +18875,20 @@ def test_update_trust_config_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_trust_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateTrustConfig,
+        "_BaseUpdateTrustConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_trust_config._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -18748,24 +18929,7 @@ def test_update_trust_config_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_update_trust_config_rest_unset_required_fields():
-    transport = transports.CertificateManagerRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_trust_config._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("updateMask",))
-        & set(
-            (
-                "trustConfig",
-                "updateMask",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_update_trust_config_rest_flattened():
@@ -18889,21 +19053,22 @@ def test_delete_trust_config_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_trust_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteTrustConfig,
+        "_BaseDeleteTrustConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_trust_config._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(("etag",))
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -18945,16 +19110,7 @@ def test_delete_trust_config_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_delete_trust_config_rest_unset_required_fields():
-    transport = transports.CertificateManagerRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_trust_config._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("etag",)) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_delete_trust_config_rest_flattened():
@@ -19140,7 +19296,6 @@ def test_list_certificates_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_manager.ListCertificatesRequest()
-
         assert args[0] == request_msg
 
 
@@ -19161,7 +19316,6 @@ def test_get_certificate_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_manager.GetCertificateRequest()
-
         assert args[0] == request_msg
 
 
@@ -19184,7 +19338,6 @@ def test_create_certificate_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_manager.CreateCertificateRequest()
-
         assert args[0] == request_msg
 
 
@@ -19207,7 +19360,6 @@ def test_update_certificate_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_manager.UpdateCertificateRequest()
-
         assert args[0] == request_msg
 
 
@@ -19230,7 +19382,6 @@ def test_delete_certificate_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_manager.DeleteCertificateRequest()
-
         assert args[0] == request_msg
 
 
@@ -19253,7 +19404,6 @@ def test_list_certificate_maps_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_manager.ListCertificateMapsRequest()
-
         assert args[0] == request_msg
 
 
@@ -19276,7 +19426,6 @@ def test_get_certificate_map_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_manager.GetCertificateMapRequest()
-
         assert args[0] == request_msg
 
 
@@ -19299,7 +19448,6 @@ def test_create_certificate_map_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_manager.CreateCertificateMapRequest()
-
         assert args[0] == request_msg
 
 
@@ -19322,7 +19470,6 @@ def test_update_certificate_map_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_manager.UpdateCertificateMapRequest()
-
         assert args[0] == request_msg
 
 
@@ -19345,7 +19492,6 @@ def test_delete_certificate_map_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_manager.DeleteCertificateMapRequest()
-
         assert args[0] == request_msg
 
 
@@ -19368,7 +19514,6 @@ def test_list_certificate_map_entries_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_manager.ListCertificateMapEntriesRequest()
-
         assert args[0] == request_msg
 
 
@@ -19391,7 +19536,6 @@ def test_get_certificate_map_entry_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_manager.GetCertificateMapEntryRequest()
-
         assert args[0] == request_msg
 
 
@@ -19414,7 +19558,6 @@ def test_create_certificate_map_entry_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_manager.CreateCertificateMapEntryRequest()
-
         assert args[0] == request_msg
 
 
@@ -19437,7 +19580,6 @@ def test_update_certificate_map_entry_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_manager.UpdateCertificateMapEntryRequest()
-
         assert args[0] == request_msg
 
 
@@ -19460,7 +19602,6 @@ def test_delete_certificate_map_entry_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_manager.DeleteCertificateMapEntryRequest()
-
         assert args[0] == request_msg
 
 
@@ -19483,7 +19624,6 @@ def test_list_dns_authorizations_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_manager.ListDnsAuthorizationsRequest()
-
         assert args[0] == request_msg
 
 
@@ -19506,7 +19646,6 @@ def test_get_dns_authorization_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_manager.GetDnsAuthorizationRequest()
-
         assert args[0] == request_msg
 
 
@@ -19529,7 +19668,6 @@ def test_create_dns_authorization_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_manager.CreateDnsAuthorizationRequest()
-
         assert args[0] == request_msg
 
 
@@ -19552,7 +19690,6 @@ def test_update_dns_authorization_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_manager.UpdateDnsAuthorizationRequest()
-
         assert args[0] == request_msg
 
 
@@ -19575,7 +19712,6 @@ def test_delete_dns_authorization_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_manager.DeleteDnsAuthorizationRequest()
-
         assert args[0] == request_msg
 
 
@@ -19602,7 +19738,6 @@ def test_list_certificate_issuance_configs_empty_call_grpc():
         request_msg = (
             certificate_issuance_config.ListCertificateIssuanceConfigsRequest()
         )
-
         assert args[0] == request_msg
 
 
@@ -19625,7 +19760,6 @@ def test_get_certificate_issuance_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_issuance_config.GetCertificateIssuanceConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -19650,7 +19784,30 @@ def test_create_certificate_issuance_config_empty_call_grpc():
         request_msg = (
             gcc_certificate_issuance_config.CreateCertificateIssuanceConfigRequest()
         )
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_update_certificate_issuance_config_empty_call_grpc():
+    client = CertificateManagerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_certificate_issuance_config), "__call__"
+    ) as call:
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        client.update_certificate_issuance_config(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = (
+            gcc_certificate_issuance_config.UpdateCertificateIssuanceConfigRequest()
+        )
         assert args[0] == request_msg
 
 
@@ -19675,7 +19832,6 @@ def test_delete_certificate_issuance_config_empty_call_grpc():
         request_msg = (
             certificate_issuance_config.DeleteCertificateIssuanceConfigRequest()
         )
-
         assert args[0] == request_msg
 
 
@@ -19698,7 +19854,6 @@ def test_list_trust_configs_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = trust_config.ListTrustConfigsRequest()
-
         assert args[0] == request_msg
 
 
@@ -19719,7 +19874,6 @@ def test_get_trust_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = trust_config.GetTrustConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -19742,7 +19896,6 @@ def test_create_trust_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcc_trust_config.CreateTrustConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -19765,7 +19918,6 @@ def test_update_trust_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcc_trust_config.UpdateTrustConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -19788,7 +19940,6 @@ def test_delete_trust_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = trust_config.DeleteTrustConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -19832,7 +19983,6 @@ async def test_list_certificates_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_manager.ListCertificatesRequest()
-
         assert args[0] == request_msg
 
 
@@ -19863,7 +20013,6 @@ async def test_get_certificate_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_manager.GetCertificateRequest()
-
         assert args[0] == request_msg
 
 
@@ -19890,7 +20039,6 @@ async def test_create_certificate_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_manager.CreateCertificateRequest()
-
         assert args[0] == request_msg
 
 
@@ -19917,7 +20065,6 @@ async def test_update_certificate_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_manager.UpdateCertificateRequest()
-
         assert args[0] == request_msg
 
 
@@ -19944,7 +20091,6 @@ async def test_delete_certificate_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_manager.DeleteCertificateRequest()
-
         assert args[0] == request_msg
 
 
@@ -19974,7 +20120,6 @@ async def test_list_certificate_maps_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_manager.ListCertificateMapsRequest()
-
         assert args[0] == request_msg
 
 
@@ -20004,7 +20149,6 @@ async def test_get_certificate_map_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_manager.GetCertificateMapRequest()
-
         assert args[0] == request_msg
 
 
@@ -20031,7 +20175,6 @@ async def test_create_certificate_map_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_manager.CreateCertificateMapRequest()
-
         assert args[0] == request_msg
 
 
@@ -20058,7 +20201,6 @@ async def test_update_certificate_map_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_manager.UpdateCertificateMapRequest()
-
         assert args[0] == request_msg
 
 
@@ -20085,7 +20227,6 @@ async def test_delete_certificate_map_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_manager.DeleteCertificateMapRequest()
-
         assert args[0] == request_msg
 
 
@@ -20115,7 +20256,6 @@ async def test_list_certificate_map_entries_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_manager.ListCertificateMapEntriesRequest()
-
         assert args[0] == request_msg
 
 
@@ -20147,7 +20287,6 @@ async def test_get_certificate_map_entry_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_manager.GetCertificateMapEntryRequest()
-
         assert args[0] == request_msg
 
 
@@ -20174,7 +20313,6 @@ async def test_create_certificate_map_entry_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_manager.CreateCertificateMapEntryRequest()
-
         assert args[0] == request_msg
 
 
@@ -20201,7 +20339,6 @@ async def test_update_certificate_map_entry_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_manager.UpdateCertificateMapEntryRequest()
-
         assert args[0] == request_msg
 
 
@@ -20228,7 +20365,6 @@ async def test_delete_certificate_map_entry_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_manager.DeleteCertificateMapEntryRequest()
-
         assert args[0] == request_msg
 
 
@@ -20258,7 +20394,6 @@ async def test_list_dns_authorizations_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_manager.ListDnsAuthorizationsRequest()
-
         assert args[0] == request_msg
 
 
@@ -20290,7 +20425,6 @@ async def test_get_dns_authorization_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_manager.GetDnsAuthorizationRequest()
-
         assert args[0] == request_msg
 
 
@@ -20317,7 +20451,6 @@ async def test_create_dns_authorization_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_manager.CreateDnsAuthorizationRequest()
-
         assert args[0] == request_msg
 
 
@@ -20344,7 +20477,6 @@ async def test_update_dns_authorization_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_manager.UpdateDnsAuthorizationRequest()
-
         assert args[0] == request_msg
 
 
@@ -20371,7 +20503,6 @@ async def test_delete_dns_authorization_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_manager.DeleteDnsAuthorizationRequest()
-
         assert args[0] == request_msg
 
 
@@ -20403,7 +20534,6 @@ async def test_list_certificate_issuance_configs_empty_call_grpc_asyncio():
         request_msg = (
             certificate_issuance_config.ListCertificateIssuanceConfigsRequest()
         )
-
         assert args[0] == request_msg
 
 
@@ -20435,7 +20565,6 @@ async def test_get_certificate_issuance_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_issuance_config.GetCertificateIssuanceConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -20464,7 +20593,34 @@ async def test_create_certificate_issuance_config_empty_call_grpc_asyncio():
         request_msg = (
             gcc_certificate_issuance_config.CreateCertificateIssuanceConfigRequest()
         )
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_update_certificate_issuance_config_empty_call_grpc_asyncio():
+    client = CertificateManagerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_certificate_issuance_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        await client.update_certificate_issuance_config(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = (
+            gcc_certificate_issuance_config.UpdateCertificateIssuanceConfigRequest()
+        )
         assert args[0] == request_msg
 
 
@@ -20493,7 +20649,6 @@ async def test_delete_certificate_issuance_config_empty_call_grpc_asyncio():
         request_msg = (
             certificate_issuance_config.DeleteCertificateIssuanceConfigRequest()
         )
-
         assert args[0] == request_msg
 
 
@@ -20523,7 +20678,6 @@ async def test_list_trust_configs_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = trust_config.ListTrustConfigsRequest()
-
         assert args[0] == request_msg
 
 
@@ -20552,7 +20706,6 @@ async def test_get_trust_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = trust_config.GetTrustConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -20579,7 +20732,6 @@ async def test_create_trust_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcc_trust_config.CreateTrustConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -20606,7 +20758,6 @@ async def test_update_trust_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcc_trust_config.UpdateTrustConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -20633,7 +20784,6 @@ async def test_delete_trust_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = trust_config.DeleteTrustConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -20988,13 +21138,40 @@ def test_create_certificate_rest_call_success(request_type):
                     "state": 1,
                     "failure_reason": 1,
                     "details": "details_value",
+                    "attempt_time": {},
+                    "troubleshooting": {
+                        "issues": [1],
+                        "cname": {
+                            "name": "name_value",
+                            "expected_data": "expected_data_value",
+                            "resolved_data": [
+                                "resolved_data_value1",
+                                "resolved_data_value2",
+                            ],
+                        },
+                        "ips": {
+                            "serving": ["serving_value1", "serving_value2"],
+                            "serving_on_alt_ports": [
+                                "serving_on_alt_ports_value1",
+                                "serving_on_alt_ports_value2",
+                            ],
+                            "resolved": ["resolved_value1", "resolved_value2"],
+                        },
+                    },
                 }
             ],
+        },
+        "managed_identity": {
+            "identity": "identity_value",
+            "state": 1,
+            "provisioning_issue": {},
         },
         "san_dnsnames": ["san_dnsnames_value1", "san_dnsnames_value2"],
         "pem_certificate": "pem_certificate_value",
         "expire_time": {},
         "scope": 1,
+        "used_by": [{"name": "name_value"}],
+        "tags": {},
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -21222,13 +21399,40 @@ def test_update_certificate_rest_call_success(request_type):
                     "state": 1,
                     "failure_reason": 1,
                     "details": "details_value",
+                    "attempt_time": {},
+                    "troubleshooting": {
+                        "issues": [1],
+                        "cname": {
+                            "name": "name_value",
+                            "expected_data": "expected_data_value",
+                            "resolved_data": [
+                                "resolved_data_value1",
+                                "resolved_data_value2",
+                            ],
+                        },
+                        "ips": {
+                            "serving": ["serving_value1", "serving_value2"],
+                            "serving_on_alt_ports": [
+                                "serving_on_alt_ports_value1",
+                                "serving_on_alt_ports_value2",
+                            ],
+                            "resolved": ["resolved_value1", "resolved_value2"],
+                        },
+                    },
                 }
             ],
+        },
+        "managed_identity": {
+            "identity": "identity_value",
+            "state": 1,
+            "provisioning_issue": {},
         },
         "san_dnsnames": ["san_dnsnames_value1", "san_dnsnames_value2"],
         "pem_certificate": "pem_certificate_value",
         "expire_time": {},
         "scope": 1,
+        "used_by": [{"name": "name_value"}],
+        "tags": {},
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -21839,6 +22043,7 @@ def test_create_certificate_map_rest_call_success(request_type):
                 "ip_configs": [{"ip_address": "ip_address_value", "ports": [569, 570]}],
             }
         ],
+        "tags": {},
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -22056,6 +22261,7 @@ def test_update_certificate_map_rest_call_success(request_type):
                 "ip_configs": [{"ip_address": "ip_address_value", "ports": [569, 570]}],
             }
         ],
+        "tags": {},
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -23540,6 +23746,7 @@ def test_create_dns_authorization_rest_call_success(request_type):
             "data": "data_value",
         },
         "type_": 1,
+        "tags": {},
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -23758,6 +23965,7 @@ def test_update_dns_authorization_rest_call_success(request_type):
             "data": "data_value",
         },
         "type_": 1,
+        "tags": {},
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -24403,6 +24611,7 @@ def test_create_certificate_issuance_config_rest_call_success(request_type):
         "lifetime": {"seconds": 751, "nanos": 543},
         "rotation_window_percentage": 2788,
         "key_algorithm": 1,
+        "tags": {},
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -24557,6 +24766,233 @@ def test_create_certificate_issuance_config_rest_interceptors(null_interceptor):
         post_with_metadata.return_value = operations_pb2.Operation(), metadata
 
         client.create_certificate_issuance_config(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_update_certificate_issuance_config_rest_bad_request(
+    request_type=gcc_certificate_issuance_config.UpdateCertificateIssuanceConfigRequest,
+):
+    client = CertificateManagerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "certificate_issuance_config": {
+            "name": "projects/sample1/locations/sample2/certificateIssuanceConfigs/sample3"
+        }
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.update_certificate_issuance_config(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gcc_certificate_issuance_config.UpdateCertificateIssuanceConfigRequest,
+        dict,
+    ],
+)
+def test_update_certificate_issuance_config_rest_call_success(request_type):
+    client = CertificateManagerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "certificate_issuance_config": {
+            "name": "projects/sample1/locations/sample2/certificateIssuanceConfigs/sample3"
+        }
+    }
+    request_init["certificate_issuance_config"] = {
+        "name": "projects/sample1/locations/sample2/certificateIssuanceConfigs/sample3",
+        "create_time": {"seconds": 751, "nanos": 543},
+        "update_time": {},
+        "labels": {},
+        "description": "description_value",
+        "certificate_authority_config": {
+            "certificate_authority_service_config": {"ca_pool": "ca_pool_value"}
+        },
+        "lifetime": {"seconds": 751, "nanos": 543},
+        "rotation_window_percentage": 2788,
+        "key_algorithm": 1,
+        "tags": {},
+    }
+    # The version of a generated dependency at test runtime may differ from the version used during generation.
+    # Delete any fields which are not present in the current runtime dependency
+    # See https://github.com/googleapis/gapic-generator-python/issues/1748
+
+    # Determine if the message type is proto-plus or protobuf
+    test_field = gcc_certificate_issuance_config.UpdateCertificateIssuanceConfigRequest.meta.fields[
+        "certificate_issuance_config"
+    ]
+
+    def get_message_fields(field):
+        # Given a field which is a message (composite type), return a list with
+        # all the fields of the message.
+        # If the field is not a composite type, return an empty list.
+        message_fields = []
+
+        if hasattr(field, "message") and field.message:
+            is_field_type_proto_plus_type = not hasattr(field.message, "DESCRIPTOR")
+
+            if is_field_type_proto_plus_type:
+                message_fields = field.message.meta.fields.values()
+            # Add `# pragma: NO COVER` because there may not be any `*_pb2` field types
+            else:  # pragma: NO COVER
+                message_fields = field.message.DESCRIPTOR.fields
+        return message_fields
+
+    runtime_nested_fields = [
+        (field.name, nested_field.name)
+        for field in get_message_fields(test_field)
+        for nested_field in get_message_fields(field)
+    ]
+
+    subfields_not_in_runtime = []
+
+    # For each item in the sample request, create a list of sub fields which are not present at runtime
+    # Add `# pragma: NO COVER` because this test code will not run if all subfields are present at runtime
+    for field, value in request_init[
+        "certificate_issuance_config"
+    ].items():  # pragma: NO COVER
+        result = None
+        is_repeated = False
+        # For repeated fields
+        if isinstance(value, list) and len(value):
+            is_repeated = True
+            result = value[0]
+        # For fields where the type is another message
+        if isinstance(value, dict):
+            result = value
+
+        if result and hasattr(result, "keys"):
+            for subfield in result.keys():
+                if (field, subfield) not in runtime_nested_fields:
+                    subfields_not_in_runtime.append(
+                        {
+                            "field": field,
+                            "subfield": subfield,
+                            "is_repeated": is_repeated,
+                        }
+                    )
+
+    # Remove fields from the sample request which are not present in the runtime version of the dependency
+    # Add `# pragma: NO COVER` because this test code will not run if all subfields are present at runtime
+    for subfield_to_delete in subfields_not_in_runtime:  # pragma: NO COVER
+        field = subfield_to_delete.get("field")
+        field_repeated = subfield_to_delete.get("is_repeated")
+        subfield = subfield_to_delete.get("subfield")
+        if subfield:
+            if field_repeated:
+                for i in range(
+                    0, len(request_init["certificate_issuance_config"][field])
+                ):
+                    del request_init["certificate_issuance_config"][field][i][subfield]
+            else:
+                del request_init["certificate_issuance_config"][field][subfield]
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = operations_pb2.Operation(name="operations/spam")
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.update_certificate_issuance_config(request)
+
+    # Establish that the response is the type that we expect.
+    json_return_value = json_format.MessageToJson(return_value)
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_update_certificate_issuance_config_rest_interceptors(null_interceptor):
+    transport = transports.CertificateManagerRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.CertificateManagerRestInterceptor(),
+    )
+    client = CertificateManagerClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(operation.Operation, "_set_result_from_operation"),
+        mock.patch.object(
+            transports.CertificateManagerRestInterceptor,
+            "post_update_certificate_issuance_config",
+        ) as post,
+        mock.patch.object(
+            transports.CertificateManagerRestInterceptor,
+            "post_update_certificate_issuance_config_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.CertificateManagerRestInterceptor,
+            "pre_update_certificate_issuance_config",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = (
+            gcc_certificate_issuance_config.UpdateCertificateIssuanceConfigRequest.pb(
+                gcc_certificate_issuance_config.UpdateCertificateIssuanceConfigRequest()
+            )
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = json_format.MessageToJson(operations_pb2.Operation())
+        req.return_value.content = return_value
+
+        request = (
+            gcc_certificate_issuance_config.UpdateCertificateIssuanceConfigRequest()
+        )
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = operations_pb2.Operation()
+        post_with_metadata.return_value = operations_pb2.Operation(), metadata
+
+        client.update_certificate_issuance_config(
             request,
             metadata=[
                 ("key", "val"),
@@ -25023,12 +25459,15 @@ def test_create_trust_config_rest_call_success(request_type):
         "labels": {},
         "description": "description_value",
         "etag": "etag_value",
+        "spiffe_trust_stores": {},
         "trust_stores": [
             {
                 "trust_anchors": [{"pem_certificate": "pem_certificate_value"}],
                 "intermediate_cas": [{"pem_certificate": "pem_certificate_value"}],
             }
         ],
+        "allowlisted_certificates": [{"pem_certificate": "pem_certificate_value"}],
+        "tags": {},
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -25238,12 +25677,15 @@ def test_update_trust_config_rest_call_success(request_type):
         "labels": {},
         "description": "description_value",
         "etag": "etag_value",
+        "spiffe_trust_stores": {},
         "trust_stores": [
             {
                 "trust_anchors": [{"pem_certificate": "pem_certificate_value"}],
                 "intermediate_cas": [{"pem_certificate": "pem_certificate_value"}],
             }
         ],
+        "allowlisted_certificates": [{"pem_certificate": "pem_certificate_value"}],
+        "tags": {},
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -25585,6 +26027,34 @@ def test_get_location_rest(request_type):
     assert isinstance(response, locations_pb2.Location)
 
 
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_get_location_empty_call_rest(request_val):
+    client = CertificateManagerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_location),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.get_location(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == locations_pb2.GetLocationRequest()
+
+
 def test_list_locations_rest_bad_request(
     request_type=locations_pb2.ListLocationsRequest,
 ):
@@ -25644,6 +26114,34 @@ def test_list_locations_rest(request_type):
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, locations_pb2.ListLocationsResponse)
+
+
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_list_locations_empty_call_rest(request_val):
+    client = CertificateManagerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_locations),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.list_locations(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == locations_pb2.ListLocationsRequest()
 
 
 def test_cancel_operation_rest_bad_request(
@@ -25709,6 +26207,34 @@ def test_cancel_operation_rest(request_type):
     assert response is None
 
 
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_cancel_operation_empty_call_rest(request_val):
+    client = CertificateManagerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.cancel_operation),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.cancel_operation(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == operations_pb2.CancelOperationRequest()
+
+
 def test_delete_operation_rest_bad_request(
     request_type=operations_pb2.DeleteOperationRequest,
 ):
@@ -25770,6 +26296,34 @@ def test_delete_operation_rest(request_type):
 
     # Establish that the response is the type that we expect.
     assert response is None
+
+
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_delete_operation_empty_call_rest(request_val):
+    client = CertificateManagerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_operation),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.delete_operation(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == operations_pb2.DeleteOperationRequest()
 
 
 def test_get_operation_rest_bad_request(
@@ -25835,6 +26389,34 @@ def test_get_operation_rest(request_type):
     assert isinstance(response, operations_pb2.Operation)
 
 
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_get_operation_empty_call_rest(request_val):
+    client = CertificateManagerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_operation),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.get_operation(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == operations_pb2.GetOperationRequest()
+
+
 def test_list_operations_rest_bad_request(
     request_type=operations_pb2.ListOperationsRequest,
 ):
@@ -25898,6 +26480,34 @@ def test_list_operations_rest(request_type):
     assert isinstance(response, operations_pb2.ListOperationsResponse)
 
 
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_list_operations_empty_call_rest(request_val):
+    client = CertificateManagerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_operations),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.list_operations(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == operations_pb2.ListOperationsRequest()
+
+
 def test_initialize_client_w_rest():
     client = CertificateManagerClient(
         credentials=ga_credentials.AnonymousCredentials(), transport="rest"
@@ -25923,7 +26533,6 @@ def test_list_certificates_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_manager.ListCertificatesRequest()
-
         assert args[0] == request_msg
 
 
@@ -25943,7 +26552,6 @@ def test_get_certificate_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_manager.GetCertificateRequest()
-
         assert args[0] == request_msg
 
 
@@ -25965,7 +26573,6 @@ def test_create_certificate_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_manager.CreateCertificateRequest()
-
         assert args[0] == request_msg
 
 
@@ -25987,7 +26594,6 @@ def test_update_certificate_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_manager.UpdateCertificateRequest()
-
         assert args[0] == request_msg
 
 
@@ -26009,7 +26615,6 @@ def test_delete_certificate_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_manager.DeleteCertificateRequest()
-
         assert args[0] == request_msg
 
 
@@ -26031,7 +26636,6 @@ def test_list_certificate_maps_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_manager.ListCertificateMapsRequest()
-
         assert args[0] == request_msg
 
 
@@ -26053,7 +26657,6 @@ def test_get_certificate_map_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_manager.GetCertificateMapRequest()
-
         assert args[0] == request_msg
 
 
@@ -26075,7 +26678,6 @@ def test_create_certificate_map_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_manager.CreateCertificateMapRequest()
-
         assert args[0] == request_msg
 
 
@@ -26097,7 +26699,6 @@ def test_update_certificate_map_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_manager.UpdateCertificateMapRequest()
-
         assert args[0] == request_msg
 
 
@@ -26119,7 +26720,6 @@ def test_delete_certificate_map_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_manager.DeleteCertificateMapRequest()
-
         assert args[0] == request_msg
 
 
@@ -26141,7 +26741,6 @@ def test_list_certificate_map_entries_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_manager.ListCertificateMapEntriesRequest()
-
         assert args[0] == request_msg
 
 
@@ -26163,7 +26762,6 @@ def test_get_certificate_map_entry_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_manager.GetCertificateMapEntryRequest()
-
         assert args[0] == request_msg
 
 
@@ -26185,7 +26783,6 @@ def test_create_certificate_map_entry_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_manager.CreateCertificateMapEntryRequest()
-
         assert args[0] == request_msg
 
 
@@ -26207,7 +26804,6 @@ def test_update_certificate_map_entry_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_manager.UpdateCertificateMapEntryRequest()
-
         assert args[0] == request_msg
 
 
@@ -26229,7 +26825,6 @@ def test_delete_certificate_map_entry_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_manager.DeleteCertificateMapEntryRequest()
-
         assert args[0] == request_msg
 
 
@@ -26251,7 +26846,6 @@ def test_list_dns_authorizations_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_manager.ListDnsAuthorizationsRequest()
-
         assert args[0] == request_msg
 
 
@@ -26273,7 +26867,6 @@ def test_get_dns_authorization_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_manager.GetDnsAuthorizationRequest()
-
         assert args[0] == request_msg
 
 
@@ -26295,7 +26888,6 @@ def test_create_dns_authorization_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_manager.CreateDnsAuthorizationRequest()
-
         assert args[0] == request_msg
 
 
@@ -26317,7 +26909,6 @@ def test_update_dns_authorization_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_manager.UpdateDnsAuthorizationRequest()
-
         assert args[0] == request_msg
 
 
@@ -26339,7 +26930,6 @@ def test_delete_dns_authorization_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_manager.DeleteDnsAuthorizationRequest()
-
         assert args[0] == request_msg
 
 
@@ -26363,7 +26953,6 @@ def test_list_certificate_issuance_configs_empty_call_rest():
         request_msg = (
             certificate_issuance_config.ListCertificateIssuanceConfigsRequest()
         )
-
         assert args[0] == request_msg
 
 
@@ -26385,7 +26974,6 @@ def test_get_certificate_issuance_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = certificate_issuance_config.GetCertificateIssuanceConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -26409,7 +26997,29 @@ def test_create_certificate_issuance_config_empty_call_rest():
         request_msg = (
             gcc_certificate_issuance_config.CreateCertificateIssuanceConfigRequest()
         )
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_update_certificate_issuance_config_empty_call_rest():
+    client = CertificateManagerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_certificate_issuance_config), "__call__"
+    ) as call:
+        client.update_certificate_issuance_config(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = (
+            gcc_certificate_issuance_config.UpdateCertificateIssuanceConfigRequest()
+        )
         assert args[0] == request_msg
 
 
@@ -26433,7 +27043,6 @@ def test_delete_certificate_issuance_config_empty_call_rest():
         request_msg = (
             certificate_issuance_config.DeleteCertificateIssuanceConfigRequest()
         )
-
         assert args[0] == request_msg
 
 
@@ -26455,7 +27064,6 @@ def test_list_trust_configs_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = trust_config.ListTrustConfigsRequest()
-
         assert args[0] == request_msg
 
 
@@ -26475,7 +27083,6 @@ def test_get_trust_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = trust_config.GetTrustConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -26497,7 +27104,6 @@ def test_create_trust_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcc_trust_config.CreateTrustConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -26519,7 +27125,6 @@ def test_update_trust_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcc_trust_config.UpdateTrustConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -26541,7 +27146,6 @@ def test_delete_trust_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = trust_config.DeleteTrustConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -26618,6 +27222,7 @@ def test_certificate_manager_base_transport():
         "list_certificate_issuance_configs",
         "get_certificate_issuance_config",
         "create_certificate_issuance_config",
+        "update_certificate_issuance_config",
         "delete_certificate_issuance_config",
         "list_trust_configs",
         "get_trust_config",
@@ -26688,6 +27293,36 @@ def test_certificate_manager_base_transport_with_adc():
         adc.return_value = (ga_credentials.AnonymousCredentials(), None)
         transport = transports.CertificateManagerTransport()
         adc.assert_called_once()
+
+
+# Test _ignore_credentials=True skips Application Default Credentials (ADC)
+# and a host without a port defaults to :443.
+
+
+@pytest.mark.parametrize(
+    "host,expected_host",
+    [
+        pytest.param(
+            "squid.clam.whelk",
+            "squid.clam.whelk:443",
+            id="host_without_port_defaults_to_443",
+        ),
+        pytest.param(
+            "squid.clam.whelk:8080",
+            "squid.clam.whelk:8080",
+            id="host_with_port_preserved",
+        ),
+    ],
+)
+def test_certificate_manager_base_transport_ignore_credentials(host, expected_host):
+    class IgnoreCredsTransport(transports.CertificateManagerTransport):
+        _ignore_credentials = True
+
+    with mock.patch.object(google.auth, "default", autospec=True, spec_set=True) as adc:
+        transport = IgnoreCredsTransport(host=host)
+        adc.assert_not_called()
+        assert transport._credentials is None
+        assert transport.host == expected_host
 
 
 def test_certificate_manager_auth_adc():
@@ -26971,6 +27606,9 @@ def test_certificate_manager_client_transport_session_collision(transport_name):
     session1 = client1.transport.create_certificate_issuance_config._session
     session2 = client2.transport.create_certificate_issuance_config._session
     assert session1 != session2
+    session1 = client1.transport.update_certificate_issuance_config._session
+    session2 = client2.transport.update_certificate_issuance_config._session
+    assert session1 != session2
     session1 = client1.transport.delete_certificate_issuance_config._session
     session2 = client2.transport.delete_certificate_issuance_config._session
     assert session1 != session2
@@ -27002,6 +27640,8 @@ def test_certificate_manager_grpc_transport_channel():
     assert transport.grpc_channel == channel
     assert transport._host == "squid.clam.whelk:443"
     assert transport._ssl_channel_credentials == None
+    assert transport._user_provided_channel is True
+    assert transport._default_host is None
 
 
 def test_certificate_manager_grpc_asyncio_transport_channel():
@@ -27015,6 +27655,8 @@ def test_certificate_manager_grpc_asyncio_transport_channel():
     assert transport.grpc_channel == channel
     assert transport._host == "squid.clam.whelk:443"
     assert transport._ssl_channel_credentials == None
+    assert transport._user_provided_channel is True
+    assert transport._default_host is None
 
 
 # Remove this test when deprecated arguments (api_mtls_endpoint, client_cert_source) are
@@ -28617,3 +29259,346 @@ def test_api_key_credentials(client_class, transport_class):
                 always_use_jwt_access=True,
                 api_audience=None,
             )
+
+
+@pytest.mark.parametrize(
+    "supports_default_host,is_concrete,expected_kind,expected_has_default_host",
+    [
+        pytest.param(
+            True,
+            True,
+            "grpc",
+            True,
+            id="concrete_transport_supports_default_host",
+        ),
+        pytest.param(
+            False,
+            False,
+            None,
+            False,
+            id="base_transport_no_default_host",
+        ),
+    ],
+)
+def test_certificate_manager_base_transport_wrap_method_modern_api_core(
+    monkeypatch,
+    supports_default_host,
+    is_concrete,
+    expected_kind,
+    expected_has_default_host,
+):
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_TRACING", True)
+    monkeypatch.setattr(
+        transports.base, "_SUPPORTS_DEFAULT_HOST", supports_default_host
+    )
+    transport_cls = (
+        transports.CertificateManagerGrpcTransport
+        if is_concrete
+        else transports.CertificateManagerTransport
+    )
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        transport = transport_cls(credentials=ga_credentials.AnonymousCredentials())
+        func = mock.MagicMock()
+        transport._wrap_method(func)
+        if expected_kind:
+            assert mock_wrap.call_args.kwargs["kind"] == expected_kind
+        else:
+            assert "kind" not in mock_wrap.call_args.kwargs
+        assert "client_options" in mock_wrap.call_args.kwargs
+        if expected_has_default_host:
+            assert mock_wrap.call_args.kwargs["default_host"] == transport._default_host
+        else:
+            assert "default_host" not in mock_wrap.call_args.kwargs
+
+
+def test_certificate_manager_base_transport_client_options_none():
+    transport = transports.CertificateManagerTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=None,
+    )
+    assert transport._client_options is None
+    assert transport._default_host == "default.example.com:443"
+
+
+@pytest.mark.parametrize(
+    "initial_endpoint",
+    [
+        pytest.param(None, id="unset_api_endpoint"),
+        pytest.param("custom.example.com:443", id="explicit_api_endpoint"),
+    ],
+)
+def test_certificate_manager_base_transport_client_options_object(
+    initial_endpoint,
+):
+    options = client_options.ClientOptions(api_endpoint=initial_endpoint)
+    transport = transports.CertificateManagerTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.api_endpoint == initial_endpoint
+    assert transport._user_provided_channel is False
+    assert transport._default_host == "default.example.com:443"
+
+
+@pytest.mark.parametrize(
+    "initial_options,expected_endpoint",
+    [
+        pytest.param(
+            {},
+            None,
+            id="unset_api_endpoint",
+        ),
+        pytest.param(
+            {"api_endpoint": "custom.example.com:443"},
+            "custom.example.com:443",
+            id="explicit_api_endpoint",
+        ),
+    ],
+)
+def test_certificate_manager_base_transport_client_options_dict(
+    initial_options, expected_endpoint
+):
+    options = dict(initial_options)
+    transport = transports.CertificateManagerTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.get("api_endpoint") == expected_endpoint
+    assert transport._user_provided_channel is False
+    assert transport._default_host == "default.example.com:443"
+    assert options == initial_options
+
+
+def test_certificate_manager_base_transport_default_host_ignored_when_custom_grpc_channel():
+    class _CustomChannelTransport(transports.CertificateManagerTransport):
+        def __init__(self, **kwargs):
+            self._ignore_credentials = True
+            self._user_provided_channel = True
+            super().__init__(**kwargs)
+
+    options = client_options.ClientOptions()
+    transport = _CustomChannelTransport(
+        host="default.example.com:443",
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.api_endpoint is None
+    assert transport._user_provided_channel is True
+    assert transport._default_host is None
+
+
+def test_certificate_manager_base_transport_wrap_method_older_api_core_fallbacks(
+    monkeypatch,
+):
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_TRACING", False)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method"):
+        transport = transports.CertificateManagerGrpcTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+
+    # Era 1: Ancient google-api-core (< 2.29.0: can be removed once google-api-core < 2.29.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_KIND", False)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        base_transport = transports.CertificateManagerTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    # Era 2: Intermediate google-api-core (>= 2.29.0, < 2.36.0: can be removed once google-api-core < 2.36.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_KIND", True)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert kwargs.get("kind") == "grpc"
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        base_transport = transports.CertificateManagerTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+
+@pytest.mark.parametrize(
+    "supports_default_host,is_concrete,expected_kind,expected_has_default_host",
+    [
+        pytest.param(
+            True,
+            True,
+            "grpc_asyncio",
+            True,
+            id="concrete_transport_supports_default_host",
+        ),
+        pytest.param(
+            False,
+            False,
+            None,
+            False,
+            id="base_transport_no_default_host",
+        ),
+    ],
+)
+def test_certificate_manager_base_transport_wrap_async_method_modern_api_core(
+    monkeypatch,
+    supports_default_host,
+    is_concrete,
+    expected_kind,
+    expected_has_default_host,
+):
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_TRACING", True)
+    monkeypatch.setattr(
+        transports.base, "_SUPPORTS_DEFAULT_HOST", supports_default_host
+    )
+    transport_cls = (
+        transports.CertificateManagerGrpcAsyncIOTransport
+        if is_concrete
+        else transports.CertificateManagerTransport
+    )
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        transport = transport_cls(credentials=ga_credentials.AnonymousCredentials())
+        func = mock.MagicMock()
+        transport._wrap_async_method(func)
+        if expected_kind:
+            assert mock_wrap.call_args.kwargs["kind"] == expected_kind
+        else:
+            assert "kind" not in mock_wrap.call_args.kwargs
+        assert "client_options" in mock_wrap.call_args.kwargs
+        if expected_has_default_host:
+            assert mock_wrap.call_args.kwargs["default_host"] == transport._default_host
+        else:
+            assert "default_host" not in mock_wrap.call_args.kwargs
+
+
+def test_certificate_manager_base_transport_wrap_async_method_older_api_core_fallbacks(
+    monkeypatch,
+):
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_TRACING", False)
+    with mock.patch.object(transports.base.gapic_v1.method_async, "wrap_method"):
+        transport = transports.CertificateManagerGrpcAsyncIOTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+
+    # Era 1: Ancient google-api-core (< 2.29.0: can be removed once google-api-core < 2.29.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_KIND", False)
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        base_transport = transports.CertificateManagerTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    # Era 2: Intermediate google-api-core (>= 2.29.0, < 2.36.0: can be removed once google-api-core < 2.36.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_KIND", True)
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert kwargs.get("kind") == "grpc_asyncio"
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        base_transport = transports.CertificateManagerTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs

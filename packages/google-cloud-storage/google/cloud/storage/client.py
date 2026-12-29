@@ -22,8 +22,10 @@ import functools
 import json
 import os
 import warnings
+from collections.abc import Mapping
 
 import google.api_core.client_options
+from google.api_core import exceptions as api_exceptions
 from google.api_core import page_iterator
 from google.auth.credentials import AnonymousCredentials
 from google.auth.transport import mtls
@@ -31,6 +33,8 @@ from google.cloud._helpers import _LocalStack
 from google.cloud.client import ClientWithProject
 from google.cloud.exceptions import NotFound
 
+from google.cloud.storage import _opentelemetry_metrics
+from google.cloud.storage._bucket_metadata_cache import BucketMetadataCache
 from google.cloud.storage._helpers import (
     _DEFAULT_SCHEME,
     _DEFAULT_UNIVERSE_DOMAIN,
@@ -42,7 +46,11 @@ from google.cloud.storage._helpers import (
     _get_api_endpoint_override,
     _get_environ_project,
     _get_storage_emulator_override,
+    _resolve_client_universe,
+    _validate_name,
+    _validate_signing_credentials_universe_domain,
     _virtual_hosted_style_base_url,
+    create_trace_span_helper,
 )
 from google.cloud.storage._http import Connection
 from google.cloud.storage._opentelemetry_tracing import create_trace_span
@@ -105,7 +113,11 @@ class Client(ClientWithProject):
 
     :type client_options: :class:`~google.api_core.client_options.ClientOptions` or :class:`dict`
     :param client_options: (Optional) Client options used to set user options on the client.
+        Any mapping is accepted in place of a ``dict``.
         A non-default universe domain or api endpoint should be set through client_options.
+        If ``universe_domain`` is not set here, the ``GOOGLE_CLOUD_UNIVERSE_DOMAIN``
+        environment variable is used. An empty universe domain raises
+        ``google.api_core.universe.EmptyUniverseError``.
 
     :type use_auth_w_custom_endpoint: bool
     :param use_auth_w_custom_endpoint:
@@ -123,6 +135,19 @@ class Client(ClientWithProject):
         (Optional) An API key. Mutually exclusive with any other credentials.
         This parameter is an alias for setting `client_options.api_key` and
         will supercede any api key set in the `client_options` parameter.
+
+    :type enable_metrics: bool or None
+    :param enable_metrics:
+        (Optional, Experimental) Whether to enable OpenTelemetry metrics. If
+        ``None``, falls back to the ``GCP_STORAGE_PYTHON_ENABLE_OTEL_METRICS``
+        environment variable, or ``False`` if unset.
+
+    :type enable_debug_metrics: bool or None
+    :param enable_debug_metrics:
+        (Optional, Experimental) Whether to enable debug OpenTelemetry
+        metrics. If ``None``, falls back to the
+        ``GCP_STORAGE_PYTHON_ENABLE_OTEL_DEBUG_METRICS`` environment variable,
+        or ``False`` if unset.
     """
 
     SCOPE = (
@@ -143,6 +168,8 @@ class Client(ClientWithProject):
         extra_headers={},
         *,
         api_key=None,
+        enable_metrics=None,
+        enable_debug_metrics=None,
     ):
         self._base_connection = None
 
@@ -155,11 +182,24 @@ class Client(ClientWithProject):
         if project is _marker:
             project = None
 
+        # ``client_options`` can be any mapping. Convert other mappings to a
+        # ``dict``, which the code below and pickling support.
+        if isinstance(client_options, Mapping) and not isinstance(client_options, dict):
+            client_options = dict(client_options)
+
         # Save the initial value of constructor arguments before they
         # are passed along, for use in __reduce__ defined elsewhere.
         self._initial_client_info = client_info
         self._initial_client_options = client_options
         self._extra_headers = extra_headers
+        self._enable_metrics = enable_metrics
+        self._enable_debug_metrics = enable_debug_metrics
+        self._metrics_enabled = _opentelemetry_metrics.is_metrics_enabled(
+            enable_metrics
+        )
+        self._debug_metrics_enabled = _opentelemetry_metrics.is_debug_metrics_enabled(
+            enable_debug_metrics
+        )
 
         connection_kw_args = {"client_info": client_info}
 
@@ -180,8 +220,14 @@ class Client(ClientWithProject):
                     client_options
                 )
 
-        if client_options and client_options.universe_domain:
-            self._universe_domain = client_options.universe_domain
+        # ``_universe_domain`` stays ``None`` for the default universe unless
+        # ``client_options`` names it, so the default endpoint handling applies.
+        # The default universe is matched without regard to case.
+        universe_domain = _resolve_client_universe(client_options)
+        if (
+            client_options and client_options.universe_domain
+        ) or universe_domain.lower() != _DEFAULT_UNIVERSE_DOMAIN:
+            self._universe_domain = universe_domain
         else:
             self._universe_domain = None
 
@@ -205,8 +251,9 @@ class Client(ClientWithProject):
         elif api_endpoint_override:
             api_endpoint = api_endpoint_override
 
-        # 4. Elif the `universe_domain` is set in `client_options`,
-        #    create the endpoint using that as the default.
+        # 4. Elif the `universe_domain` is set in `client_options` or in the
+        #    "GOOGLE_CLOUD_UNIVERSE_DOMAIN" env var, create the endpoint using
+        #    that as the default.
         #
         #    Mutual TLS is not compatible with a non-default universe domain
         #    at this time. If such settings are enabled along with the
@@ -269,8 +316,12 @@ class Client(ClientWithProject):
         )
 
         # Validate that the universe domain of the credentials matches the
-        # universe domain of the client.
-        if self._credentials.universe_domain != self.universe_domain:
+        # universe domain of the client. Anonymous credentials carry no token,
+        # so they are valid in every universe.
+        if (
+            not isinstance(self._credentials, AnonymousCredentials)
+            and self._credentials.universe_domain != self.universe_domain
+        ):
             raise ValueError(
                 "The configured universe domain ({client_ud}) does not match "
                 "the universe domain found in the credentials ({cred_ud}). If "
@@ -289,6 +340,30 @@ class Client(ClientWithProject):
         connection.extra_headers = extra_headers
         self._connection = connection
         self._batch_stack = _LocalStack()
+        self._bucket_metadata_cache = BucketMetadataCache(self)
+
+    @property
+    def metrics_enabled(self) -> bool:
+        """(Experimental) Returns ``True`` if OpenTelemetry metrics recording is active for this client."""
+        return self._metrics_enabled
+
+    @property
+    def debug_metrics_enabled(self) -> bool:
+        """(Experimental) Returns ``True`` if debug metrics recording is active for this client."""
+        return self._debug_metrics_enabled
+
+    def close(self):
+        """Close the client and clear any cached metadata or active connections."""
+        if hasattr(self, "_bucket_metadata_cache") and self._bucket_metadata_cache:
+            self._bucket_metadata_cache.clear()
+        if hasattr(self._http, "close"):
+            self._http.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        self.close()
 
     @classmethod
     def create_anonymous_client(cls):
@@ -950,16 +1025,42 @@ class Client(ClientWithProject):
             google.cloud.exceptions.NotFound
                 If the bucket is not found.
         """
-        with create_trace_span(name="Storage.Client.getBucket"):
+        bucket_name = (
+            bucket_or_name.name if hasattr(bucket_or_name, "name") else bucket_or_name
+        )
+        with create_trace_span_helper(
+            self, bucket_name, name="Storage.Client.getBucket"
+        ):
             bucket = self._bucket_arg_to_bucket(bucket_or_name, generation=generation)
-            bucket.reload(
-                client=self,
-                timeout=timeout,
-                if_metageneration_match=if_metageneration_match,
-                if_metageneration_not_match=if_metageneration_not_match,
-                retry=retry,
-                soft_deleted=soft_deleted,
-            )
+            try:
+                bucket.reload(
+                    client=self,
+                    timeout=timeout,
+                    if_metageneration_match=if_metageneration_match,
+                    if_metageneration_not_match=if_metageneration_not_match,
+                    retry=retry,
+                    soft_deleted=soft_deleted,
+                )
+            except api_exceptions.Forbidden:
+                if (
+                    hasattr(self, "_bucket_metadata_cache")
+                    and self._bucket_metadata_cache
+                ):
+                    try:
+                        self._bucket_metadata_cache.update_cache(
+                            bucket_name,
+                            f"//storage.googleapis.com/projects/_/buckets/{bucket_name}",
+                            "global",
+                        )
+                    except Exception:
+                        pass
+                raise
+
+            if hasattr(self, "_bucket_metadata_cache") and self._bucket_metadata_cache:
+                try:
+                    self._bucket_metadata_cache.update_from_bucket(bucket)
+                except Exception:
+                    pass
             return bucket
 
     def lookup_bucket(
@@ -998,15 +1099,40 @@ class Client(ClientWithProject):
         :rtype: :class:`google.cloud.storage.bucket.Bucket` or ``NoneType``
         :returns: The bucket matching the name provided or None if not found.
         """
-        with create_trace_span(name="Storage.Client.lookupBucket"):
+        with create_trace_span_helper(
+            self, bucket_name, name="Storage.Client.lookupBucket"
+        ):
             try:
-                return self.get_bucket(
+                bucket = self.get_bucket(
                     bucket_name,
                     timeout=timeout,
                     if_metageneration_match=if_metageneration_match,
                     if_metageneration_not_match=if_metageneration_not_match,
                     retry=retry,
                 )
+                if (
+                    hasattr(self, "_bucket_metadata_cache")
+                    and self._bucket_metadata_cache
+                ):
+                    try:
+                        self._bucket_metadata_cache.update_from_bucket(bucket)
+                    except Exception:
+                        pass
+                return bucket
+            except api_exceptions.Forbidden:
+                if (
+                    hasattr(self, "_bucket_metadata_cache")
+                    and self._bucket_metadata_cache
+                ):
+                    try:
+                        self._bucket_metadata_cache.update_cache(
+                            bucket_name,
+                            f"//storage.googleapis.com/projects/_/buckets/{bucket_name}",
+                            "global",
+                        )
+                    except Exception:
+                        pass
+                raise
             except NotFound:
                 return None
 
@@ -1154,6 +1280,11 @@ class Client(ClientWithProject):
             )
 
             bucket._set_properties(api_response)
+            if hasattr(self, "_bucket_metadata_cache") and self._bucket_metadata_cache:
+                try:
+                    self._bucket_metadata_cache.update_from_bucket(bucket)
+                except Exception:
+                    pass
             return bucket
 
     def download_blob_to_file(
@@ -1250,7 +1381,21 @@ class Client(ClientWithProject):
             single_shot_download (bool):
                 (Optional) If true, download the object in a single request.
         """
-        with create_trace_span(name="Storage.Client.downloadBlobToFile"):
+        bucket_name = None
+        if isinstance(blob_or_uri, Blob):
+            bucket_name = blob_or_uri.bucket.name if blob_or_uri.bucket else None
+        elif isinstance(blob_or_uri, str) and blob_or_uri.startswith("gs://"):
+            try:
+                temp_blob = Blob.from_uri(blob_or_uri)
+                bucket_name = temp_blob.bucket.name
+            except Exception:
+                pass
+
+        with create_trace_span_helper(
+            self,
+            bucket_name,
+            name="Storage.Client.downloadBlobToFile",
+        ):
             if not isinstance(blob_or_uri, Blob):
                 blob_or_uri = Blob.from_uri(blob_or_uri)
 
@@ -1291,6 +1436,7 @@ class Client(ClientWithProject):
         match_glob=None,
         include_folders_as_prefixes=None,
         soft_deleted=None,
+        filter_=None,
     ):
         """Return an iterator used to find blobs in the bucket.
 
@@ -1400,6 +1546,10 @@ class Client(ClientWithProject):
                 Note ``soft_deleted`` and ``versions`` cannot be set to True simultaneously. See:
                 https://cloud.google.com/storage/docs/soft-delete
 
+            filter_ (str):
+                (Optional) Filter string used to filter objects. See:
+                https://docs.cloud.google.com/storage/docs/listing-objects#filter-by-object-contexts-syntax
+
         Returns:
             Iterator of all :class:`~google.cloud.storage.blob.Blob`
             in this bucket matching the arguments. The RPC call
@@ -1408,7 +1558,12 @@ class Client(ClientWithProject):
             As part of the response, you'll also get back an iterator.prefixes entity that lists object names
             up to and including the requested delimiter. Duplicate entries are omitted from this list.
         """
-        with create_trace_span(name="Storage.Client.listBlobs"):
+        bucket_name = (
+            bucket_or_name.name if hasattr(bucket_or_name, "name") else bucket_or_name
+        )
+        with create_trace_span_helper(
+            self, bucket_name, name="Storage.Client.listBlobs"
+        ):
             bucket = self._bucket_arg_to_bucket(bucket_or_name)
 
             extra_params = {"projection": projection}
@@ -1442,6 +1597,9 @@ class Client(ClientWithProject):
 
             if soft_deleted is not None:
                 extra_params["softDeleted"] = soft_deleted
+
+            if filter_ is not None:
+                extra_params["filter"] = filter_
 
             if bucket.user_project is not None:
                 extra_params["userProject"] = bucket.user_project
@@ -1889,15 +2047,33 @@ class Client(ClientWithProject):
         :type access_token: str
         :param access_token: (Optional) Access token for a service account.
 
+        :raises: :exc:`TypeError` when ``bucket_name`` is neither ``None`` nor
+                a string.
+        :raises: :exc:`ValueError` when ``bucket_name`` is ``None``, empty, or
+                is not a valid bucket name.
         :raises: :exc:`ValueError` when mutually exclusive arguments are used.
+        :raises: :exc:`ValueError` when ``credentials`` sign the policy, report
+                a non-default universe domain that differs from the universe
+                domain of the client, and the policy URL uses the default
+                endpoint of the client's universe domain.
 
         :rtype: dict
         :returns: Signed POST policy.
         """
+        _validate_name(bucket_name, allow_none=False)
+
         if virtual_hosted_style and bucket_bound_hostname:
             raise ValueError(
                 "Only one of virtual_hosted_style and bucket_bound_hostname "
                 "can be specified."
+            )
+
+        # A bucket-bound hostname replaces the endpoint in the policy URL, and
+        # ``credentials`` do not sign the policy when an access token and a
+        # service account email are both passed.
+        if not bucket_bound_hostname and not (access_token and service_account_email):
+            _validate_signing_credentials_universe_domain(
+                self, credentials, self.api_endpoint
             )
 
         credentials = self._credentials if credentials is None else credentials
@@ -1954,7 +2130,12 @@ class Client(ClientWithProject):
 
         # sign the policy and get its cryptographic signature
         if access_token and service_account_email:
-            signature = _sign_message(str_to_sign, access_token, service_account_email)
+            signature = _sign_message(
+                str_to_sign,
+                access_token,
+                service_account_email,
+                universe_domain=self.universe_domain,
+            )
             signature_bytes = base64.b64decode(signature)
         else:
             signature_bytes = credentials.sign_bytes(str_to_sign)

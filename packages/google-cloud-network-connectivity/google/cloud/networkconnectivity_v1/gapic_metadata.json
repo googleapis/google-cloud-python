@@ -348,6 +348,11 @@
                 "accept_spoke_update"
               ]
             },
+            "CreateGatewayAdvertisedRoute": {
+              "methods": [
+                "create_gateway_advertised_route"
+              ]
+            },
             "CreateHub": {
               "methods": [
                 "create_hub"
@@ -358,6 +363,11 @@
                 "create_spoke"
               ]
             },
+            "DeleteGatewayAdvertisedRoute": {
+              "methods": [
+                "delete_gateway_advertised_route"
+              ]
+            },
             "DeleteHub": {
               "methods": [
                 "delete_hub"
@@ -366,6 +376,11 @@
             "DeleteSpoke": {
               "methods": [
                 "delete_spoke"
+              ]
+            },
+            "GetGatewayAdvertisedRoute": {
+              "methods": [
+                "get_gateway_advertised_route"
               ]
             },
             "GetGroup": {
@@ -391,6 +406,11 @@
             "GetSpoke": {
               "methods": [
                 "get_spoke"
+              ]
+            },
+            "ListGatewayAdvertisedRoutes": {
+              "methods": [
+                "list_gateway_advertised_routes"
               ]
             },
             "ListGroups": {
@@ -436,6 +456,11 @@
             "RejectSpokeUpdate": {
               "methods": [
                 "reject_spoke_update"
+              ]
+            },
+            "UpdateGatewayAdvertisedRoute": {
+              "methods": [
+                "update_gateway_advertised_route"
               ]
             },
             "UpdateGroup": {
@@ -468,6 +493,11 @@
                 "accept_spoke_update"
               ]
             },
+            "CreateGatewayAdvertisedRoute": {
+              "methods": [
+                "create_gateway_advertised_route"
+              ]
+            },
             "CreateHub": {
               "methods": [
                 "create_hub"
@@ -478,6 +508,11 @@
                 "create_spoke"
               ]
             },
+            "DeleteGatewayAdvertisedRoute": {
+              "methods": [
+                "delete_gateway_advertised_route"
+              ]
+            },
             "DeleteHub": {
               "methods": [
                 "delete_hub"
@@ -486,6 +521,11 @@
             "DeleteSpoke": {
               "methods": [
                 "delete_spoke"
+              ]
+            },
+            "GetGatewayAdvertisedRoute": {
+              "methods": [
+                "get_gateway_advertised_route"
               ]
             },
             "GetGroup": {
@@ -511,6 +551,11 @@
             "GetSpoke": {
               "methods": [
                 "get_spoke"
+              ]
+            },
+            "ListGatewayAdvertisedRoutes": {
+              "methods": [
+                "list_gateway_advertised_routes"
               ]
             },
             "ListGroups": {
@@ -556,6 +601,11 @@
             "RejectSpokeUpdate": {
               "methods": [
                 "reject_spoke_update"
+              ]
+            },
+            "UpdateGatewayAdvertisedRoute": {
+              "methods": [
+                "update_gateway_advertised_route"
               ]
             },
             "UpdateGroup": {

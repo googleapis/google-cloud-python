@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -64,6 +64,14 @@ class RouteModifiers(proto.Message):
             as unknown and tries to return the cash price. Applies only
             to the ``DRIVE`` and ``TWO_WHEELER``
             [``RouteTravelMode``][google.maps.routing.v2.RouteTravelMode].
+        avoid_tunnels (bool):
+            Optional. When set to true, avoids tunnels where reasonable,
+            giving preference to routes not containing tunnels. Applies
+            only to the ``DRIVE`` and ``TWO_WHEELER``
+            [``RouteTravelMode``][google.maps.routing.v2.RouteTravelMode].
+            [``RoutingPreference``][google.maps.routing.v2.RoutingPreference]
+            must be set to ``TRAFFIC_AWARE_OPTIMAL``. This field is not
+            supported in ComputeRouteMatrix.
     """
 
     avoid_tolls: bool = proto.Field(
@@ -91,6 +99,10 @@ class RouteModifiers(proto.Message):
         proto.ENUM,
         number=6,
         enum=gmr_toll_passes.TollPass,
+    )
+    avoid_tunnels: bool = proto.Field(
+        proto.BOOL,
+        number=7,
     )
 
 

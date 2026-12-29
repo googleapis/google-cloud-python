@@ -21,8 +21,8 @@ In order to add a feature:
 - The feature must be documented in both the API and narrative
   documentation.
 
-- The feature must work fully on the following CPython versions:
-  3.9, 3.10, 3.11, 3.12, 3.13 and 3.14 on both UNIX and Windows.
+- The feature must work fully on all supported CPython versions on both
+  UNIX and Windows (see ``setup.py``).
 
 - The feature must not add unnecessary dependencies (where
   "unnecessary" is of course subjective, but new dependencies should
@@ -95,10 +95,10 @@ On Debian/Ubuntu::
 ************
 Coding Style
 ************
-- We use the automatic code formatter ``black``. You can run it using
-  the nox session ``blacken``. This will eliminate many lint errors. Run via::
+- We use ``ruff`` to sort imports and format code. You can run it using
+  the nox session ``format``. This will eliminate many lint errors. Run via::
 
-   $ nox -s blacken
+   $ nox -s format
 
 - PEP8 compliance is required, with exceptions defined in the linter configuration.
   If you have ``nox`` installed, you can test that you have not introduced
@@ -143,13 +143,12 @@ Running System Tests
    $ nox -s system
 
    # Run a single system test
-   $ nox -s system-3.9 -- -k <name of test>
+   $ nox -s system-3.12 -- -k <name of test>
 
 
   .. note::
 
-      System tests are only configured to run under Python 3.9.
-      For expediency, we do not run them in older versions of Python 3.
+      System tests are only configured to run under Python 3.12.
 
   This alone will not run the tests. You'll need to change some local
   auth settings and change some configuration in your project to
@@ -196,39 +195,13 @@ may cause problems creating links or rendering the description.
 Supported Python Versions
 *************************
 
-We support:
+See this package's metadata (`setup.py <https://github.com/googleapis/google-cloud-python/blob/main/packages/db-dtypes/setup.py>`_) or `PyPI <https://pypi.org/project/db-dtypes/>`_ for supported Python versions.
+If you are using an `end-of-life`_ version of Python, we recommend updating to an actively supported version.
 
--  `Python 3.9`_
--  `Python 3.10`_
--  `Python 3.11`_
--  `Python 3.12`_
--  `Python 3.13`_
--  `Python 3.14`_
-
-.. _Python 3.9: https://docs.python.org/3.9/
-.. _Python 3.10: https://docs.python.org/3.10/
-.. _Python 3.11: https://docs.python.org/3.11/
-.. _Python 3.12: https://docs.python.org/3.12/
-.. _Python 3.13: https://docs.python.org/3.13/
-.. _Python 3.14: https://docs.python.org/3.14/
+.. _end-of-life: https://devguide.python.org/devcycle/#end-of-life-branches
 
 
-Supported versions can be found in our ``noxfile.py`` `config`_.
 
-.. _config: https://github.com/googleapis/google-cloud-python/blob/main/packages/db-dtypes/noxfile.py
-
-
-We also explicitly decided to support Python 3 beginning with version 3.9.
-Reasons for this include:
-
--  Encouraging use of newest versions of Python 3
--  Taking the lead of `prominent`_ open-source `projects`_
--  `Unicode literal support`_ which allows for a cleaner codebase that
-   works in both Python 2 and Python 3
-
-.. _prominent: https://docs.djangoproject.com/en/1.9/faq/install/#what-python-version-can-i-use-with-django
-.. _projects: http://flask.pocoo.org/docs/0.10/python3/
-.. _Unicode literal support: https://www.python.org/dev/peps/pep-0414/
 
 **********
 Versioning

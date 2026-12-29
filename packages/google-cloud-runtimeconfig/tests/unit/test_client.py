@@ -20,7 +20,10 @@ import mock
 def _make_credentials():
     import google.auth.credentials
 
-    return mock.Mock(spec=google.auth.credentials.Credentials)
+    return mock.Mock(
+        spec=google.auth.credentials.Credentials,
+        universe_domain="googleapis.com",
+    )
 
 
 class TestClient(unittest.TestCase):
@@ -35,6 +38,7 @@ class TestClient(unittest.TestCase):
 
     def test_ctor_wo_client_info(self):
         from google.cloud._http import ClientInfo
+
         from google.cloud.runtimeconfig._http import Connection
 
         project = "PROJECT"
@@ -49,6 +53,7 @@ class TestClient(unittest.TestCase):
 
     def test_ctor_w_client_info(self):
         from google.cloud._http import ClientInfo
+
         from google.cloud.runtimeconfig._http import Connection
 
         project = "PROJECT"

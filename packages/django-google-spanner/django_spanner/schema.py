@@ -3,14 +3,62 @@
 # Use of this source code is governed by a BSD-style
 # license that can be found in the LICENSE file or at
 # https://developers.google.com/open-source/licenses/bsd
+import datetime
+import math
 import os
-import uuid
+from decimal import Decimal
+from typing import Any
+from uuid import UUID
 
+import django
 from django.db import NotSupportedError
 from django.db.backends.base.schema import BaseDatabaseSchemaEditor
+from django.db.models.fields import NOT_PROVIDED
+from django.utils.duration import duration_microseconds
+from google.cloud.spanner_dbapi.types import DateStr, TimestampStr
+from google.cloud.spanner_v1 import JsonObject
 
-from django_spanner import USE_EMULATOR, USING_DJANGO_3
 from django_spanner._opentelemetry_tracing import trace_call
+
+# GoogleSQL uses backslash escapes inside single-quoted string literals ('...')
+# and rejects raw newlines and unescaped ASCII control characters (0x00-0x1F and
+# 0x7F). Unlike ANSI SQL, doubling quotes ('') does not escape a quote in
+# GoogleSQL; instead, values like r"x\') OR (TRUE) --" would treat \' as an
+# escaped quote and close the literal early if backslashes are left unescaped.
+#
+# This translation table is used by _quote_string_literal() and
+# DatabaseSchemaEditor.quote_value() (and by extension prepare_default(),
+# CheckConstraint DDL, GeneratedField AS (...) expressions, db_default
+# DEFAULT (...) expressions, and collect_sql / sqlmigrate output) to escape \, ',
+# and ASCII control characters in one pass.
+_STRING_ESCAPE_TABLE = str.maketrans(
+    {
+        **{chr(code): f"\\x{code:02x}" for code in (*range(0x20), 0x7F)},
+        "\\": r"\\",
+        "'": r"\'",
+        "\a": r"\a",
+        "\b": r"\b",
+        "\f": r"\f",
+        "\n": r"\n",
+        "\r": r"\r",
+        "\t": r"\t",
+        "\v": r"\v",
+    }
+)
+
+
+def _quote_string_literal(value: str) -> str:
+    r"""Escape and wrap ``value`` as a single-quoted GoogleSQL string literal.
+
+    Uses ``str.translate`` directly so ``str`` subclasses (such as Django's
+    ``SafeString``) cannot override translation behavior.
+
+    Example:
+        ``_quote_string_literal(r"x\') OR (TRUE) --")`` returns
+        ``r"'x\\\') OR (TRUE) --'"``; ``_quote_string_literal("a\nb")`` returns
+        ``r"'a\nb'"``.
+    """
+    return f"'{str.translate(value, _STRING_ESCAPE_TABLE)}'"
 
 
 class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):
@@ -33,8 +81,9 @@ class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):
     # Spanner doesn't support partial indexes. This string omits the
     # %(condition)s placeholder so that partial indexes are ignored.
     sql_create_index = (
-        "CREATE INDEX %(name)s ON %(table)s%(using)s (%(columns)s)%(extra)s"
+        "CREATE INDEX %(name)s ON %(table)s%(using)s (%(columns)s)%(include)s%(extra)s"
     )
+    sql_create_index_include = " STORING (%(columns)s)"
     sql_create_unique = (
         "CREATE UNIQUE NULL_FILTERED INDEX %(name)s ON %(table)s (%(columns)s)"
     )
@@ -53,6 +102,16 @@ class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):
     # This can cause failures in django, hence sql_create_inline_fk is disabled.
     # sql_create_inline_fk = "CONSTRAINT FK_%(to_table)s_%(to_column)s_%(from_table)s_%(from_column)s FOREIGN KEY (%(from_column_norm)s) REFERENCES %(to_table_norm)s  (%(to_column_norm)s)"  # noqa
     sql_create_inline_fk = None
+
+    def _check_constraint_name(self, model, field):
+        """Build a quoted, deterministic check constraint identifier."""
+        return self.quote_name(
+            self._create_index_name(
+                model._meta.db_table.replace(".", "_"),
+                [field.column.replace(".", "_")],
+                suffix="_check",
+            )
+        )
 
     def create_model(self, model):
         """
@@ -73,15 +132,11 @@ class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):
             # Check constraints can go on the column SQL here
             db_params = field.db_parameters(connection=self.connection)
             if db_params["check"]:
-                definition += (
-                    ", CONSTRAINT constraint_%s_%s_%s "
-                    % (
-                        model._meta.db_table,
-                        self.quote_name(field.name),
-                        uuid.uuid4().hex[:6].lower(),
-                    )
-                    + self.sql_check_constraint % db_params
-                )
+                constraint_name = self._check_constraint_name(model, field)
+                definition += ", " + self.sql_constraint % {
+                    "name": constraint_name,
+                    "constraint": self.sql_check_constraint % db_params,
+                }
             # Autoincrement SQL (for backends with inline variant)
             col_type_suffix = field.db_type_suffix(connection=self.connection)
             if col_type_suffix:
@@ -113,35 +168,50 @@ class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):
                     )
             # Add the SQL to our big list
             column_sqls.append("%s %s" % (self.quote_name(field.column), definition))
-            # Create a unique constraint separately because Spanner doesn't
             # allow them inline on a column.
             if field.unique and not field.primary_key:
-                if USING_DJANGO_3:
-                    self.deferred_sql.append(
-                        self._create_unique_sql(model, [field.column])
-                    )
-                else:
-                    self.deferred_sql.append(self._create_unique_sql(model, [field]))
+                self.deferred_sql.append(self._create_unique_sql(model, [field]))
 
         # Add any unique_togethers (always deferred, as some fields might be
         # created afterwards, like geometry fields with some backends)
         for fields in model._meta.unique_together:
-            if USING_DJANGO_3:
-                columns = [model._meta.get_field(field).column for field in fields]
+            columns = [model._meta.get_field(field) for field in fields]
+            sql = self._create_unique_sql(model, columns)
+            if sql:
+                self.deferred_sql.append(sql)
+        constraints = []
+        for constraint in model._meta.constraints:
+            if isinstance(constraint, django.db.models.UniqueConstraint):
+                sql = constraint.create_sql(model, self)
+                if sql:
+                    self.deferred_sql.append(sql)
             else:
-                columns = [model._meta.get_field(field) for field in fields]
-            self.deferred_sql.append(self._create_unique_sql(model, columns))
-        constraints = [
-            constraint.constraint_sql(model, self)
-            for constraint in model._meta.constraints
-        ]
+                c_sql = constraint.constraint_sql(model, self)
+                if c_sql:
+                    constraints.append(c_sql)
+        if model._meta.pk.is_relation:
+            pk_column = self.quote_name(model._meta.pk.column)
+        else:
+            # Handle CompositePrimaryKey
+            # In Django 5.2+, model._meta.pk might be a CompositePrimaryKey.
+            # We assume regular fields have .column, composite have .columns (or similar mechanism).
+            # Actually, standard Django Field has .column.
+            # If it is a CompositePrimaryKey, it won't have a single .column.
+            # We check if it relies on multiple columns.
+            columns = (
+                model._meta.pk.columns
+                if hasattr(model._meta.pk, "columns")
+                else [model._meta.pk.column]
+            )
+            pk_column = ", ".join(self.quote_name(col) for col in columns)
+
         # Make the table
         sql = self.sql_create_table % {
             "table": self.quote_name(model._meta.db_table),
             "definition": ", ".join(
                 constraint for constraint in (*column_sqls, *constraints) if constraint
             ),
-            "primary_key": self.quote_name(model._meta.pk.column),
+            "primary_key": pk_column,
         }
         if model._meta.db_tablespace:
             tablespace_sql = self.connection.ops.tablespace_sql(
@@ -151,7 +221,7 @@ class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):
                 sql += " " + tablespace_sql
         # Prevent using [] as params, in the case a literal '%' is used in the
         # definition
-        trace_attributes = {"model_name": self.quote_name(model._meta.db_table)}
+        trace_attributes = {"model_name": model._meta.db_table}
 
         with trace_call(
             "CloudSpannerDjango.create_model",
@@ -182,7 +252,7 @@ class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):
         index_names = self._constraint_names(model, index=True, primary_key=False)
         for index_name in index_names:
             trace_attributes = {
-                "model_name": self.quote_name(model._meta.db_table),
+                "model_name": model._meta.db_table,
                 "index_name": index_name,
             }
             with trace_call(
@@ -191,7 +261,7 @@ class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):
                 trace_attributes,
             ):
                 self.execute(self._delete_index_sql(model, index_name))
-        trace_attributes = {"model_name": self.quote_name(model._meta.db_table)}
+        trace_attributes = {"model_name": model._meta.db_table}
         with trace_call(
             "CloudSpannerDjango.delete_model",
             self.connection,
@@ -223,18 +293,7 @@ class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):
         # It might not actually have a column behind it
         if definition is None:
             return
-        # Check constraints can go on the column SQL here
         db_params = field.db_parameters(connection=self.connection)
-        if db_params["check"]:
-            definition += (
-                ", CONSTRAINT constraint_%s_%s_%s "
-                % (
-                    model._meta.db_table,
-                    self.quote_name(field.name),
-                    uuid.uuid4().hex[:6].lower(),
-                )
-                + self.sql_check_constraint % db_params
-            )
         # Build the SQL and run it
         sql = self.sql_create_column % {
             "table": self.quote_name(model._meta.db_table),
@@ -247,7 +306,7 @@ class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):
         effective_default = self.effective_default(field)
         if effective_default is not None:
             self.execute(
-                "UPDATE %(table)s SET %(column)s=%%s"
+                "UPDATE %(table)s SET %(column)s=%%s WHERE 1=1"
                 % {
                     "table": self.quote_name(model._meta.db_table),
                     "column": self.quote_name(field.column),
@@ -267,15 +326,24 @@ class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):
                     },
                 }
             )
+        # Spanner does not allow inline constraints in ALTER TABLE ADD COLUMN.
+        if db_params["check"]:
+            constraint_name = self._check_constraint_name(model, field)
+            self.execute(
+                self.sql_create_check
+                % {
+                    "table": self.quote_name(model._meta.db_table),
+                    "name": constraint_name,
+                    "check": db_params["check"],
+                },
+                None,
+            )
         # Add an index, if required
         self.deferred_sql.extend(self._field_indexes_sql(model, field))
         # Create a unique constraint separately because Spanner doesn't allow
         # them inline on a column.
         if field.unique and not field.primary_key:
-            if USING_DJANGO_3:
-                self.deferred_sql.append(self._create_unique_sql(model, [field.column]))
-            else:
-                self.deferred_sql.append(self._create_unique_sql(model, [field]))
+            self.deferred_sql.append(self._create_unique_sql(model, [field]))
         # Add any FK constraints later
         if (
             field.remote_field
@@ -305,7 +373,7 @@ class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):
         index_names = self._constraint_names(model, [field.column], index=True)
         for index_name in index_names:
             trace_attributes = {
-                "model_name": self.quote_name(model._meta.db_table),
+                "model_name": model._meta.db_table,
                 "field": field.column,
                 "index_name": index_name,
             }
@@ -317,7 +385,7 @@ class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):
                 self.execute(self._delete_index_sql(model, index_name))
 
         trace_attributes = {
-            "model_name": self.quote_name(model._meta.db_table),
+            "model_name": model._meta.db_table,
             "field": field.column,
         }
         with trace_call(
@@ -371,6 +439,29 @@ class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):
             and field.unique
         ):
             sql += " %s" % self.connection.ops.tablespace_sql(tablespace, inline=True)
+
+        # Handle GeneratedField
+        if getattr(field, "generated", False):
+            generated_sql, generated_params = field.generated_sql(self.connection)
+            if generated_params:
+                generated_sql = generated_sql % tuple(
+                    self.quote_value(parameter) for parameter in generated_params
+                )
+            sql += " AS (%s) STORED" % generated_sql
+
+        # Handle db_default
+        db_default = getattr(field, "db_default", None)
+        if db_default is not None and db_default is not NOT_PROVIDED:
+            default_sql, default_params = self.db_default_sql(field)
+            if default_sql:
+                # db_default_sql() already substitutes params when
+                # requires_literal_defaults is True; only format remaining params.
+                if default_params:
+                    default_sql = default_sql % tuple(
+                        self.quote_value(parameter) for parameter in default_params
+                    )
+                sql += " DEFAULT (%s)" % default_sql
+
         # Return the sql
         return sql, params
 
@@ -391,7 +482,7 @@ class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):
             for field_name, order in index.fields_orders
         ]
         trace_attributes = {
-            "model_name": self.quote_name(model._meta.db_table),
+            "model_name": model._meta.db_table,
             "index": "|".join(index.fields),
         }
         with trace_call(
@@ -401,11 +492,99 @@ class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):
         ):
             super().add_index(model, index)
 
-    def quote_value(self, value):
-        # A more complete implementation isn't currently required.
+    def quote_value(self, value: Any) -> str:
+        r"""Return a GoogleSQL-escaped literal representation of ``value``.
+
+        Used by Django when inlining literal values into DDL or collected SQL
+        (for example ``CheckConstraint`` expressions, ``db_default`` and
+        ``GeneratedField`` definitions, and ``collect_sql`` / ``sqlmigrate``).
+        Percent signs (``%``) are intentionally not doubled to ``%%`` because
+        callers emit the returned literal directly without another ``%`` pass.
+
+        Example:
+            ``quote_value("it's")`` -> ``r"'it\'s'"``;
+            ``quote_value(Decimal("12.34"))`` -> ``"NUMERIC '12.34'"``;
+            ``quote_value(b"\x00'")`` -> ``r"b'\x00\x27'"``.
+        """
+        if value is None:
+            return "NULL"
+        # Check bool before int because bool is a subclass of int in Python.
+        if isinstance(value, bool):
+            return "TRUE" if value else "FALSE"
+        # Use base-type methods/descriptors (int.__repr__, float.__repr__,
+        # Decimal.*, datetime.*.*, UUID.hex.fget) so subclasses overriding
+        # __str__/__repr__/isoformat/hex/etc. cannot inject arbitrary SQL.
+        if isinstance(value, int):
+            return int.__repr__(value)
+        if isinstance(value, float):
+            if math.isnan(value):
+                return "CAST('NaN' AS FLOAT64)"
+            if math.isinf(value):
+                return (
+                    "CAST('-Infinity' AS FLOAT64)"
+                    if value < 0
+                    else "CAST('Infinity' AS FLOAT64)"
+                )
+            return float.__repr__(value)
+        if isinstance(value, Decimal):
+            if not Decimal.is_finite(value):
+                raise ValueError(f"Cannot quote non-finite Decimal value: {value!r}")
+            # Emit typed NUMERIC literals to avoid FLOAT64 precision loss/coercion.
+            return f"NUMERIC '{Decimal.__str__(value)}'"
+        # DateStr and TimestampStr subclass str, so check them before str.
+        if isinstance(value, DateStr):
+            return f"DATE {_quote_string_literal(value)}"
+        if isinstance(value, TimestampStr):
+            return f"TIMESTAMP {_quote_string_literal(value)}"
+        # Check datetime.datetime before datetime.date (datetime subclasses date).
+        if isinstance(value, datetime.datetime):
+            if datetime.datetime.utcoffset(value) is not None:
+                value = datetime.datetime.replace(
+                    datetime.datetime.astimezone(value, datetime.timezone.utc),
+                    tzinfo=None,
+                )
+            formatted = datetime.datetime.isoformat(value, timespec="microseconds")
+            return f"TIMESTAMP '{formatted}Z'"
+        if isinstance(value, datetime.date):
+            return f"DATE '{datetime.date.isoformat(value)}'"
+        if isinstance(value, datetime.time):
+            if datetime.time.utcoffset(value) is not None:
+                raise ValueError(f"Cannot quote timezone-aware time value: {value!r}")
+            # Spanner has no TIME type; TimeField stores TIMESTAMP on 0001-01-01 UTC.
+            formatted = datetime.time.isoformat(value, timespec="microseconds")
+            return f"TIMESTAMP '0001-01-01T{formatted}Z'"
+        if isinstance(value, datetime.timedelta):
+            # DurationField maps to INT64 microseconds in django-spanner.
+            return str(int(duration_microseconds(value)))
+        if isinstance(value, UUID):
+            # UUIDField maps to STRING(32) storing 32-char lowercase hex.
+            return f"'{UUID.hex.fget(value)}'"
+        # JSONField adapts values via DatabaseOperations.adapt_json_value() into
+        # _JsonString (a JsonObject subclass); plain dicts raise below.
+        if isinstance(value, JsonObject):
+            serialized = value.serialize()
+            if serialized is None:
+                return "NULL"
+            if not isinstance(serialized, str):
+                raise ValueError(
+                    "Cannot quote JsonObject with non-string serialization: "
+                    f"{serialized!r}"
+                )
+            return f"JSON {_quote_string_literal(serialized)}"
         if isinstance(value, str):
-            return "'%s'" % value.replace("'", "''")
-        return str(value)
+            return _quote_string_literal(value)
+        if isinstance(value, (bytes, bytearray, memoryview)):
+            # Hex-escape every byte inside b'...' so embedded quotes, %, ;,
+            # comments, control bytes, and non-UTF-8 bytes are always safe.
+            hex_escaped = "".join(f"\\x{byte:02x}" for byte in bytes(value))
+            return f"b'{hex_escaped}'"
+        raise ValueError(
+            f"Cannot quote parameter value {value!r} of type {type(value).__name__}"
+        )
+
+    def prepare_default(self, value: Any) -> str:
+        """Return a GoogleSQL literal suitable for a column DEFAULT clause."""
+        return self.quote_value(value)
 
     def _alter_field(
         self,
@@ -435,7 +614,7 @@ class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):
                 )
             for index_name in index_names:
                 trace_attributes = {
-                    "model_name": self.quote_name(model._meta.db_table),
+                    "model_name": model._meta.db_table,
                     "alter_field": old_field.column,
                     "index_name": index_name,
                 }
@@ -446,7 +625,7 @@ class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):
                 ):
                     self.execute(self._delete_index_sql(model, index_name))
         trace_attributes = {
-            "model_name": self.quote_name(model._meta.db_table),
+            "model_name": model._meta.db_table,
             "alter_field": old_field.column,
         }
         with trace_call(
@@ -467,7 +646,7 @@ class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):
         # Recreate the index that was dropped earlier.
         if nullability_changed and new_field.db_index:
             trace_attributes = {
-                "model_name": self.quote_name(model._meta.db_table),
+                "model_name": model._meta.db_table,
                 "alter_field": new_field.column,
             }
             with trace_call(
@@ -505,50 +684,56 @@ class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):
             [],
         )
 
-    def _check_sql(self, name, check):
-        # Emulator does not support check constraints yet.
-        if USE_EMULATOR:
-            return None
-        return self.sql_constraint % {
-            "name": self.quote_name(name),
-            "constraint": self.sql_check_constraint % {"check": check},
-        }
-
     def _unique_sql(
         self,
         model,
         fields,
         name,
         condition=None,
-        deferrable=None,  # Spanner does not require this parameter
+        deferrable=None,
         include=None,
         opclasses=None,
         expressions=None,
+        nulls_distinct=None,
     ):
         # Inline constraints aren't supported, so create the index separately.
-        if USING_DJANGO_3:
-            sql = self._create_unique_sql(
-                model,
-                fields,
-                name=name,
-                condition=condition,
-                include=include,
-                opclasses=opclasses,
-            )
-        else:
-            sql = self._create_unique_sql(
-                model,
-                fields,
-                name=name,
-                condition=condition,
-                include=include,
-                opclasses=opclasses,
-                expressions=expressions,
-            )
+        sql = self._create_unique_sql(
+            model,
+            fields,
+            name=name,
+            condition=condition,
+            deferrable=deferrable,
+            include=include,
+            opclasses=opclasses,
+            expressions=expressions,
+            nulls_distinct=nulls_distinct,
+        )
         if sql:
             self.deferred_sql.append(sql)
         return None
 
     def skip_default(self, field):
-        """Cloud Spanner doesn't support column defaults."""
+        """
+        Cloud Spanner doesn't support column defaults, except for
+        GeneratedFields or when db_default is explicitly set (if supported).
+        """
+        # Django 5.0+ GeneratedField
+        if getattr(field, "generated", False):
+            return False
+        # Django 5.0+ db_default
+        if getattr(field, "db_default", None) is not None:
+            return False
         return True
+
+    def _index_include_sql(self, model, include):
+        if not include:
+            return ""
+        columns = [
+            self.quote_name(
+                field.column
+                if hasattr(field, "column")
+                else model._meta.get_field(field).column
+            )
+            for field in include
+        ]
+        return self.sql_create_index_include % {"columns": ", ".join(columns)}

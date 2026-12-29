@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -15,34 +15,62 @@
 #
 from .gsuiteaddons import (
     AddOns,
+    AgenticConfig,
+    AppCommand,
+    AppsScriptEndpointConfig,
+    AppsScriptPerEventEndpointConfig,
     Authorization,
+    ChatAppConfig,
+    CloudPubSubEndpointConfig,
+    ConnectionConfig,
     CreateDeploymentRequest,
     DeleteDeploymentRequest,
     Deployment,
+    DialogflowEndpointConfig,
     GetAuthorizationRequest,
+    GetChatAppConfigRequest,
     GetDeploymentRequest,
     GetInstallStatusRequest,
+    HttpEndpointConfig,
+    HttpPerEventEndpointConfig,
     InstallDeploymentRequest,
     InstallStatus,
+    InteractiveFeatureConfig,
     ListDeploymentsRequest,
     ListDeploymentsResponse,
     ReplaceDeploymentRequest,
     UninstallDeploymentRequest,
+    UpdateChatAppConfigRequest,
+    UrlPattern,
 )
 
 __all__ = (
     "AddOns",
+    "AgenticConfig",
+    "AppCommand",
+    "AppsScriptEndpointConfig",
+    "AppsScriptPerEventEndpointConfig",
     "Authorization",
+    "ChatAppConfig",
+    "CloudPubSubEndpointConfig",
+    "ConnectionConfig",
     "CreateDeploymentRequest",
     "DeleteDeploymentRequest",
     "Deployment",
+    "DialogflowEndpointConfig",
     "GetAuthorizationRequest",
+    "GetChatAppConfigRequest",
     "GetDeploymentRequest",
     "GetInstallStatusRequest",
+    "HttpEndpointConfig",
+    "HttpPerEventEndpointConfig",
     "InstallDeploymentRequest",
     "InstallStatus",
+    "InteractiveFeatureConfig",
     "ListDeploymentsRequest",
     "ListDeploymentsResponse",
     "ReplaceDeploymentRequest",
     "UninstallDeploymentRequest",
+    "UpdateChatAppConfigRequest",
+    "UrlPattern",
 )

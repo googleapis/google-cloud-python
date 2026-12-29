@@ -22,13 +22,15 @@ from typing import (
     AsyncGenerator,
     Awaitable,
     Callable,
+    Concatenate,
     Generic,
     Optional,
+    ParamSpec,
+    TypeVar,
 )
 
 from google.api_core import exceptions, gapic_v1
 from google.api_core import retry_async as retries
-from typing_extensions import Concatenate, ParamSpec, TypeVar
 
 from google.cloud.firestore_v1 import _helpers, async_batch
 from google.cloud.firestore_v1.async_document import AsyncDocumentReference
@@ -172,7 +174,7 @@ class AsyncTransaction(async_batch.AsyncWriteBatch, BaseTransaction):
         timeout: float | None = None,
         *,
         read_time: datetime.datetime | None = None,
-    ) -> AsyncGenerator[DocumentSnapshot, Any]:
+    ) -> AsyncGenerator[DocumentSnapshot[AsyncDocumentReference], Any]:
         """Retrieves multiple documents from Firestore.
 
         Args:
@@ -204,7 +206,10 @@ class AsyncTransaction(async_batch.AsyncWriteBatch, BaseTransaction):
         *,
         explain_options: Optional[ExplainOptions] = None,
         read_time: Optional[datetime.datetime] = None,
-    ) -> AsyncGenerator[DocumentSnapshot, Any] | AsyncStreamGenerator[DocumentSnapshot]:
+    ) -> (
+        AsyncGenerator[DocumentSnapshot[AsyncDocumentReference], Any]
+        | AsyncStreamGenerator[DocumentSnapshot[AsyncDocumentReference]]
+    ):
         """
         Retrieve a document or a query result from the database.
 

@@ -21,9 +21,9 @@ replacements:
     count: 1
 
   - paths: [packages/google-cloud-spanner/google/cloud/spanner_v1/services/spanner/client.py]
-    before: '(\s+api_audience=self\._client_options\.api_audience,\n)(?!\s+metrics_interceptor=MetricsInterceptor)'
+    before: '([ \t]+)("api_audience": self\._client_options\.api_audience,\n)(?!\s+"metrics_interceptor": MetricsInterceptor)'
     after: |
-      \g<1>                metrics_interceptor=MetricsInterceptor(),
+      \g<1>\g<2>\g<1>"metrics_interceptor": MetricsInterceptor(),
     count: 1
 
   - paths: [packages/google-cloud-spanner/google/cloud/spanner_v1/services/spanner/transports/base.py]
@@ -37,19 +37,22 @@ replacements:
     after: |
       \g<1>from google.cloud.spanner_v1.metrics.metrics_interceptor import MetricsInterceptor
     count: 1
-  
+
   - paths: [packages/google-cloud-spanner/google/cloud/spanner_v1/services/spanner/transports/grpc_asyncio.py]
     before: '(from grpc\.experimental import aio  # type: ignore\n\n)(?!from google\.cloud\.spanner_v1\.metrics)'
     after: |
-      \g<1>from google.cloud.spanner_v1.metrics.metrics_interceptor import MetricsInterceptor
+      \g<1>from google.cloud.spanner_v1.metrics.metrics_interceptor import (
+          AsyncMetricsInterceptor,
+          MetricsInterceptor,
+      )
     count: 1
-  
+
   - paths: [packages/google-cloud-spanner/google/cloud/spanner_v1/services/spanner/transports/grpc.py]
     before: '(from google\.protobuf\.json_format import MessageToJson\n\n)(?!from google\.cloud\.spanner_v1\.metrics)'
     after: |
       \g<1>from google.cloud.spanner_v1.metrics.metrics_interceptor import MetricsInterceptor
     count: 1
-  
+
   - paths: [packages/google-cloud-spanner/google/cloud/spanner_v1/services/spanner/transports/rest_base.py]
     before: '(from google\.protobuf import json_format\n\n)(?!from google\.cloud\.spanner_v1\.metrics)'
     after: |
@@ -67,7 +70,7 @@ replacements:
       \g<1>        metrics_interceptor: Optional[MetricsInterceptor] = None,
     count: 5
 
-  - paths: 
+  - paths:
       # Source Transports
       - packages/google-cloud-spanner/google/cloud/spanner_v1/services/spanner/transports/grpc.py
       - packages/google-cloud-spanner/google/cloud/spanner_v1/services/spanner/transports/grpc_asyncio.py
@@ -86,14 +89,13 @@ replacements:
       \g<1>\g<2>\g<1>("grpc.keepalive_time_ms", 120000),
     count: 21
 
-  - paths: 
+  - paths:
       - packages/google-cloud-spanner/tests/unit/gapic/spanner_v1/test_spanner.py
     before: '(\s+api_audience=\"https\:\/\/language\.googleapis\.com\",\n)(?!\s+metrics_interceptor=mock\.ANY,)'
     after: |
       \g<1>            metrics_interceptor=mock.ANY,
     count: 1
-  
-  - paths: 
+  - paths:
       - packages/google-cloud-spanner/tests/unit/gapic/spanner_v1/test_spanner.py
     # Group 1: Captures ONLY the spaces/tabs before the text
     # Group 2: Captures the text itself and the newline
@@ -108,9 +110,9 @@ replacements:
     after: |
       \g<1>        self._metrics_interceptor = None
     count: 1
-  - paths: 
+  - paths:
       - packages/google-cloud-spanner/google/cloud/spanner_v1/services/spanner/transports/grpc.py
-    before: '([ \t]+)(\("grpc\.keepalive_time_ms", 120000\),\n[ \t]+\](?:,\n[ \t]*|\n[ \t]*)\)\n+)([ \t]+)(self\._interceptor = _LoggingClientInterceptor\(\)\n)'
+    before: '([ \t]+)(\("grpc\.keepalive_time_ms", 120000\),\n[ \t]+\](?:,\n[ \t]*|\n[ \t]*)\)\n+)([ \t]+)(channel_interceptors = list\(interceptors\) if interceptors else \[\]\n)'
     after: |
       \g<1>\g<2>\g<3># Wrap the gRPC channel with the metric interceptor
       \g<3>if metrics_interceptor is not None:
@@ -121,27 +123,68 @@ replacements:
 
       \g<3>\g<4>
     count: 1
+  - paths:
+      - packages/google-cloud-spanner/google/cloud/spanner_v1/services/spanner/transports/grpc_asyncio.py
+    before: '([ \t]+)(\("grpc\.keepalive_time_ms", 120000\),\n[ \t]+\](?:,\n[ \t]*|\n[ \t]*)\)\n+)([ \t]+)(# Wrap channel with user-specified and logging interceptors\.\n)'
+    after: |
+      \g<1>\g<2>\g<3>if metrics_interceptor is not None:
+                  self._metrics_interceptor = AsyncMetricsInterceptor()
+                  # Attach interceptor directly since grpc.aio does not provide intercept_channel.
+                  if hasattr(self._grpc_channel, "_unary_unary_interceptors"):
+                      self._grpc_channel._unary_unary_interceptors.append(
+                          self._metrics_interceptor
+                      )
+                  if hasattr(self._grpc_channel, "_unary_stream_interceptors"):
+                      self._grpc_channel._unary_stream_interceptors.append(
+                          self._metrics_interceptor
+                      )
+                  if hasattr(self._grpc_channel, "_stream_unary_interceptors"):
+                      self._grpc_channel._stream_unary_interceptors.append(
+                          self._metrics_interceptor
+                      )
+                  if hasattr(self._grpc_channel, "_stream_stream_interceptors"):
+                      self._grpc_channel._stream_stream_interceptors.append(
+                          self._metrics_interceptor
+                      )
+
+              self._interceptor = _LoggingClientAIOInterceptor()
+    count: 1
   - paths: [packages/google-cloud-spanner/setup.py]
-    before: '(?s)dependencies = \[.*?\]\nextras = \{\}'
+    before: '(?s)dependencies = \[.*?\]\nextras = \{\s*\}'
     after: |
       dependencies = [
-          "google-api-core[grpc] >= 1.34.0, <3.0.0,!=2.0.*,!=2.1.*,!=2.2.*,!=2.3.*,!=2.4.*,!=2.5.*,!=2.6.*,!=2.7.*,!=2.8.*,!=2.9.*,!=2.10.*",
-          "google-cloud-core >= 1.4.4, < 3.0.0",
-          "grpc-google-iam-v1 >= 0.12.4, <1.0.0",
-          "proto-plus >= 1.22.0, <2.0.0",
-          "sqlparse >= 0.4.4",
-          "proto-plus >= 1.22.2, <2.0.0; python_version>='3.11'",
-          "protobuf >= 4.25.8, < 8.0.0",
+          "google-api-core[grpc] >= 2.28.0, <3.0.0",
+          # Exclude incompatible versions of `google-auth`
+          # See https://github.com/googleapis/google-cloud-python/issues/12364
+          "google-auth >= 2.14.1, <3.0.0,!=2.24.0,!=2.25.0",
+          "google-cloud-core >= 2.0.0, < 3.0.0",
+          "grpcio >= 1.59.0, < 2.0.0",
+          "grpcio >= 1.75.1, < 2.0.0; python_version >= '3.14'",
+          "grpc-google-iam-v1 >= 0.14.2, <1.0.0",
+          "proto-plus >= 1.26.1, <2.0.0",
+          "protobuf >= 6.33.5, < 8.0.0",
           "grpc-interceptor >= 0.15.4",
+          "sqlparse >= 0.4.4",
           # Make OpenTelemetry a core dependency
           "opentelemetry-api >= 1.22.0",
           "opentelemetry-sdk >= 1.22.0",
           "opentelemetry-semantic-conventions >= 0.43b0",
           "opentelemetry-resourcedetector-gcp >= 1.8.0a0",
-          "google-cloud-monitoring >= 2.16.0",
+          "google-cloud-monitoring >= 2.28.0",
           "mmh3 >= 4.1.0",
       ]
-      extras = {"libcst": "libcst >= 0.2.5"}
+      extras = {
+          "libcst": "libcst >= 0.2.5",
+          "omni": ["cryptography >= 44.0.0"],
+          "test": [
+              "pytest",
+              "mock",
+              "asyncmock",
+              "pytest-cov",
+              "pytest-asyncio",
+              "pytest-xdist",
+          ],
+      }
     count: 1
   - paths: [packages/google-cloud-spanner/docs/index.rst]
     before: '(?s)API Reference\n-------------.*'
@@ -188,7 +231,7 @@ replacements:
         spanner_admin_instance_v1/services_
         spanner_admin_instance_v1/types_
         spanner_admin_instance_v1/instance_admin
-      
+
 
 
       Changelog
@@ -207,7 +250,7 @@ replacements:
         summary_overview.md
     count: 1
   - paths: [packages/google-cloud-spanner/google/cloud/spanner_v1/__init__.py]
-    before: '(?s)import sys\n\nimport google\.api_core as api_core.*'
+    before: '(?s)import google\.api_core as api_core.*'
     after: |
       from __future__ import absolute_import
 
@@ -578,7 +621,7 @@ replacements:
          connection = connect("instance-id", "database-id")
          connection.autocommit = True
 
-         cursor = connection.cursor()   
+         cursor = connection.cursor()
          cursor.execute("SELECT * FROM table_name")
 
          result = cursor.fetchall()
@@ -601,7 +644,10 @@ replacements:
 
       Next Steps
     count: 1
-    # Note: noxfile.py is heavily customized so we clobber the whole file. 
+
+
+
+    # Note: noxfile.py is heavily customized so we clobber the whole file.
   - paths: [
       packages/google-cloud-spanner/noxfile.py
     ]
@@ -613,6 +659,7 @@ replacements:
       import pathlib
       import re
       import shutil
+      import sys
       import warnings
       from typing import Dict, List
 
@@ -623,23 +670,34 @@ replacements:
 
       DEFAULT_PYTHON_VERSION = "3.14"
 
-      DEFAULT_MOCK_SERVER_TESTS_PYTHON_VERSION = "3.12"
+      # Default to Python 3.12 for local development if available. If Python 3.12 is
+      # not installed (such as in CI environments where a different Python version
+      # is provisioned), fall back to the currently running Python interpreter to
+      # avoid InterpreterNotFound errors. Can also be overridden via the
+      # MOCK_SERVER_TESTS_PYTHON_VERSION environment variable.
+      DEFAULT_MOCK_SERVER_TESTS_PYTHON_VERSION = os.environ.get(
+          "MOCK_SERVER_TESTS_PYTHON_VERSION",
+          "3.12"
+          if shutil.which("python3.12")
+          else f"{sys.version_info.major}.{sys.version_info.minor}",
+      )
       SYSTEM_TEST_PYTHON_VERSIONS: List[str] = ["3.12"]
 
       ALL_PYTHON: List[str] = [
-          "3.9",
-          "3.10",
           "3.11",
           "3.12",
           "3.13",
           "3.14",
+          "3.15",
       ]
+      LOWEST_PYTHON = ALL_PYTHON[0]
       UNIT_TEST_STANDARD_DEPENDENCIES = [
           "mock",
           "asyncmock",
           "pytest",
           "pytest-cov",
           "pytest-asyncio",
+          "pytest-xdist",
       ]
       MOCK_SERVER_ADDITIONAL_DEPENDENCIES = [
           "google-cloud-testutils",
@@ -647,7 +705,9 @@ replacements:
       UNIT_TEST_EXTERNAL_DEPENDENCIES: List[str] = []
       UNIT_TEST_LOCAL_DEPENDENCIES: List[str] = []
       UNIT_TEST_DEPENDENCIES: List[str] = []
-      UNIT_TEST_EXTRAS: List[str] = []
+      UNIT_TEST_EXTRAS: List[str] = [
+          "omni",
+      ]
       UNIT_TEST_EXTRAS_BY_PYTHON: Dict[str, List[str]] = {}
 
       SYSTEM_TEST_STANDARD_DEPENDENCIES: List[str] = [
@@ -661,18 +721,14 @@ replacements:
       SYSTEM_TEST_DEPENDENCIES: List[str] = []
       SYSTEM_TEST_EXTRAS: List[str] = [
           "tracing",
+          "omni",
       ]
       SYSTEM_TEST_EXTRAS_BY_PYTHON: Dict[str, List[str]] = {}
 
       CURRENT_DIRECTORY = pathlib.Path(__file__).parent.absolute()
 
       nox.options.sessions = [
-          "unit-3.9",
-          "unit-3.10",
-          "unit-3.11",
-          "unit-3.12",
-          "unit-3.13",
-          "unit-3.14",
+          "unit",
           "system",
           "cover",
           "lint",
@@ -685,7 +741,7 @@ replacements:
           "core_deps_from_source",
           "mypy",
       ]
-      
+
       # Error if a python version is missing
       nox.options.error_on_missing_interpreters = True
 
@@ -698,6 +754,17 @@ replacements:
           serious code quality issues.
           """
           session.install("flake8", RUFF_VERSION)
+
+          # 1. Check imports
+          session.run(
+              "ruff",
+              "check",
+              "--select",
+              "I",
+              f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+              "--line-length=88",
+              *LINT_PATHS,
+          )
 
           # 2. Check formatting
           session.run(
@@ -811,35 +878,21 @@ replacements:
       @nox.session(python=ALL_PYTHON)
       @nox.parametrize(
           "protobuf_implementation",
-          ["python", "upb", "cpp"],
+          ["python", "upb"],
       )
       def unit(session, protobuf_implementation):
           # Install all test dependencies, then install this package in-place.
-
-          if session.python in ("3.7",):
-              session.skip("Python 3.7 is no longer supported")
-          if protobuf_implementation == "cpp" and session.python in (
-              "3.11",
-              "3.12",
-              "3.13",
-              "3.14",
-          ):
-              session.skip("cpp implementation is not supported in python 3.11+")
 
           constraints_path = str(
               CURRENT_DIRECTORY / "testing" / f"constraints-{session.python}.txt"
           )
           install_unittest_dependencies(session, "-c", constraints_path)
 
-          # TODO(https://github.com/googleapis/synthtool/issues/1976):
-          # Remove the 'cpp' implementation once support for Protobuf 3.x is dropped.
-          # The 'cpp' implementation requires Protobuf<4.
-          if protobuf_implementation == "cpp":
-              session.install("protobuf<4")
-
           # Run py.test against the unit tests.
           args = [
               "py.test",
+              "-n",
+              "auto",
               "-s",
               f"--junitxml=unit_{session.python}_sponge_log.xml",
               "--cov=google",
@@ -930,8 +983,6 @@ replacements:
               ("python", "POSTGRESQL"),
               ("upb", "GOOGLE_STANDARD_SQL"),
               ("upb", "POSTGRESQL"),
-              ("cpp", "GOOGLE_STANDARD_SQL"),
-              ("cpp", "POSTGRESQL"),
           ],
       )
       def system(session, protobuf_implementation, database_dialect):
@@ -959,14 +1010,6 @@ replacements:
                   "Only run system tests on real Spanner with one protobuf implementation to speed up the build"
               )
 
-          if protobuf_implementation == "cpp" and session.python in (
-              "3.11",
-              "3.12",
-              "3.13",
-              "3.14",
-          ):
-              session.skip("cpp implementation is not supported in python 3.11+")
-
           # Install pyopenssl for mTLS testing.
           if os.environ.get("GOOGLE_API_USE_CLIENT_CERTIFICATE", "false") == "true":
               session.install("pyopenssl")
@@ -978,12 +1021,6 @@ replacements:
               session.skip("System tests were not found")
 
           install_systemtest_dependencies(session, "-c", constraints_path)
-
-          # TODO(https://github.com/googleapis/synthtool/issues/1976):
-          # Remove the 'cpp' implementation once support for Protobuf 3.x is dropped.
-          # The 'cpp' implementation requires Protobuf<4.
-          if protobuf_implementation == "cpp":
-              session.install("protobuf<4")
 
           # Run py.test against the system tests.
           if system_test_exists:
@@ -1069,22 +1106,20 @@ replacements:
           session.run("coverage", "erase")
 
 
-      @nox.session(python="3.10")
+      @nox.session(python=DEFAULT_PYTHON_VERSION)
       def docs(session):
           """Build the docs for this library."""
 
           session.install("-e", ".[tracing]")
           session.install(
-              # We need to pin to specific versions of the `sphinxcontrib-*` packages
-              # which still support sphinx 4.x.
-              # See https://github.com/googleapis/sphinx-docfx-yaml/issues/344
-              # and https://github.com/googleapis/sphinx-docfx-yaml/issues/345.
+              # Pin sphinxcontrib-* versions compatible with Sphinx 7.2.2
+              # (aligned with packages/gcp-sphinx-docfx-yaml/setup.py).
               "sphinxcontrib-applehelp==1.0.4",
               "sphinxcontrib-devhelp==1.0.2",
               "sphinxcontrib-htmlhelp==2.0.1",
               "sphinxcontrib-qthelp==1.0.3",
               "sphinxcontrib-serializinghtml==1.1.5",
-              "sphinx==4.5.0",
+              "sphinx==7.2.2",
               "alabaster",
               "recommonmark",
           )
@@ -1104,16 +1139,14 @@ replacements:
           )
 
 
-      @nox.session(python="3.10")
+      @nox.session(python=DEFAULT_PYTHON_VERSION)
       def docfx(session):
           """Build the docfx yaml files for this library."""
 
           session.install("-e", ".[tracing]")
           session.install(
-              # We need to pin to specific versions of the `sphinxcontrib-*` packages
-              # which still support sphinx 4.x.
-              # See https://github.com/googleapis/sphinx-docfx-yaml/issues/344
-              # and https://github.com/googleapis/sphinx-docfx-yaml/issues/345.
+              # Pin sphinxcontrib-* versions compatible with Sphinx 7.2.2
+              # (aligned with packages/gcp-sphinx-docfx-yaml/setup.py).
               "sphinxcontrib-applehelp==1.0.4",
               "sphinxcontrib-devhelp==1.0.2",
               "sphinxcontrib-htmlhelp==2.0.1",
@@ -1158,20 +1191,10 @@ replacements:
               ("python", "POSTGRESQL"),
               ("upb", "GOOGLE_STANDARD_SQL"),
               ("upb", "POSTGRESQL"),
-              ("cpp", "GOOGLE_STANDARD_SQL"),
-              ("cpp", "POSTGRESQL"),
           ],
       )
       def prerelease_deps(session, protobuf_implementation, database_dialect):
           """Run all tests with prerelease versions of dependencies installed."""
-
-          if protobuf_implementation == "cpp" and session.python in (
-              "3.11",
-              "3.12",
-              "3.13",
-              "3.14",
-          ):
-              session.skip("cpp implementation is not supported in python 3.11+")
 
           # Install all dependencies
           session.install("-e", ".[all, tests, tracing]")
@@ -1212,6 +1235,7 @@ replacements:
               "grpcio-status",
               "google-api-core",
               "google-auth",
+              "google-cloud-core",
               "proto-plus",
               "google-cloud-testutils",
               # dependencies of google-cloud-testutils"
@@ -1251,6 +1275,12 @@ replacements:
           system_test_path = os.path.join("tests", "system.py")
           system_test_folder_path = os.path.join("tests", "system")
 
+          system_test_exists = os.path.exists(system_test_path)
+          system_test_folder_exists = os.path.exists(system_test_folder_path)
+          # Sanity check: only run tests if found.
+          if not system_test_exists and not system_test_folder_exists:
+              session.skip("System tests were not found")
+
           if os.environ.get("SPANNER_EMULATOR_HOST"):
               # Run tests against the emulator
               run_system = True
@@ -1271,31 +1301,83 @@ replacements:
               run_system = False
 
           if run_system:
-              # Run the tests (deduplicated logic)
-              test_path = (
-                  system_test_path
-                  if os.path.exists(system_test_path)
-                  else system_test_folder_path
-              )
-              session.run(
-                  "py.test",
-                  "--verbose",
-                  f"--junitxml=system_{session.python}_sponge_log.xml",
-                  test_path,
-                  *session.posargs,
-                  env={
-                      "PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION": protobuf_implementation,
-                      "SPANNER_DATABASE_DIALECT": database_dialect,
-                      "SKIP_BACKUP_TESTS": "true",
-                  },
-              )
+              # Run py.test against the system tests.
+              if system_test_exists:
+                  args = [
+                      "py.test",
+                      "--quiet",
+                      "-o",
+                      "asyncio_mode=auto",
+                      f"--junitxml=system_{session.python}_sponge_log.xml",
+                  ]
+                  if not session.posargs:
+                      args.append(system_test_path)
+                  args.extend(session.posargs)
+
+                  session.run(
+                      *args,
+                      env={
+                          "PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION": protobuf_implementation,
+                          "SPANNER_DATABASE_DIALECT": database_dialect,
+                          "SKIP_BACKUP_TESTS": "true",
+                      },
+                  )
+              elif system_test_folder_exists:
+                  # Run sync tests
+                  sync_args = [
+                      "py.test",
+                      "--quiet",
+                      "-o",
+                      "asyncio_mode=auto",
+                      f"--junitxml=system_{session.python}_sync_sponge_log.xml",
+                  ]
+                  if not session.posargs:
+                      sync_args.append(system_test_folder_path)
+                      sync_args.append(
+                          f"--ignore={os.path.join(system_test_folder_path, '_async')}"
+                      )
+                  else:
+                      sync_args.extend(session.posargs)
+
+                  session.run(
+                      *sync_args,
+                      env={
+                          "PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION": protobuf_implementation,
+                          "SPANNER_DATABASE_DIALECT": database_dialect,
+                          "SKIP_BACKUP_TESTS": "true",
+                      },
+                  )
+
+                  # Run async tests
+                  async_args = [
+                      "py.test",
+                      "--quiet",
+                      "-o",
+                      "asyncio_mode=auto",
+                      f"--junitxml=system_{session.python}_async_sponge_log.xml",
+                  ]
+                  if not session.posargs:
+                      async_args.append(os.path.join(system_test_folder_path, "_async"))
+                  else:
+                      # If posargs are provided, only run if they match async tests
+                      # or just skip if they were already run in sync.
+                      # For simplicity, we only run async folder if no posargs.
+                      return
+
+                  session.run(
+                      *async_args,
+                      env={
+                          "PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION": protobuf_implementation,
+                          "SPANNER_DATABASE_DIALECT": database_dialect,
+                          "SKIP_BACKUP_TESTS": "true",
+                      },
+                  )
 
 
-      @nox.session(python=ALL_PYTHON)
+      @nox.session(python=DEFAULT_PYTHON_VERSION)
       def mypy(session):
           """Run the type checker."""
           session.skip("Mypy is not yet supported")
-
           # TODO(https://github.com/googleapis/gapic-generator-python/issues/2579):
           # use the latest version of mypy
           session.install(
@@ -1320,4 +1402,74 @@ replacements:
       )
       def core_deps_from_source(session, protobuf_implementation):
           """Run all tests with core dependencies installed from source,
+    count: 1
+  - paths: [packages/google-cloud-spanner/testing/constraints-3.11.txt]
+    before: '(?s)protobuf==6.33.5\n(?!google-cloud-core)'
+    after: |
+      protobuf==6.33.5
+      google-cloud-core==2.0.0
+      grpc-google-iam-v1==0.14.2
+      grpcio-status==1.59.0
+      sqlparse==0.4.4
+      grpc-interceptor==0.15.4
+      opentelemetry-api==1.22.0
+      opentelemetry-sdk==1.22.0
+      opentelemetry-semantic-conventions==0.43b0
+      opentelemetry-resourcedetector-gcp==1.8.0a0
+      google-cloud-monitoring==2.28.0
+      mmh3==4.1.0
+      libcst==0.2.5
+      googleapis-common-protos==1.69.2
+      cryptography==44.0.0
+    count: 1
+  - paths: [
+      packages/google-cloud-spanner/noxfile.py
+    ]
+    before: |
+        session.install\(\*dep_paths, "--no-deps", "--ignore-installed"\)
+        [\s\S]*?session.run\(\s+"py.test",\s+"tests/unit",
+    after: |
+        session.install(*dep_paths, "--no-deps", "--ignore-installed")
+            session.install("pytest-xdist")
+            print(
+                f"Installed {', '.join(core_dependencies_from_source)} locally from {deps_dir}"
+            )
+
+            session.run(
+                "py.test",
+                "-n",
+                "auto",
+                "tests/unit",
+    count: 1
+  - paths: [packages/google-cloud-spanner/noxfile.py]
+    before: '\n    # Install all dependencies\n    session\.install\("-e", "\."\)'
+    after: '\n    # Install all dependencies\n    session.install("-e", ".[omni]")'
+    count: 1
+  - paths: [packages/google-cloud-spanner/.coveragerc]
+    before: |
+      \[report\]
+      show_missing = True
+    after: |
+      [report]
+      fail_under = 98
+      show_missing = True
+    count: 1
+  - paths: [
+      packages/google-cloud-spanner/noxfile.py,
+    ]
+    before: |
+      "googleapis-common-protos",
+              "google-api-core",
+              "google-auth",
+              "grpc-google-iam-v1",
+    after: |
+      "googleapis-common-protos",
+              "google-api-core",
+              "google-auth",
+              "google-cloud-core",
+              "grpc-google-iam-v1",
+    count: 1
+  - paths: [packages/google-cloud-spanner/docs/conf.py]
+    before: 'language = None'
+    after: 'language = "en"'
     count: 1

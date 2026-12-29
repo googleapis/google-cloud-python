@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -49,8 +49,6 @@ class AdUnit(proto.Message):
         name (str):
             Identifier. The resource name of the AdUnit. Format:
             ``networks/{network_code}/adUnits/{ad_unit_id}``
-        ad_unit_id (int):
-            Output only. AdUnit ID.
         parent_ad_unit (str):
             Required. Immutable. The AdUnit's parent. Every ad unit has
             a parent except for the root ad unit, which is created by
@@ -184,15 +182,23 @@ class AdUnit(proto.Message):
             defaulted to true.
 
             This field is a member of `oneof`_ ``_effective_adsense_enabled``.
+        refresh_rate_type (google.ads.admanager_v1.types.RefreshRateTypeEnum.RefreshRateType):
+            Optional. Non-empty default. Defines the type of refresh
+            rate control for this ad unit. This field defaults to
+            ``DISABLED``.
+
+            This field is a member of `oneof`_ ``_refresh_rate_type``.
+        ctv_application (str):
+            Optional. The CTV application that this ad unit is
+            associated with. Format:
+            ``networks/{network_code}/applications/{application_id}``
+
+            This field is a member of `oneof`_ ``_ctv_application``.
     """
 
     name: str = proto.Field(
         proto.STRING,
         number=1,
-    )
-    ad_unit_id: int = proto.Field(
-        proto.INT64,
-        number=15,
     )
     parent_ad_unit: str = proto.Field(
         proto.STRING,
@@ -319,6 +325,17 @@ class AdUnit(proto.Message):
         number=27,
         optional=True,
     )
+    refresh_rate_type: ad_unit_enums.RefreshRateTypeEnum.RefreshRateType = proto.Field(
+        proto.ENUM,
+        number=78,
+        optional=True,
+        enum=ad_unit_enums.RefreshRateTypeEnum.RefreshRateType,
+    )
+    ctv_application: str = proto.Field(
+        proto.STRING,
+        number=79,
+        optional=True,
+    )
 
 
 class AdUnitSize(proto.Message):
@@ -340,7 +357,7 @@ class AdUnitSize(proto.Message):
         companions (MutableSequence[google.ads.admanager_v1.types.Size]):
             The companions for this ad unit size. Companions are only
             valid if the environment is
-            [VIDEO_PLAYER][google.ads.admanager.v1.EnvironmentTypeEnum.EnvironmentType].
+            [VIDEO_PLAYER][google.ads.admanager.v1.EnvironmentTypeEnum.EnvironmentType.VIDEO_PLAYER].
     """
 
     size: gaa_size.Size = proto.Field(

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -85,7 +85,6 @@ class TollPass(proto.Enum):
             E-card provided by multiple banks used to pay
             for tolls. All e-cards via banks are charged the
             same so only one enum value is needed. E.g.
-
             - Bank Mandiri
               https://www.bankmandiri.co.id/e-money
             - BCA https://www.bca.co.id/flazz
@@ -189,6 +188,8 @@ class TollPass(proto.Enum):
         US_MI_AMBASSADOR_BRIDGE_PREMIER_COMMUTER_CARD (36):
             MI, USA.
         US_MI_BCPASS (94):
+            MI, USA.
+        US_MI_BREAKAWAY (101):
             MI, USA.
         US_MI_GROSSE_ILE_TOLL_BRIDGE_PASS_TAG (37):
             MI, USA.
@@ -332,6 +333,7 @@ class TollPass(proto.Enum):
     US_ME_EZPASSME = 35
     US_MI_AMBASSADOR_BRIDGE_PREMIER_COMMUTER_CARD = 36
     US_MI_BCPASS = 94
+    US_MI_BREAKAWAY = 101
     US_MI_GROSSE_ILE_TOLL_BRIDGE_PASS_TAG = 37
     US_MI_IQ_PROX_CARD = 38
     US_MI_IQ_TAG = 95

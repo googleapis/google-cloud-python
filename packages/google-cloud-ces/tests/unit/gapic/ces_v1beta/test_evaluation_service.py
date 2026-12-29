@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -13,18 +13,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-import os
-
-# try/except added for compatibility with python < 3.8
-try:
-    from unittest import mock
-    from unittest.mock import AsyncMock  # pragma: NO COVER
-except ImportError:  # pragma: NO COVER
-    import mock
-
+import asyncio
 import json
 import math
+import os
 from collections.abc import AsyncIterable, Iterable, Mapping, Sequence
+from unittest import mock
+from unittest.mock import AsyncMock
 
 import grpc
 import pytest
@@ -76,10 +71,13 @@ from google.cloud.ces_v1beta.services.evaluation_service import (
     pagers,
     transports,
 )
+from google.cloud.ces_v1beta.services.evaluation_service.client import _observability
 from google.cloud.ces_v1beta.types import (
+    agent_service,
     app,
     common,
     evaluation,
+    evaluation_metrics_config,
     evaluation_service,
     example,
     fakes,
@@ -96,6 +94,18 @@ CRED_INFO_JSON = {
     "principal": "service-account@example.com",
 }
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
+
+
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
 
 
 async def mock_async_gen(data, chunk_size=1):
@@ -138,213 +148,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-    custom_endpoint = ".custom"
-
-    assert EvaluationServiceClient._get_default_mtls_endpoint(None) is None
-    assert (
-        EvaluationServiceClient._get_default_mtls_endpoint(api_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        EvaluationServiceClient._get_default_mtls_endpoint(api_mtls_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        EvaluationServiceClient._get_default_mtls_endpoint(sandbox_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        EvaluationServiceClient._get_default_mtls_endpoint(sandbox_mtls_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        EvaluationServiceClient._get_default_mtls_endpoint(non_googleapi)
-        == non_googleapi
-    )
-    assert (
-        EvaluationServiceClient._get_default_mtls_endpoint(custom_endpoint)
-        == custom_endpoint
-    )
-
-
-def test__read_environment_variables():
-    assert EvaluationServiceClient._read_environment_variables() == (
-        False,
-        "auto",
-        None,
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert EvaluationServiceClient._read_environment_variables() == (
-            True,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert EvaluationServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                EvaluationServiceClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert EvaluationServiceClient._read_environment_variables() == (
-                False,
-                "auto",
-                None,
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert EvaluationServiceClient._read_environment_variables() == (
-            False,
-            "never",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert EvaluationServiceClient._read_environment_variables() == (
-            False,
-            "always",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert EvaluationServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            EvaluationServiceClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert EvaluationServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            "foo.com",
-        )
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert EvaluationServiceClient._use_client_cert_effective() is True
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert EvaluationServiceClient._use_client_cert_effective() is False
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert EvaluationServiceClient._use_client_cert_effective() is True
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert EvaluationServiceClient._use_client_cert_effective() is False
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert EvaluationServiceClient._use_client_cert_effective() is True
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert EvaluationServiceClient._use_client_cert_effective() is False
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert EvaluationServiceClient._use_client_cert_effective() is True
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert EvaluationServiceClient._use_client_cert_effective() is False
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert EvaluationServiceClient._use_client_cert_effective() is False
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                EvaluationServiceClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert EvaluationServiceClient._use_client_cert_effective() is False
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert EvaluationServiceClient._use_client_cert_effective() is False
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -380,99 +196,6 @@ def test__get_client_cert_source():
                 )
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    EvaluationServiceClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(EvaluationServiceClient),
-)
-@mock.patch.object(
-    EvaluationServiceAsyncClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(EvaluationServiceAsyncClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = EvaluationServiceClient._DEFAULT_UNIVERSE
-    default_endpoint = EvaluationServiceClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=default_universe
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = EvaluationServiceClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=mock_universe
-    )
-
-    assert (
-        EvaluationServiceClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        EvaluationServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == EvaluationServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        EvaluationServiceClient._get_api_endpoint(None, None, default_universe, "auto")
-        == default_endpoint
-    )
-    assert (
-        EvaluationServiceClient._get_api_endpoint(
-            None, None, default_universe, "always"
-        )
-        == EvaluationServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        EvaluationServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == EvaluationServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        EvaluationServiceClient._get_api_endpoint(None, None, mock_universe, "never")
-        == mock_endpoint
-    )
-    assert (
-        EvaluationServiceClient._get_api_endpoint(None, None, default_universe, "never")
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        EvaluationServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        EvaluationServiceClient._get_universe_domain(
-            client_universe_domain, universe_domain_env
-        )
-        == client_universe_domain
-    )
-    assert (
-        EvaluationServiceClient._get_universe_domain(None, universe_domain_env)
-        == universe_domain_env
-    )
-    assert (
-        EvaluationServiceClient._get_universe_domain(None, None)
-        == EvaluationServiceClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        EvaluationServiceClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -1000,11 +723,19 @@ def test_evaluation_service_client_get_mtls_endpoint_and_cert_source(client_clas
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1047,11 +778,19 @@ def test_evaluation_service_client_get_mtls_endpoint_and_cert_source(client_clas
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1307,6 +1046,210 @@ def test_evaluation_service_client_client_options_from_dict():
         )
 
 
+@pytest.mark.skipif(
+    _observability is None,
+    reason="Requires google-api-core with OpenTelemetry support (>= 2.36.0)",
+)
+@pytest.mark.parametrize(
+    "capabilities_enabled, expected_options_injected",
+    [
+        pytest.param(True, True, id="otel_injection_enabled"),
+        pytest.param(False, False, id="otel_injection_disabled"),
+    ],
+)
+def test_evaluation_service_client_otel_channel_injection(
+    capabilities_enabled, expected_options_injected
+):
+    with (
+        mock.patch.object(
+            _observability,
+            "is_otel_capabilities_enabled",
+            return_value=capabilities_enabled,
+            autospec=True,
+        ) as mock_is_otel_enabled,
+        mock.patch.object(
+            transports.EvaluationServiceGrpcTransport, "__init__", return_value=None
+        ) as patched_transport_init,
+    ):
+        client = EvaluationServiceClient(transport="grpc")
+
+        mock_is_otel_enabled.assert_called_once_with(client._client_options)
+        called_kwargs = patched_transport_init.call_args.kwargs
+        if expected_options_injected:
+            assert called_kwargs.get("client_options") == client._client_options
+        else:
+            assert not called_kwargs.get("client_options")
+
+
+def test_evaluation_service_grpc_transport_channel_interceptors():
+    mock_interceptor = mock.Mock()
+    mock_channel = mock.Mock()
+
+    with (
+        mock.patch.object(
+            transports.EvaluationServiceGrpcTransport,
+            "create_channel",
+            return_value=mock_channel,
+        ),
+        mock.patch.object(
+            grpc_helpers,
+            "apply_channel_interceptors",
+            return_value=mock_channel,
+            create=True,
+        ) as mock_apply_interceptors,
+    ):
+        transport = transports.EvaluationServiceGrpcTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            interceptors=[mock_interceptor],
+        )
+
+        mock_apply_interceptors.assert_called_once_with(
+            mock_channel, [mock_interceptor]
+        )
+        assert transport.grpc_channel == mock_channel
+
+
+@pytest.mark.skipif(
+    _observability is None,
+    reason="Requires google-api-core with OpenTelemetry support (>= 2.36.0)",
+)
+def test_evaluation_service_grpc_transport_otel_channel_interceptor():
+    mock_otel_interceptor = mock.Mock()
+    mock_channel = mock.Mock()
+
+    with (
+        mock.patch.object(
+            _observability,
+            "get_otel_interceptor",
+            return_value=mock_otel_interceptor,
+        ) as mock_get_interceptor,
+        mock.patch.object(
+            transports.EvaluationServiceGrpcTransport,
+            "create_channel",
+            return_value=mock_channel,
+        ),
+        mock.patch.object(
+            grpc_helpers,
+            "apply_channel_interceptors",
+            return_value=mock_channel,
+            create=True,
+        ) as mock_apply_interceptors,
+    ):
+        options = client_options.ClientOptions()
+        transport = transports.EvaluationServiceGrpcTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            client_options=options,
+        )
+
+        expected_kwargs = (
+            {"default_host": transport._default_host}
+            if transports.grpc._SUPPORTS_DEFAULT_HOST
+            else {}
+        )
+        mock_get_interceptor.assert_called_once_with(
+            transport._client_options, **expected_kwargs
+        )
+        mock_apply_interceptors.assert_called_once_with(
+            mock_channel, [mock_otel_interceptor]
+        )
+        assert transport.grpc_channel == mock_channel
+
+
+def test_evaluation_service_grpc_transport_custom_channel_interceptors():
+    mock_interceptor = mock.Mock()
+    mock_custom_channel = mock.Mock(spec=grpc.Channel)
+
+    with mock.patch.object(
+        grpc_helpers,
+        "apply_channel_interceptors",
+        return_value=mock_custom_channel,
+        create=True,
+    ) as mock_apply_interceptors:
+        transport = transports.EvaluationServiceGrpcTransport(
+            channel=mock_custom_channel,
+            interceptors=[mock_interceptor],
+        )
+
+        mock_apply_interceptors.assert_called_once_with(
+            mock_custom_channel, [mock_interceptor]
+        )
+        assert transport.grpc_channel == mock_custom_channel
+
+
+def test_evaluation_service_grpc_asyncio_transport_channel_interceptors():
+    mock_interceptor = mock.Mock()
+    mock_channel = mock.Mock()
+    mock_channel._unary_unary_interceptors = []
+
+    with mock.patch.object(
+        transports.EvaluationServiceGrpcAsyncIOTransport,
+        "create_channel",
+        return_value=mock_channel,
+    ) as mock_create_channel:
+        transport = transports.EvaluationServiceGrpcAsyncIOTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            interceptors=[mock_interceptor],
+        )
+
+        assert mock_create_channel.call_count == 1
+        assert mock_interceptor in transport.grpc_channel._unary_unary_interceptors
+        assert transport.grpc_channel == mock_channel
+
+
+@pytest.mark.skipif(
+    _observability is None
+    or not hasattr(_observability, "apply_otel_async_channel_interceptors"),
+    reason="Requires google-api-core with OpenTelemetry async channel interceptors support (>= v2.43.0)",
+)
+def test_evaluation_service_grpc_asyncio_transport_otel_channel_interceptor():
+    mock_channel = mock.Mock()
+    mock_channel._unary_unary_interceptors = []
+
+    with (
+        mock.patch.object(
+            _observability,
+            "apply_otel_async_channel_interceptors",
+            return_value=mock_channel,
+        ) as mock_apply_async_interceptors,
+        mock.patch.object(
+            transports.EvaluationServiceGrpcAsyncIOTransport,
+            "create_channel",
+            return_value=mock_channel,
+        ) as mock_create_channel,
+    ):
+        options = client_options.ClientOptions()
+        transport = transports.EvaluationServiceGrpcAsyncIOTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            client_options=options,
+        )
+
+        expected_kwargs = (
+            {"default_host": transport._default_host}
+            if transports.grpc_asyncio._SUPPORTS_DEFAULT_HOST
+            else {}
+        )
+        mock_apply_async_interceptors.assert_called_once_with(
+            mock_channel, transport._client_options, **expected_kwargs
+        )
+        assert mock_create_channel.call_count == 1
+        assert transport.grpc_channel == mock_channel
+
+
+def test_evaluation_service_grpc_asyncio_transport_custom_channel():
+    mock_custom_channel = mock.Mock(spec=aio.Channel)
+
+    with mock.patch.object(
+        transports.EvaluationServiceGrpcAsyncIOTransport,
+        "create_channel",
+    ) as mock_create_channel:
+        transport = transports.EvaluationServiceGrpcAsyncIOTransport(
+            channel=mock_custom_channel,
+        )
+
+        assert mock_create_channel.call_count == 0
+        assert transport.grpc_channel == mock_custom_channel
+
+
 @pytest.mark.parametrize(
     "client_class,transport_class,transport_name,grpc_helpers",
     [
@@ -1382,8 +1325,8 @@ def test_evaluation_service_client_create_channel_credentials_file(
 @pytest.mark.parametrize(
     "request_type",
     [
-        evaluation.RunEvaluationRequest,
-        dict,
+        evaluation.RunEvaluationRequest(),
+        {},
     ],
 )
 def test_run_evaluation(request_type, transport: str = "grpc"):
@@ -1394,7 +1337,7 @@ def test_run_evaluation(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.run_evaluation), "__call__") as call:
@@ -1439,13 +1382,14 @@ def test_run_evaluation_non_empty_request_with_auto_populated_field():
         client.run_evaluation(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == evaluation.RunEvaluationRequest(
+        request_msg = evaluation.RunEvaluationRequest(
             app="app_value",
             evaluation_dataset="evaluation_dataset_value",
             display_name="display_name_value",
             app_version="app_version_value",
             scheduled_evaluation_run="scheduled_evaluation_run_value",
         )
+        assert args[0] == request_msg
 
 
 def test_run_evaluation_use_cached_wrapped_rpc():
@@ -1536,9 +1480,14 @@ async def test_run_evaluation_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_run_evaluation_async(
-    transport: str = "grpc_asyncio", request_type=evaluation.RunEvaluationRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        evaluation.RunEvaluationRequest(),
+        {},
+    ],
+)
+async def test_run_evaluation_async(request_type, transport: str = "grpc_asyncio"):
     client = EvaluationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1546,7 +1495,7 @@ async def test_run_evaluation_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.run_evaluation), "__call__") as call:
@@ -1564,11 +1513,6 @@ async def test_run_evaluation_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_run_evaluation_async_from_dict():
-    await test_run_evaluation_async(request_type=dict)
 
 
 def test_run_evaluation_field_headers():
@@ -1717,8 +1661,8 @@ async def test_run_evaluation_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        evaluation_service.UploadEvaluationAudioRequest,
-        dict,
+        evaluation_service.UploadEvaluationAudioRequest(),
+        {},
     ],
 )
 def test_upload_evaluation_audio(request_type, transport: str = "grpc"):
@@ -1729,7 +1673,7 @@ def test_upload_evaluation_audio(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1780,10 +1724,11 @@ def test_upload_evaluation_audio_non_empty_request_with_auto_populated_field():
         client.upload_evaluation_audio(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == evaluation_service.UploadEvaluationAudioRequest(
+        request_msg = evaluation_service.UploadEvaluationAudioRequest(
             name="name_value",
             previous_audio_gcs_uri="previous_audio_gcs_uri_value",
         )
+        assert args[0] == request_msg
 
 
 def test_upload_evaluation_audio_use_cached_wrapped_rpc():
@@ -1869,9 +1814,15 @@ async def test_upload_evaluation_audio_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        evaluation_service.UploadEvaluationAudioRequest(),
+        {},
+    ],
+)
 async def test_upload_evaluation_audio_async(
-    transport: str = "grpc_asyncio",
-    request_type=evaluation_service.UploadEvaluationAudioRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = EvaluationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -1880,7 +1831,7 @@ async def test_upload_evaluation_audio_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1905,11 +1856,6 @@ async def test_upload_evaluation_audio_async(
     assert isinstance(response, evaluation_service.UploadEvaluationAudioResponse)
     assert response.audio_gcs_uri == "audio_gcs_uri_value"
     assert response.transcript == "transcript_value"
-
-
-@pytest.mark.asyncio
-async def test_upload_evaluation_audio_async_from_dict():
-    await test_upload_evaluation_audio_async(request_type=dict)
 
 
 def test_upload_evaluation_audio_field_headers():
@@ -2076,8 +2022,8 @@ async def test_upload_evaluation_audio_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        evaluation_service.CreateEvaluationRequest,
-        dict,
+        evaluation_service.CreateEvaluationRequest(),
+        {},
     ],
 )
 def test_create_evaluation(request_type, transport: str = "grpc"):
@@ -2088,7 +2034,7 @@ def test_create_evaluation(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2155,10 +2101,11 @@ def test_create_evaluation_non_empty_request_with_auto_populated_field():
         client.create_evaluation(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == evaluation_service.CreateEvaluationRequest(
+        request_msg = evaluation_service.CreateEvaluationRequest(
             parent="parent_value",
             evaluation_id="evaluation_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_evaluation_use_cached_wrapped_rpc():
@@ -2241,10 +2188,14 @@ async def test_create_evaluation_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_evaluation_async(
-    transport: str = "grpc_asyncio",
-    request_type=evaluation_service.CreateEvaluationRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        evaluation_service.CreateEvaluationRequest(),
+        {},
+    ],
+)
+async def test_create_evaluation_async(request_type, transport: str = "grpc_asyncio"):
     client = EvaluationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2252,7 +2203,7 @@ async def test_create_evaluation_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2293,11 +2244,6 @@ async def test_create_evaluation_async(
     assert response.evaluation_runs == ["evaluation_runs_value"]
     assert response.etag == "etag_value"
     assert response.invalid is True
-
-
-@pytest.mark.asyncio
-async def test_create_evaluation_async_from_dict():
-    await test_create_evaluation_async(request_type=dict)
 
 
 def test_create_evaluation_field_headers():
@@ -2558,8 +2504,8 @@ async def test_create_evaluation_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        evaluation_service.GenerateEvaluationRequest,
-        dict,
+        evaluation_service.GenerateEvaluationRequest(),
+        {},
     ],
 )
 def test_generate_evaluation(request_type, transport: str = "grpc"):
@@ -2570,7 +2516,7 @@ def test_generate_evaluation(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2615,9 +2561,10 @@ def test_generate_evaluation_non_empty_request_with_auto_populated_field():
         client.generate_evaluation(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == evaluation_service.GenerateEvaluationRequest(
+        request_msg = evaluation_service.GenerateEvaluationRequest(
             conversation="conversation_value",
         )
+        assert args[0] == request_msg
 
 
 def test_generate_evaluation_use_cached_wrapped_rpc():
@@ -2712,10 +2659,14 @@ async def test_generate_evaluation_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_generate_evaluation_async(
-    transport: str = "grpc_asyncio",
-    request_type=evaluation_service.GenerateEvaluationRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        evaluation_service.GenerateEvaluationRequest(),
+        {},
+    ],
+)
+async def test_generate_evaluation_async(request_type, transport: str = "grpc_asyncio"):
     client = EvaluationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2723,7 +2674,7 @@ async def test_generate_evaluation_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2743,11 +2694,6 @@ async def test_generate_evaluation_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_generate_evaluation_async_from_dict():
-    await test_generate_evaluation_async(request_type=dict)
 
 
 def test_generate_evaluation_field_headers():
@@ -2904,8 +2850,8 @@ async def test_generate_evaluation_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        evaluation_service.ImportEvaluationsRequest,
-        dict,
+        evaluation_service.ImportEvaluationsRequest(),
+        {},
     ],
 )
 def test_import_evaluations(request_type, transport: str = "grpc"):
@@ -2916,7 +2862,7 @@ def test_import_evaluations(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2962,10 +2908,11 @@ def test_import_evaluations_non_empty_request_with_auto_populated_field():
         client.import_evaluations(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == evaluation_service.ImportEvaluationsRequest(
+        request_msg = evaluation_service.ImportEvaluationsRequest(
             gcs_uri="gcs_uri_value",
             parent="parent_value",
         )
+        assert args[0] == request_msg
 
 
 def test_import_evaluations_use_cached_wrapped_rpc():
@@ -3060,10 +3007,14 @@ async def test_import_evaluations_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_import_evaluations_async(
-    transport: str = "grpc_asyncio",
-    request_type=evaluation_service.ImportEvaluationsRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        evaluation_service.ImportEvaluationsRequest(),
+        {},
+    ],
+)
+async def test_import_evaluations_async(request_type, transport: str = "grpc_asyncio"):
     client = EvaluationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3071,7 +3022,7 @@ async def test_import_evaluations_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3091,11 +3042,6 @@ async def test_import_evaluations_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_import_evaluations_async_from_dict():
-    await test_import_evaluations_async(request_type=dict)
 
 
 def test_import_evaluations_field_headers():
@@ -3252,8 +3198,8 @@ async def test_import_evaluations_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        evaluation_service.CreateEvaluationDatasetRequest,
-        dict,
+        evaluation_service.CreateEvaluationDatasetRequest(),
+        {},
     ],
 )
 def test_create_evaluation_dataset(request_type, transport: str = "grpc"):
@@ -3264,7 +3210,7 @@ def test_create_evaluation_dataset(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3323,10 +3269,11 @@ def test_create_evaluation_dataset_non_empty_request_with_auto_populated_field()
         client.create_evaluation_dataset(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == evaluation_service.CreateEvaluationDatasetRequest(
+        request_msg = evaluation_service.CreateEvaluationDatasetRequest(
             parent="parent_value",
             evaluation_dataset_id="evaluation_dataset_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_evaluation_dataset_use_cached_wrapped_rpc():
@@ -3412,9 +3359,15 @@ async def test_create_evaluation_dataset_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        evaluation_service.CreateEvaluationDatasetRequest(),
+        {},
+    ],
+)
 async def test_create_evaluation_dataset_async(
-    transport: str = "grpc_asyncio",
-    request_type=evaluation_service.CreateEvaluationDatasetRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = EvaluationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -3423,7 +3376,7 @@ async def test_create_evaluation_dataset_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3456,11 +3409,6 @@ async def test_create_evaluation_dataset_async(
     assert response.etag == "etag_value"
     assert response.created_by == "created_by_value"
     assert response.last_updated_by == "last_updated_by_value"
-
-
-@pytest.mark.asyncio
-async def test_create_evaluation_dataset_async_from_dict():
-    await test_create_evaluation_dataset_async(request_type=dict)
 
 
 def test_create_evaluation_dataset_field_headers():
@@ -3637,8 +3585,8 @@ async def test_create_evaluation_dataset_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        evaluation_service.UpdateEvaluationRequest,
-        dict,
+        evaluation_service.UpdateEvaluationRequest(),
+        {},
     ],
 )
 def test_update_evaluation(request_type, transport: str = "grpc"):
@@ -3649,7 +3597,7 @@ def test_update_evaluation(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3713,7 +3661,8 @@ def test_update_evaluation_non_empty_request_with_auto_populated_field():
         client.update_evaluation(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == evaluation_service.UpdateEvaluationRequest()
+        request_msg = evaluation_service.UpdateEvaluationRequest()
+        assert args[0] == request_msg
 
 
 def test_update_evaluation_use_cached_wrapped_rpc():
@@ -3796,10 +3745,14 @@ async def test_update_evaluation_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_evaluation_async(
-    transport: str = "grpc_asyncio",
-    request_type=evaluation_service.UpdateEvaluationRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        evaluation_service.UpdateEvaluationRequest(),
+        {},
+    ],
+)
+async def test_update_evaluation_async(request_type, transport: str = "grpc_asyncio"):
     client = EvaluationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3807,7 +3760,7 @@ async def test_update_evaluation_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3848,11 +3801,6 @@ async def test_update_evaluation_async(
     assert response.evaluation_runs == ["evaluation_runs_value"]
     assert response.etag == "etag_value"
     assert response.invalid is True
-
-
-@pytest.mark.asyncio
-async def test_update_evaluation_async_from_dict():
-    await test_update_evaluation_async(request_type=dict)
 
 
 def test_update_evaluation_field_headers():
@@ -4103,8 +4051,8 @@ async def test_update_evaluation_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        evaluation_service.UpdateEvaluationDatasetRequest,
-        dict,
+        evaluation_service.UpdateEvaluationDatasetRequest(),
+        {},
     ],
 )
 def test_update_evaluation_dataset(request_type, transport: str = "grpc"):
@@ -4115,7 +4063,7 @@ def test_update_evaluation_dataset(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4171,7 +4119,8 @@ def test_update_evaluation_dataset_non_empty_request_with_auto_populated_field()
         client.update_evaluation_dataset(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == evaluation_service.UpdateEvaluationDatasetRequest()
+        request_msg = evaluation_service.UpdateEvaluationDatasetRequest()
+        assert args[0] == request_msg
 
 
 def test_update_evaluation_dataset_use_cached_wrapped_rpc():
@@ -4257,9 +4206,15 @@ async def test_update_evaluation_dataset_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        evaluation_service.UpdateEvaluationDatasetRequest(),
+        {},
+    ],
+)
 async def test_update_evaluation_dataset_async(
-    transport: str = "grpc_asyncio",
-    request_type=evaluation_service.UpdateEvaluationDatasetRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = EvaluationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -4268,7 +4223,7 @@ async def test_update_evaluation_dataset_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4301,11 +4256,6 @@ async def test_update_evaluation_dataset_async(
     assert response.etag == "etag_value"
     assert response.created_by == "created_by_value"
     assert response.last_updated_by == "last_updated_by_value"
-
-
-@pytest.mark.asyncio
-async def test_update_evaluation_dataset_async_from_dict():
-    await test_update_evaluation_dataset_async(request_type=dict)
 
 
 def test_update_evaluation_dataset_field_headers():
@@ -4472,8 +4422,8 @@ async def test_update_evaluation_dataset_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        evaluation_service.DeleteEvaluationRequest,
-        dict,
+        evaluation_service.DeleteEvaluationRequest(),
+        {},
     ],
 )
 def test_delete_evaluation(request_type, transport: str = "grpc"):
@@ -4484,7 +4434,7 @@ def test_delete_evaluation(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4530,10 +4480,11 @@ def test_delete_evaluation_non_empty_request_with_auto_populated_field():
         client.delete_evaluation(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == evaluation_service.DeleteEvaluationRequest(
+        request_msg = evaluation_service.DeleteEvaluationRequest(
             name="name_value",
             etag="etag_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_evaluation_use_cached_wrapped_rpc():
@@ -4616,10 +4567,14 @@ async def test_delete_evaluation_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_evaluation_async(
-    transport: str = "grpc_asyncio",
-    request_type=evaluation_service.DeleteEvaluationRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        evaluation_service.DeleteEvaluationRequest(),
+        {},
+    ],
+)
+async def test_delete_evaluation_async(request_type, transport: str = "grpc_asyncio"):
     client = EvaluationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4627,7 +4582,7 @@ async def test_delete_evaluation_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4645,11 +4600,6 @@ async def test_delete_evaluation_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_evaluation_async_from_dict():
-    await test_delete_evaluation_async(request_type=dict)
 
 
 def test_delete_evaluation_field_headers():
@@ -4802,8 +4752,8 @@ async def test_delete_evaluation_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        evaluation_service.DeleteEvaluationResultRequest,
-        dict,
+        evaluation_service.DeleteEvaluationResultRequest(),
+        {},
     ],
 )
 def test_delete_evaluation_result(request_type, transport: str = "grpc"):
@@ -4814,7 +4764,7 @@ def test_delete_evaluation_result(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4859,9 +4809,10 @@ def test_delete_evaluation_result_non_empty_request_with_auto_populated_field():
         client.delete_evaluation_result(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == evaluation_service.DeleteEvaluationResultRequest(
+        request_msg = evaluation_service.DeleteEvaluationResultRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_evaluation_result_use_cached_wrapped_rpc():
@@ -4947,9 +4898,15 @@ async def test_delete_evaluation_result_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        evaluation_service.DeleteEvaluationResultRequest(),
+        {},
+    ],
+)
 async def test_delete_evaluation_result_async(
-    transport: str = "grpc_asyncio",
-    request_type=evaluation_service.DeleteEvaluationResultRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = EvaluationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -4958,7 +4915,7 @@ async def test_delete_evaluation_result_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4976,11 +4933,6 @@ async def test_delete_evaluation_result_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_evaluation_result_async_from_dict():
-    await test_delete_evaluation_result_async(request_type=dict)
 
 
 def test_delete_evaluation_result_field_headers():
@@ -5133,8 +5085,8 @@ async def test_delete_evaluation_result_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        evaluation_service.DeleteEvaluationDatasetRequest,
-        dict,
+        evaluation_service.DeleteEvaluationDatasetRequest(),
+        {},
     ],
 )
 def test_delete_evaluation_dataset(request_type, transport: str = "grpc"):
@@ -5145,7 +5097,7 @@ def test_delete_evaluation_dataset(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5191,10 +5143,11 @@ def test_delete_evaluation_dataset_non_empty_request_with_auto_populated_field()
         client.delete_evaluation_dataset(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == evaluation_service.DeleteEvaluationDatasetRequest(
+        request_msg = evaluation_service.DeleteEvaluationDatasetRequest(
             name="name_value",
             etag="etag_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_evaluation_dataset_use_cached_wrapped_rpc():
@@ -5280,9 +5233,15 @@ async def test_delete_evaluation_dataset_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        evaluation_service.DeleteEvaluationDatasetRequest(),
+        {},
+    ],
+)
 async def test_delete_evaluation_dataset_async(
-    transport: str = "grpc_asyncio",
-    request_type=evaluation_service.DeleteEvaluationDatasetRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = EvaluationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -5291,7 +5250,7 @@ async def test_delete_evaluation_dataset_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5309,11 +5268,6 @@ async def test_delete_evaluation_dataset_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_evaluation_dataset_async_from_dict():
-    await test_delete_evaluation_dataset_async(request_type=dict)
 
 
 def test_delete_evaluation_dataset_field_headers():
@@ -5466,8 +5420,8 @@ async def test_delete_evaluation_dataset_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        evaluation_service.DeleteEvaluationRunRequest,
-        dict,
+        evaluation_service.DeleteEvaluationRunRequest(),
+        {},
     ],
 )
 def test_delete_evaluation_run(request_type, transport: str = "grpc"):
@@ -5478,7 +5432,7 @@ def test_delete_evaluation_run(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5523,9 +5477,10 @@ def test_delete_evaluation_run_non_empty_request_with_auto_populated_field():
         client.delete_evaluation_run(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == evaluation_service.DeleteEvaluationRunRequest(
+        request_msg = evaluation_service.DeleteEvaluationRunRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_evaluation_run_use_cached_wrapped_rpc():
@@ -5621,9 +5576,15 @@ async def test_delete_evaluation_run_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        evaluation_service.DeleteEvaluationRunRequest(),
+        {},
+    ],
+)
 async def test_delete_evaluation_run_async(
-    transport: str = "grpc_asyncio",
-    request_type=evaluation_service.DeleteEvaluationRunRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = EvaluationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -5632,7 +5593,7 @@ async def test_delete_evaluation_run_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5652,11 +5613,6 @@ async def test_delete_evaluation_run_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_evaluation_run_async_from_dict():
-    await test_delete_evaluation_run_async(request_type=dict)
 
 
 def test_delete_evaluation_run_field_headers():
@@ -5813,8 +5769,8 @@ async def test_delete_evaluation_run_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        evaluation_service.GetEvaluationRequest,
-        dict,
+        evaluation_service.GetEvaluationRequest(),
+        {},
     ],
 )
 def test_get_evaluation(request_type, transport: str = "grpc"):
@@ -5825,7 +5781,7 @@ def test_get_evaluation(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_evaluation), "__call__") as call:
@@ -5887,9 +5843,10 @@ def test_get_evaluation_non_empty_request_with_auto_populated_field():
         client.get_evaluation(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == evaluation_service.GetEvaluationRequest(
+        request_msg = evaluation_service.GetEvaluationRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_evaluation_use_cached_wrapped_rpc():
@@ -5970,10 +5927,14 @@ async def test_get_evaluation_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_evaluation_async(
-    transport: str = "grpc_asyncio",
-    request_type=evaluation_service.GetEvaluationRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        evaluation_service.GetEvaluationRequest(),
+        {},
+    ],
+)
+async def test_get_evaluation_async(request_type, transport: str = "grpc_asyncio"):
     client = EvaluationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -5981,7 +5942,7 @@ async def test_get_evaluation_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_evaluation), "__call__") as call:
@@ -6020,11 +5981,6 @@ async def test_get_evaluation_async(
     assert response.evaluation_runs == ["evaluation_runs_value"]
     assert response.etag == "etag_value"
     assert response.invalid is True
-
-
-@pytest.mark.asyncio
-async def test_get_evaluation_async_from_dict():
-    await test_get_evaluation_async(request_type=dict)
 
 
 def test_get_evaluation_field_headers():
@@ -6173,8 +6129,8 @@ async def test_get_evaluation_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        evaluation_service.GetEvaluationResultRequest,
-        dict,
+        evaluation_service.GetEvaluationResultRequest(),
+        {},
     ],
 )
 def test_get_evaluation_result(request_type, transport: str = "grpc"):
@@ -6185,7 +6141,7 @@ def test_get_evaluation_result(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6201,8 +6157,9 @@ def test_get_evaluation_result(request_type, transport: str = "grpc"):
             app_version="app_version_value",
             app_version_display_name="app_version_display_name_value",
             changelog="changelog_value",
-            execution_state=evaluation.EvaluationResult.ExecutionState.RUNNING,
+            execution_state=evaluation.EvaluationResult.ExecutionState.QUEUED,
             golden_run_method=golden_run.GoldenRunMethod.STABLE,
+            outcome_metadata=evaluation.EvaluationResult.OutcomeMetadata.GRACEFUL_HANDOFF,
         )
         response = client.get_evaluation_result(request)
 
@@ -6222,10 +6179,12 @@ def test_get_evaluation_result(request_type, transport: str = "grpc"):
     assert response.app_version == "app_version_value"
     assert response.app_version_display_name == "app_version_display_name_value"
     assert response.changelog == "changelog_value"
-    assert (
-        response.execution_state == evaluation.EvaluationResult.ExecutionState.RUNNING
-    )
+    assert response.execution_state == evaluation.EvaluationResult.ExecutionState.QUEUED
     assert response.golden_run_method == golden_run.GoldenRunMethod.STABLE
+    assert (
+        response.outcome_metadata
+        == evaluation.EvaluationResult.OutcomeMetadata.GRACEFUL_HANDOFF
+    )
 
 
 def test_get_evaluation_result_non_empty_request_with_auto_populated_field():
@@ -6253,9 +6212,10 @@ def test_get_evaluation_result_non_empty_request_with_auto_populated_field():
         client.get_evaluation_result(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == evaluation_service.GetEvaluationResultRequest(
+        request_msg = evaluation_service.GetEvaluationResultRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_evaluation_result_use_cached_wrapped_rpc():
@@ -6341,9 +6301,15 @@ async def test_get_evaluation_result_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        evaluation_service.GetEvaluationResultRequest(),
+        {},
+    ],
+)
 async def test_get_evaluation_result_async(
-    transport: str = "grpc_asyncio",
-    request_type=evaluation_service.GetEvaluationResultRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = EvaluationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -6352,7 +6318,7 @@ async def test_get_evaluation_result_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6369,8 +6335,9 @@ async def test_get_evaluation_result_async(
                 app_version="app_version_value",
                 app_version_display_name="app_version_display_name_value",
                 changelog="changelog_value",
-                execution_state=evaluation.EvaluationResult.ExecutionState.RUNNING,
+                execution_state=evaluation.EvaluationResult.ExecutionState.QUEUED,
                 golden_run_method=golden_run.GoldenRunMethod.STABLE,
+                outcome_metadata=evaluation.EvaluationResult.OutcomeMetadata.GRACEFUL_HANDOFF,
             )
         )
         response = await client.get_evaluation_result(request)
@@ -6391,15 +6358,12 @@ async def test_get_evaluation_result_async(
     assert response.app_version == "app_version_value"
     assert response.app_version_display_name == "app_version_display_name_value"
     assert response.changelog == "changelog_value"
-    assert (
-        response.execution_state == evaluation.EvaluationResult.ExecutionState.RUNNING
-    )
+    assert response.execution_state == evaluation.EvaluationResult.ExecutionState.QUEUED
     assert response.golden_run_method == golden_run.GoldenRunMethod.STABLE
-
-
-@pytest.mark.asyncio
-async def test_get_evaluation_result_async_from_dict():
-    await test_get_evaluation_result_async(request_type=dict)
+    assert (
+        response.outcome_metadata
+        == evaluation.EvaluationResult.OutcomeMetadata.GRACEFUL_HANDOFF
+    )
 
 
 def test_get_evaluation_result_field_headers():
@@ -6556,8 +6520,8 @@ async def test_get_evaluation_result_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        evaluation_service.GetEvaluationDatasetRequest,
-        dict,
+        evaluation_service.GetEvaluationDatasetRequest(),
+        {},
     ],
 )
 def test_get_evaluation_dataset(request_type, transport: str = "grpc"):
@@ -6568,7 +6532,7 @@ def test_get_evaluation_dataset(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6626,9 +6590,10 @@ def test_get_evaluation_dataset_non_empty_request_with_auto_populated_field():
         client.get_evaluation_dataset(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == evaluation_service.GetEvaluationDatasetRequest(
+        request_msg = evaluation_service.GetEvaluationDatasetRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_evaluation_dataset_use_cached_wrapped_rpc():
@@ -6714,9 +6679,15 @@ async def test_get_evaluation_dataset_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        evaluation_service.GetEvaluationDatasetRequest(),
+        {},
+    ],
+)
 async def test_get_evaluation_dataset_async(
-    transport: str = "grpc_asyncio",
-    request_type=evaluation_service.GetEvaluationDatasetRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = EvaluationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -6725,7 +6696,7 @@ async def test_get_evaluation_dataset_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6758,11 +6729,6 @@ async def test_get_evaluation_dataset_async(
     assert response.etag == "etag_value"
     assert response.created_by == "created_by_value"
     assert response.last_updated_by == "last_updated_by_value"
-
-
-@pytest.mark.asyncio
-async def test_get_evaluation_dataset_async_from_dict():
-    await test_get_evaluation_dataset_async(request_type=dict)
 
 
 def test_get_evaluation_dataset_field_headers():
@@ -6919,8 +6885,8 @@ async def test_get_evaluation_dataset_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        evaluation_service.GetEvaluationRunRequest,
-        dict,
+        evaluation_service.GetEvaluationRunRequest(),
+        {},
     ],
 )
 def test_get_evaluation_run(request_type, transport: str = "grpc"):
@@ -6931,7 +6897,7 @@ def test_get_evaluation_run(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6949,10 +6915,11 @@ def test_get_evaluation_run(request_type, transport: str = "grpc"):
             evaluations=["evaluations_value"],
             evaluation_dataset="evaluation_dataset_value",
             evaluation_type=evaluation.EvaluationRun.EvaluationType.GOLDEN,
-            state=evaluation.EvaluationRun.EvaluationRunState.RUNNING,
+            state=evaluation.EvaluationRun.EvaluationRunState.QUEUED,
             run_count=989,
             scheduled_evaluation_run="scheduled_evaluation_run_value",
             golden_run_method=golden_run.GoldenRunMethod.STABLE,
+            operation="operation_value",
         )
         response = client.get_evaluation_run(request)
 
@@ -6974,10 +6941,11 @@ def test_get_evaluation_run(request_type, transport: str = "grpc"):
     assert response.evaluations == ["evaluations_value"]
     assert response.evaluation_dataset == "evaluation_dataset_value"
     assert response.evaluation_type == evaluation.EvaluationRun.EvaluationType.GOLDEN
-    assert response.state == evaluation.EvaluationRun.EvaluationRunState.RUNNING
+    assert response.state == evaluation.EvaluationRun.EvaluationRunState.QUEUED
     assert response.run_count == 989
     assert response.scheduled_evaluation_run == "scheduled_evaluation_run_value"
     assert response.golden_run_method == golden_run.GoldenRunMethod.STABLE
+    assert response.operation == "operation_value"
 
 
 def test_get_evaluation_run_non_empty_request_with_auto_populated_field():
@@ -7005,9 +6973,10 @@ def test_get_evaluation_run_non_empty_request_with_auto_populated_field():
         client.get_evaluation_run(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == evaluation_service.GetEvaluationRunRequest(
+        request_msg = evaluation_service.GetEvaluationRunRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_evaluation_run_use_cached_wrapped_rpc():
@@ -7092,10 +7061,14 @@ async def test_get_evaluation_run_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_evaluation_run_async(
-    transport: str = "grpc_asyncio",
-    request_type=evaluation_service.GetEvaluationRunRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        evaluation_service.GetEvaluationRunRequest(),
+        {},
+    ],
+)
+async def test_get_evaluation_run_async(request_type, transport: str = "grpc_asyncio"):
     client = EvaluationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -7103,7 +7076,7 @@ async def test_get_evaluation_run_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7122,10 +7095,11 @@ async def test_get_evaluation_run_async(
                 evaluations=["evaluations_value"],
                 evaluation_dataset="evaluation_dataset_value",
                 evaluation_type=evaluation.EvaluationRun.EvaluationType.GOLDEN,
-                state=evaluation.EvaluationRun.EvaluationRunState.RUNNING,
+                state=evaluation.EvaluationRun.EvaluationRunState.QUEUED,
                 run_count=989,
                 scheduled_evaluation_run="scheduled_evaluation_run_value",
                 golden_run_method=golden_run.GoldenRunMethod.STABLE,
+                operation="operation_value",
             )
         )
         response = await client.get_evaluation_run(request)
@@ -7148,15 +7122,11 @@ async def test_get_evaluation_run_async(
     assert response.evaluations == ["evaluations_value"]
     assert response.evaluation_dataset == "evaluation_dataset_value"
     assert response.evaluation_type == evaluation.EvaluationRun.EvaluationType.GOLDEN
-    assert response.state == evaluation.EvaluationRun.EvaluationRunState.RUNNING
+    assert response.state == evaluation.EvaluationRun.EvaluationRunState.QUEUED
     assert response.run_count == 989
     assert response.scheduled_evaluation_run == "scheduled_evaluation_run_value"
     assert response.golden_run_method == golden_run.GoldenRunMethod.STABLE
-
-
-@pytest.mark.asyncio
-async def test_get_evaluation_run_async_from_dict():
-    await test_get_evaluation_run_async(request_type=dict)
+    assert response.operation == "operation_value"
 
 
 def test_get_evaluation_run_field_headers():
@@ -7313,8 +7283,8 @@ async def test_get_evaluation_run_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        evaluation_service.ListEvaluationsRequest,
-        dict,
+        evaluation_service.ListEvaluationsRequest(),
+        {},
     ],
 )
 def test_list_evaluations(request_type, transport: str = "grpc"):
@@ -7325,7 +7295,7 @@ def test_list_evaluations(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_evaluations), "__call__") as call:
@@ -7374,7 +7344,7 @@ def test_list_evaluations_non_empty_request_with_auto_populated_field():
         client.list_evaluations(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == evaluation_service.ListEvaluationsRequest(
+        request_msg = evaluation_service.ListEvaluationsRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
@@ -7382,6 +7352,7 @@ def test_list_evaluations_non_empty_request_with_auto_populated_field():
             evaluation_run_filter="evaluation_run_filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_evaluations_use_cached_wrapped_rpc():
@@ -7464,10 +7435,14 @@ async def test_list_evaluations_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_evaluations_async(
-    transport: str = "grpc_asyncio",
-    request_type=evaluation_service.ListEvaluationsRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        evaluation_service.ListEvaluationsRequest(),
+        {},
+    ],
+)
+async def test_list_evaluations_async(request_type, transport: str = "grpc_asyncio"):
     client = EvaluationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -7475,7 +7450,7 @@ async def test_list_evaluations_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_evaluations), "__call__") as call:
@@ -7496,11 +7471,6 @@ async def test_list_evaluations_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListEvaluationsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_evaluations_async_from_dict():
-    await test_list_evaluations_async(request_type=dict)
 
 
 def test_list_evaluations_field_headers():
@@ -7695,6 +7665,9 @@ def test_list_evaluations_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, evaluation.Evaluation) for i in results)
@@ -7783,6 +7756,8 @@ async def test_list_evaluations_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -7830,11 +7805,7 @@ async def test_list_evaluations_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_evaluations(request={})
-        ).pages:
+        async for page_ in (await client.list_evaluations(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -7843,8 +7814,8 @@ async def test_list_evaluations_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        evaluation_service.ListEvaluationResultsRequest,
-        dict,
+        evaluation_service.ListEvaluationResultsRequest(),
+        {},
     ],
 )
 def test_list_evaluation_results(request_type, transport: str = "grpc"):
@@ -7855,7 +7826,7 @@ def test_list_evaluation_results(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7906,12 +7877,13 @@ def test_list_evaluation_results_non_empty_request_with_auto_populated_field():
         client.list_evaluation_results(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == evaluation_service.ListEvaluationResultsRequest(
+        request_msg = evaluation_service.ListEvaluationResultsRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_evaluation_results_use_cached_wrapped_rpc():
@@ -7997,9 +7969,15 @@ async def test_list_evaluation_results_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        evaluation_service.ListEvaluationResultsRequest(),
+        {},
+    ],
+)
 async def test_list_evaluation_results_async(
-    transport: str = "grpc_asyncio",
-    request_type=evaluation_service.ListEvaluationResultsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = EvaluationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -8008,7 +7986,7 @@ async def test_list_evaluation_results_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -8031,11 +8009,6 @@ async def test_list_evaluation_results_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListEvaluationResultsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_evaluation_results_async_from_dict():
-    await test_list_evaluation_results_async(request_type=dict)
 
 
 def test_list_evaluation_results_field_headers():
@@ -8240,6 +8213,9 @@ def test_list_evaluation_results_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, evaluation.EvaluationResult) for i in results)
@@ -8332,6 +8308,8 @@ async def test_list_evaluation_results_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -8381,11 +8359,7 @@ async def test_list_evaluation_results_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_evaluation_results(request={})
-        ).pages:
+        async for page_ in (await client.list_evaluation_results(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -8394,8 +8368,8 @@ async def test_list_evaluation_results_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        evaluation_service.ListEvaluationDatasetsRequest,
-        dict,
+        evaluation_service.ListEvaluationDatasetsRequest(),
+        {},
     ],
 )
 def test_list_evaluation_datasets(request_type, transport: str = "grpc"):
@@ -8406,7 +8380,7 @@ def test_list_evaluation_datasets(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -8457,12 +8431,13 @@ def test_list_evaluation_datasets_non_empty_request_with_auto_populated_field():
         client.list_evaluation_datasets(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == evaluation_service.ListEvaluationDatasetsRequest(
+        request_msg = evaluation_service.ListEvaluationDatasetsRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_evaluation_datasets_use_cached_wrapped_rpc():
@@ -8548,9 +8523,15 @@ async def test_list_evaluation_datasets_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        evaluation_service.ListEvaluationDatasetsRequest(),
+        {},
+    ],
+)
 async def test_list_evaluation_datasets_async(
-    transport: str = "grpc_asyncio",
-    request_type=evaluation_service.ListEvaluationDatasetsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = EvaluationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -8559,7 +8540,7 @@ async def test_list_evaluation_datasets_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -8582,11 +8563,6 @@ async def test_list_evaluation_datasets_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListEvaluationDatasetsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_evaluation_datasets_async_from_dict():
-    await test_list_evaluation_datasets_async(request_type=dict)
 
 
 def test_list_evaluation_datasets_field_headers():
@@ -8793,6 +8769,9 @@ def test_list_evaluation_datasets_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, evaluation.EvaluationDataset) for i in results)
@@ -8885,6 +8864,8 @@ async def test_list_evaluation_datasets_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -8934,11 +8915,7 @@ async def test_list_evaluation_datasets_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_evaluation_datasets(request={})
-        ).pages:
+        async for page_ in (await client.list_evaluation_datasets(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -8947,8 +8924,8 @@ async def test_list_evaluation_datasets_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        evaluation_service.ListEvaluationRunsRequest,
-        dict,
+        evaluation_service.ListEvaluationRunsRequest(),
+        {},
     ],
 )
 def test_list_evaluation_runs(request_type, transport: str = "grpc"):
@@ -8959,7 +8936,7 @@ def test_list_evaluation_runs(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9010,12 +8987,13 @@ def test_list_evaluation_runs_non_empty_request_with_auto_populated_field():
         client.list_evaluation_runs(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == evaluation_service.ListEvaluationRunsRequest(
+        request_msg = evaluation_service.ListEvaluationRunsRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_evaluation_runs_use_cached_wrapped_rpc():
@@ -9100,9 +9078,15 @@ async def test_list_evaluation_runs_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        evaluation_service.ListEvaluationRunsRequest(),
+        {},
+    ],
+)
 async def test_list_evaluation_runs_async(
-    transport: str = "grpc_asyncio",
-    request_type=evaluation_service.ListEvaluationRunsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = EvaluationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -9111,7 +9095,7 @@ async def test_list_evaluation_runs_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9134,11 +9118,6 @@ async def test_list_evaluation_runs_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListEvaluationRunsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_evaluation_runs_async_from_dict():
-    await test_list_evaluation_runs_async(request_type=dict)
 
 
 def test_list_evaluation_runs_field_headers():
@@ -9343,6 +9322,9 @@ def test_list_evaluation_runs_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, evaluation.EvaluationRun) for i in results)
@@ -9435,6 +9417,8 @@ async def test_list_evaluation_runs_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -9484,11 +9468,7 @@ async def test_list_evaluation_runs_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_evaluation_runs(request={})
-        ).pages:
+        async for page_ in (await client.list_evaluation_runs(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -9497,8 +9477,8 @@ async def test_list_evaluation_runs_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        evaluation_service.ListEvaluationExpectationsRequest,
-        dict,
+        evaluation_service.ListEvaluationExpectationsRequest(),
+        {},
     ],
 )
 def test_list_evaluation_expectations(request_type, transport: str = "grpc"):
@@ -9509,7 +9489,7 @@ def test_list_evaluation_expectations(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9560,12 +9540,13 @@ def test_list_evaluation_expectations_non_empty_request_with_auto_populated_fiel
         client.list_evaluation_expectations(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == evaluation_service.ListEvaluationExpectationsRequest(
+        request_msg = evaluation_service.ListEvaluationExpectationsRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_evaluation_expectations_use_cached_wrapped_rpc():
@@ -9651,9 +9632,15 @@ async def test_list_evaluation_expectations_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        evaluation_service.ListEvaluationExpectationsRequest(),
+        {},
+    ],
+)
 async def test_list_evaluation_expectations_async(
-    transport: str = "grpc_asyncio",
-    request_type=evaluation_service.ListEvaluationExpectationsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = EvaluationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -9662,7 +9649,7 @@ async def test_list_evaluation_expectations_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9685,11 +9672,6 @@ async def test_list_evaluation_expectations_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListEvaluationExpectationsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_evaluation_expectations_async_from_dict():
-    await test_list_evaluation_expectations_async(request_type=dict)
 
 
 def test_list_evaluation_expectations_field_headers():
@@ -9896,6 +9878,9 @@ def test_list_evaluation_expectations_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, evaluation.EvaluationExpectation) for i in results)
@@ -9988,6 +9973,8 @@ async def test_list_evaluation_expectations_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -10037,9 +10024,7 @@ async def test_list_evaluation_expectations_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
+        async for page_ in (
             await client.list_evaluation_expectations(request={})
         ).pages:
             pages.append(page_)
@@ -10050,8 +10035,8 @@ async def test_list_evaluation_expectations_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        evaluation_service.GetEvaluationExpectationRequest,
-        dict,
+        evaluation_service.GetEvaluationExpectationRequest(),
+        {},
     ],
 )
 def test_get_evaluation_expectation(request_type, transport: str = "grpc"):
@@ -10062,7 +10047,7 @@ def test_get_evaluation_expectation(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -10116,9 +10101,10 @@ def test_get_evaluation_expectation_non_empty_request_with_auto_populated_field(
         client.get_evaluation_expectation(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == evaluation_service.GetEvaluationExpectationRequest(
+        request_msg = evaluation_service.GetEvaluationExpectationRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_evaluation_expectation_use_cached_wrapped_rpc():
@@ -10204,9 +10190,15 @@ async def test_get_evaluation_expectation_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        evaluation_service.GetEvaluationExpectationRequest(),
+        {},
+    ],
+)
 async def test_get_evaluation_expectation_async(
-    transport: str = "grpc_asyncio",
-    request_type=evaluation_service.GetEvaluationExpectationRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = EvaluationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -10215,7 +10207,7 @@ async def test_get_evaluation_expectation_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -10244,11 +10236,6 @@ async def test_get_evaluation_expectation_async(
     assert response.display_name == "display_name_value"
     assert response.tags == ["tags_value"]
     assert response.etag == "etag_value"
-
-
-@pytest.mark.asyncio
-async def test_get_evaluation_expectation_async_from_dict():
-    await test_get_evaluation_expectation_async(request_type=dict)
 
 
 def test_get_evaluation_expectation_field_headers():
@@ -10405,8 +10392,8 @@ async def test_get_evaluation_expectation_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        evaluation_service.CreateEvaluationExpectationRequest,
-        dict,
+        evaluation_service.CreateEvaluationExpectationRequest(),
+        {},
     ],
 )
 def test_create_evaluation_expectation(request_type, transport: str = "grpc"):
@@ -10417,7 +10404,7 @@ def test_create_evaluation_expectation(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -10472,10 +10459,11 @@ def test_create_evaluation_expectation_non_empty_request_with_auto_populated_fie
         client.create_evaluation_expectation(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == evaluation_service.CreateEvaluationExpectationRequest(
+        request_msg = evaluation_service.CreateEvaluationExpectationRequest(
             parent="parent_value",
             evaluation_expectation_id="evaluation_expectation_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_evaluation_expectation_use_cached_wrapped_rpc():
@@ -10561,9 +10549,15 @@ async def test_create_evaluation_expectation_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        evaluation_service.CreateEvaluationExpectationRequest(),
+        {},
+    ],
+)
 async def test_create_evaluation_expectation_async(
-    transport: str = "grpc_asyncio",
-    request_type=evaluation_service.CreateEvaluationExpectationRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = EvaluationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -10572,7 +10566,7 @@ async def test_create_evaluation_expectation_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -10601,11 +10595,6 @@ async def test_create_evaluation_expectation_async(
     assert response.display_name == "display_name_value"
     assert response.tags == ["tags_value"]
     assert response.etag == "etag_value"
-
-
-@pytest.mark.asyncio
-async def test_create_evaluation_expectation_async_from_dict():
-    await test_create_evaluation_expectation_async(request_type=dict)
 
 
 def test_create_evaluation_expectation_field_headers():
@@ -10806,8 +10795,8 @@ async def test_create_evaluation_expectation_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        evaluation_service.UpdateEvaluationExpectationRequest,
-        dict,
+        evaluation_service.UpdateEvaluationExpectationRequest(),
+        {},
     ],
 )
 def test_update_evaluation_expectation(request_type, transport: str = "grpc"):
@@ -10818,7 +10807,7 @@ def test_update_evaluation_expectation(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -10870,7 +10859,8 @@ def test_update_evaluation_expectation_non_empty_request_with_auto_populated_fie
         client.update_evaluation_expectation(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == evaluation_service.UpdateEvaluationExpectationRequest()
+        request_msg = evaluation_service.UpdateEvaluationExpectationRequest()
+        assert args[0] == request_msg
 
 
 def test_update_evaluation_expectation_use_cached_wrapped_rpc():
@@ -10956,9 +10946,15 @@ async def test_update_evaluation_expectation_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        evaluation_service.UpdateEvaluationExpectationRequest(),
+        {},
+    ],
+)
 async def test_update_evaluation_expectation_async(
-    transport: str = "grpc_asyncio",
-    request_type=evaluation_service.UpdateEvaluationExpectationRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = EvaluationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -10967,7 +10963,7 @@ async def test_update_evaluation_expectation_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -10996,11 +10992,6 @@ async def test_update_evaluation_expectation_async(
     assert response.display_name == "display_name_value"
     assert response.tags == ["tags_value"]
     assert response.etag == "etag_value"
-
-
-@pytest.mark.asyncio
-async def test_update_evaluation_expectation_async_from_dict():
-    await test_update_evaluation_expectation_async(request_type=dict)
 
 
 def test_update_evaluation_expectation_field_headers():
@@ -11191,8 +11182,8 @@ async def test_update_evaluation_expectation_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        evaluation_service.DeleteEvaluationExpectationRequest,
-        dict,
+        evaluation_service.DeleteEvaluationExpectationRequest(),
+        {},
     ],
 )
 def test_delete_evaluation_expectation(request_type, transport: str = "grpc"):
@@ -11203,7 +11194,7 @@ def test_delete_evaluation_expectation(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -11249,10 +11240,11 @@ def test_delete_evaluation_expectation_non_empty_request_with_auto_populated_fie
         client.delete_evaluation_expectation(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == evaluation_service.DeleteEvaluationExpectationRequest(
+        request_msg = evaluation_service.DeleteEvaluationExpectationRequest(
             name="name_value",
             etag="etag_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_evaluation_expectation_use_cached_wrapped_rpc():
@@ -11338,9 +11330,15 @@ async def test_delete_evaluation_expectation_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        evaluation_service.DeleteEvaluationExpectationRequest(),
+        {},
+    ],
+)
 async def test_delete_evaluation_expectation_async(
-    transport: str = "grpc_asyncio",
-    request_type=evaluation_service.DeleteEvaluationExpectationRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = EvaluationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -11349,7 +11347,7 @@ async def test_delete_evaluation_expectation_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -11367,11 +11365,6 @@ async def test_delete_evaluation_expectation_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_evaluation_expectation_async_from_dict():
-    await test_delete_evaluation_expectation_async(request_type=dict)
 
 
 def test_delete_evaluation_expectation_field_headers():
@@ -11524,8 +11517,8 @@ async def test_delete_evaluation_expectation_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        evaluation_service.CreateScheduledEvaluationRunRequest,
-        dict,
+        evaluation_service.CreateScheduledEvaluationRunRequest(),
+        {},
     ],
 )
 def test_create_scheduled_evaluation_run(request_type, transport: str = "grpc"):
@@ -11536,7 +11529,7 @@ def test_create_scheduled_evaluation_run(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -11601,10 +11594,11 @@ def test_create_scheduled_evaluation_run_non_empty_request_with_auto_populated_f
         client.create_scheduled_evaluation_run(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == evaluation_service.CreateScheduledEvaluationRunRequest(
+        request_msg = evaluation_service.CreateScheduledEvaluationRunRequest(
             parent="parent_value",
             scheduled_evaluation_run_id="scheduled_evaluation_run_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_scheduled_evaluation_run_use_cached_wrapped_rpc():
@@ -11690,9 +11684,15 @@ async def test_create_scheduled_evaluation_run_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        evaluation_service.CreateScheduledEvaluationRunRequest(),
+        {},
+    ],
+)
 async def test_create_scheduled_evaluation_run_async(
-    transport: str = "grpc_asyncio",
-    request_type=evaluation_service.CreateScheduledEvaluationRunRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = EvaluationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -11701,7 +11701,7 @@ async def test_create_scheduled_evaluation_run_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -11740,11 +11740,6 @@ async def test_create_scheduled_evaluation_run_async(
     assert response.created_by == "created_by_value"
     assert response.last_updated_by == "last_updated_by_value"
     assert response.etag == "etag_value"
-
-
-@pytest.mark.asyncio
-async def test_create_scheduled_evaluation_run_async_from_dict():
-    await test_create_scheduled_evaluation_run_async(request_type=dict)
 
 
 def test_create_scheduled_evaluation_run_field_headers():
@@ -11929,8 +11924,8 @@ async def test_create_scheduled_evaluation_run_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        evaluation_service.GetScheduledEvaluationRunRequest,
-        dict,
+        evaluation_service.GetScheduledEvaluationRunRequest(),
+        {},
     ],
 )
 def test_get_scheduled_evaluation_run(request_type, transport: str = "grpc"):
@@ -11941,7 +11936,7 @@ def test_get_scheduled_evaluation_run(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -12005,9 +12000,10 @@ def test_get_scheduled_evaluation_run_non_empty_request_with_auto_populated_fiel
         client.get_scheduled_evaluation_run(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == evaluation_service.GetScheduledEvaluationRunRequest(
+        request_msg = evaluation_service.GetScheduledEvaluationRunRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_scheduled_evaluation_run_use_cached_wrapped_rpc():
@@ -12093,9 +12089,15 @@ async def test_get_scheduled_evaluation_run_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        evaluation_service.GetScheduledEvaluationRunRequest(),
+        {},
+    ],
+)
 async def test_get_scheduled_evaluation_run_async(
-    transport: str = "grpc_asyncio",
-    request_type=evaluation_service.GetScheduledEvaluationRunRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = EvaluationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -12104,7 +12106,7 @@ async def test_get_scheduled_evaluation_run_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -12143,11 +12145,6 @@ async def test_get_scheduled_evaluation_run_async(
     assert response.created_by == "created_by_value"
     assert response.last_updated_by == "last_updated_by_value"
     assert response.etag == "etag_value"
-
-
-@pytest.mark.asyncio
-async def test_get_scheduled_evaluation_run_async_from_dict():
-    await test_get_scheduled_evaluation_run_async(request_type=dict)
 
 
 def test_get_scheduled_evaluation_run_field_headers():
@@ -12304,8 +12301,8 @@ async def test_get_scheduled_evaluation_run_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        evaluation_service.ListScheduledEvaluationRunsRequest,
-        dict,
+        evaluation_service.ListScheduledEvaluationRunsRequest(),
+        {},
     ],
 )
 def test_list_scheduled_evaluation_runs(request_type, transport: str = "grpc"):
@@ -12316,7 +12313,7 @@ def test_list_scheduled_evaluation_runs(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -12367,12 +12364,13 @@ def test_list_scheduled_evaluation_runs_non_empty_request_with_auto_populated_fi
         client.list_scheduled_evaluation_runs(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == evaluation_service.ListScheduledEvaluationRunsRequest(
+        request_msg = evaluation_service.ListScheduledEvaluationRunsRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_scheduled_evaluation_runs_use_cached_wrapped_rpc():
@@ -12458,9 +12456,15 @@ async def test_list_scheduled_evaluation_runs_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        evaluation_service.ListScheduledEvaluationRunsRequest(),
+        {},
+    ],
+)
 async def test_list_scheduled_evaluation_runs_async(
-    transport: str = "grpc_asyncio",
-    request_type=evaluation_service.ListScheduledEvaluationRunsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = EvaluationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -12469,7 +12473,7 @@ async def test_list_scheduled_evaluation_runs_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -12492,11 +12496,6 @@ async def test_list_scheduled_evaluation_runs_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListScheduledEvaluationRunsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_scheduled_evaluation_runs_async_from_dict():
-    await test_list_scheduled_evaluation_runs_async(request_type=dict)
 
 
 def test_list_scheduled_evaluation_runs_field_headers():
@@ -12703,6 +12702,9 @@ def test_list_scheduled_evaluation_runs_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, evaluation.ScheduledEvaluationRun) for i in results)
@@ -12795,6 +12797,8 @@ async def test_list_scheduled_evaluation_runs_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -12844,9 +12848,7 @@ async def test_list_scheduled_evaluation_runs_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
+        async for page_ in (
             await client.list_scheduled_evaluation_runs(request={})
         ).pages:
             pages.append(page_)
@@ -12857,8 +12859,8 @@ async def test_list_scheduled_evaluation_runs_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        evaluation_service.UpdateScheduledEvaluationRunRequest,
-        dict,
+        evaluation_service.UpdateScheduledEvaluationRunRequest(),
+        {},
     ],
 )
 def test_update_scheduled_evaluation_run(request_type, transport: str = "grpc"):
@@ -12869,7 +12871,7 @@ def test_update_scheduled_evaluation_run(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -12931,7 +12933,8 @@ def test_update_scheduled_evaluation_run_non_empty_request_with_auto_populated_f
         client.update_scheduled_evaluation_run(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == evaluation_service.UpdateScheduledEvaluationRunRequest()
+        request_msg = evaluation_service.UpdateScheduledEvaluationRunRequest()
+        assert args[0] == request_msg
 
 
 def test_update_scheduled_evaluation_run_use_cached_wrapped_rpc():
@@ -13017,9 +13020,15 @@ async def test_update_scheduled_evaluation_run_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        evaluation_service.UpdateScheduledEvaluationRunRequest(),
+        {},
+    ],
+)
 async def test_update_scheduled_evaluation_run_async(
-    transport: str = "grpc_asyncio",
-    request_type=evaluation_service.UpdateScheduledEvaluationRunRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = EvaluationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -13028,7 +13037,7 @@ async def test_update_scheduled_evaluation_run_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -13067,11 +13076,6 @@ async def test_update_scheduled_evaluation_run_async(
     assert response.created_by == "created_by_value"
     assert response.last_updated_by == "last_updated_by_value"
     assert response.etag == "etag_value"
-
-
-@pytest.mark.asyncio
-async def test_update_scheduled_evaluation_run_async_from_dict():
-    await test_update_scheduled_evaluation_run_async(request_type=dict)
 
 
 def test_update_scheduled_evaluation_run_field_headers():
@@ -13246,8 +13250,8 @@ async def test_update_scheduled_evaluation_run_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        evaluation_service.DeleteScheduledEvaluationRunRequest,
-        dict,
+        evaluation_service.DeleteScheduledEvaluationRunRequest(),
+        {},
     ],
 )
 def test_delete_scheduled_evaluation_run(request_type, transport: str = "grpc"):
@@ -13258,7 +13262,7 @@ def test_delete_scheduled_evaluation_run(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -13304,10 +13308,11 @@ def test_delete_scheduled_evaluation_run_non_empty_request_with_auto_populated_f
         client.delete_scheduled_evaluation_run(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == evaluation_service.DeleteScheduledEvaluationRunRequest(
+        request_msg = evaluation_service.DeleteScheduledEvaluationRunRequest(
             name="name_value",
             etag="etag_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_scheduled_evaluation_run_use_cached_wrapped_rpc():
@@ -13393,9 +13398,15 @@ async def test_delete_scheduled_evaluation_run_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        evaluation_service.DeleteScheduledEvaluationRunRequest(),
+        {},
+    ],
+)
 async def test_delete_scheduled_evaluation_run_async(
-    transport: str = "grpc_asyncio",
-    request_type=evaluation_service.DeleteScheduledEvaluationRunRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = EvaluationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -13404,7 +13415,7 @@ async def test_delete_scheduled_evaluation_run_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -13422,11 +13433,6 @@ async def test_delete_scheduled_evaluation_run_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_scheduled_evaluation_run_async_from_dict():
-    await test_delete_scheduled_evaluation_run_async(request_type=dict)
 
 
 def test_delete_scheduled_evaluation_run_field_headers():
@@ -13579,8 +13585,8 @@ async def test_delete_scheduled_evaluation_run_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        evaluation_service.TestPersonaVoiceRequest,
-        dict,
+        evaluation_service.TestPersonaVoiceRequest(),
+        {},
     ],
 )
 def test_test_persona_voice(request_type, transport: str = "grpc"):
@@ -13591,7 +13597,7 @@ def test_test_persona_voice(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -13641,11 +13647,12 @@ def test_test_persona_voice_non_empty_request_with_auto_populated_field():
         client.test_persona_voice(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == evaluation_service.TestPersonaVoiceRequest(
+        request_msg = evaluation_service.TestPersonaVoiceRequest(
             app="app_value",
             persona_id="persona_id_value",
             text="text_value",
         )
+        assert args[0] == request_msg
 
 
 def test_test_persona_voice_use_cached_wrapped_rpc():
@@ -13730,10 +13737,14 @@ async def test_test_persona_voice_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_test_persona_voice_async(
-    transport: str = "grpc_asyncio",
-    request_type=evaluation_service.TestPersonaVoiceRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        evaluation_service.TestPersonaVoiceRequest(),
+        {},
+    ],
+)
+async def test_test_persona_voice_async(request_type, transport: str = "grpc_asyncio"):
     client = EvaluationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -13741,7 +13752,7 @@ async def test_test_persona_voice_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -13764,11 +13775,6 @@ async def test_test_persona_voice_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, evaluation_service.TestPersonaVoiceResponse)
     assert response.audio == b"audio_blob"
-
-
-@pytest.mark.asyncio
-async def test_test_persona_voice_async_from_dict():
-    await test_test_persona_voice_async(request_type=dict)
 
 
 def test_test_persona_voice_field_headers():
@@ -13922,6 +13928,1419 @@ async def test_test_persona_voice_flattened_error_async():
         )
 
 
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        evaluation_service.ExportEvaluationsRequest(),
+        {},
+    ],
+)
+def test_export_evaluations(request_type, transport: str = "grpc"):
+    client = EvaluationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.export_evaluations), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/spam")
+        response = client.export_evaluations(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = evaluation_service.ExportEvaluationsRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, future.Future)
+
+
+def test_export_evaluations_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = EvaluationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = evaluation_service.ExportEvaluationsRequest(
+        parent="parent_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.export_evaluations), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.export_evaluations(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = evaluation_service.ExportEvaluationsRequest(
+            parent="parent_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_export_evaluations_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = EvaluationServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.export_evaluations in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.export_evaluations] = (
+            mock_rpc
+        )
+        request = {}
+        client.export_evaluations(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods call wrapper_fn to build a cached
+        # client._transport.operations_client instance on first rpc call.
+        # Subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        client.export_evaluations(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_export_evaluations_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = EvaluationServiceAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.export_evaluations
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.export_evaluations
+        ] = mock_rpc
+
+        request = {}
+        await client.export_evaluations(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods call wrapper_fn to build a cached
+        # client._transport.operations_client instance on first rpc call.
+        # Subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        await client.export_evaluations(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        evaluation_service.ExportEvaluationsRequest(),
+        {},
+    ],
+)
+async def test_export_evaluations_async(request_type, transport: str = "grpc_asyncio"):
+    client = EvaluationServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.export_evaluations), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        response = await client.export_evaluations(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = evaluation_service.ExportEvaluationsRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, future.Future)
+
+
+def test_export_evaluations_field_headers():
+    client = EvaluationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = evaluation_service.ExportEvaluationsRequest()
+
+    request.parent = "parent_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.export_evaluations), "__call__"
+    ) as call:
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        client.export_evaluations(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "parent=parent_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_export_evaluations_field_headers_async():
+    client = EvaluationServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = evaluation_service.ExportEvaluationsRequest()
+
+    request.parent = "parent_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.export_evaluations), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/op")
+        )
+        await client.export_evaluations(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "parent=parent_value",
+    ) in kw["metadata"]
+
+
+def test_export_evaluations_flattened():
+    client = EvaluationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.export_evaluations), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.export_evaluations(
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+def test_export_evaluations_flattened_error():
+    client = EvaluationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.export_evaluations(
+            evaluation_service.ExportEvaluationsRequest(),
+            parent="parent_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_export_evaluations_flattened_async():
+    client = EvaluationServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.export_evaluations), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/op")
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.export_evaluations(
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_export_evaluations_flattened_error_async():
+    client = EvaluationServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.export_evaluations(
+            evaluation_service.ExportEvaluationsRequest(),
+            parent="parent_value",
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        evaluation_service.ExportEvaluationRunsRequest(),
+        {},
+    ],
+)
+def test_export_evaluation_runs(request_type, transport: str = "grpc"):
+    client = EvaluationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.export_evaluation_runs), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/spam")
+        response = client.export_evaluation_runs(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = evaluation_service.ExportEvaluationRunsRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, future.Future)
+
+
+def test_export_evaluation_runs_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = EvaluationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = evaluation_service.ExportEvaluationRunsRequest(
+        parent="parent_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.export_evaluation_runs), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.export_evaluation_runs(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = evaluation_service.ExportEvaluationRunsRequest(
+            parent="parent_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_export_evaluation_runs_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = EvaluationServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.export_evaluation_runs
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.export_evaluation_runs] = (
+            mock_rpc
+        )
+        request = {}
+        client.export_evaluation_runs(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods call wrapper_fn to build a cached
+        # client._transport.operations_client instance on first rpc call.
+        # Subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        client.export_evaluation_runs(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_export_evaluation_runs_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = EvaluationServiceAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.export_evaluation_runs
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.export_evaluation_runs
+        ] = mock_rpc
+
+        request = {}
+        await client.export_evaluation_runs(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods call wrapper_fn to build a cached
+        # client._transport.operations_client instance on first rpc call.
+        # Subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        await client.export_evaluation_runs(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        evaluation_service.ExportEvaluationRunsRequest(),
+        {},
+    ],
+)
+async def test_export_evaluation_runs_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = EvaluationServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.export_evaluation_runs), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        response = await client.export_evaluation_runs(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = evaluation_service.ExportEvaluationRunsRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, future.Future)
+
+
+def test_export_evaluation_runs_field_headers():
+    client = EvaluationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = evaluation_service.ExportEvaluationRunsRequest()
+
+    request.parent = "parent_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.export_evaluation_runs), "__call__"
+    ) as call:
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        client.export_evaluation_runs(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "parent=parent_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_export_evaluation_runs_field_headers_async():
+    client = EvaluationServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = evaluation_service.ExportEvaluationRunsRequest()
+
+    request.parent = "parent_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.export_evaluation_runs), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/op")
+        )
+        await client.export_evaluation_runs(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "parent=parent_value",
+    ) in kw["metadata"]
+
+
+def test_export_evaluation_runs_flattened():
+    client = EvaluationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.export_evaluation_runs), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.export_evaluation_runs(
+            parent="parent_value",
+            names=["names_value"],
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].names
+        mock_val = ["names_value"]
+        assert arg == mock_val
+
+
+def test_export_evaluation_runs_flattened_error():
+    client = EvaluationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.export_evaluation_runs(
+            evaluation_service.ExportEvaluationRunsRequest(),
+            parent="parent_value",
+            names=["names_value"],
+        )
+
+
+@pytest.mark.asyncio
+async def test_export_evaluation_runs_flattened_async():
+    client = EvaluationServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.export_evaluation_runs), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/op")
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.export_evaluation_runs(
+            parent="parent_value",
+            names=["names_value"],
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].names
+        mock_val = ["names_value"]
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_export_evaluation_runs_flattened_error_async():
+    client = EvaluationServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.export_evaluation_runs(
+            evaluation_service.ExportEvaluationRunsRequest(),
+            parent="parent_value",
+            names=["names_value"],
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        evaluation_service.ExportEvaluationResultsRequest(),
+        {},
+    ],
+)
+def test_export_evaluation_results(request_type, transport: str = "grpc"):
+    client = EvaluationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.export_evaluation_results), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/spam")
+        response = client.export_evaluation_results(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = evaluation_service.ExportEvaluationResultsRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, future.Future)
+
+
+def test_export_evaluation_results_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = EvaluationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = evaluation_service.ExportEvaluationResultsRequest(
+        parent="parent_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.export_evaluation_results), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.export_evaluation_results(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = evaluation_service.ExportEvaluationResultsRequest(
+            parent="parent_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_export_evaluation_results_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = EvaluationServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.export_evaluation_results
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.export_evaluation_results
+        ] = mock_rpc
+        request = {}
+        client.export_evaluation_results(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods call wrapper_fn to build a cached
+        # client._transport.operations_client instance on first rpc call.
+        # Subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        client.export_evaluation_results(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_export_evaluation_results_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = EvaluationServiceAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.export_evaluation_results
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.export_evaluation_results
+        ] = mock_rpc
+
+        request = {}
+        await client.export_evaluation_results(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods call wrapper_fn to build a cached
+        # client._transport.operations_client instance on first rpc call.
+        # Subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        await client.export_evaluation_results(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        evaluation_service.ExportEvaluationResultsRequest(),
+        {},
+    ],
+)
+async def test_export_evaluation_results_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = EvaluationServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.export_evaluation_results), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        response = await client.export_evaluation_results(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = evaluation_service.ExportEvaluationResultsRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, future.Future)
+
+
+def test_export_evaluation_results_field_headers():
+    client = EvaluationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = evaluation_service.ExportEvaluationResultsRequest()
+
+    request.parent = "parent_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.export_evaluation_results), "__call__"
+    ) as call:
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        client.export_evaluation_results(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "parent=parent_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_export_evaluation_results_field_headers_async():
+    client = EvaluationServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = evaluation_service.ExportEvaluationResultsRequest()
+
+    request.parent = "parent_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.export_evaluation_results), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/op")
+        )
+        await client.export_evaluation_results(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "parent=parent_value",
+    ) in kw["metadata"]
+
+
+def test_export_evaluation_results_flattened():
+    client = EvaluationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.export_evaluation_results), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.export_evaluation_results(
+            parent="parent_value",
+            names=["names_value"],
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].names
+        mock_val = ["names_value"]
+        assert arg == mock_val
+
+
+def test_export_evaluation_results_flattened_error():
+    client = EvaluationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.export_evaluation_results(
+            evaluation_service.ExportEvaluationResultsRequest(),
+            parent="parent_value",
+            names=["names_value"],
+        )
+
+
+@pytest.mark.asyncio
+async def test_export_evaluation_results_flattened_async():
+    client = EvaluationServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.export_evaluation_results), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/op")
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.export_evaluation_results(
+            parent="parent_value",
+            names=["names_value"],
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].names
+        mock_val = ["names_value"]
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_export_evaluation_results_flattened_error_async():
+    client = EvaluationServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.export_evaluation_results(
+            evaluation_service.ExportEvaluationResultsRequest(),
+            parent="parent_value",
+            names=["names_value"],
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        evaluation_service.RunEvaluationResultMetricsRequest(),
+        {},
+    ],
+)
+def test_run_evaluation_result_metrics(request_type, transport: str = "grpc"):
+    client = EvaluationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.run_evaluation_result_metrics), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/spam")
+        response = client.run_evaluation_result_metrics(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = evaluation_service.RunEvaluationResultMetricsRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, future.Future)
+
+
+def test_run_evaluation_result_metrics_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = EvaluationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = evaluation_service.RunEvaluationResultMetricsRequest(
+        evaluation_result_id="evaluation_result_id_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.run_evaluation_result_metrics), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.run_evaluation_result_metrics(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = evaluation_service.RunEvaluationResultMetricsRequest(
+            evaluation_result_id="evaluation_result_id_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_run_evaluation_result_metrics_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = EvaluationServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.run_evaluation_result_metrics
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.run_evaluation_result_metrics
+        ] = mock_rpc
+        request = {}
+        client.run_evaluation_result_metrics(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods call wrapper_fn to build a cached
+        # client._transport.operations_client instance on first rpc call.
+        # Subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        client.run_evaluation_result_metrics(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_run_evaluation_result_metrics_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = EvaluationServiceAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.run_evaluation_result_metrics
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.run_evaluation_result_metrics
+        ] = mock_rpc
+
+        request = {}
+        await client.run_evaluation_result_metrics(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods call wrapper_fn to build a cached
+        # client._transport.operations_client instance on first rpc call.
+        # Subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        await client.run_evaluation_result_metrics(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        evaluation_service.RunEvaluationResultMetricsRequest(),
+        {},
+    ],
+)
+async def test_run_evaluation_result_metrics_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = EvaluationServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.run_evaluation_result_metrics), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        response = await client.run_evaluation_result_metrics(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = evaluation_service.RunEvaluationResultMetricsRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, future.Future)
+
+
+def test_run_evaluation_result_metrics_field_headers():
+    client = EvaluationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = evaluation_service.RunEvaluationResultMetricsRequest()
+
+    request.evaluation_result_id = "evaluation_result_id_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.run_evaluation_result_metrics), "__call__"
+    ) as call:
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        client.run_evaluation_result_metrics(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "evaluation_result_id=evaluation_result_id_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_run_evaluation_result_metrics_field_headers_async():
+    client = EvaluationServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = evaluation_service.RunEvaluationResultMetricsRequest()
+
+    request.evaluation_result_id = "evaluation_result_id_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.run_evaluation_result_metrics), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/op")
+        )
+        await client.run_evaluation_result_metrics(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "evaluation_result_id=evaluation_result_id_value",
+    ) in kw["metadata"]
+
+
+def test_run_evaluation_result_metrics_flattened():
+    client = EvaluationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.run_evaluation_result_metrics), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.run_evaluation_result_metrics(
+            evaluation_result_id="evaluation_result_id_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].evaluation_result_id
+        mock_val = "evaluation_result_id_value"
+        assert arg == mock_val
+
+
+def test_run_evaluation_result_metrics_flattened_error():
+    client = EvaluationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.run_evaluation_result_metrics(
+            evaluation_service.RunEvaluationResultMetricsRequest(),
+            evaluation_result_id="evaluation_result_id_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_run_evaluation_result_metrics_flattened_async():
+    client = EvaluationServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.run_evaluation_result_metrics), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/op")
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.run_evaluation_result_metrics(
+            evaluation_result_id="evaluation_result_id_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].evaluation_result_id
+        mock_val = "evaluation_result_id_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_run_evaluation_result_metrics_flattened_error_async():
+    client = EvaluationServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.run_evaluation_result_metrics(
+            evaluation_service.RunEvaluationResultMetricsRequest(),
+            evaluation_result_id="evaluation_result_id_value",
+        )
+
+
 def test_run_evaluation_rest_use_cached_wrapped_rpc():
     # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
     # instead of constructing them on each call
@@ -13977,19 +15396,19 @@ def test_run_evaluation_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).run_evaluation._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseRunEvaluation,
+        "_BaseRunEvaluation__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["app"] = "app_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).run_evaluation._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "app" in jsonified_request
@@ -14032,16 +15451,7 @@ def test_run_evaluation_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_run_evaluation_rest_unset_required_fields():
-    transport = transports.EvaluationServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.run_evaluation._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("app",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_run_evaluation_rest_flattened():
@@ -14157,20 +15567,20 @@ def test_upload_evaluation_audio_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).upload_evaluation_audio._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUploadEvaluationAudio,
+        "_BaseUploadEvaluationAudio__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
     jsonified_request["audioContent"] = b"audio_content_blob"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).upload_evaluation_audio._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -14220,24 +15630,7 @@ def test_upload_evaluation_audio_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_upload_evaluation_audio_rest_unset_required_fields():
-    transport = transports.EvaluationServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.upload_evaluation_audio._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "name",
-                "audioContent",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_upload_evaluation_audio_rest_flattened():
@@ -14355,21 +15748,22 @@ def test_create_evaluation_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_evaluation._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateEvaluation,
+        "_BaseCreateEvaluation__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_evaluation._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("evaluation_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("evaluationId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -14415,24 +15809,7 @@ def test_create_evaluation_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_create_evaluation_rest_unset_required_fields():
-    transport = transports.EvaluationServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_evaluation._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("evaluationId",))
-        & set(
-            (
-                "parent",
-                "evaluation",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_create_evaluation_rest_flattened():
@@ -14584,19 +15961,19 @@ def test_generate_evaluation_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).generate_evaluation._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGenerateEvaluation,
+        "_BaseGenerateEvaluation__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["conversation"] = "conversation_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).generate_evaluation._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "conversation" in jsonified_request
@@ -14639,16 +16016,7 @@ def test_generate_evaluation_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_generate_evaluation_rest_unset_required_fields():
-    transport = transports.EvaluationServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.generate_evaluation._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("conversation",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_generate_evaluation_rest_flattened():
@@ -14768,19 +16136,19 @@ def test_import_evaluations_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).import_evaluations._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseImportEvaluations,
+        "_BaseImportEvaluations__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).import_evaluations._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -14823,16 +16191,7 @@ def test_import_evaluations_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_import_evaluations_rest_unset_required_fields():
-    transport = transports.EvaluationServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.import_evaluations._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("parent",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_import_evaluations_rest_flattened():
@@ -14947,21 +16306,22 @@ def test_create_evaluation_dataset_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_evaluation_dataset._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateEvaluationDataset,
+        "_BaseCreateEvaluationDataset__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_evaluation_dataset._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("evaluation_dataset_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("evaluationDatasetId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -15007,24 +16367,7 @@ def test_create_evaluation_dataset_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_create_evaluation_dataset_rest_unset_required_fields():
-    transport = transports.EvaluationServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_evaluation_dataset._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("evaluationDatasetId",))
-        & set(
-            (
-                "parent",
-                "evaluationDataset",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_create_evaluation_dataset_rest_flattened():
@@ -15141,19 +16484,20 @@ def test_update_evaluation_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_evaluation._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateEvaluation,
+        "_BaseUpdateEvaluation__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_evaluation._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -15197,16 +16541,7 @@ def test_update_evaluation_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_update_evaluation_rest_unset_required_fields():
-    transport = transports.EvaluationServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_evaluation._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("updateMask",)) & set(("evaluation",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_update_evaluation_rest_flattened():
@@ -15356,19 +16691,20 @@ def test_update_evaluation_dataset_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_evaluation_dataset._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateEvaluationDataset,
+        "_BaseUpdateEvaluationDataset__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_evaluation_dataset._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -15412,16 +16748,7 @@ def test_update_evaluation_dataset_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_update_evaluation_dataset_rest_unset_required_fields():
-    transport = transports.EvaluationServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_evaluation_dataset._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("updateMask",)) & set(("evaluationDataset",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_update_evaluation_dataset_rest_flattened():
@@ -15541,18 +16868,20 @@ def test_delete_evaluation_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_evaluation._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteEvaluation,
+        "_BaseDeleteEvaluation__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_evaluation._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
@@ -15560,7 +16889,6 @@ def test_delete_evaluation_rest_required_fields(
             "force",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -15602,24 +16930,7 @@ def test_delete_evaluation_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_delete_evaluation_rest_unset_required_fields():
-    transport = transports.EvaluationServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_evaluation._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "etag",
-                "force",
-            )
-        )
-        & set(("name",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_delete_evaluation_rest_flattened():
@@ -15736,19 +17047,19 @@ def test_delete_evaluation_result_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_evaluation_result._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteEvaluationResult,
+        "_BaseDeleteEvaluationResult__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_evaluation_result._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -15790,16 +17101,7 @@ def test_delete_evaluation_result_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_delete_evaluation_result_rest_unset_required_fields():
-    transport = transports.EvaluationServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_evaluation_result._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_delete_evaluation_result_rest_flattened():
@@ -15916,21 +17218,22 @@ def test_delete_evaluation_dataset_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_evaluation_dataset._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteEvaluationDataset,
+        "_BaseDeleteEvaluationDataset__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_evaluation_dataset._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(("etag",))
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -15972,16 +17275,7 @@ def test_delete_evaluation_dataset_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_delete_evaluation_dataset_rest_unset_required_fields():
-    transport = transports.EvaluationServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_evaluation_dataset._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("etag",)) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_delete_evaluation_dataset_rest_flattened():
@@ -16102,19 +17396,19 @@ def test_delete_evaluation_run_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_evaluation_run._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteEvaluationRun,
+        "_BaseDeleteEvaluationRun__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_evaluation_run._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -16156,16 +17450,7 @@ def test_delete_evaluation_run_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_delete_evaluation_run_rest_unset_required_fields():
-    transport = transports.EvaluationServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_evaluation_run._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_delete_evaluation_run_rest_flattened():
@@ -16277,19 +17562,19 @@ def test_get_evaluation_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_evaluation._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetEvaluation,
+        "_BaseGetEvaluation__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_evaluation._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -16334,16 +17619,7 @@ def test_get_evaluation_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_evaluation_rest_unset_required_fields():
-    transport = transports.EvaluationServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_evaluation._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_evaluation_rest_flattened():
@@ -16462,19 +17738,19 @@ def test_get_evaluation_result_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_evaluation_result._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetEvaluationResult,
+        "_BaseGetEvaluationResult__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_evaluation_result._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -16519,16 +17795,7 @@ def test_get_evaluation_result_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_evaluation_result_rest_unset_required_fields():
-    transport = transports.EvaluationServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_evaluation_result._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_evaluation_result_rest_flattened():
@@ -16647,19 +17914,19 @@ def test_get_evaluation_dataset_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_evaluation_dataset._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetEvaluationDataset,
+        "_BaseGetEvaluationDataset__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_evaluation_dataset._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -16704,16 +17971,7 @@ def test_get_evaluation_dataset_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_evaluation_dataset_rest_unset_required_fields():
-    transport = transports.EvaluationServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_evaluation_dataset._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_evaluation_dataset_rest_flattened():
@@ -16831,19 +18089,19 @@ def test_get_evaluation_run_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_evaluation_run._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetEvaluationRun,
+        "_BaseGetEvaluationRun__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_evaluation_run._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -16888,16 +18146,7 @@ def test_get_evaluation_run_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_evaluation_run_rest_unset_required_fields():
-    transport = transports.EvaluationServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_evaluation_run._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_evaluation_run_rest_flattened():
@@ -17013,31 +18262,32 @@ def test_list_evaluations_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_evaluations._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListEvaluations,
+        "_BaseListEvaluations__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_evaluations._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "evaluation_filter",
-            "evaluation_run_filter",
+            "evaluationFilter",
+            "evaluationRunFilter",
             "filter",
-            "last_ten_results",
-            "order_by",
-            "page_size",
-            "page_token",
+            "lastTenResults",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -17082,29 +18332,7 @@ def test_list_evaluations_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_evaluations_rest_unset_required_fields():
-    transport = transports.EvaluationServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_evaluations._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "evaluationFilter",
-                "evaluationRunFilter",
-                "filter",
-                "lastTenResults",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_evaluations_rest_flattened():
@@ -17219,6 +18447,9 @@ def test_list_evaluations_rest_pager(transport: str = "rest"):
 
         pager = client.list_evaluations(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, evaluation.Evaluation) for i in results)
@@ -17284,28 +18515,29 @@ def test_list_evaluation_results_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_evaluation_results._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListEvaluationResults,
+        "_BaseListEvaluationResults__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_evaluation_results._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -17352,26 +18584,7 @@ def test_list_evaluation_results_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_evaluation_results_rest_unset_required_fields():
-    transport = transports.EvaluationServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_evaluation_results._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_evaluation_results_rest_flattened():
@@ -17491,6 +18704,9 @@ def test_list_evaluation_results_rest_pager(transport: str = "rest"):
 
         pager = client.list_evaluation_results(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, evaluation.EvaluationResult) for i in results)
@@ -17556,28 +18772,29 @@ def test_list_evaluation_datasets_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_evaluation_datasets._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListEvaluationDatasets,
+        "_BaseListEvaluationDatasets__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_evaluation_datasets._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -17624,26 +18841,7 @@ def test_list_evaluation_datasets_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_evaluation_datasets_rest_unset_required_fields():
-    transport = transports.EvaluationServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_evaluation_datasets._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_evaluation_datasets_rest_flattened():
@@ -17761,6 +18959,9 @@ def test_list_evaluation_datasets_rest_pager(transport: str = "rest"):
 
         pager = client.list_evaluation_datasets(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, evaluation.EvaluationDataset) for i in results)
@@ -17825,28 +19026,29 @@ def test_list_evaluation_runs_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_evaluation_runs._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListEvaluationRuns,
+        "_BaseListEvaluationRuns__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_evaluation_runs._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -17893,26 +19095,7 @@ def test_list_evaluation_runs_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_evaluation_runs_rest_unset_required_fields():
-    transport = transports.EvaluationServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_evaluation_runs._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_evaluation_runs_rest_flattened():
@@ -18027,6 +19210,9 @@ def test_list_evaluation_runs_rest_pager(transport: str = "rest"):
 
         pager = client.list_evaluation_runs(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, evaluation.EvaluationRun) for i in results)
@@ -18092,28 +19278,29 @@ def test_list_evaluation_expectations_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_evaluation_expectations._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListEvaluationExpectations,
+        "_BaseListEvaluationExpectations__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_evaluation_expectations._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -18160,26 +19347,7 @@ def test_list_evaluation_expectations_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_evaluation_expectations_rest_unset_required_fields():
-    transport = transports.EvaluationServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_evaluation_expectations._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_evaluation_expectations_rest_flattened():
@@ -18297,6 +19465,9 @@ def test_list_evaluation_expectations_rest_pager(transport: str = "rest"):
 
         pager = client.list_evaluation_expectations(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, evaluation.EvaluationExpectation) for i in results)
@@ -18362,19 +19533,19 @@ def test_get_evaluation_expectation_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_evaluation_expectation._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetEvaluationExpectation,
+        "_BaseGetEvaluationExpectation__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_evaluation_expectation._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -18419,16 +19590,7 @@ def test_get_evaluation_expectation_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_evaluation_expectation_rest_unset_required_fields():
-    transport = transports.EvaluationServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_evaluation_expectation._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_evaluation_expectation_rest_flattened():
@@ -18547,21 +19709,22 @@ def test_create_evaluation_expectation_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_evaluation_expectation._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateEvaluationExpectation,
+        "_BaseCreateEvaluationExpectation__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_evaluation_expectation._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("evaluation_expectation_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("evaluationExpectationId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -18607,26 +19770,7 @@ def test_create_evaluation_expectation_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_create_evaluation_expectation_rest_unset_required_fields():
-    transport = transports.EvaluationServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_evaluation_expectation._get_unset_required_fields(
-        {}
-    )
-    assert set(unset_fields) == (
-        set(("evaluationExpectationId",))
-        & set(
-            (
-                "parent",
-                "evaluationExpectation",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_create_evaluation_expectation_rest_flattened():
@@ -18754,19 +19898,20 @@ def test_update_evaluation_expectation_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_evaluation_expectation._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateEvaluationExpectation,
+        "_BaseUpdateEvaluationExpectation__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_evaluation_expectation._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -18810,18 +19955,7 @@ def test_update_evaluation_expectation_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_update_evaluation_expectation_rest_unset_required_fields():
-    transport = transports.EvaluationServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_evaluation_expectation._get_unset_required_fields(
-        {}
-    )
-    assert set(unset_fields) == (set(("updateMask",)) & set(("evaluationExpectation",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_update_evaluation_expectation_rest_flattened():
@@ -18952,21 +20086,22 @@ def test_delete_evaluation_expectation_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_evaluation_expectation._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteEvaluationExpectation,
+        "_BaseDeleteEvaluationExpectation__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_evaluation_expectation._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(("etag",))
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -19008,18 +20143,7 @@ def test_delete_evaluation_expectation_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_delete_evaluation_expectation_rest_unset_required_fields():
-    transport = transports.EvaluationServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_evaluation_expectation._get_unset_required_fields(
-        {}
-    )
-    assert set(unset_fields) == (set(("etag",)) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_delete_evaluation_expectation_rest_flattened():
@@ -19136,21 +20260,22 @@ def test_create_scheduled_evaluation_run_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_scheduled_evaluation_run._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateScheduledEvaluationRun,
+        "_BaseCreateScheduledEvaluationRun__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_scheduled_evaluation_run._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("scheduled_evaluation_run_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("scheduledEvaluationRunId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -19196,26 +20321,7 @@ def test_create_scheduled_evaluation_run_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_create_scheduled_evaluation_run_rest_unset_required_fields():
-    transport = transports.EvaluationServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_scheduled_evaluation_run._get_unset_required_fields(
-        {}
-    )
-    assert set(unset_fields) == (
-        set(("scheduledEvaluationRunId",))
-        & set(
-            (
-                "parent",
-                "scheduledEvaluationRun",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_create_scheduled_evaluation_run_rest_flattened():
@@ -19340,19 +20446,19 @@ def test_get_scheduled_evaluation_run_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_scheduled_evaluation_run._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetScheduledEvaluationRun,
+        "_BaseGetScheduledEvaluationRun__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_scheduled_evaluation_run._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -19397,16 +20503,7 @@ def test_get_scheduled_evaluation_run_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_scheduled_evaluation_run_rest_unset_required_fields():
-    transport = transports.EvaluationServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_scheduled_evaluation_run._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_scheduled_evaluation_run_rest_flattened():
@@ -19525,28 +20622,29 @@ def test_list_scheduled_evaluation_runs_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_scheduled_evaluation_runs._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListScheduledEvaluationRuns,
+        "_BaseListScheduledEvaluationRuns__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_scheduled_evaluation_runs._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -19593,28 +20691,7 @@ def test_list_scheduled_evaluation_runs_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_scheduled_evaluation_runs_rest_unset_required_fields():
-    transport = transports.EvaluationServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_scheduled_evaluation_runs._get_unset_required_fields(
-        {}
-    )
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_scheduled_evaluation_runs_rest_flattened():
@@ -19732,6 +20809,9 @@ def test_list_scheduled_evaluation_runs_rest_pager(transport: str = "rest"):
 
         pager = client.list_scheduled_evaluation_runs(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, evaluation.ScheduledEvaluationRun) for i in results)
@@ -19798,19 +20878,20 @@ def test_update_scheduled_evaluation_run_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_scheduled_evaluation_run._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateScheduledEvaluationRun,
+        "_BaseUpdateScheduledEvaluationRun__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_scheduled_evaluation_run._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -19854,20 +20935,7 @@ def test_update_scheduled_evaluation_run_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_update_scheduled_evaluation_run_rest_unset_required_fields():
-    transport = transports.EvaluationServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_scheduled_evaluation_run._get_unset_required_fields(
-        {}
-    )
-    assert set(unset_fields) == (
-        set(("updateMask",)) & set(("scheduledEvaluationRun",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_update_scheduled_evaluation_run_rest_flattened():
@@ -19994,21 +21062,22 @@ def test_delete_scheduled_evaluation_run_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_scheduled_evaluation_run._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteScheduledEvaluationRun,
+        "_BaseDeleteScheduledEvaluationRun__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_scheduled_evaluation_run._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(("etag",))
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -20050,18 +21119,7 @@ def test_delete_scheduled_evaluation_run_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_delete_scheduled_evaluation_run_rest_unset_required_fields():
-    transport = transports.EvaluationServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_scheduled_evaluation_run._get_unset_required_fields(
-        {}
-    )
-    assert set(unset_fields) == (set(("etag",)) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_delete_scheduled_evaluation_run_rest_flattened():
@@ -20179,9 +21237,14 @@ def test_test_persona_voice_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).test_persona_voice._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseTestPersonaVoice,
+        "_BaseTestPersonaVoice__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -20189,11 +21252,6 @@ def test_test_persona_voice_rest_required_fields(
     jsonified_request["app"] = "app_value"
     jsonified_request["personaId"] = "persona_id_value"
     jsonified_request["text"] = "text_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).test_persona_voice._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "app" in jsonified_request
@@ -20243,25 +21301,7 @@ def test_test_persona_voice_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_test_persona_voice_rest_unset_required_fields():
-    transport = transports.EvaluationServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.test_persona_voice._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "app",
-                "personaId",
-                "text",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_test_persona_voice_rest_flattened():
@@ -20319,6 +21359,721 @@ def test_test_persona_voice_rest_flattened_error(transport: str = "rest"):
         client.test_persona_voice(
             evaluation_service.TestPersonaVoiceRequest(),
             app="app_value",
+        )
+
+
+def test_export_evaluations_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = EvaluationServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.export_evaluations in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.export_evaluations] = (
+            mock_rpc
+        )
+
+        request = {}
+        client.export_evaluations(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods build a cached wrapper on first rpc call
+        # subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        client.export_evaluations(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_export_evaluations_rest_required_fields(
+    request_type=evaluation_service.ExportEvaluationsRequest,
+):
+    transport_class = transports.EvaluationServiceRestTransport
+
+    request_init = {}
+    request_init["parent"] = ""
+    request_init["names"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseExportEvaluations,
+        "_BaseExportEvaluations__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["parent"] = "parent_value"
+    jsonified_request["names"] = "names_value"
+
+    # verify required fields with non-default values are left alone
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+    assert "names" in jsonified_request
+    assert jsonified_request["names"] == "names_value"
+
+    client = EvaluationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = operations_pb2.Operation(name="operations/spam")
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "post",
+                "query_params": pb_request,
+            }
+            transcode_result["body"] = pb_request
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.export_evaluations(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_export_evaluations_rest_flattened():
+    client = EvaluationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = operations_pb2.Operation(name="operations/spam")
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {"parent": "projects/sample1/locations/sample2/apps/sample3"}
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            parent="parent_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.export_evaluations(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1beta/{parent=projects/*/locations/*/apps/*}/evaluations:export"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_export_evaluations_rest_flattened_error(transport: str = "rest"):
+    client = EvaluationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.export_evaluations(
+            evaluation_service.ExportEvaluationsRequest(),
+            parent="parent_value",
+        )
+
+
+def test_export_evaluation_runs_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = EvaluationServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.export_evaluation_runs
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.export_evaluation_runs] = (
+            mock_rpc
+        )
+
+        request = {}
+        client.export_evaluation_runs(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods build a cached wrapper on first rpc call
+        # subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        client.export_evaluation_runs(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_export_evaluation_runs_rest_required_fields(
+    request_type=evaluation_service.ExportEvaluationRunsRequest,
+):
+    transport_class = transports.EvaluationServiceRestTransport
+
+    request_init = {}
+    request_init["parent"] = ""
+    request_init["names"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseExportEvaluationRuns,
+        "_BaseExportEvaluationRuns__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["parent"] = "parent_value"
+    jsonified_request["names"] = "names_value"
+
+    # verify required fields with non-default values are left alone
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+    assert "names" in jsonified_request
+    assert jsonified_request["names"] == "names_value"
+
+    client = EvaluationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = operations_pb2.Operation(name="operations/spam")
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "post",
+                "query_params": pb_request,
+            }
+            transcode_result["body"] = pb_request
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.export_evaluation_runs(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_export_evaluation_runs_rest_flattened():
+    client = EvaluationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = operations_pb2.Operation(name="operations/spam")
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {"parent": "projects/sample1/locations/sample2/apps/sample3"}
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            parent="parent_value",
+            names=["names_value"],
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.export_evaluation_runs(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1beta/{parent=projects/*/locations/*/apps/*}/evaluationRuns:export"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_export_evaluation_runs_rest_flattened_error(transport: str = "rest"):
+    client = EvaluationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.export_evaluation_runs(
+            evaluation_service.ExportEvaluationRunsRequest(),
+            parent="parent_value",
+            names=["names_value"],
+        )
+
+
+def test_export_evaluation_results_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = EvaluationServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.export_evaluation_results
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.export_evaluation_results
+        ] = mock_rpc
+
+        request = {}
+        client.export_evaluation_results(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods build a cached wrapper on first rpc call
+        # subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        client.export_evaluation_results(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_export_evaluation_results_rest_required_fields(
+    request_type=evaluation_service.ExportEvaluationResultsRequest,
+):
+    transport_class = transports.EvaluationServiceRestTransport
+
+    request_init = {}
+    request_init["parent"] = ""
+    request_init["names"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseExportEvaluationResults,
+        "_BaseExportEvaluationResults__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["parent"] = "parent_value"
+    jsonified_request["names"] = "names_value"
+
+    # verify required fields with non-default values are left alone
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+    assert "names" in jsonified_request
+    assert jsonified_request["names"] == "names_value"
+
+    client = EvaluationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = operations_pb2.Operation(name="operations/spam")
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "post",
+                "query_params": pb_request,
+            }
+            transcode_result["body"] = pb_request
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.export_evaluation_results(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_export_evaluation_results_rest_flattened():
+    client = EvaluationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = operations_pb2.Operation(name="operations/spam")
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "parent": "projects/sample1/locations/sample2/apps/sample3/evaluations/sample4"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            parent="parent_value",
+            names=["names_value"],
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.export_evaluation_results(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1beta/{parent=projects/*/locations/*/apps/*/evaluations/*}/results:export"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_export_evaluation_results_rest_flattened_error(transport: str = "rest"):
+    client = EvaluationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.export_evaluation_results(
+            evaluation_service.ExportEvaluationResultsRequest(),
+            parent="parent_value",
+            names=["names_value"],
+        )
+
+
+def test_run_evaluation_result_metrics_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = EvaluationServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.run_evaluation_result_metrics
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.run_evaluation_result_metrics
+        ] = mock_rpc
+
+        request = {}
+        client.run_evaluation_result_metrics(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods build a cached wrapper on first rpc call
+        # subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        client.run_evaluation_result_metrics(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_run_evaluation_result_metrics_rest_required_fields(
+    request_type=evaluation_service.RunEvaluationResultMetricsRequest,
+):
+    transport_class = transports.EvaluationServiceRestTransport
+
+    request_init = {}
+    request_init["evaluation_result_id"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseRunEvaluationResultMetrics,
+        "_BaseRunEvaluationResultMetrics__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["evaluationResultId"] = "evaluation_result_id_value"
+
+    # verify required fields with non-default values are left alone
+    assert "evaluationResultId" in jsonified_request
+    assert jsonified_request["evaluationResultId"] == "evaluation_result_id_value"
+
+    client = EvaluationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = operations_pb2.Operation(name="operations/spam")
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "post",
+                "query_params": pb_request,
+            }
+            transcode_result["body"] = pb_request
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.run_evaluation_result_metrics(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_run_evaluation_result_metrics_rest_flattened():
+    client = EvaluationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = operations_pb2.Operation(name="operations/spam")
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "evaluation_result_id": "projects/sample1/locations/sample2/apps/sample3/evaluations/sample4/results/sample5"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            evaluation_result_id="evaluation_result_id_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.run_evaluation_result_metrics(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1beta/{evaluation_result_id=projects/*/locations/*/apps/*/evaluations/*/results/*}:runEvaluationResultMetrics"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_run_evaluation_result_metrics_rest_flattened_error(transport: str = "rest"):
+    client = EvaluationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.run_evaluation_result_metrics(
+            evaluation_service.RunEvaluationResultMetricsRequest(),
+            evaluation_result_id="evaluation_result_id_value",
         )
 
 
@@ -20445,7 +22200,6 @@ def test_run_evaluation_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation.RunEvaluationRequest()
-
         assert args[0] == request_msg
 
 
@@ -20468,7 +22222,6 @@ def test_upload_evaluation_audio_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.UploadEvaluationAudioRequest()
-
         assert args[0] == request_msg
 
 
@@ -20491,7 +22244,6 @@ def test_create_evaluation_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.CreateEvaluationRequest()
-
         assert args[0] == request_msg
 
 
@@ -20514,7 +22266,6 @@ def test_generate_evaluation_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.GenerateEvaluationRequest()
-
         assert args[0] == request_msg
 
 
@@ -20537,7 +22288,6 @@ def test_import_evaluations_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.ImportEvaluationsRequest()
-
         assert args[0] == request_msg
 
 
@@ -20560,7 +22310,6 @@ def test_create_evaluation_dataset_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.CreateEvaluationDatasetRequest()
-
         assert args[0] == request_msg
 
 
@@ -20583,7 +22332,6 @@ def test_update_evaluation_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.UpdateEvaluationRequest()
-
         assert args[0] == request_msg
 
 
@@ -20606,7 +22354,6 @@ def test_update_evaluation_dataset_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.UpdateEvaluationDatasetRequest()
-
         assert args[0] == request_msg
 
 
@@ -20629,7 +22376,6 @@ def test_delete_evaluation_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.DeleteEvaluationRequest()
-
         assert args[0] == request_msg
 
 
@@ -20652,7 +22398,6 @@ def test_delete_evaluation_result_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.DeleteEvaluationResultRequest()
-
         assert args[0] == request_msg
 
 
@@ -20675,7 +22420,6 @@ def test_delete_evaluation_dataset_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.DeleteEvaluationDatasetRequest()
-
         assert args[0] == request_msg
 
 
@@ -20698,7 +22442,6 @@ def test_delete_evaluation_run_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.DeleteEvaluationRunRequest()
-
         assert args[0] == request_msg
 
 
@@ -20719,7 +22462,6 @@ def test_get_evaluation_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.GetEvaluationRequest()
-
         assert args[0] == request_msg
 
 
@@ -20742,7 +22484,6 @@ def test_get_evaluation_result_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.GetEvaluationResultRequest()
-
         assert args[0] == request_msg
 
 
@@ -20765,7 +22506,6 @@ def test_get_evaluation_dataset_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.GetEvaluationDatasetRequest()
-
         assert args[0] == request_msg
 
 
@@ -20788,7 +22528,6 @@ def test_get_evaluation_run_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.GetEvaluationRunRequest()
-
         assert args[0] == request_msg
 
 
@@ -20809,7 +22548,6 @@ def test_list_evaluations_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.ListEvaluationsRequest()
-
         assert args[0] == request_msg
 
 
@@ -20832,7 +22570,6 @@ def test_list_evaluation_results_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.ListEvaluationResultsRequest()
-
         assert args[0] == request_msg
 
 
@@ -20855,7 +22592,6 @@ def test_list_evaluation_datasets_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.ListEvaluationDatasetsRequest()
-
         assert args[0] == request_msg
 
 
@@ -20878,7 +22614,6 @@ def test_list_evaluation_runs_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.ListEvaluationRunsRequest()
-
         assert args[0] == request_msg
 
 
@@ -20901,7 +22636,6 @@ def test_list_evaluation_expectations_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.ListEvaluationExpectationsRequest()
-
         assert args[0] == request_msg
 
 
@@ -20924,7 +22658,6 @@ def test_get_evaluation_expectation_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.GetEvaluationExpectationRequest()
-
         assert args[0] == request_msg
 
 
@@ -20947,7 +22680,6 @@ def test_create_evaluation_expectation_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.CreateEvaluationExpectationRequest()
-
         assert args[0] == request_msg
 
 
@@ -20970,7 +22702,6 @@ def test_update_evaluation_expectation_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.UpdateEvaluationExpectationRequest()
-
         assert args[0] == request_msg
 
 
@@ -20993,7 +22724,6 @@ def test_delete_evaluation_expectation_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.DeleteEvaluationExpectationRequest()
-
         assert args[0] == request_msg
 
 
@@ -21016,7 +22746,6 @@ def test_create_scheduled_evaluation_run_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.CreateScheduledEvaluationRunRequest()
-
         assert args[0] == request_msg
 
 
@@ -21039,7 +22768,6 @@ def test_get_scheduled_evaluation_run_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.GetScheduledEvaluationRunRequest()
-
         assert args[0] == request_msg
 
 
@@ -21062,7 +22790,6 @@ def test_list_scheduled_evaluation_runs_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.ListScheduledEvaluationRunsRequest()
-
         assert args[0] == request_msg
 
 
@@ -21085,7 +22812,6 @@ def test_update_scheduled_evaluation_run_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.UpdateScheduledEvaluationRunRequest()
-
         assert args[0] == request_msg
 
 
@@ -21108,7 +22834,6 @@ def test_delete_scheduled_evaluation_run_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.DeleteScheduledEvaluationRunRequest()
-
         assert args[0] == request_msg
 
 
@@ -21131,7 +22856,94 @@ def test_test_persona_voice_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.TestPersonaVoiceRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_export_evaluations_empty_call_grpc():
+    client = EvaluationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.export_evaluations), "__call__"
+    ) as call:
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        client.export_evaluations(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = evaluation_service.ExportEvaluationsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_export_evaluation_runs_empty_call_grpc():
+    client = EvaluationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.export_evaluation_runs), "__call__"
+    ) as call:
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        client.export_evaluation_runs(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = evaluation_service.ExportEvaluationRunsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_export_evaluation_results_empty_call_grpc():
+    client = EvaluationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.export_evaluation_results), "__call__"
+    ) as call:
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        client.export_evaluation_results(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = evaluation_service.ExportEvaluationResultsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_run_evaluation_result_metrics_empty_call_grpc():
+    client = EvaluationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.run_evaluation_result_metrics), "__call__"
+    ) as call:
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        client.run_evaluation_result_metrics(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = evaluation_service.RunEvaluationResultMetricsRequest()
         assert args[0] == request_msg
 
 
@@ -21170,7 +22982,6 @@ async def test_run_evaluation_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation.RunEvaluationRequest()
-
         assert args[0] == request_msg
 
 
@@ -21200,7 +23011,6 @@ async def test_upload_evaluation_audio_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.UploadEvaluationAudioRequest()
-
         assert args[0] == request_msg
 
 
@@ -21238,7 +23048,6 @@ async def test_create_evaluation_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.CreateEvaluationRequest()
-
         assert args[0] == request_msg
 
 
@@ -21265,7 +23074,6 @@ async def test_generate_evaluation_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.GenerateEvaluationRequest()
-
         assert args[0] == request_msg
 
 
@@ -21292,7 +23100,6 @@ async def test_import_evaluations_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.ImportEvaluationsRequest()
-
         assert args[0] == request_msg
 
 
@@ -21326,7 +23133,6 @@ async def test_create_evaluation_dataset_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.CreateEvaluationDatasetRequest()
-
         assert args[0] == request_msg
 
 
@@ -21364,7 +23170,6 @@ async def test_update_evaluation_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.UpdateEvaluationRequest()
-
         assert args[0] == request_msg
 
 
@@ -21398,7 +23203,6 @@ async def test_update_evaluation_dataset_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.UpdateEvaluationDatasetRequest()
-
         assert args[0] == request_msg
 
 
@@ -21423,7 +23227,6 @@ async def test_delete_evaluation_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.DeleteEvaluationRequest()
-
         assert args[0] == request_msg
 
 
@@ -21448,7 +23251,6 @@ async def test_delete_evaluation_result_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.DeleteEvaluationResultRequest()
-
         assert args[0] == request_msg
 
 
@@ -21473,7 +23275,6 @@ async def test_delete_evaluation_dataset_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.DeleteEvaluationDatasetRequest()
-
         assert args[0] == request_msg
 
 
@@ -21500,7 +23301,6 @@ async def test_delete_evaluation_run_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.DeleteEvaluationRunRequest()
-
         assert args[0] == request_msg
 
 
@@ -21536,7 +23336,6 @@ async def test_get_evaluation_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.GetEvaluationRequest()
-
         assert args[0] == request_msg
 
 
@@ -21564,8 +23363,9 @@ async def test_get_evaluation_result_empty_call_grpc_asyncio():
                 app_version="app_version_value",
                 app_version_display_name="app_version_display_name_value",
                 changelog="changelog_value",
-                execution_state=evaluation.EvaluationResult.ExecutionState.RUNNING,
+                execution_state=evaluation.EvaluationResult.ExecutionState.QUEUED,
                 golden_run_method=golden_run.GoldenRunMethod.STABLE,
+                outcome_metadata=evaluation.EvaluationResult.OutcomeMetadata.GRACEFUL_HANDOFF,
             )
         )
         await client.get_evaluation_result(request=None)
@@ -21574,7 +23374,6 @@ async def test_get_evaluation_result_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.GetEvaluationResultRequest()
-
         assert args[0] == request_msg
 
 
@@ -21608,7 +23407,6 @@ async def test_get_evaluation_dataset_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.GetEvaluationDatasetRequest()
-
         assert args[0] == request_msg
 
 
@@ -21638,10 +23436,11 @@ async def test_get_evaluation_run_empty_call_grpc_asyncio():
                 evaluations=["evaluations_value"],
                 evaluation_dataset="evaluation_dataset_value",
                 evaluation_type=evaluation.EvaluationRun.EvaluationType.GOLDEN,
-                state=evaluation.EvaluationRun.EvaluationRunState.RUNNING,
+                state=evaluation.EvaluationRun.EvaluationRunState.QUEUED,
                 run_count=989,
                 scheduled_evaluation_run="scheduled_evaluation_run_value",
                 golden_run_method=golden_run.GoldenRunMethod.STABLE,
+                operation="operation_value",
             )
         )
         await client.get_evaluation_run(request=None)
@@ -21650,7 +23449,6 @@ async def test_get_evaluation_run_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.GetEvaluationRunRequest()
-
         assert args[0] == request_msg
 
 
@@ -21677,7 +23475,6 @@ async def test_list_evaluations_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.ListEvaluationsRequest()
-
         assert args[0] == request_msg
 
 
@@ -21706,7 +23503,6 @@ async def test_list_evaluation_results_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.ListEvaluationResultsRequest()
-
         assert args[0] == request_msg
 
 
@@ -21735,7 +23531,6 @@ async def test_list_evaluation_datasets_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.ListEvaluationDatasetsRequest()
-
         assert args[0] == request_msg
 
 
@@ -21764,7 +23559,6 @@ async def test_list_evaluation_runs_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.ListEvaluationRunsRequest()
-
         assert args[0] == request_msg
 
 
@@ -21793,7 +23587,6 @@ async def test_list_evaluation_expectations_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.ListEvaluationExpectationsRequest()
-
         assert args[0] == request_msg
 
 
@@ -21825,7 +23618,6 @@ async def test_get_evaluation_expectation_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.GetEvaluationExpectationRequest()
-
         assert args[0] == request_msg
 
 
@@ -21857,7 +23649,6 @@ async def test_create_evaluation_expectation_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.CreateEvaluationExpectationRequest()
-
         assert args[0] == request_msg
 
 
@@ -21889,7 +23680,6 @@ async def test_update_evaluation_expectation_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.UpdateEvaluationExpectationRequest()
-
         assert args[0] == request_msg
 
 
@@ -21914,7 +23704,6 @@ async def test_delete_evaluation_expectation_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.DeleteEvaluationExpectationRequest()
-
         assert args[0] == request_msg
 
 
@@ -21951,7 +23740,6 @@ async def test_create_scheduled_evaluation_run_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.CreateScheduledEvaluationRunRequest()
-
         assert args[0] == request_msg
 
 
@@ -21988,7 +23776,6 @@ async def test_get_scheduled_evaluation_run_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.GetScheduledEvaluationRunRequest()
-
         assert args[0] == request_msg
 
 
@@ -22017,7 +23804,6 @@ async def test_list_scheduled_evaluation_runs_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.ListScheduledEvaluationRunsRequest()
-
         assert args[0] == request_msg
 
 
@@ -22054,7 +23840,6 @@ async def test_update_scheduled_evaluation_run_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.UpdateScheduledEvaluationRunRequest()
-
         assert args[0] == request_msg
 
 
@@ -22079,7 +23864,6 @@ async def test_delete_scheduled_evaluation_run_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.DeleteScheduledEvaluationRunRequest()
-
         assert args[0] == request_msg
 
 
@@ -22108,7 +23892,110 @@ async def test_test_persona_voice_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.TestPersonaVoiceRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_export_evaluations_empty_call_grpc_asyncio():
+    client = EvaluationServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.export_evaluations), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        await client.export_evaluations(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = evaluation_service.ExportEvaluationsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_export_evaluation_runs_empty_call_grpc_asyncio():
+    client = EvaluationServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.export_evaluation_runs), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        await client.export_evaluation_runs(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = evaluation_service.ExportEvaluationRunsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_export_evaluation_results_empty_call_grpc_asyncio():
+    client = EvaluationServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.export_evaluation_results), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        await client.export_evaluation_results(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = evaluation_service.ExportEvaluationResultsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_run_evaluation_result_metrics_empty_call_grpc_asyncio():
+    client = EvaluationServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.run_evaluation_result_metrics), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        await client.run_evaluation_result_metrics(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = evaluation_service.RunEvaluationResultMetricsRequest()
         assert args[0] == request_msg
 
 
@@ -22446,20 +24333,24 @@ def test_create_evaluation_rest_call_success(request_type):
                                             "id": "id_value",
                                             "display_name": "display_name_value",
                                             "response": {"fields": {}},
+                                            "parent_tool_call_id": "parent_tool_call_id_value",
+                                            "agent_name": "agent_name_value",
                                         }
                                     ]
                                 },
                                 "image": {
                                     "mime_type": "mime_type_value",
                                     "data": b"data_blob",
+                                    "alt_text": "alt_text_value",
                                 },
                                 "blob": {
                                     "mime_type": "mime_type_value",
                                     "data": b"data_blob",
                                 },
                                 "variables": {},
-                                "event": {"event": "event_value"},
+                                "event": {"event": "event_value", "variables": {}},
                                 "will_continue": True,
+                                "recording_control": 1,
                             },
                             "agent_transfer": {
                                 "target_agent": "target_agent_value",
@@ -22472,6 +24363,8 @@ def test_create_evaluation_rest_call_success(request_type):
                                     "id": "id_value",
                                     "display_name": "display_name_value",
                                     "args": {},
+                                    "parent_tool_call_id": "parent_tool_call_id_value",
+                                    "agent_name": "agent_name_value",
                                 },
                                 "tool_response": {},
                                 "agent_response": {
@@ -22495,7 +24388,19 @@ def test_create_evaluation_rest_call_success(request_type):
                                 "agent_transfer": {},
                                 "updated_variables": {},
                                 "mock_tool_response": {},
+                                "no_tool_calls": True,
                                 "note": "note_value",
+                                "skip_evaluation": True,
+                                "expectation_level_metrics_thresholds_override": {
+                                    "tool_invocation_parameter_correctness_threshold": 0.5037
+                                },
+                                "agent_response_semantic_similarity_metrics_config_override": {
+                                    "enable_semantic_similarity_metrics": True
+                                },
+                                "agent_response_hallucination_metrics_config_override": {
+                                    "enable_hallucination_metrics": True
+                                },
+                                "comparison_type": 1,
                             },
                         }
                     ],
@@ -22507,6 +24412,12 @@ def test_create_evaluation_rest_call_success(request_type):
                         "attributes": {},
                         "child_spans": {},
                     },
+                    "turn_level_metrics_thresholds_override": {
+                        "semantic_similarity_success_threshold": 3966,
+                        "overall_tool_invocation_correctness_threshold": 0.4833,
+                        "semantic_similarity_channel": 1,
+                    },
+                    "hallucination_metric_behavior_override": 1,
                 }
             ],
             "evaluation_expectations": [
@@ -22535,6 +24446,7 @@ def test_create_evaluation_rest_call_success(request_type):
                 "evaluation_expectations_value1",
                 "evaluation_expectations_value2",
             ],
+            "scenario_execution_mode": 1,
         },
         "name": "name_value",
         "display_name": "display_name_value",
@@ -22589,6 +24501,7 @@ def test_create_evaluation_rest_call_success(request_type):
                                 "observed_tool_response": {},
                                 "observed_agent_response": {},
                                 "observed_agent_transfer": {},
+                                "observed_payload": {},
                                 "expectation": {},
                                 "outcome": 1,
                                 "semantic_similarity_result": {
@@ -22630,6 +24543,7 @@ def test_create_evaluation_rest_call_success(request_type):
                             "error_type": 1,
                             "error_message": "error_message_value",
                             "session_id": "session_id_value",
+                            "user_facing_error_message": "user_facing_error_message_value",
                         },
                         "span_latencies": [
                             {
@@ -22723,17 +24637,11 @@ def test_create_evaluation_rest_call_success(request_type):
             "app_version_display_name": "app_version_display_name_value",
             "changelog": "changelog_value",
             "changelog_create_time": {},
-            "execution_state": 1,
+            "execution_state": 5,
             "evaluation_metrics_thresholds": {
                 "golden_evaluation_metrics_thresholds": {
-                    "turn_level_metrics_thresholds": {
-                        "semantic_similarity_success_threshold": 3966,
-                        "overall_tool_invocation_correctness_threshold": 0.4833,
-                        "semantic_similarity_channel": 1,
-                    },
-                    "expectation_level_metrics_thresholds": {
-                        "tool_invocation_parameter_correctness_threshold": 0.5037
-                    },
+                    "turn_level_metrics_thresholds": {},
+                    "expectation_level_metrics_thresholds": {},
                     "tool_matching_settings": {"extra_tool_call_behavior": 1},
                 },
                 "hallucination_metric_behavior": 1,
@@ -22751,9 +24659,27 @@ def test_create_evaluation_rest_call_success(request_type):
                 "tool_call_behaviour": 1,
             },
             "golden_run_method": 1,
+            "root_span": {},
+            "outcome_metadata": 1,
         },
         "invalid": True,
         "last_ten_results": {},
+        "evaluation_metrics_threshold_override": {},
+        "evaluation_metrics_config_override": {
+            "golden_metrics_config": {
+                "semantic_similarity_metrics_config": {},
+                "tool_correctness_metrics_config": {
+                    "enable_tool_correctness_metrics": True
+                },
+                "step_tool_correctness_metrics_config": {},
+            },
+            "scenario_metrics_config": {
+                "user_goal_met_metrics_config": {"enable_user_goal_met_metrics": True},
+                "expectations_met_metrics_config": {
+                    "enable_expectations_met_metrics": True
+                },
+            },
+        },
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -23510,20 +25436,24 @@ def test_update_evaluation_rest_call_success(request_type):
                                             "id": "id_value",
                                             "display_name": "display_name_value",
                                             "response": {"fields": {}},
+                                            "parent_tool_call_id": "parent_tool_call_id_value",
+                                            "agent_name": "agent_name_value",
                                         }
                                     ]
                                 },
                                 "image": {
                                     "mime_type": "mime_type_value",
                                     "data": b"data_blob",
+                                    "alt_text": "alt_text_value",
                                 },
                                 "blob": {
                                     "mime_type": "mime_type_value",
                                     "data": b"data_blob",
                                 },
                                 "variables": {},
-                                "event": {"event": "event_value"},
+                                "event": {"event": "event_value", "variables": {}},
                                 "will_continue": True,
+                                "recording_control": 1,
                             },
                             "agent_transfer": {
                                 "target_agent": "target_agent_value",
@@ -23536,6 +25466,8 @@ def test_update_evaluation_rest_call_success(request_type):
                                     "id": "id_value",
                                     "display_name": "display_name_value",
                                     "args": {},
+                                    "parent_tool_call_id": "parent_tool_call_id_value",
+                                    "agent_name": "agent_name_value",
                                 },
                                 "tool_response": {},
                                 "agent_response": {
@@ -23559,7 +25491,19 @@ def test_update_evaluation_rest_call_success(request_type):
                                 "agent_transfer": {},
                                 "updated_variables": {},
                                 "mock_tool_response": {},
+                                "no_tool_calls": True,
                                 "note": "note_value",
+                                "skip_evaluation": True,
+                                "expectation_level_metrics_thresholds_override": {
+                                    "tool_invocation_parameter_correctness_threshold": 0.5037
+                                },
+                                "agent_response_semantic_similarity_metrics_config_override": {
+                                    "enable_semantic_similarity_metrics": True
+                                },
+                                "agent_response_hallucination_metrics_config_override": {
+                                    "enable_hallucination_metrics": True
+                                },
+                                "comparison_type": 1,
                             },
                         }
                     ],
@@ -23571,6 +25515,12 @@ def test_update_evaluation_rest_call_success(request_type):
                         "attributes": {},
                         "child_spans": {},
                     },
+                    "turn_level_metrics_thresholds_override": {
+                        "semantic_similarity_success_threshold": 3966,
+                        "overall_tool_invocation_correctness_threshold": 0.4833,
+                        "semantic_similarity_channel": 1,
+                    },
+                    "hallucination_metric_behavior_override": 1,
                 }
             ],
             "evaluation_expectations": [
@@ -23599,6 +25549,7 @@ def test_update_evaluation_rest_call_success(request_type):
                 "evaluation_expectations_value1",
                 "evaluation_expectations_value2",
             ],
+            "scenario_execution_mode": 1,
         },
         "name": "projects/sample1/locations/sample2/apps/sample3/evaluations/sample4",
         "display_name": "display_name_value",
@@ -23653,6 +25604,7 @@ def test_update_evaluation_rest_call_success(request_type):
                                 "observed_tool_response": {},
                                 "observed_agent_response": {},
                                 "observed_agent_transfer": {},
+                                "observed_payload": {},
                                 "expectation": {},
                                 "outcome": 1,
                                 "semantic_similarity_result": {
@@ -23694,6 +25646,7 @@ def test_update_evaluation_rest_call_success(request_type):
                             "error_type": 1,
                             "error_message": "error_message_value",
                             "session_id": "session_id_value",
+                            "user_facing_error_message": "user_facing_error_message_value",
                         },
                         "span_latencies": [
                             {
@@ -23787,17 +25740,11 @@ def test_update_evaluation_rest_call_success(request_type):
             "app_version_display_name": "app_version_display_name_value",
             "changelog": "changelog_value",
             "changelog_create_time": {},
-            "execution_state": 1,
+            "execution_state": 5,
             "evaluation_metrics_thresholds": {
                 "golden_evaluation_metrics_thresholds": {
-                    "turn_level_metrics_thresholds": {
-                        "semantic_similarity_success_threshold": 3966,
-                        "overall_tool_invocation_correctness_threshold": 0.4833,
-                        "semantic_similarity_channel": 1,
-                    },
-                    "expectation_level_metrics_thresholds": {
-                        "tool_invocation_parameter_correctness_threshold": 0.5037
-                    },
+                    "turn_level_metrics_thresholds": {},
+                    "expectation_level_metrics_thresholds": {},
                     "tool_matching_settings": {"extra_tool_call_behavior": 1},
                 },
                 "hallucination_metric_behavior": 1,
@@ -23815,9 +25762,27 @@ def test_update_evaluation_rest_call_success(request_type):
                 "tool_call_behaviour": 1,
             },
             "golden_run_method": 1,
+            "root_span": {},
+            "outcome_metadata": 1,
         },
         "invalid": True,
         "last_ten_results": {},
+        "evaluation_metrics_threshold_override": {},
+        "evaluation_metrics_config_override": {
+            "golden_metrics_config": {
+                "semantic_similarity_metrics_config": {},
+                "tool_correctness_metrics_config": {
+                    "enable_tool_correctness_metrics": True
+                },
+                "step_tool_correctness_metrics_config": {},
+            },
+            "scenario_metrics_config": {
+                "user_goal_met_metrics_config": {"enable_user_goal_met_metrics": True},
+                "expectations_met_metrics_config": {
+                    "enable_expectations_met_metrics": True
+                },
+            },
+        },
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -24940,8 +26905,9 @@ def test_get_evaluation_result_rest_call_success(request_type):
             app_version="app_version_value",
             app_version_display_name="app_version_display_name_value",
             changelog="changelog_value",
-            execution_state=evaluation.EvaluationResult.ExecutionState.RUNNING,
+            execution_state=evaluation.EvaluationResult.ExecutionState.QUEUED,
             golden_run_method=golden_run.GoldenRunMethod.STABLE,
+            outcome_metadata=evaluation.EvaluationResult.OutcomeMetadata.GRACEFUL_HANDOFF,
         )
 
         # Wrap the value into a proper Response obj
@@ -24966,10 +26932,12 @@ def test_get_evaluation_result_rest_call_success(request_type):
     assert response.app_version == "app_version_value"
     assert response.app_version_display_name == "app_version_display_name_value"
     assert response.changelog == "changelog_value"
-    assert (
-        response.execution_state == evaluation.EvaluationResult.ExecutionState.RUNNING
-    )
+    assert response.execution_state == evaluation.EvaluationResult.ExecutionState.QUEUED
     assert response.golden_run_method == golden_run.GoldenRunMethod.STABLE
+    assert (
+        response.outcome_metadata
+        == evaluation.EvaluationResult.OutcomeMetadata.GRACEFUL_HANDOFF
+    )
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -25246,10 +27214,11 @@ def test_get_evaluation_run_rest_call_success(request_type):
             evaluations=["evaluations_value"],
             evaluation_dataset="evaluation_dataset_value",
             evaluation_type=evaluation.EvaluationRun.EvaluationType.GOLDEN,
-            state=evaluation.EvaluationRun.EvaluationRunState.RUNNING,
+            state=evaluation.EvaluationRun.EvaluationRunState.QUEUED,
             run_count=989,
             scheduled_evaluation_run="scheduled_evaluation_run_value",
             golden_run_method=golden_run.GoldenRunMethod.STABLE,
+            operation="operation_value",
         )
 
         # Wrap the value into a proper Response obj
@@ -25276,10 +27245,11 @@ def test_get_evaluation_run_rest_call_success(request_type):
     assert response.evaluations == ["evaluations_value"]
     assert response.evaluation_dataset == "evaluation_dataset_value"
     assert response.evaluation_type == evaluation.EvaluationRun.EvaluationType.GOLDEN
-    assert response.state == evaluation.EvaluationRun.EvaluationRunState.RUNNING
+    assert response.state == evaluation.EvaluationRun.EvaluationRunState.QUEUED
     assert response.run_count == 989
     assert response.scheduled_evaluation_run == "scheduled_evaluation_run_value"
     assert response.golden_run_method == golden_run.GoldenRunMethod.STABLE
+    assert response.operation == "operation_value"
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -26820,6 +28790,7 @@ def test_create_scheduled_evaluation_run_rest_call_success(request_type):
             "scheduled_evaluation_run": "scheduled_evaluation_run_value",
             "golden_run_method": 1,
             "generate_latency_report": True,
+            "evaluation_run_caching_settings": {"run_caching_mode": 1},
         },
         "description": "description_value",
         "scheduling_config": {
@@ -27395,6 +29366,7 @@ def test_update_scheduled_evaluation_run_rest_call_success(request_type):
             "scheduled_evaluation_run": "scheduled_evaluation_run_value",
             "golden_run_method": 1,
             "generate_latency_report": True,
+            "evaluation_run_caching_settings": {"run_caching_mode": 1},
         },
         "description": "description_value",
         "scheduling_config": {
@@ -27845,6 +29817,521 @@ def test_test_persona_voice_rest_interceptors(null_interceptor):
         post_with_metadata.assert_called_once()
 
 
+def test_export_evaluations_rest_bad_request(
+    request_type=evaluation_service.ExportEvaluationsRequest,
+):
+    client = EvaluationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {"parent": "projects/sample1/locations/sample2/apps/sample3"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.export_evaluations(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        evaluation_service.ExportEvaluationsRequest,
+        dict,
+    ],
+)
+def test_export_evaluations_rest_call_success(request_type):
+    client = EvaluationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {"parent": "projects/sample1/locations/sample2/apps/sample3"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = operations_pb2.Operation(name="operations/spam")
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.export_evaluations(request)
+
+    # Establish that the response is the type that we expect.
+    json_return_value = json_format.MessageToJson(return_value)
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_export_evaluations_rest_interceptors(null_interceptor):
+    transport = transports.EvaluationServiceRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.EvaluationServiceRestInterceptor(),
+    )
+    client = EvaluationServiceClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(operation.Operation, "_set_result_from_operation"),
+        mock.patch.object(
+            transports.EvaluationServiceRestInterceptor, "post_export_evaluations"
+        ) as post,
+        mock.patch.object(
+            transports.EvaluationServiceRestInterceptor,
+            "post_export_evaluations_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.EvaluationServiceRestInterceptor, "pre_export_evaluations"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = evaluation_service.ExportEvaluationsRequest.pb(
+            evaluation_service.ExportEvaluationsRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = json_format.MessageToJson(operations_pb2.Operation())
+        req.return_value.content = return_value
+
+        request = evaluation_service.ExportEvaluationsRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = operations_pb2.Operation()
+        post_with_metadata.return_value = operations_pb2.Operation(), metadata
+
+        client.export_evaluations(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_export_evaluation_runs_rest_bad_request(
+    request_type=evaluation_service.ExportEvaluationRunsRequest,
+):
+    client = EvaluationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {"parent": "projects/sample1/locations/sample2/apps/sample3"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.export_evaluation_runs(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        evaluation_service.ExportEvaluationRunsRequest,
+        dict,
+    ],
+)
+def test_export_evaluation_runs_rest_call_success(request_type):
+    client = EvaluationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {"parent": "projects/sample1/locations/sample2/apps/sample3"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = operations_pb2.Operation(name="operations/spam")
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.export_evaluation_runs(request)
+
+    # Establish that the response is the type that we expect.
+    json_return_value = json_format.MessageToJson(return_value)
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_export_evaluation_runs_rest_interceptors(null_interceptor):
+    transport = transports.EvaluationServiceRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.EvaluationServiceRestInterceptor(),
+    )
+    client = EvaluationServiceClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(operation.Operation, "_set_result_from_operation"),
+        mock.patch.object(
+            transports.EvaluationServiceRestInterceptor, "post_export_evaluation_runs"
+        ) as post,
+        mock.patch.object(
+            transports.EvaluationServiceRestInterceptor,
+            "post_export_evaluation_runs_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.EvaluationServiceRestInterceptor, "pre_export_evaluation_runs"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = evaluation_service.ExportEvaluationRunsRequest.pb(
+            evaluation_service.ExportEvaluationRunsRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = json_format.MessageToJson(operations_pb2.Operation())
+        req.return_value.content = return_value
+
+        request = evaluation_service.ExportEvaluationRunsRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = operations_pb2.Operation()
+        post_with_metadata.return_value = operations_pb2.Operation(), metadata
+
+        client.export_evaluation_runs(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_export_evaluation_results_rest_bad_request(
+    request_type=evaluation_service.ExportEvaluationResultsRequest,
+):
+    client = EvaluationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "parent": "projects/sample1/locations/sample2/apps/sample3/evaluations/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.export_evaluation_results(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        evaluation_service.ExportEvaluationResultsRequest,
+        dict,
+    ],
+)
+def test_export_evaluation_results_rest_call_success(request_type):
+    client = EvaluationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "parent": "projects/sample1/locations/sample2/apps/sample3/evaluations/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = operations_pb2.Operation(name="operations/spam")
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.export_evaluation_results(request)
+
+    # Establish that the response is the type that we expect.
+    json_return_value = json_format.MessageToJson(return_value)
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_export_evaluation_results_rest_interceptors(null_interceptor):
+    transport = transports.EvaluationServiceRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.EvaluationServiceRestInterceptor(),
+    )
+    client = EvaluationServiceClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(operation.Operation, "_set_result_from_operation"),
+        mock.patch.object(
+            transports.EvaluationServiceRestInterceptor,
+            "post_export_evaluation_results",
+        ) as post,
+        mock.patch.object(
+            transports.EvaluationServiceRestInterceptor,
+            "post_export_evaluation_results_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.EvaluationServiceRestInterceptor, "pre_export_evaluation_results"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = evaluation_service.ExportEvaluationResultsRequest.pb(
+            evaluation_service.ExportEvaluationResultsRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = json_format.MessageToJson(operations_pb2.Operation())
+        req.return_value.content = return_value
+
+        request = evaluation_service.ExportEvaluationResultsRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = operations_pb2.Operation()
+        post_with_metadata.return_value = operations_pb2.Operation(), metadata
+
+        client.export_evaluation_results(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_run_evaluation_result_metrics_rest_bad_request(
+    request_type=evaluation_service.RunEvaluationResultMetricsRequest,
+):
+    client = EvaluationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "evaluation_result_id": "projects/sample1/locations/sample2/apps/sample3/evaluations/sample4/results/sample5"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.run_evaluation_result_metrics(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        evaluation_service.RunEvaluationResultMetricsRequest,
+        dict,
+    ],
+)
+def test_run_evaluation_result_metrics_rest_call_success(request_type):
+    client = EvaluationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "evaluation_result_id": "projects/sample1/locations/sample2/apps/sample3/evaluations/sample4/results/sample5"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = operations_pb2.Operation(name="operations/spam")
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.run_evaluation_result_metrics(request)
+
+    # Establish that the response is the type that we expect.
+    json_return_value = json_format.MessageToJson(return_value)
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_run_evaluation_result_metrics_rest_interceptors(null_interceptor):
+    transport = transports.EvaluationServiceRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.EvaluationServiceRestInterceptor(),
+    )
+    client = EvaluationServiceClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(operation.Operation, "_set_result_from_operation"),
+        mock.patch.object(
+            transports.EvaluationServiceRestInterceptor,
+            "post_run_evaluation_result_metrics",
+        ) as post,
+        mock.patch.object(
+            transports.EvaluationServiceRestInterceptor,
+            "post_run_evaluation_result_metrics_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.EvaluationServiceRestInterceptor,
+            "pre_run_evaluation_result_metrics",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = evaluation_service.RunEvaluationResultMetricsRequest.pb(
+            evaluation_service.RunEvaluationResultMetricsRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = json_format.MessageToJson(operations_pb2.Operation())
+        req.return_value.content = return_value
+
+        request = evaluation_service.RunEvaluationResultMetricsRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = operations_pb2.Operation()
+        post_with_metadata.return_value = operations_pb2.Operation(), metadata
+
+        client.run_evaluation_result_metrics(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
 def test_get_location_rest_bad_request(request_type=locations_pb2.GetLocationRequest):
     client = EvaluationServiceClient(
         credentials=ga_credentials.AnonymousCredentials(),
@@ -27906,6 +30393,34 @@ def test_get_location_rest(request_type):
     assert isinstance(response, locations_pb2.Location)
 
 
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_get_location_empty_call_rest(request_val):
+    client = EvaluationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_location),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.get_location(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == locations_pb2.GetLocationRequest()
+
+
 def test_list_locations_rest_bad_request(
     request_type=locations_pb2.ListLocationsRequest,
 ):
@@ -27965,6 +30480,34 @@ def test_list_locations_rest(request_type):
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, locations_pb2.ListLocationsResponse)
+
+
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_list_locations_empty_call_rest(request_val):
+    client = EvaluationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_locations),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.list_locations(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == locations_pb2.ListLocationsRequest()
 
 
 def test_cancel_operation_rest_bad_request(
@@ -28030,6 +30573,34 @@ def test_cancel_operation_rest(request_type):
     assert response is None
 
 
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_cancel_operation_empty_call_rest(request_val):
+    client = EvaluationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.cancel_operation),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.cancel_operation(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == operations_pb2.CancelOperationRequest()
+
+
 def test_delete_operation_rest_bad_request(
     request_type=operations_pb2.DeleteOperationRequest,
 ):
@@ -28091,6 +30662,34 @@ def test_delete_operation_rest(request_type):
 
     # Establish that the response is the type that we expect.
     assert response is None
+
+
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_delete_operation_empty_call_rest(request_val):
+    client = EvaluationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_operation),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.delete_operation(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == operations_pb2.DeleteOperationRequest()
 
 
 def test_get_operation_rest_bad_request(
@@ -28156,6 +30755,34 @@ def test_get_operation_rest(request_type):
     assert isinstance(response, operations_pb2.Operation)
 
 
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_get_operation_empty_call_rest(request_val):
+    client = EvaluationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_operation),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.get_operation(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == operations_pb2.GetOperationRequest()
+
+
 def test_list_operations_rest_bad_request(
     request_type=operations_pb2.ListOperationsRequest,
 ):
@@ -28219,6 +30846,34 @@ def test_list_operations_rest(request_type):
     assert isinstance(response, operations_pb2.ListOperationsResponse)
 
 
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_list_operations_empty_call_rest(request_val):
+    client = EvaluationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_operations),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.list_operations(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == operations_pb2.ListOperationsRequest()
+
+
 def test_initialize_client_w_rest():
     client = EvaluationServiceClient(
         credentials=ga_credentials.AnonymousCredentials(), transport="rest"
@@ -28242,7 +30897,6 @@ def test_run_evaluation_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation.RunEvaluationRequest()
-
         assert args[0] == request_msg
 
 
@@ -28264,7 +30918,6 @@ def test_upload_evaluation_audio_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.UploadEvaluationAudioRequest()
-
         assert args[0] == request_msg
 
 
@@ -28286,7 +30939,6 @@ def test_create_evaluation_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.CreateEvaluationRequest()
-
         assert args[0] == request_msg
 
 
@@ -28308,7 +30960,6 @@ def test_generate_evaluation_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.GenerateEvaluationRequest()
-
         assert args[0] == request_msg
 
 
@@ -28330,7 +30981,6 @@ def test_import_evaluations_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.ImportEvaluationsRequest()
-
         assert args[0] == request_msg
 
 
@@ -28352,7 +31002,6 @@ def test_create_evaluation_dataset_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.CreateEvaluationDatasetRequest()
-
         assert args[0] == request_msg
 
 
@@ -28374,7 +31023,6 @@ def test_update_evaluation_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.UpdateEvaluationRequest()
-
         assert args[0] == request_msg
 
 
@@ -28396,7 +31044,6 @@ def test_update_evaluation_dataset_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.UpdateEvaluationDatasetRequest()
-
         assert args[0] == request_msg
 
 
@@ -28418,7 +31065,6 @@ def test_delete_evaluation_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.DeleteEvaluationRequest()
-
         assert args[0] == request_msg
 
 
@@ -28440,7 +31086,6 @@ def test_delete_evaluation_result_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.DeleteEvaluationResultRequest()
-
         assert args[0] == request_msg
 
 
@@ -28462,7 +31107,6 @@ def test_delete_evaluation_dataset_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.DeleteEvaluationDatasetRequest()
-
         assert args[0] == request_msg
 
 
@@ -28484,7 +31128,6 @@ def test_delete_evaluation_run_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.DeleteEvaluationRunRequest()
-
         assert args[0] == request_msg
 
 
@@ -28504,7 +31147,6 @@ def test_get_evaluation_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.GetEvaluationRequest()
-
         assert args[0] == request_msg
 
 
@@ -28526,7 +31168,6 @@ def test_get_evaluation_result_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.GetEvaluationResultRequest()
-
         assert args[0] == request_msg
 
 
@@ -28548,7 +31189,6 @@ def test_get_evaluation_dataset_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.GetEvaluationDatasetRequest()
-
         assert args[0] == request_msg
 
 
@@ -28570,7 +31210,6 @@ def test_get_evaluation_run_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.GetEvaluationRunRequest()
-
         assert args[0] == request_msg
 
 
@@ -28590,7 +31229,6 @@ def test_list_evaluations_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.ListEvaluationsRequest()
-
         assert args[0] == request_msg
 
 
@@ -28612,7 +31250,6 @@ def test_list_evaluation_results_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.ListEvaluationResultsRequest()
-
         assert args[0] == request_msg
 
 
@@ -28634,7 +31271,6 @@ def test_list_evaluation_datasets_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.ListEvaluationDatasetsRequest()
-
         assert args[0] == request_msg
 
 
@@ -28656,7 +31292,6 @@ def test_list_evaluation_runs_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.ListEvaluationRunsRequest()
-
         assert args[0] == request_msg
 
 
@@ -28678,7 +31313,6 @@ def test_list_evaluation_expectations_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.ListEvaluationExpectationsRequest()
-
         assert args[0] == request_msg
 
 
@@ -28700,7 +31334,6 @@ def test_get_evaluation_expectation_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.GetEvaluationExpectationRequest()
-
         assert args[0] == request_msg
 
 
@@ -28722,7 +31355,6 @@ def test_create_evaluation_expectation_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.CreateEvaluationExpectationRequest()
-
         assert args[0] == request_msg
 
 
@@ -28744,7 +31376,6 @@ def test_update_evaluation_expectation_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.UpdateEvaluationExpectationRequest()
-
         assert args[0] == request_msg
 
 
@@ -28766,7 +31397,6 @@ def test_delete_evaluation_expectation_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.DeleteEvaluationExpectationRequest()
-
         assert args[0] == request_msg
 
 
@@ -28788,7 +31418,6 @@ def test_create_scheduled_evaluation_run_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.CreateScheduledEvaluationRunRequest()
-
         assert args[0] == request_msg
 
 
@@ -28810,7 +31439,6 @@ def test_get_scheduled_evaluation_run_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.GetScheduledEvaluationRunRequest()
-
         assert args[0] == request_msg
 
 
@@ -28832,7 +31460,6 @@ def test_list_scheduled_evaluation_runs_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.ListScheduledEvaluationRunsRequest()
-
         assert args[0] == request_msg
 
 
@@ -28854,7 +31481,6 @@ def test_update_scheduled_evaluation_run_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.UpdateScheduledEvaluationRunRequest()
-
         assert args[0] == request_msg
 
 
@@ -28876,7 +31502,6 @@ def test_delete_scheduled_evaluation_run_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.DeleteScheduledEvaluationRunRequest()
-
         assert args[0] == request_msg
 
 
@@ -28898,7 +31523,90 @@ def test_test_persona_voice_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = evaluation_service.TestPersonaVoiceRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_export_evaluations_empty_call_rest():
+    client = EvaluationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.export_evaluations), "__call__"
+    ) as call:
+        client.export_evaluations(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = evaluation_service.ExportEvaluationsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_export_evaluation_runs_empty_call_rest():
+    client = EvaluationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.export_evaluation_runs), "__call__"
+    ) as call:
+        client.export_evaluation_runs(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = evaluation_service.ExportEvaluationRunsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_export_evaluation_results_empty_call_rest():
+    client = EvaluationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.export_evaluation_results), "__call__"
+    ) as call:
+        client.export_evaluation_results(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = evaluation_service.ExportEvaluationResultsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_run_evaluation_result_metrics_empty_call_rest():
+    client = EvaluationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.run_evaluation_result_metrics), "__call__"
+    ) as call:
+        client.run_evaluation_result_metrics(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = evaluation_service.RunEvaluationResultMetricsRequest()
         assert args[0] == request_msg
 
 
@@ -28983,6 +31691,10 @@ def test_evaluation_service_base_transport():
         "update_scheduled_evaluation_run",
         "delete_scheduled_evaluation_run",
         "test_persona_voice",
+        "export_evaluations",
+        "export_evaluation_runs",
+        "export_evaluation_results",
+        "run_evaluation_result_metrics",
         "get_location",
         "list_locations",
         "get_operation",
@@ -29050,6 +31762,36 @@ def test_evaluation_service_base_transport_with_adc():
         adc.return_value = (ga_credentials.AnonymousCredentials(), None)
         transport = transports.EvaluationServiceTransport()
         adc.assert_called_once()
+
+
+# Test _ignore_credentials=True skips Application Default Credentials (ADC)
+# and a host without a port defaults to :443.
+
+
+@pytest.mark.parametrize(
+    "host,expected_host",
+    [
+        pytest.param(
+            "squid.clam.whelk",
+            "squid.clam.whelk:443",
+            id="host_without_port_defaults_to_443",
+        ),
+        pytest.param(
+            "squid.clam.whelk:8080",
+            "squid.clam.whelk:8080",
+            id="host_with_port_preserved",
+        ),
+    ],
+)
+def test_evaluation_service_base_transport_ignore_credentials(host, expected_host):
+    class IgnoreCredsTransport(transports.EvaluationServiceTransport):
+        _ignore_credentials = True
+
+    with mock.patch.object(google.auth, "default", autospec=True, spec_set=True) as adc:
+        transport = IgnoreCredsTransport(host=host)
+        adc.assert_not_called()
+        assert transport._credentials is None
+        assert transport.host == expected_host
 
 
 def test_evaluation_service_auth_adc():
@@ -29362,6 +32104,18 @@ def test_evaluation_service_client_transport_session_collision(transport_name):
     session1 = client1.transport.test_persona_voice._session
     session2 = client2.transport.test_persona_voice._session
     assert session1 != session2
+    session1 = client1.transport.export_evaluations._session
+    session2 = client2.transport.export_evaluations._session
+    assert session1 != session2
+    session1 = client1.transport.export_evaluation_runs._session
+    session2 = client2.transport.export_evaluation_runs._session
+    assert session1 != session2
+    session1 = client1.transport.export_evaluation_results._session
+    session2 = client2.transport.export_evaluation_results._session
+    assert session1 != session2
+    session1 = client1.transport.run_evaluation_result_metrics._session
+    session2 = client2.transport.run_evaluation_result_metrics._session
+    assert session1 != session2
 
 
 def test_evaluation_service_grpc_transport_channel():
@@ -29375,6 +32129,8 @@ def test_evaluation_service_grpc_transport_channel():
     assert transport.grpc_channel == channel
     assert transport._host == "squid.clam.whelk:443"
     assert transport._ssl_channel_credentials == None
+    assert transport._user_provided_channel is True
+    assert transport._default_host is None
 
 
 def test_evaluation_service_grpc_asyncio_transport_channel():
@@ -29388,6 +32144,8 @@ def test_evaluation_service_grpc_asyncio_transport_channel():
     assert transport.grpc_channel == channel
     assert transport._host == "squid.clam.whelk:443"
     assert transport._ssl_channel_credentials == None
+    assert transport._user_provided_channel is True
+    assert transport._default_host is None
 
 
 # Remove this test when deprecated arguments (api_mtls_endpoint, client_cert_source) are
@@ -31217,3 +33975,346 @@ def test_api_key_credentials(client_class, transport_class):
                 always_use_jwt_access=True,
                 api_audience=None,
             )
+
+
+@pytest.mark.parametrize(
+    "supports_default_host,is_concrete,expected_kind,expected_has_default_host",
+    [
+        pytest.param(
+            True,
+            True,
+            "grpc",
+            True,
+            id="concrete_transport_supports_default_host",
+        ),
+        pytest.param(
+            False,
+            False,
+            None,
+            False,
+            id="base_transport_no_default_host",
+        ),
+    ],
+)
+def test_evaluation_service_base_transport_wrap_method_modern_api_core(
+    monkeypatch,
+    supports_default_host,
+    is_concrete,
+    expected_kind,
+    expected_has_default_host,
+):
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_TRACING", True)
+    monkeypatch.setattr(
+        transports.base, "_SUPPORTS_DEFAULT_HOST", supports_default_host
+    )
+    transport_cls = (
+        transports.EvaluationServiceGrpcTransport
+        if is_concrete
+        else transports.EvaluationServiceTransport
+    )
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        transport = transport_cls(credentials=ga_credentials.AnonymousCredentials())
+        func = mock.MagicMock()
+        transport._wrap_method(func)
+        if expected_kind:
+            assert mock_wrap.call_args.kwargs["kind"] == expected_kind
+        else:
+            assert "kind" not in mock_wrap.call_args.kwargs
+        assert "client_options" in mock_wrap.call_args.kwargs
+        if expected_has_default_host:
+            assert mock_wrap.call_args.kwargs["default_host"] == transport._default_host
+        else:
+            assert "default_host" not in mock_wrap.call_args.kwargs
+
+
+def test_evaluation_service_base_transport_client_options_none():
+    transport = transports.EvaluationServiceTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=None,
+    )
+    assert transport._client_options is None
+    assert transport._default_host == "default.example.com:443"
+
+
+@pytest.mark.parametrize(
+    "initial_endpoint",
+    [
+        pytest.param(None, id="unset_api_endpoint"),
+        pytest.param("custom.example.com:443", id="explicit_api_endpoint"),
+    ],
+)
+def test_evaluation_service_base_transport_client_options_object(
+    initial_endpoint,
+):
+    options = client_options.ClientOptions(api_endpoint=initial_endpoint)
+    transport = transports.EvaluationServiceTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.api_endpoint == initial_endpoint
+    assert transport._user_provided_channel is False
+    assert transport._default_host == "default.example.com:443"
+
+
+@pytest.mark.parametrize(
+    "initial_options,expected_endpoint",
+    [
+        pytest.param(
+            {},
+            None,
+            id="unset_api_endpoint",
+        ),
+        pytest.param(
+            {"api_endpoint": "custom.example.com:443"},
+            "custom.example.com:443",
+            id="explicit_api_endpoint",
+        ),
+    ],
+)
+def test_evaluation_service_base_transport_client_options_dict(
+    initial_options, expected_endpoint
+):
+    options = dict(initial_options)
+    transport = transports.EvaluationServiceTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.get("api_endpoint") == expected_endpoint
+    assert transport._user_provided_channel is False
+    assert transport._default_host == "default.example.com:443"
+    assert options == initial_options
+
+
+def test_evaluation_service_base_transport_default_host_ignored_when_custom_grpc_channel():
+    class _CustomChannelTransport(transports.EvaluationServiceTransport):
+        def __init__(self, **kwargs):
+            self._ignore_credentials = True
+            self._user_provided_channel = True
+            super().__init__(**kwargs)
+
+    options = client_options.ClientOptions()
+    transport = _CustomChannelTransport(
+        host="default.example.com:443",
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.api_endpoint is None
+    assert transport._user_provided_channel is True
+    assert transport._default_host is None
+
+
+def test_evaluation_service_base_transport_wrap_method_older_api_core_fallbacks(
+    monkeypatch,
+):
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_TRACING", False)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method"):
+        transport = transports.EvaluationServiceGrpcTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+
+    # Era 1: Ancient google-api-core (< 2.29.0: can be removed once google-api-core < 2.29.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_KIND", False)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        base_transport = transports.EvaluationServiceTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    # Era 2: Intermediate google-api-core (>= 2.29.0, < 2.36.0: can be removed once google-api-core < 2.36.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_KIND", True)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert kwargs.get("kind") == "grpc"
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        base_transport = transports.EvaluationServiceTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+
+@pytest.mark.parametrize(
+    "supports_default_host,is_concrete,expected_kind,expected_has_default_host",
+    [
+        pytest.param(
+            True,
+            True,
+            "grpc_asyncio",
+            True,
+            id="concrete_transport_supports_default_host",
+        ),
+        pytest.param(
+            False,
+            False,
+            None,
+            False,
+            id="base_transport_no_default_host",
+        ),
+    ],
+)
+def test_evaluation_service_base_transport_wrap_async_method_modern_api_core(
+    monkeypatch,
+    supports_default_host,
+    is_concrete,
+    expected_kind,
+    expected_has_default_host,
+):
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_TRACING", True)
+    monkeypatch.setattr(
+        transports.base, "_SUPPORTS_DEFAULT_HOST", supports_default_host
+    )
+    transport_cls = (
+        transports.EvaluationServiceGrpcAsyncIOTransport
+        if is_concrete
+        else transports.EvaluationServiceTransport
+    )
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        transport = transport_cls(credentials=ga_credentials.AnonymousCredentials())
+        func = mock.MagicMock()
+        transport._wrap_async_method(func)
+        if expected_kind:
+            assert mock_wrap.call_args.kwargs["kind"] == expected_kind
+        else:
+            assert "kind" not in mock_wrap.call_args.kwargs
+        assert "client_options" in mock_wrap.call_args.kwargs
+        if expected_has_default_host:
+            assert mock_wrap.call_args.kwargs["default_host"] == transport._default_host
+        else:
+            assert "default_host" not in mock_wrap.call_args.kwargs
+
+
+def test_evaluation_service_base_transport_wrap_async_method_older_api_core_fallbacks(
+    monkeypatch,
+):
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_TRACING", False)
+    with mock.patch.object(transports.base.gapic_v1.method_async, "wrap_method"):
+        transport = transports.EvaluationServiceGrpcAsyncIOTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+
+    # Era 1: Ancient google-api-core (< 2.29.0: can be removed once google-api-core < 2.29.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_KIND", False)
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        base_transport = transports.EvaluationServiceTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    # Era 2: Intermediate google-api-core (>= 2.29.0, < 2.36.0: can be removed once google-api-core < 2.36.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_KIND", True)
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert kwargs.get("kind") == "grpc_asyncio"
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        base_transport = transports.EvaluationServiceTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs

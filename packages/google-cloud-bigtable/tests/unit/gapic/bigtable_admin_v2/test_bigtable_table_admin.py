@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -13,29 +13,23 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-import os
-
-# try/except added for compatibility with python < 3.8
-try:
-    from unittest import mock
-    from unittest.mock import AsyncMock  # pragma: NO COVER
-except ImportError:  # pragma: NO COVER
-    import mock
-
-import grpc
-from grpc.experimental import aio
-from collections.abc import Iterable, AsyncIterable
-from google.protobuf import json_format
+import asyncio
 import json
 import math
+import os
+from collections.abc import AsyncIterable, Iterable, Mapping, Sequence
+from unittest import mock
+from unittest.mock import AsyncMock
+
+import grpc
 import pytest
 from google.api_core import api_core_version
-from proto.marshal.rules.dates import DurationRule, TimestampRule
-from proto.marshal.rules import wrappers
-from requests import Response
-from requests import Request, PreparedRequest
-from requests.sessions import Session
 from google.protobuf import json_format
+from grpc.experimental import aio
+from proto.marshal.rules import wrappers
+from proto.marshal.rules.dates import DurationRule, TimestampRule
+from requests import PreparedRequest, Request, Response
+from requests.sessions import Session
 
 try:
     from google.auth.aio import credentials as ga_credentials_async
@@ -44,44 +38,45 @@ try:
 except ImportError:  # pragma: NO COVER
     HAS_GOOGLE_AUTH_AIO = False
 
-from google.api_core import client_options
+import google.api_core.operation_async as operation_async  # type: ignore
+import google.auth
+import google.iam.v1.iam_policy_pb2 as iam_policy_pb2  # type: ignore
+import google.iam.v1.options_pb2 as options_pb2  # type: ignore
+import google.iam.v1.policy_pb2 as policy_pb2  # type: ignore
+import google.protobuf.any_pb2 as any_pb2  # type: ignore
+import google.protobuf.duration_pb2 as duration_pb2  # type: ignore
+import google.protobuf.field_mask_pb2 as field_mask_pb2  # type: ignore
+import google.protobuf.timestamp_pb2 as timestamp_pb2  # type: ignore
+import google.rpc.status_pb2 as status_pb2  # type: ignore
+import google.type.expr_pb2 as expr_pb2  # type: ignore
+from google.api_core import (
+    client_options,
+    future,
+    gapic_v1,
+    grpc_helpers,
+    grpc_helpers_async,
+    operation,
+    operations_v1,
+    path_template,
+)
 from google.api_core import exceptions as core_exceptions
-from google.api_core import future
-from google.api_core import gapic_v1
-from google.api_core import grpc_helpers
-from google.api_core import grpc_helpers_async
-from google.api_core import operation
-from google.api_core import operation_async  # type: ignore
-from google.api_core import operations_v1
-from google.api_core import path_template
 from google.api_core import retry as retries
 from google.auth import credentials as ga_credentials
 from google.auth.exceptions import MutualTLSChannelError
-from google.cloud.bigtable_admin_v2.services.bigtable_table_admin import (
-    BaseBigtableTableAdminAsyncClient,
-)
-from google.cloud.bigtable_admin_v2.services.bigtable_table_admin import (
-    BaseBigtableTableAdminClient,
-)
-from google.cloud.bigtable_admin_v2.services.bigtable_table_admin import pagers
-from google.cloud.bigtable_admin_v2.services.bigtable_table_admin import transports
-from google.cloud.bigtable_admin_v2.types import bigtable_table_admin
-from google.cloud.bigtable_admin_v2.types import table
-from google.cloud.bigtable_admin_v2.types import table as gba_table
-from google.cloud.bigtable_admin_v2.types import types
-from google.iam.v1 import iam_policy_pb2  # type: ignore
-from google.iam.v1 import options_pb2  # type: ignore
-from google.iam.v1 import policy_pb2  # type: ignore
 from google.longrunning import operations_pb2  # type: ignore
 from google.oauth2 import service_account
-from google.protobuf import any_pb2  # type: ignore
-from google.protobuf import duration_pb2  # type: ignore
-from google.protobuf import field_mask_pb2  # type: ignore
-from google.protobuf import timestamp_pb2  # type: ignore
-from google.rpc import status_pb2  # type: ignore
-from google.type import expr_pb2  # type: ignore
-import google.auth
 
+from google.cloud.bigtable_admin_v2.services.bigtable_table_admin import (
+    BaseBigtableTableAdminAsyncClient,
+    BaseBigtableTableAdminClient,
+    pagers,
+    transports,
+)
+from google.cloud.bigtable_admin_v2.services.bigtable_table_admin.client import (
+    _observability,
+)
+from google.cloud.bigtable_admin_v2.types import bigtable_table_admin, table, types
+from google.cloud.bigtable_admin_v2.types import table as gba_table
 
 CRED_INFO_JSON = {
     "credential_source": "/path/to/file",
@@ -89,6 +84,18 @@ CRED_INFO_JSON = {
     "principal": "service-account@example.com",
 }
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
+
+
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
 
 
 async def mock_async_gen(data, chunk_size=1):
@@ -131,210 +138,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-
-    assert BaseBigtableTableAdminClient._get_default_mtls_endpoint(None) is None
-    assert (
-        BaseBigtableTableAdminClient._get_default_mtls_endpoint(api_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        BaseBigtableTableAdminClient._get_default_mtls_endpoint(api_mtls_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        BaseBigtableTableAdminClient._get_default_mtls_endpoint(sandbox_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        BaseBigtableTableAdminClient._get_default_mtls_endpoint(sandbox_mtls_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        BaseBigtableTableAdminClient._get_default_mtls_endpoint(non_googleapi)
-        == non_googleapi
-    )
-
-
-def test__read_environment_variables():
-    assert BaseBigtableTableAdminClient._read_environment_variables() == (
-        False,
-        "auto",
-        None,
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert BaseBigtableTableAdminClient._read_environment_variables() == (
-            True,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert BaseBigtableTableAdminClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                BaseBigtableTableAdminClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert BaseBigtableTableAdminClient._read_environment_variables() == (
-                False,
-                "auto",
-                None,
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert BaseBigtableTableAdminClient._read_environment_variables() == (
-            False,
-            "never",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert BaseBigtableTableAdminClient._read_environment_variables() == (
-            False,
-            "always",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert BaseBigtableTableAdminClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            BaseBigtableTableAdminClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert BaseBigtableTableAdminClient._read_environment_variables() == (
-            False,
-            "auto",
-            "foo.com",
-        )
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert BaseBigtableTableAdminClient._use_client_cert_effective() is True
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert BaseBigtableTableAdminClient._use_client_cert_effective() is False
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert BaseBigtableTableAdminClient._use_client_cert_effective() is True
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert BaseBigtableTableAdminClient._use_client_cert_effective() is False
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert BaseBigtableTableAdminClient._use_client_cert_effective() is True
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert BaseBigtableTableAdminClient._use_client_cert_effective() is False
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert BaseBigtableTableAdminClient._use_client_cert_effective() is True
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert BaseBigtableTableAdminClient._use_client_cert_effective() is False
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert BaseBigtableTableAdminClient._use_client_cert_effective() is False
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                BaseBigtableTableAdminClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert BaseBigtableTableAdminClient._use_client_cert_effective() is False
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert (
-                    BaseBigtableTableAdminClient._use_client_cert_effective() is False
-                )
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -372,105 +188,6 @@ def test__get_client_cert_source():
                 )
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    BaseBigtableTableAdminClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(BaseBigtableTableAdminClient),
-)
-@mock.patch.object(
-    BaseBigtableTableAdminAsyncClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(BaseBigtableTableAdminAsyncClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = BaseBigtableTableAdminClient._DEFAULT_UNIVERSE
-    default_endpoint = BaseBigtableTableAdminClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=default_universe
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = BaseBigtableTableAdminClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=mock_universe
-    )
-
-    assert (
-        BaseBigtableTableAdminClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        BaseBigtableTableAdminClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == BaseBigtableTableAdminClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        BaseBigtableTableAdminClient._get_api_endpoint(
-            None, None, default_universe, "auto"
-        )
-        == default_endpoint
-    )
-    assert (
-        BaseBigtableTableAdminClient._get_api_endpoint(
-            None, None, default_universe, "always"
-        )
-        == BaseBigtableTableAdminClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        BaseBigtableTableAdminClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == BaseBigtableTableAdminClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        BaseBigtableTableAdminClient._get_api_endpoint(
-            None, None, mock_universe, "never"
-        )
-        == mock_endpoint
-    )
-    assert (
-        BaseBigtableTableAdminClient._get_api_endpoint(
-            None, None, default_universe, "never"
-        )
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        BaseBigtableTableAdminClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        BaseBigtableTableAdminClient._get_universe_domain(
-            client_universe_domain, universe_domain_env
-        )
-        == client_universe_domain
-    )
-    assert (
-        BaseBigtableTableAdminClient._get_universe_domain(None, universe_domain_env)
-        == universe_domain_env
-    )
-    assert (
-        BaseBigtableTableAdminClient._get_universe_domain(None, None)
-        == BaseBigtableTableAdminClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        BaseBigtableTableAdminClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -1008,11 +725,19 @@ def test_base_bigtable_table_admin_client_get_mtls_endpoint_and_cert_source(
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1021,10 +746,9 @@ def test_base_bigtable_table_admin_client_get_mtls_endpoint_and_cert_source(
                             client_cert_source=mock_client_cert_source,
                             api_endpoint=mock_api_endpoint,
                         )
-                        (
-                            api_endpoint,
-                            cert_source,
-                        ) = client_class.get_mtls_endpoint_and_cert_source(options)
+                        api_endpoint, cert_source = (
+                            client_class.get_mtls_endpoint_and_cert_source(options)
+                        )
                         assert api_endpoint == mock_api_endpoint
                         assert cert_source is expected_cert_source
 
@@ -1056,11 +780,19 @@ def test_base_bigtable_table_admin_client_get_mtls_endpoint_and_cert_source(
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1069,10 +801,9 @@ def test_base_bigtable_table_admin_client_get_mtls_endpoint_and_cert_source(
                             client_cert_source=mock_client_cert_source,
                             api_endpoint=mock_api_endpoint,
                         )
-                        (
-                            api_endpoint,
-                            cert_source,
-                        ) = client_class.get_mtls_endpoint_and_cert_source(options)
+                        api_endpoint, cert_source = (
+                            client_class.get_mtls_endpoint_and_cert_source(options)
+                        )
                         assert api_endpoint == mock_api_endpoint
                         assert cert_source is expected_cert_source
 
@@ -1108,10 +839,9 @@ def test_base_bigtable_table_admin_client_get_mtls_endpoint_and_cert_source(
                 "google.auth.transport.mtls.default_client_cert_source",
                 return_value=mock_client_cert_source,
             ):
-                (
-                    api_endpoint,
-                    cert_source,
-                ) = client_class.get_mtls_endpoint_and_cert_source()
+                api_endpoint, cert_source = (
+                    client_class.get_mtls_endpoint_and_cert_source()
+                )
                 assert api_endpoint == client_class.DEFAULT_MTLS_ENDPOINT
                 assert cert_source == mock_client_cert_source
 
@@ -1326,6 +1056,210 @@ def test_base_bigtable_table_admin_client_client_options_from_dict():
         )
 
 
+@pytest.mark.skipif(
+    _observability is None,
+    reason="Requires google-api-core with OpenTelemetry support (>= 2.36.0)",
+)
+@pytest.mark.parametrize(
+    "capabilities_enabled, expected_options_injected",
+    [
+        pytest.param(True, True, id="otel_injection_enabled"),
+        pytest.param(False, False, id="otel_injection_disabled"),
+    ],
+)
+def test_base_bigtable_table_admin_client_otel_channel_injection(
+    capabilities_enabled, expected_options_injected
+):
+    with (
+        mock.patch.object(
+            _observability,
+            "is_otel_capabilities_enabled",
+            return_value=capabilities_enabled,
+            autospec=True,
+        ) as mock_is_otel_enabled,
+        mock.patch.object(
+            transports.BigtableTableAdminGrpcTransport, "__init__", return_value=None
+        ) as patched_transport_init,
+    ):
+        client = BaseBigtableTableAdminClient(transport="grpc")
+
+        mock_is_otel_enabled.assert_called_once_with(client._client_options)
+        called_kwargs = patched_transport_init.call_args.kwargs
+        if expected_options_injected:
+            assert called_kwargs.get("client_options") == client._client_options
+        else:
+            assert not called_kwargs.get("client_options")
+
+
+def test_bigtable_table_admin_grpc_transport_channel_interceptors():
+    mock_interceptor = mock.Mock()
+    mock_channel = mock.Mock()
+
+    with (
+        mock.patch.object(
+            transports.BigtableTableAdminGrpcTransport,
+            "create_channel",
+            return_value=mock_channel,
+        ),
+        mock.patch.object(
+            grpc_helpers,
+            "apply_channel_interceptors",
+            return_value=mock_channel,
+            create=True,
+        ) as mock_apply_interceptors,
+    ):
+        transport = transports.BigtableTableAdminGrpcTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            interceptors=[mock_interceptor],
+        )
+
+        mock_apply_interceptors.assert_called_once_with(
+            mock_channel, [mock_interceptor]
+        )
+        assert transport.grpc_channel == mock_channel
+
+
+@pytest.mark.skipif(
+    _observability is None,
+    reason="Requires google-api-core with OpenTelemetry support (>= 2.36.0)",
+)
+def test_bigtable_table_admin_grpc_transport_otel_channel_interceptor():
+    mock_otel_interceptor = mock.Mock()
+    mock_channel = mock.Mock()
+
+    with (
+        mock.patch.object(
+            _observability,
+            "get_otel_interceptor",
+            return_value=mock_otel_interceptor,
+        ) as mock_get_interceptor,
+        mock.patch.object(
+            transports.BigtableTableAdminGrpcTransport,
+            "create_channel",
+            return_value=mock_channel,
+        ),
+        mock.patch.object(
+            grpc_helpers,
+            "apply_channel_interceptors",
+            return_value=mock_channel,
+            create=True,
+        ) as mock_apply_interceptors,
+    ):
+        options = client_options.ClientOptions()
+        transport = transports.BigtableTableAdminGrpcTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            client_options=options,
+        )
+
+        expected_kwargs = (
+            {"default_host": transport._default_host}
+            if transports.grpc._SUPPORTS_DEFAULT_HOST
+            else {}
+        )
+        mock_get_interceptor.assert_called_once_with(
+            transport._client_options, **expected_kwargs
+        )
+        mock_apply_interceptors.assert_called_once_with(
+            mock_channel, [mock_otel_interceptor]
+        )
+        assert transport.grpc_channel == mock_channel
+
+
+def test_bigtable_table_admin_grpc_transport_custom_channel_interceptors():
+    mock_interceptor = mock.Mock()
+    mock_custom_channel = mock.Mock(spec=grpc.Channel)
+
+    with mock.patch.object(
+        grpc_helpers,
+        "apply_channel_interceptors",
+        return_value=mock_custom_channel,
+        create=True,
+    ) as mock_apply_interceptors:
+        transport = transports.BigtableTableAdminGrpcTransport(
+            channel=mock_custom_channel,
+            interceptors=[mock_interceptor],
+        )
+
+        mock_apply_interceptors.assert_called_once_with(
+            mock_custom_channel, [mock_interceptor]
+        )
+        assert transport.grpc_channel == mock_custom_channel
+
+
+def test_bigtable_table_admin_grpc_asyncio_transport_channel_interceptors():
+    mock_interceptor = mock.Mock()
+    mock_channel = mock.Mock()
+    mock_channel._unary_unary_interceptors = []
+
+    with mock.patch.object(
+        transports.BigtableTableAdminGrpcAsyncIOTransport,
+        "create_channel",
+        return_value=mock_channel,
+    ) as mock_create_channel:
+        transport = transports.BigtableTableAdminGrpcAsyncIOTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            interceptors=[mock_interceptor],
+        )
+
+        assert mock_create_channel.call_count == 1
+        assert mock_interceptor in transport.grpc_channel._unary_unary_interceptors
+        assert transport.grpc_channel == mock_channel
+
+
+@pytest.mark.skipif(
+    _observability is None
+    or not hasattr(_observability, "apply_otel_async_channel_interceptors"),
+    reason="Requires google-api-core with OpenTelemetry async channel interceptors support (>= v2.43.0)",
+)
+def test_bigtable_table_admin_grpc_asyncio_transport_otel_channel_interceptor():
+    mock_channel = mock.Mock()
+    mock_channel._unary_unary_interceptors = []
+
+    with (
+        mock.patch.object(
+            _observability,
+            "apply_otel_async_channel_interceptors",
+            return_value=mock_channel,
+        ) as mock_apply_async_interceptors,
+        mock.patch.object(
+            transports.BigtableTableAdminGrpcAsyncIOTransport,
+            "create_channel",
+            return_value=mock_channel,
+        ) as mock_create_channel,
+    ):
+        options = client_options.ClientOptions()
+        transport = transports.BigtableTableAdminGrpcAsyncIOTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            client_options=options,
+        )
+
+        expected_kwargs = (
+            {"default_host": transport._default_host}
+            if transports.grpc_asyncio._SUPPORTS_DEFAULT_HOST
+            else {}
+        )
+        mock_apply_async_interceptors.assert_called_once_with(
+            mock_channel, transport._client_options, **expected_kwargs
+        )
+        assert mock_create_channel.call_count == 1
+        assert transport.grpc_channel == mock_channel
+
+
+def test_bigtable_table_admin_grpc_asyncio_transport_custom_channel():
+    mock_custom_channel = mock.Mock(spec=aio.Channel)
+
+    with mock.patch.object(
+        transports.BigtableTableAdminGrpcAsyncIOTransport,
+        "create_channel",
+    ) as mock_create_channel:
+        transport = transports.BigtableTableAdminGrpcAsyncIOTransport(
+            channel=mock_custom_channel,
+        )
+
+        assert mock_create_channel.call_count == 0
+        assert transport.grpc_channel == mock_custom_channel
+
+
 @pytest.mark.parametrize(
     "client_class,transport_class,transport_name,grpc_helpers",
     [
@@ -1367,13 +1301,13 @@ def test_base_bigtable_table_admin_client_create_channel_credentials_file(
         )
 
     # test that the credentials from file are saved and used as the credentials.
-    with mock.patch.object(
-        google.auth, "load_credentials_from_file", autospec=True
-    ) as load_creds, mock.patch.object(
-        google.auth, "default", autospec=True
-    ) as adc, mock.patch.object(
-        grpc_helpers, "create_channel"
-    ) as create_channel:
+    with (
+        mock.patch.object(
+            google.auth, "load_credentials_from_file", autospec=True
+        ) as load_creds,
+        mock.patch.object(google.auth, "default", autospec=True) as adc,
+        mock.patch.object(grpc_helpers, "create_channel") as create_channel,
+    ):
         creds = ga_credentials.AnonymousCredentials()
         file_creds = ga_credentials.AnonymousCredentials()
         load_creds.return_value = (file_creds, None)
@@ -1405,8 +1339,8 @@ def test_base_bigtable_table_admin_client_create_channel_credentials_file(
 @pytest.mark.parametrize(
     "request_type",
     [
-        bigtable_table_admin.CreateTableRequest,
-        dict,
+        bigtable_table_admin.CreateTableRequest(),
+        {},
     ],
 )
 def test_create_table(request_type, transport: str = "grpc"):
@@ -1417,7 +1351,7 @@ def test_create_table(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_table), "__call__") as call:
@@ -1466,10 +1400,11 @@ def test_create_table_non_empty_request_with_auto_populated_field():
         client.create_table(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == bigtable_table_admin.CreateTableRequest(
+        request_msg = bigtable_table_admin.CreateTableRequest(
             parent="parent_value",
             table_id="table_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_table_use_cached_wrapped_rpc():
@@ -1550,10 +1485,14 @@ async def test_create_table_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_table_async(
-    transport: str = "grpc_asyncio",
-    request_type=bigtable_table_admin.CreateTableRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        bigtable_table_admin.CreateTableRequest(),
+        {},
+    ],
+)
+async def test_create_table_async(request_type, transport: str = "grpc_asyncio"):
     client = BaseBigtableTableAdminAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1561,7 +1500,7 @@ async def test_create_table_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_table), "__call__") as call:
@@ -1586,11 +1525,6 @@ async def test_create_table_async(
     assert response.name == "name_value"
     assert response.granularity == gba_table.Table.TimestampGranularity.MILLIS
     assert response.deletion_protection is True
-
-
-@pytest.mark.asyncio
-async def test_create_table_async_from_dict():
-    await test_create_table_async(request_type=dict)
 
 
 def test_create_table_field_headers():
@@ -1755,8 +1689,8 @@ async def test_create_table_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        bigtable_table_admin.CreateTableFromSnapshotRequest,
-        dict,
+        bigtable_table_admin.CreateTableFromSnapshotRequest(),
+        {},
     ],
 )
 def test_create_table_from_snapshot(request_type, transport: str = "grpc"):
@@ -1767,7 +1701,7 @@ def test_create_table_from_snapshot(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1814,11 +1748,12 @@ def test_create_table_from_snapshot_non_empty_request_with_auto_populated_field(
         client.create_table_from_snapshot(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == bigtable_table_admin.CreateTableFromSnapshotRequest(
+        request_msg = bigtable_table_admin.CreateTableFromSnapshotRequest(
             parent="parent_value",
             table_id="table_id_value",
             source_snapshot="source_snapshot_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_table_from_snapshot_use_cached_wrapped_rpc():
@@ -1914,9 +1849,15 @@ async def test_create_table_from_snapshot_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        bigtable_table_admin.CreateTableFromSnapshotRequest(),
+        {},
+    ],
+)
 async def test_create_table_from_snapshot_async(
-    transport: str = "grpc_asyncio",
-    request_type=bigtable_table_admin.CreateTableFromSnapshotRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = BaseBigtableTableAdminAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -1925,7 +1866,7 @@ async def test_create_table_from_snapshot_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1945,11 +1886,6 @@ async def test_create_table_from_snapshot_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_table_from_snapshot_async_from_dict():
-    await test_create_table_from_snapshot_async(request_type=dict)
 
 
 def test_create_table_from_snapshot_field_headers():
@@ -2126,8 +2062,8 @@ async def test_create_table_from_snapshot_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        bigtable_table_admin.ListTablesRequest,
-        dict,
+        bigtable_table_admin.ListTablesRequest(),
+        {},
     ],
 )
 def test_list_tables(request_type, transport: str = "grpc"):
@@ -2138,7 +2074,7 @@ def test_list_tables(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_tables), "__call__") as call:
@@ -2183,10 +2119,11 @@ def test_list_tables_non_empty_request_with_auto_populated_field():
         client.list_tables(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == bigtable_table_admin.ListTablesRequest(
+        request_msg = bigtable_table_admin.ListTablesRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_tables_use_cached_wrapped_rpc():
@@ -2267,9 +2204,14 @@ async def test_list_tables_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_tables_async(
-    transport: str = "grpc_asyncio", request_type=bigtable_table_admin.ListTablesRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        bigtable_table_admin.ListTablesRequest(),
+        {},
+    ],
+)
+async def test_list_tables_async(request_type, transport: str = "grpc_asyncio"):
     client = BaseBigtableTableAdminAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2277,7 +2219,7 @@ async def test_list_tables_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_tables), "__call__") as call:
@@ -2298,11 +2240,6 @@ async def test_list_tables_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListTablesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_tables_async_from_dict():
-    await test_list_tables_async(request_type=dict)
 
 
 def test_list_tables_field_headers():
@@ -2497,6 +2434,9 @@ def test_list_tables_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, table.Table) for i in results)
@@ -2585,6 +2525,8 @@ async def test_list_tables_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -2632,11 +2574,7 @@ async def test_list_tables_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_tables(request={})
-        ).pages:
+        async for page_ in (await client.list_tables(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -2645,8 +2583,8 @@ async def test_list_tables_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        bigtable_table_admin.GetTableRequest,
-        dict,
+        bigtable_table_admin.GetTableRequest(),
+        {},
     ],
 )
 def test_get_table(request_type, transport: str = "grpc"):
@@ -2657,7 +2595,7 @@ def test_get_table(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_table), "__call__") as call:
@@ -2705,9 +2643,10 @@ def test_get_table_non_empty_request_with_auto_populated_field():
         client.get_table(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == bigtable_table_admin.GetTableRequest(
+        request_msg = bigtable_table_admin.GetTableRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_table_use_cached_wrapped_rpc():
@@ -2786,9 +2725,14 @@ async def test_get_table_async_use_cached_wrapped_rpc(transport: str = "grpc_asy
 
 
 @pytest.mark.asyncio
-async def test_get_table_async(
-    transport: str = "grpc_asyncio", request_type=bigtable_table_admin.GetTableRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        bigtable_table_admin.GetTableRequest(),
+        {},
+    ],
+)
+async def test_get_table_async(request_type, transport: str = "grpc_asyncio"):
     client = BaseBigtableTableAdminAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2796,7 +2740,7 @@ async def test_get_table_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_table), "__call__") as call:
@@ -2821,11 +2765,6 @@ async def test_get_table_async(
     assert response.name == "name_value"
     assert response.granularity == table.Table.TimestampGranularity.MILLIS
     assert response.deletion_protection is True
-
-
-@pytest.mark.asyncio
-async def test_get_table_async_from_dict():
-    await test_get_table_async(request_type=dict)
 
 
 def test_get_table_field_headers():
@@ -2970,8 +2909,8 @@ async def test_get_table_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        bigtable_table_admin.UpdateTableRequest,
-        dict,
+        bigtable_table_admin.UpdateTableRequest(),
+        {},
     ],
 )
 def test_update_table(request_type, transport: str = "grpc"):
@@ -2982,7 +2921,7 @@ def test_update_table(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_table), "__call__") as call:
@@ -3021,7 +2960,8 @@ def test_update_table_non_empty_request_with_auto_populated_field():
         client.update_table(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == bigtable_table_admin.UpdateTableRequest()
+        request_msg = bigtable_table_admin.UpdateTableRequest()
+        assert args[0] == request_msg
 
 
 def test_update_table_use_cached_wrapped_rpc():
@@ -3112,10 +3052,14 @@ async def test_update_table_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_table_async(
-    transport: str = "grpc_asyncio",
-    request_type=bigtable_table_admin.UpdateTableRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        bigtable_table_admin.UpdateTableRequest(),
+        {},
+    ],
+)
+async def test_update_table_async(request_type, transport: str = "grpc_asyncio"):
     client = BaseBigtableTableAdminAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3123,7 +3067,7 @@ async def test_update_table_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_table), "__call__") as call:
@@ -3141,11 +3085,6 @@ async def test_update_table_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_table_async_from_dict():
-    await test_update_table_async(request_type=dict)
 
 
 def test_update_table_field_headers():
@@ -3304,8 +3243,8 @@ async def test_update_table_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        bigtable_table_admin.DeleteTableRequest,
-        dict,
+        bigtable_table_admin.DeleteTableRequest(),
+        {},
     ],
 )
 def test_delete_table(request_type, transport: str = "grpc"):
@@ -3316,7 +3255,7 @@ def test_delete_table(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_table), "__call__") as call:
@@ -3357,9 +3296,10 @@ def test_delete_table_non_empty_request_with_auto_populated_field():
         client.delete_table(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == bigtable_table_admin.DeleteTableRequest(
+        request_msg = bigtable_table_admin.DeleteTableRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_table_use_cached_wrapped_rpc():
@@ -3440,10 +3380,14 @@ async def test_delete_table_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_table_async(
-    transport: str = "grpc_asyncio",
-    request_type=bigtable_table_admin.DeleteTableRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        bigtable_table_admin.DeleteTableRequest(),
+        {},
+    ],
+)
+async def test_delete_table_async(request_type, transport: str = "grpc_asyncio"):
     client = BaseBigtableTableAdminAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3451,7 +3395,7 @@ async def test_delete_table_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_table), "__call__") as call:
@@ -3467,11 +3411,6 @@ async def test_delete_table_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_table_async_from_dict():
-    await test_delete_table_async(request_type=dict)
 
 
 def test_delete_table_field_headers():
@@ -3616,8 +3555,8 @@ async def test_delete_table_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        bigtable_table_admin.UndeleteTableRequest,
-        dict,
+        bigtable_table_admin.UndeleteTableRequest(),
+        {},
     ],
 )
 def test_undelete_table(request_type, transport: str = "grpc"):
@@ -3628,7 +3567,7 @@ def test_undelete_table(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.undelete_table), "__call__") as call:
@@ -3669,9 +3608,10 @@ def test_undelete_table_non_empty_request_with_auto_populated_field():
         client.undelete_table(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == bigtable_table_admin.UndeleteTableRequest(
+        request_msg = bigtable_table_admin.UndeleteTableRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_undelete_table_use_cached_wrapped_rpc():
@@ -3762,10 +3702,14 @@ async def test_undelete_table_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_undelete_table_async(
-    transport: str = "grpc_asyncio",
-    request_type=bigtable_table_admin.UndeleteTableRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        bigtable_table_admin.UndeleteTableRequest(),
+        {},
+    ],
+)
+async def test_undelete_table_async(request_type, transport: str = "grpc_asyncio"):
     client = BaseBigtableTableAdminAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3773,7 +3717,7 @@ async def test_undelete_table_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.undelete_table), "__call__") as call:
@@ -3791,11 +3735,6 @@ async def test_undelete_table_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_undelete_table_async_from_dict():
-    await test_undelete_table_async(request_type=dict)
 
 
 def test_undelete_table_field_headers():
@@ -3944,8 +3883,8 @@ async def test_undelete_table_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        bigtable_table_admin.CreateAuthorizedViewRequest,
-        dict,
+        bigtable_table_admin.CreateAuthorizedViewRequest(),
+        {},
     ],
 )
 def test_create_authorized_view(request_type, transport: str = "grpc"):
@@ -3956,7 +3895,7 @@ def test_create_authorized_view(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4002,10 +3941,11 @@ def test_create_authorized_view_non_empty_request_with_auto_populated_field():
         client.create_authorized_view(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == bigtable_table_admin.CreateAuthorizedViewRequest(
+        request_msg = bigtable_table_admin.CreateAuthorizedViewRequest(
             parent="parent_value",
             authorized_view_id="authorized_view_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_authorized_view_use_cached_wrapped_rpc():
@@ -4032,9 +3972,9 @@ def test_create_authorized_view_use_cached_wrapped_rpc():
         mock_rpc.return_value.name = (
             "foo"  # operation_request.operation in compute client(s) expect a string.
         )
-        client._transport._wrapped_methods[
-            client._transport.create_authorized_view
-        ] = mock_rpc
+        client._transport._wrapped_methods[client._transport.create_authorized_view] = (
+            mock_rpc
+        )
         request = {}
         client.create_authorized_view(request)
 
@@ -4101,9 +4041,15 @@ async def test_create_authorized_view_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        bigtable_table_admin.CreateAuthorizedViewRequest(),
+        {},
+    ],
+)
 async def test_create_authorized_view_async(
-    transport: str = "grpc_asyncio",
-    request_type=bigtable_table_admin.CreateAuthorizedViewRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = BaseBigtableTableAdminAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -4112,7 +4058,7 @@ async def test_create_authorized_view_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4132,11 +4078,6 @@ async def test_create_authorized_view_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_authorized_view_async_from_dict():
-    await test_create_authorized_view_async(request_type=dict)
 
 
 def test_create_authorized_view_field_headers():
@@ -4313,8 +4254,8 @@ async def test_create_authorized_view_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        bigtable_table_admin.ListAuthorizedViewsRequest,
-        dict,
+        bigtable_table_admin.ListAuthorizedViewsRequest(),
+        {},
     ],
 )
 def test_list_authorized_views(request_type, transport: str = "grpc"):
@@ -4325,7 +4266,7 @@ def test_list_authorized_views(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4374,10 +4315,11 @@ def test_list_authorized_views_non_empty_request_with_auto_populated_field():
         client.list_authorized_views(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == bigtable_table_admin.ListAuthorizedViewsRequest(
+        request_msg = bigtable_table_admin.ListAuthorizedViewsRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_authorized_views_use_cached_wrapped_rpc():
@@ -4404,9 +4346,9 @@ def test_list_authorized_views_use_cached_wrapped_rpc():
         mock_rpc.return_value.name = (
             "foo"  # operation_request.operation in compute client(s) expect a string.
         )
-        client._transport._wrapped_methods[
-            client._transport.list_authorized_views
-        ] = mock_rpc
+        client._transport._wrapped_methods[client._transport.list_authorized_views] = (
+            mock_rpc
+        )
         request = {}
         client.list_authorized_views(request)
 
@@ -4463,9 +4405,15 @@ async def test_list_authorized_views_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        bigtable_table_admin.ListAuthorizedViewsRequest(),
+        {},
+    ],
+)
 async def test_list_authorized_views_async(
-    transport: str = "grpc_asyncio",
-    request_type=bigtable_table_admin.ListAuthorizedViewsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = BaseBigtableTableAdminAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -4474,7 +4422,7 @@ async def test_list_authorized_views_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4497,11 +4445,6 @@ async def test_list_authorized_views_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListAuthorizedViewsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_authorized_views_async_from_dict():
-    await test_list_authorized_views_async(request_type=dict)
 
 
 def test_list_authorized_views_field_headers():
@@ -4706,6 +4649,9 @@ def test_list_authorized_views_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, table.AuthorizedView) for i in results)
@@ -4798,6 +4744,8 @@ async def test_list_authorized_views_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -4847,11 +4795,7 @@ async def test_list_authorized_views_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_authorized_views(request={})
-        ).pages:
+        async for page_ in (await client.list_authorized_views(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -4860,8 +4804,8 @@ async def test_list_authorized_views_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        bigtable_table_admin.GetAuthorizedViewRequest,
-        dict,
+        bigtable_table_admin.GetAuthorizedViewRequest(),
+        {},
     ],
 )
 def test_get_authorized_view(request_type, transport: str = "grpc"):
@@ -4872,7 +4816,7 @@ def test_get_authorized_view(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4924,9 +4868,10 @@ def test_get_authorized_view_non_empty_request_with_auto_populated_field():
         client.get_authorized_view(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == bigtable_table_admin.GetAuthorizedViewRequest(
+        request_msg = bigtable_table_admin.GetAuthorizedViewRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_authorized_view_use_cached_wrapped_rpc():
@@ -4952,9 +4897,9 @@ def test_get_authorized_view_use_cached_wrapped_rpc():
         mock_rpc.return_value.name = (
             "foo"  # operation_request.operation in compute client(s) expect a string.
         )
-        client._transport._wrapped_methods[
-            client._transport.get_authorized_view
-        ] = mock_rpc
+        client._transport._wrapped_methods[client._transport.get_authorized_view] = (
+            mock_rpc
+        )
         request = {}
         client.get_authorized_view(request)
 
@@ -5011,10 +4956,14 @@ async def test_get_authorized_view_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_authorized_view_async(
-    transport: str = "grpc_asyncio",
-    request_type=bigtable_table_admin.GetAuthorizedViewRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        bigtable_table_admin.GetAuthorizedViewRequest(),
+        {},
+    ],
+)
+async def test_get_authorized_view_async(request_type, transport: str = "grpc_asyncio"):
     client = BaseBigtableTableAdminAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -5022,7 +4971,7 @@ async def test_get_authorized_view_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5049,11 +4998,6 @@ async def test_get_authorized_view_async(
     assert response.name == "name_value"
     assert response.etag == "etag_value"
     assert response.deletion_protection is True
-
-
-@pytest.mark.asyncio
-async def test_get_authorized_view_async_from_dict():
-    await test_get_authorized_view_async(request_type=dict)
 
 
 def test_get_authorized_view_field_headers():
@@ -5210,8 +5154,8 @@ async def test_get_authorized_view_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        bigtable_table_admin.UpdateAuthorizedViewRequest,
-        dict,
+        bigtable_table_admin.UpdateAuthorizedViewRequest(),
+        {},
     ],
 )
 def test_update_authorized_view(request_type, transport: str = "grpc"):
@@ -5222,7 +5166,7 @@ def test_update_authorized_view(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5265,7 +5209,8 @@ def test_update_authorized_view_non_empty_request_with_auto_populated_field():
         client.update_authorized_view(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == bigtable_table_admin.UpdateAuthorizedViewRequest()
+        request_msg = bigtable_table_admin.UpdateAuthorizedViewRequest()
+        assert args[0] == request_msg
 
 
 def test_update_authorized_view_use_cached_wrapped_rpc():
@@ -5292,9 +5237,9 @@ def test_update_authorized_view_use_cached_wrapped_rpc():
         mock_rpc.return_value.name = (
             "foo"  # operation_request.operation in compute client(s) expect a string.
         )
-        client._transport._wrapped_methods[
-            client._transport.update_authorized_view
-        ] = mock_rpc
+        client._transport._wrapped_methods[client._transport.update_authorized_view] = (
+            mock_rpc
+        )
         request = {}
         client.update_authorized_view(request)
 
@@ -5361,9 +5306,15 @@ async def test_update_authorized_view_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        bigtable_table_admin.UpdateAuthorizedViewRequest(),
+        {},
+    ],
+)
 async def test_update_authorized_view_async(
-    transport: str = "grpc_asyncio",
-    request_type=bigtable_table_admin.UpdateAuthorizedViewRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = BaseBigtableTableAdminAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -5372,7 +5323,7 @@ async def test_update_authorized_view_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5392,11 +5343,6 @@ async def test_update_authorized_view_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_authorized_view_async_from_dict():
-    await test_update_authorized_view_async(request_type=dict)
 
 
 def test_update_authorized_view_field_headers():
@@ -5563,8 +5509,8 @@ async def test_update_authorized_view_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        bigtable_table_admin.DeleteAuthorizedViewRequest,
-        dict,
+        bigtable_table_admin.DeleteAuthorizedViewRequest(),
+        {},
     ],
 )
 def test_delete_authorized_view(request_type, transport: str = "grpc"):
@@ -5575,7 +5521,7 @@ def test_delete_authorized_view(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5621,10 +5567,11 @@ def test_delete_authorized_view_non_empty_request_with_auto_populated_field():
         client.delete_authorized_view(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == bigtable_table_admin.DeleteAuthorizedViewRequest(
+        request_msg = bigtable_table_admin.DeleteAuthorizedViewRequest(
             name="name_value",
             etag="etag_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_authorized_view_use_cached_wrapped_rpc():
@@ -5651,9 +5598,9 @@ def test_delete_authorized_view_use_cached_wrapped_rpc():
         mock_rpc.return_value.name = (
             "foo"  # operation_request.operation in compute client(s) expect a string.
         )
-        client._transport._wrapped_methods[
-            client._transport.delete_authorized_view
-        ] = mock_rpc
+        client._transport._wrapped_methods[client._transport.delete_authorized_view] = (
+            mock_rpc
+        )
         request = {}
         client.delete_authorized_view(request)
 
@@ -5710,9 +5657,15 @@ async def test_delete_authorized_view_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        bigtable_table_admin.DeleteAuthorizedViewRequest(),
+        {},
+    ],
+)
 async def test_delete_authorized_view_async(
-    transport: str = "grpc_asyncio",
-    request_type=bigtable_table_admin.DeleteAuthorizedViewRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = BaseBigtableTableAdminAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -5721,7 +5674,7 @@ async def test_delete_authorized_view_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5739,11 +5692,6 @@ async def test_delete_authorized_view_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_authorized_view_async_from_dict():
-    await test_delete_authorized_view_async(request_type=dict)
 
 
 def test_delete_authorized_view_field_headers():
@@ -5896,8 +5844,8 @@ async def test_delete_authorized_view_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        bigtable_table_admin.ModifyColumnFamiliesRequest,
-        dict,
+        bigtable_table_admin.ModifyColumnFamiliesRequest(),
+        {},
     ],
 )
 def test_modify_column_families(request_type, transport: str = "grpc"):
@@ -5908,7 +5856,7 @@ def test_modify_column_families(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5960,9 +5908,10 @@ def test_modify_column_families_non_empty_request_with_auto_populated_field():
         client.modify_column_families(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == bigtable_table_admin.ModifyColumnFamiliesRequest(
+        request_msg = bigtable_table_admin.ModifyColumnFamiliesRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_modify_column_families_use_cached_wrapped_rpc():
@@ -5989,9 +5938,9 @@ def test_modify_column_families_use_cached_wrapped_rpc():
         mock_rpc.return_value.name = (
             "foo"  # operation_request.operation in compute client(s) expect a string.
         )
-        client._transport._wrapped_methods[
-            client._transport.modify_column_families
-        ] = mock_rpc
+        client._transport._wrapped_methods[client._transport.modify_column_families] = (
+            mock_rpc
+        )
         request = {}
         client.modify_column_families(request)
 
@@ -6048,9 +5997,15 @@ async def test_modify_column_families_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        bigtable_table_admin.ModifyColumnFamiliesRequest(),
+        {},
+    ],
+)
 async def test_modify_column_families_async(
-    transport: str = "grpc_asyncio",
-    request_type=bigtable_table_admin.ModifyColumnFamiliesRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = BaseBigtableTableAdminAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -6059,7 +6014,7 @@ async def test_modify_column_families_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6086,11 +6041,6 @@ async def test_modify_column_families_async(
     assert response.name == "name_value"
     assert response.granularity == table.Table.TimestampGranularity.MILLIS
     assert response.deletion_protection is True
-
-
-@pytest.mark.asyncio
-async def test_modify_column_families_async_from_dict():
-    await test_modify_column_families_async(request_type=dict)
 
 
 def test_modify_column_families_field_headers():
@@ -6273,8 +6223,8 @@ async def test_modify_column_families_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        bigtable_table_admin.DropRowRangeRequest,
-        dict,
+        bigtable_table_admin.DropRowRangeRequest(),
+        {},
     ],
 )
 def test_drop_row_range(request_type, transport: str = "grpc"):
@@ -6285,7 +6235,7 @@ def test_drop_row_range(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.drop_row_range), "__call__") as call:
@@ -6326,9 +6276,10 @@ def test_drop_row_range_non_empty_request_with_auto_populated_field():
         client.drop_row_range(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == bigtable_table_admin.DropRowRangeRequest(
+        request_msg = bigtable_table_admin.DropRowRangeRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_drop_row_range_use_cached_wrapped_rpc():
@@ -6409,10 +6360,14 @@ async def test_drop_row_range_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_drop_row_range_async(
-    transport: str = "grpc_asyncio",
-    request_type=bigtable_table_admin.DropRowRangeRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        bigtable_table_admin.DropRowRangeRequest(),
+        {},
+    ],
+)
+async def test_drop_row_range_async(request_type, transport: str = "grpc_asyncio"):
     client = BaseBigtableTableAdminAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -6420,7 +6375,7 @@ async def test_drop_row_range_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.drop_row_range), "__call__") as call:
@@ -6436,11 +6391,6 @@ async def test_drop_row_range_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_drop_row_range_async_from_dict():
-    await test_drop_row_range_async(request_type=dict)
 
 
 def test_drop_row_range_field_headers():
@@ -6505,8 +6455,8 @@ async def test_drop_row_range_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        bigtable_table_admin.GenerateConsistencyTokenRequest,
-        dict,
+        bigtable_table_admin.GenerateConsistencyTokenRequest(),
+        {},
     ],
 )
 def test_generate_consistency_token(request_type, transport: str = "grpc"):
@@ -6517,7 +6467,7 @@ def test_generate_consistency_token(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6565,9 +6515,10 @@ def test_generate_consistency_token_non_empty_request_with_auto_populated_field(
         client.generate_consistency_token(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == bigtable_table_admin.GenerateConsistencyTokenRequest(
+        request_msg = bigtable_table_admin.GenerateConsistencyTokenRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_generate_consistency_token_use_cached_wrapped_rpc():
@@ -6653,9 +6604,15 @@ async def test_generate_consistency_token_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        bigtable_table_admin.GenerateConsistencyTokenRequest(),
+        {},
+    ],
+)
 async def test_generate_consistency_token_async(
-    transport: str = "grpc_asyncio",
-    request_type=bigtable_table_admin.GenerateConsistencyTokenRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = BaseBigtableTableAdminAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -6664,7 +6621,7 @@ async def test_generate_consistency_token_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6687,11 +6644,6 @@ async def test_generate_consistency_token_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, bigtable_table_admin.GenerateConsistencyTokenResponse)
     assert response.consistency_token == "consistency_token_value"
-
-
-@pytest.mark.asyncio
-async def test_generate_consistency_token_async_from_dict():
-    await test_generate_consistency_token_async(request_type=dict)
 
 
 def test_generate_consistency_token_field_headers():
@@ -6848,8 +6800,8 @@ async def test_generate_consistency_token_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        bigtable_table_admin.CheckConsistencyRequest,
-        dict,
+        bigtable_table_admin.CheckConsistencyRequest(),
+        {},
     ],
 )
 def test_check_consistency(request_type, transport: str = "grpc"):
@@ -6860,7 +6812,7 @@ def test_check_consistency(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6909,10 +6861,11 @@ def test_check_consistency_non_empty_request_with_auto_populated_field():
         client.check_consistency(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == bigtable_table_admin.CheckConsistencyRequest(
+        request_msg = bigtable_table_admin.CheckConsistencyRequest(
             name="name_value",
             consistency_token="consistency_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_check_consistency_use_cached_wrapped_rpc():
@@ -6936,9 +6889,9 @@ def test_check_consistency_use_cached_wrapped_rpc():
         mock_rpc.return_value.name = (
             "foo"  # operation_request.operation in compute client(s) expect a string.
         )
-        client._transport._wrapped_methods[
-            client._transport.check_consistency
-        ] = mock_rpc
+        client._transport._wrapped_methods[client._transport.check_consistency] = (
+            mock_rpc
+        )
         request = {}
         client.check_consistency(request)
 
@@ -6995,10 +6948,14 @@ async def test_check_consistency_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_check_consistency_async(
-    transport: str = "grpc_asyncio",
-    request_type=bigtable_table_admin.CheckConsistencyRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        bigtable_table_admin.CheckConsistencyRequest(),
+        {},
+    ],
+)
+async def test_check_consistency_async(request_type, transport: str = "grpc_asyncio"):
     client = BaseBigtableTableAdminAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -7006,7 +6963,7 @@ async def test_check_consistency_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7029,11 +6986,6 @@ async def test_check_consistency_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, bigtable_table_admin.CheckConsistencyResponse)
     assert response.consistent is True
-
-
-@pytest.mark.asyncio
-async def test_check_consistency_async_from_dict():
-    await test_check_consistency_async(request_type=dict)
 
 
 def test_check_consistency_field_headers():
@@ -7200,8 +7152,8 @@ async def test_check_consistency_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        bigtable_table_admin.SnapshotTableRequest,
-        dict,
+        bigtable_table_admin.SnapshotTableRequest(),
+        {},
     ],
 )
 def test_snapshot_table(request_type, transport: str = "grpc"):
@@ -7212,7 +7164,7 @@ def test_snapshot_table(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.snapshot_table), "__call__") as call:
@@ -7256,12 +7208,13 @@ def test_snapshot_table_non_empty_request_with_auto_populated_field():
         client.snapshot_table(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == bigtable_table_admin.SnapshotTableRequest(
+        request_msg = bigtable_table_admin.SnapshotTableRequest(
             name="name_value",
             cluster="cluster_value",
             snapshot_id="snapshot_id_value",
             description="description_value",
         )
+        assert args[0] == request_msg
 
 
 def test_snapshot_table_use_cached_wrapped_rpc():
@@ -7352,10 +7305,14 @@ async def test_snapshot_table_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_snapshot_table_async(
-    transport: str = "grpc_asyncio",
-    request_type=bigtable_table_admin.SnapshotTableRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        bigtable_table_admin.SnapshotTableRequest(),
+        {},
+    ],
+)
+async def test_snapshot_table_async(request_type, transport: str = "grpc_asyncio"):
     client = BaseBigtableTableAdminAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -7363,7 +7320,7 @@ async def test_snapshot_table_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.snapshot_table), "__call__") as call:
@@ -7381,11 +7338,6 @@ async def test_snapshot_table_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_snapshot_table_async_from_dict():
-    await test_snapshot_table_async(request_type=dict)
 
 
 def test_snapshot_table_field_headers():
@@ -7564,8 +7516,8 @@ async def test_snapshot_table_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        bigtable_table_admin.GetSnapshotRequest,
-        dict,
+        bigtable_table_admin.GetSnapshotRequest(),
+        {},
     ],
 )
 def test_get_snapshot(request_type, transport: str = "grpc"):
@@ -7576,7 +7528,7 @@ def test_get_snapshot(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_snapshot), "__call__") as call:
@@ -7626,9 +7578,10 @@ def test_get_snapshot_non_empty_request_with_auto_populated_field():
         client.get_snapshot(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == bigtable_table_admin.GetSnapshotRequest(
+        request_msg = bigtable_table_admin.GetSnapshotRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_snapshot_use_cached_wrapped_rpc():
@@ -7709,10 +7662,14 @@ async def test_get_snapshot_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_snapshot_async(
-    transport: str = "grpc_asyncio",
-    request_type=bigtable_table_admin.GetSnapshotRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        bigtable_table_admin.GetSnapshotRequest(),
+        {},
+    ],
+)
+async def test_get_snapshot_async(request_type, transport: str = "grpc_asyncio"):
     client = BaseBigtableTableAdminAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -7720,7 +7677,7 @@ async def test_get_snapshot_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_snapshot), "__call__") as call:
@@ -7747,11 +7704,6 @@ async def test_get_snapshot_async(
     assert response.data_size_bytes == 1594
     assert response.state == table.Snapshot.State.READY
     assert response.description == "description_value"
-
-
-@pytest.mark.asyncio
-async def test_get_snapshot_async_from_dict():
-    await test_get_snapshot_async(request_type=dict)
 
 
 def test_get_snapshot_field_headers():
@@ -7896,8 +7848,8 @@ async def test_get_snapshot_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        bigtable_table_admin.ListSnapshotsRequest,
-        dict,
+        bigtable_table_admin.ListSnapshotsRequest(),
+        {},
     ],
 )
 def test_list_snapshots(request_type, transport: str = "grpc"):
@@ -7908,7 +7860,7 @@ def test_list_snapshots(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_snapshots), "__call__") as call:
@@ -7953,10 +7905,11 @@ def test_list_snapshots_non_empty_request_with_auto_populated_field():
         client.list_snapshots(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == bigtable_table_admin.ListSnapshotsRequest(
+        request_msg = bigtable_table_admin.ListSnapshotsRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_snapshots_use_cached_wrapped_rpc():
@@ -8037,10 +7990,14 @@ async def test_list_snapshots_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_snapshots_async(
-    transport: str = "grpc_asyncio",
-    request_type=bigtable_table_admin.ListSnapshotsRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        bigtable_table_admin.ListSnapshotsRequest(),
+        {},
+    ],
+)
+async def test_list_snapshots_async(request_type, transport: str = "grpc_asyncio"):
     client = BaseBigtableTableAdminAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -8048,7 +8005,7 @@ async def test_list_snapshots_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_snapshots), "__call__") as call:
@@ -8069,11 +8026,6 @@ async def test_list_snapshots_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListSnapshotsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_snapshots_async_from_dict():
-    await test_list_snapshots_async(request_type=dict)
 
 
 def test_list_snapshots_field_headers():
@@ -8268,6 +8220,9 @@ def test_list_snapshots_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, table.Snapshot) for i in results)
@@ -8356,6 +8311,8 @@ async def test_list_snapshots_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -8403,11 +8360,7 @@ async def test_list_snapshots_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_snapshots(request={})
-        ).pages:
+        async for page_ in (await client.list_snapshots(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -8416,8 +8369,8 @@ async def test_list_snapshots_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        bigtable_table_admin.DeleteSnapshotRequest,
-        dict,
+        bigtable_table_admin.DeleteSnapshotRequest(),
+        {},
     ],
 )
 def test_delete_snapshot(request_type, transport: str = "grpc"):
@@ -8428,7 +8381,7 @@ def test_delete_snapshot(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_snapshot), "__call__") as call:
@@ -8469,9 +8422,10 @@ def test_delete_snapshot_non_empty_request_with_auto_populated_field():
         client.delete_snapshot(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == bigtable_table_admin.DeleteSnapshotRequest(
+        request_msg = bigtable_table_admin.DeleteSnapshotRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_snapshot_use_cached_wrapped_rpc():
@@ -8552,10 +8506,14 @@ async def test_delete_snapshot_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_snapshot_async(
-    transport: str = "grpc_asyncio",
-    request_type=bigtable_table_admin.DeleteSnapshotRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        bigtable_table_admin.DeleteSnapshotRequest(),
+        {},
+    ],
+)
+async def test_delete_snapshot_async(request_type, transport: str = "grpc_asyncio"):
     client = BaseBigtableTableAdminAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -8563,7 +8521,7 @@ async def test_delete_snapshot_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_snapshot), "__call__") as call:
@@ -8579,11 +8537,6 @@ async def test_delete_snapshot_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_snapshot_async_from_dict():
-    await test_delete_snapshot_async(request_type=dict)
 
 
 def test_delete_snapshot_field_headers():
@@ -8728,8 +8681,8 @@ async def test_delete_snapshot_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        bigtable_table_admin.CreateBackupRequest,
-        dict,
+        bigtable_table_admin.CreateBackupRequest(),
+        {},
     ],
 )
 def test_create_backup(request_type, transport: str = "grpc"):
@@ -8740,7 +8693,7 @@ def test_create_backup(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_backup), "__call__") as call:
@@ -8782,10 +8735,11 @@ def test_create_backup_non_empty_request_with_auto_populated_field():
         client.create_backup(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == bigtable_table_admin.CreateBackupRequest(
+        request_msg = bigtable_table_admin.CreateBackupRequest(
             parent="parent_value",
             backup_id="backup_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_backup_use_cached_wrapped_rpc():
@@ -8876,10 +8830,14 @@ async def test_create_backup_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_backup_async(
-    transport: str = "grpc_asyncio",
-    request_type=bigtable_table_admin.CreateBackupRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        bigtable_table_admin.CreateBackupRequest(),
+        {},
+    ],
+)
+async def test_create_backup_async(request_type, transport: str = "grpc_asyncio"):
     client = BaseBigtableTableAdminAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -8887,7 +8845,7 @@ async def test_create_backup_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_backup), "__call__") as call:
@@ -8905,11 +8863,6 @@ async def test_create_backup_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_backup_async_from_dict():
-    await test_create_backup_async(request_type=dict)
 
 
 def test_create_backup_field_headers():
@@ -9078,8 +9031,8 @@ async def test_create_backup_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        bigtable_table_admin.GetBackupRequest,
-        dict,
+        bigtable_table_admin.GetBackupRequest(),
+        {},
     ],
 )
 def test_get_backup(request_type, transport: str = "grpc"):
@@ -9090,7 +9043,7 @@ def test_get_backup(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_backup), "__call__") as call:
@@ -9144,9 +9097,10 @@ def test_get_backup_non_empty_request_with_auto_populated_field():
         client.get_backup(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == bigtable_table_admin.GetBackupRequest(
+        request_msg = bigtable_table_admin.GetBackupRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_backup_use_cached_wrapped_rpc():
@@ -9225,9 +9179,14 @@ async def test_get_backup_async_use_cached_wrapped_rpc(transport: str = "grpc_as
 
 
 @pytest.mark.asyncio
-async def test_get_backup_async(
-    transport: str = "grpc_asyncio", request_type=bigtable_table_admin.GetBackupRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        bigtable_table_admin.GetBackupRequest(),
+        {},
+    ],
+)
+async def test_get_backup_async(request_type, transport: str = "grpc_asyncio"):
     client = BaseBigtableTableAdminAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -9235,7 +9194,7 @@ async def test_get_backup_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_backup), "__call__") as call:
@@ -9266,11 +9225,6 @@ async def test_get_backup_async(
     assert response.size_bytes == 1089
     assert response.state == table.Backup.State.CREATING
     assert response.backup_type == table.Backup.BackupType.STANDARD
-
-
-@pytest.mark.asyncio
-async def test_get_backup_async_from_dict():
-    await test_get_backup_async(request_type=dict)
 
 
 def test_get_backup_field_headers():
@@ -9415,8 +9369,8 @@ async def test_get_backup_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        bigtable_table_admin.UpdateBackupRequest,
-        dict,
+        bigtable_table_admin.UpdateBackupRequest(),
+        {},
     ],
 )
 def test_update_backup(request_type, transport: str = "grpc"):
@@ -9427,7 +9381,7 @@ def test_update_backup(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_backup), "__call__") as call:
@@ -9479,7 +9433,8 @@ def test_update_backup_non_empty_request_with_auto_populated_field():
         client.update_backup(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == bigtable_table_admin.UpdateBackupRequest()
+        request_msg = bigtable_table_admin.UpdateBackupRequest()
+        assert args[0] == request_msg
 
 
 def test_update_backup_use_cached_wrapped_rpc():
@@ -9560,10 +9515,14 @@ async def test_update_backup_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_backup_async(
-    transport: str = "grpc_asyncio",
-    request_type=bigtable_table_admin.UpdateBackupRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        bigtable_table_admin.UpdateBackupRequest(),
+        {},
+    ],
+)
+async def test_update_backup_async(request_type, transport: str = "grpc_asyncio"):
     client = BaseBigtableTableAdminAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -9571,7 +9530,7 @@ async def test_update_backup_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_backup), "__call__") as call:
@@ -9602,11 +9561,6 @@ async def test_update_backup_async(
     assert response.size_bytes == 1089
     assert response.state == table.Backup.State.CREATING
     assert response.backup_type == table.Backup.BackupType.STANDARD
-
-
-@pytest.mark.asyncio
-async def test_update_backup_async_from_dict():
-    await test_update_backup_async(request_type=dict)
 
 
 def test_update_backup_field_headers():
@@ -9761,8 +9715,8 @@ async def test_update_backup_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        bigtable_table_admin.DeleteBackupRequest,
-        dict,
+        bigtable_table_admin.DeleteBackupRequest(),
+        {},
     ],
 )
 def test_delete_backup(request_type, transport: str = "grpc"):
@@ -9773,7 +9727,7 @@ def test_delete_backup(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_backup), "__call__") as call:
@@ -9814,9 +9768,10 @@ def test_delete_backup_non_empty_request_with_auto_populated_field():
         client.delete_backup(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == bigtable_table_admin.DeleteBackupRequest(
+        request_msg = bigtable_table_admin.DeleteBackupRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_backup_use_cached_wrapped_rpc():
@@ -9897,10 +9852,14 @@ async def test_delete_backup_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_backup_async(
-    transport: str = "grpc_asyncio",
-    request_type=bigtable_table_admin.DeleteBackupRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        bigtable_table_admin.DeleteBackupRequest(),
+        {},
+    ],
+)
+async def test_delete_backup_async(request_type, transport: str = "grpc_asyncio"):
     client = BaseBigtableTableAdminAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -9908,7 +9867,7 @@ async def test_delete_backup_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_backup), "__call__") as call:
@@ -9924,11 +9883,6 @@ async def test_delete_backup_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_backup_async_from_dict():
-    await test_delete_backup_async(request_type=dict)
 
 
 def test_delete_backup_field_headers():
@@ -10073,8 +10027,8 @@ async def test_delete_backup_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        bigtable_table_admin.ListBackupsRequest,
-        dict,
+        bigtable_table_admin.ListBackupsRequest(),
+        {},
     ],
 )
 def test_list_backups(request_type, transport: str = "grpc"):
@@ -10085,7 +10039,7 @@ def test_list_backups(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_backups), "__call__") as call:
@@ -10132,12 +10086,13 @@ def test_list_backups_non_empty_request_with_auto_populated_field():
         client.list_backups(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == bigtable_table_admin.ListBackupsRequest(
+        request_msg = bigtable_table_admin.ListBackupsRequest(
             parent="parent_value",
             filter="filter_value",
             order_by="order_by_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_backups_use_cached_wrapped_rpc():
@@ -10218,10 +10173,14 @@ async def test_list_backups_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_backups_async(
-    transport: str = "grpc_asyncio",
-    request_type=bigtable_table_admin.ListBackupsRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        bigtable_table_admin.ListBackupsRequest(),
+        {},
+    ],
+)
+async def test_list_backups_async(request_type, transport: str = "grpc_asyncio"):
     client = BaseBigtableTableAdminAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -10229,7 +10188,7 @@ async def test_list_backups_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_backups), "__call__") as call:
@@ -10250,11 +10209,6 @@ async def test_list_backups_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListBackupsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_backups_async_from_dict():
-    await test_list_backups_async(request_type=dict)
 
 
 def test_list_backups_field_headers():
@@ -10449,6 +10403,9 @@ def test_list_backups_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, table.Backup) for i in results)
@@ -10537,6 +10494,8 @@ async def test_list_backups_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -10584,11 +10543,7 @@ async def test_list_backups_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_backups(request={})
-        ).pages:
+        async for page_ in (await client.list_backups(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -10597,8 +10552,8 @@ async def test_list_backups_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        bigtable_table_admin.RestoreTableRequest,
-        dict,
+        bigtable_table_admin.RestoreTableRequest(),
+        {},
     ],
 )
 def test__restore_table(request_type, transport: str = "grpc"):
@@ -10609,7 +10564,7 @@ def test__restore_table(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.restore_table), "__call__") as call:
@@ -10652,11 +10607,12 @@ def test__restore_table_non_empty_request_with_auto_populated_field():
         client._restore_table(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == bigtable_table_admin.RestoreTableRequest(
+        request_msg = bigtable_table_admin.RestoreTableRequest(
             parent="parent_value",
             table_id="table_id_value",
             backup="backup_value",
         )
+        assert args[0] == request_msg
 
 
 def test__restore_table_use_cached_wrapped_rpc():
@@ -10747,10 +10703,14 @@ async def test__restore_table_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test__restore_table_async(
-    transport: str = "grpc_asyncio",
-    request_type=bigtable_table_admin.RestoreTableRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        bigtable_table_admin.RestoreTableRequest(),
+        {},
+    ],
+)
+async def test__restore_table_async(request_type, transport: str = "grpc_asyncio"):
     client = BaseBigtableTableAdminAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -10758,7 +10718,7 @@ async def test__restore_table_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.restore_table), "__call__") as call:
@@ -10776,11 +10736,6 @@ async def test__restore_table_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test__restore_table_async_from_dict():
-    await test__restore_table_async(request_type=dict)
 
 
 def test__restore_table_field_headers():
@@ -10847,8 +10802,8 @@ async def test__restore_table_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        bigtable_table_admin.CopyBackupRequest,
-        dict,
+        bigtable_table_admin.CopyBackupRequest(),
+        {},
     ],
 )
 def test_copy_backup(request_type, transport: str = "grpc"):
@@ -10859,7 +10814,7 @@ def test_copy_backup(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.copy_backup), "__call__") as call:
@@ -10902,11 +10857,12 @@ def test_copy_backup_non_empty_request_with_auto_populated_field():
         client.copy_backup(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == bigtable_table_admin.CopyBackupRequest(
+        request_msg = bigtable_table_admin.CopyBackupRequest(
             parent="parent_value",
             backup_id="backup_id_value",
             source_backup="source_backup_value",
         )
+        assert args[0] == request_msg
 
 
 def test_copy_backup_use_cached_wrapped_rpc():
@@ -10997,9 +10953,14 @@ async def test_copy_backup_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_copy_backup_async(
-    transport: str = "grpc_asyncio", request_type=bigtable_table_admin.CopyBackupRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        bigtable_table_admin.CopyBackupRequest(),
+        {},
+    ],
+)
+async def test_copy_backup_async(request_type, transport: str = "grpc_asyncio"):
     client = BaseBigtableTableAdminAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -11007,7 +10968,7 @@ async def test_copy_backup_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.copy_backup), "__call__") as call:
@@ -11025,11 +10986,6 @@ async def test_copy_backup_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_copy_backup_async_from_dict():
-    await test_copy_backup_async(request_type=dict)
 
 
 def test_copy_backup_field_headers():
@@ -11208,8 +11164,8 @@ async def test_copy_backup_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        iam_policy_pb2.GetIamPolicyRequest,
-        dict,
+        iam_policy_pb2.GetIamPolicyRequest(),
+        {},
     ],
 )
 def test_get_iam_policy(request_type, transport: str = "grpc"):
@@ -11220,7 +11176,7 @@ def test_get_iam_policy(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_iam_policy), "__call__") as call:
@@ -11266,9 +11222,10 @@ def test_get_iam_policy_non_empty_request_with_auto_populated_field():
         client.get_iam_policy(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == iam_policy_pb2.GetIamPolicyRequest(
+        request_msg = iam_policy_pb2.GetIamPolicyRequest(
             resource="resource_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_iam_policy_use_cached_wrapped_rpc():
@@ -11349,9 +11306,14 @@ async def test_get_iam_policy_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_iam_policy_async(
-    transport: str = "grpc_asyncio", request_type=iam_policy_pb2.GetIamPolicyRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        iam_policy_pb2.GetIamPolicyRequest(),
+        {},
+    ],
+)
+async def test_get_iam_policy_async(request_type, transport: str = "grpc_asyncio"):
     client = BaseBigtableTableAdminAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -11359,7 +11321,7 @@ async def test_get_iam_policy_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_iam_policy), "__call__") as call:
@@ -11382,11 +11344,6 @@ async def test_get_iam_policy_async(
     assert isinstance(response, policy_pb2.Policy)
     assert response.version == 774
     assert response.etag == b"etag_blob"
-
-
-@pytest.mark.asyncio
-async def test_get_iam_policy_async_from_dict():
-    await test_get_iam_policy_async(request_type=dict)
 
 
 def test_get_iam_policy_field_headers():
@@ -11548,8 +11505,8 @@ async def test_get_iam_policy_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        iam_policy_pb2.SetIamPolicyRequest,
-        dict,
+        iam_policy_pb2.SetIamPolicyRequest(),
+        {},
     ],
 )
 def test_set_iam_policy(request_type, transport: str = "grpc"):
@@ -11560,7 +11517,7 @@ def test_set_iam_policy(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.set_iam_policy), "__call__") as call:
@@ -11606,9 +11563,10 @@ def test_set_iam_policy_non_empty_request_with_auto_populated_field():
         client.set_iam_policy(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == iam_policy_pb2.SetIamPolicyRequest(
+        request_msg = iam_policy_pb2.SetIamPolicyRequest(
             resource="resource_value",
         )
+        assert args[0] == request_msg
 
 
 def test_set_iam_policy_use_cached_wrapped_rpc():
@@ -11689,9 +11647,14 @@ async def test_set_iam_policy_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_set_iam_policy_async(
-    transport: str = "grpc_asyncio", request_type=iam_policy_pb2.SetIamPolicyRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        iam_policy_pb2.SetIamPolicyRequest(),
+        {},
+    ],
+)
+async def test_set_iam_policy_async(request_type, transport: str = "grpc_asyncio"):
     client = BaseBigtableTableAdminAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -11699,7 +11662,7 @@ async def test_set_iam_policy_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.set_iam_policy), "__call__") as call:
@@ -11722,11 +11685,6 @@ async def test_set_iam_policy_async(
     assert isinstance(response, policy_pb2.Policy)
     assert response.version == 774
     assert response.etag == b"etag_blob"
-
-
-@pytest.mark.asyncio
-async def test_set_iam_policy_async_from_dict():
-    await test_set_iam_policy_async(request_type=dict)
 
 
 def test_set_iam_policy_field_headers():
@@ -11889,8 +11847,8 @@ async def test_set_iam_policy_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        iam_policy_pb2.TestIamPermissionsRequest,
-        dict,
+        iam_policy_pb2.TestIamPermissionsRequest(),
+        {},
     ],
 )
 def test_test_iam_permissions(request_type, transport: str = "grpc"):
@@ -11901,7 +11859,7 @@ def test_test_iam_permissions(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -11949,9 +11907,10 @@ def test_test_iam_permissions_non_empty_request_with_auto_populated_field():
         client.test_iam_permissions(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == iam_policy_pb2.TestIamPermissionsRequest(
+        request_msg = iam_policy_pb2.TestIamPermissionsRequest(
             resource="resource_value",
         )
+        assert args[0] == request_msg
 
 
 def test_test_iam_permissions_use_cached_wrapped_rpc():
@@ -11977,9 +11936,9 @@ def test_test_iam_permissions_use_cached_wrapped_rpc():
         mock_rpc.return_value.name = (
             "foo"  # operation_request.operation in compute client(s) expect a string.
         )
-        client._transport._wrapped_methods[
-            client._transport.test_iam_permissions
-        ] = mock_rpc
+        client._transport._wrapped_methods[client._transport.test_iam_permissions] = (
+            mock_rpc
+        )
         request = {}
         client.test_iam_permissions(request)
 
@@ -12036,9 +11995,15 @@ async def test_test_iam_permissions_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        iam_policy_pb2.TestIamPermissionsRequest(),
+        {},
+    ],
+)
 async def test_test_iam_permissions_async(
-    transport: str = "grpc_asyncio",
-    request_type=iam_policy_pb2.TestIamPermissionsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = BaseBigtableTableAdminAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -12047,7 +12012,7 @@ async def test_test_iam_permissions_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -12070,11 +12035,6 @@ async def test_test_iam_permissions_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, iam_policy_pb2.TestIamPermissionsResponse)
     assert response.permissions == ["permissions_value"]
-
-
-@pytest.mark.asyncio
-async def test_test_iam_permissions_async_from_dict():
-    await test_test_iam_permissions_async(request_type=dict)
 
 
 def test_test_iam_permissions_field_headers():
@@ -12260,8 +12220,8 @@ async def test_test_iam_permissions_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        bigtable_table_admin.CreateSchemaBundleRequest,
-        dict,
+        bigtable_table_admin.CreateSchemaBundleRequest(),
+        {},
     ],
 )
 def test_create_schema_bundle(request_type, transport: str = "grpc"):
@@ -12272,7 +12232,7 @@ def test_create_schema_bundle(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -12318,10 +12278,11 @@ def test_create_schema_bundle_non_empty_request_with_auto_populated_field():
         client.create_schema_bundle(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == bigtable_table_admin.CreateSchemaBundleRequest(
+        request_msg = bigtable_table_admin.CreateSchemaBundleRequest(
             parent="parent_value",
             schema_bundle_id="schema_bundle_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_schema_bundle_use_cached_wrapped_rpc():
@@ -12347,9 +12308,9 @@ def test_create_schema_bundle_use_cached_wrapped_rpc():
         mock_rpc.return_value.name = (
             "foo"  # operation_request.operation in compute client(s) expect a string.
         )
-        client._transport._wrapped_methods[
-            client._transport.create_schema_bundle
-        ] = mock_rpc
+        client._transport._wrapped_methods[client._transport.create_schema_bundle] = (
+            mock_rpc
+        )
         request = {}
         client.create_schema_bundle(request)
 
@@ -12416,9 +12377,15 @@ async def test_create_schema_bundle_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        bigtable_table_admin.CreateSchemaBundleRequest(),
+        {},
+    ],
+)
 async def test_create_schema_bundle_async(
-    transport: str = "grpc_asyncio",
-    request_type=bigtable_table_admin.CreateSchemaBundleRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = BaseBigtableTableAdminAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -12427,7 +12394,7 @@ async def test_create_schema_bundle_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -12447,11 +12414,6 @@ async def test_create_schema_bundle_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_schema_bundle_async_from_dict():
-    await test_create_schema_bundle_async(request_type=dict)
 
 
 def test_create_schema_bundle_field_headers():
@@ -12628,8 +12590,8 @@ async def test_create_schema_bundle_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        bigtable_table_admin.UpdateSchemaBundleRequest,
-        dict,
+        bigtable_table_admin.UpdateSchemaBundleRequest(),
+        {},
     ],
 )
 def test_update_schema_bundle(request_type, transport: str = "grpc"):
@@ -12640,7 +12602,7 @@ def test_update_schema_bundle(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -12683,7 +12645,8 @@ def test_update_schema_bundle_non_empty_request_with_auto_populated_field():
         client.update_schema_bundle(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == bigtable_table_admin.UpdateSchemaBundleRequest()
+        request_msg = bigtable_table_admin.UpdateSchemaBundleRequest()
+        assert args[0] == request_msg
 
 
 def test_update_schema_bundle_use_cached_wrapped_rpc():
@@ -12709,9 +12672,9 @@ def test_update_schema_bundle_use_cached_wrapped_rpc():
         mock_rpc.return_value.name = (
             "foo"  # operation_request.operation in compute client(s) expect a string.
         )
-        client._transport._wrapped_methods[
-            client._transport.update_schema_bundle
-        ] = mock_rpc
+        client._transport._wrapped_methods[client._transport.update_schema_bundle] = (
+            mock_rpc
+        )
         request = {}
         client.update_schema_bundle(request)
 
@@ -12778,9 +12741,15 @@ async def test_update_schema_bundle_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        bigtable_table_admin.UpdateSchemaBundleRequest(),
+        {},
+    ],
+)
 async def test_update_schema_bundle_async(
-    transport: str = "grpc_asyncio",
-    request_type=bigtable_table_admin.UpdateSchemaBundleRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = BaseBigtableTableAdminAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -12789,7 +12758,7 @@ async def test_update_schema_bundle_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -12809,11 +12778,6 @@ async def test_update_schema_bundle_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_schema_bundle_async_from_dict():
-    await test_update_schema_bundle_async(request_type=dict)
 
 
 def test_update_schema_bundle_field_headers():
@@ -12980,8 +12944,8 @@ async def test_update_schema_bundle_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        bigtable_table_admin.GetSchemaBundleRequest,
-        dict,
+        bigtable_table_admin.GetSchemaBundleRequest(),
+        {},
     ],
 )
 def test_get_schema_bundle(request_type, transport: str = "grpc"):
@@ -12992,7 +12956,7 @@ def test_get_schema_bundle(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -13042,9 +13006,10 @@ def test_get_schema_bundle_non_empty_request_with_auto_populated_field():
         client.get_schema_bundle(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == bigtable_table_admin.GetSchemaBundleRequest(
+        request_msg = bigtable_table_admin.GetSchemaBundleRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_schema_bundle_use_cached_wrapped_rpc():
@@ -13068,9 +13033,9 @@ def test_get_schema_bundle_use_cached_wrapped_rpc():
         mock_rpc.return_value.name = (
             "foo"  # operation_request.operation in compute client(s) expect a string.
         )
-        client._transport._wrapped_methods[
-            client._transport.get_schema_bundle
-        ] = mock_rpc
+        client._transport._wrapped_methods[client._transport.get_schema_bundle] = (
+            mock_rpc
+        )
         request = {}
         client.get_schema_bundle(request)
 
@@ -13127,10 +13092,14 @@ async def test_get_schema_bundle_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_schema_bundle_async(
-    transport: str = "grpc_asyncio",
-    request_type=bigtable_table_admin.GetSchemaBundleRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        bigtable_table_admin.GetSchemaBundleRequest(),
+        {},
+    ],
+)
+async def test_get_schema_bundle_async(request_type, transport: str = "grpc_asyncio"):
     client = BaseBigtableTableAdminAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -13138,7 +13107,7 @@ async def test_get_schema_bundle_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -13163,11 +13132,6 @@ async def test_get_schema_bundle_async(
     assert isinstance(response, table.SchemaBundle)
     assert response.name == "name_value"
     assert response.etag == "etag_value"
-
-
-@pytest.mark.asyncio
-async def test_get_schema_bundle_async_from_dict():
-    await test_get_schema_bundle_async(request_type=dict)
 
 
 def test_get_schema_bundle_field_headers():
@@ -13320,8 +13284,8 @@ async def test_get_schema_bundle_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        bigtable_table_admin.ListSchemaBundlesRequest,
-        dict,
+        bigtable_table_admin.ListSchemaBundlesRequest(),
+        {},
     ],
 )
 def test_list_schema_bundles(request_type, transport: str = "grpc"):
@@ -13332,7 +13296,7 @@ def test_list_schema_bundles(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -13381,10 +13345,11 @@ def test_list_schema_bundles_non_empty_request_with_auto_populated_field():
         client.list_schema_bundles(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == bigtable_table_admin.ListSchemaBundlesRequest(
+        request_msg = bigtable_table_admin.ListSchemaBundlesRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_schema_bundles_use_cached_wrapped_rpc():
@@ -13410,9 +13375,9 @@ def test_list_schema_bundles_use_cached_wrapped_rpc():
         mock_rpc.return_value.name = (
             "foo"  # operation_request.operation in compute client(s) expect a string.
         )
-        client._transport._wrapped_methods[
-            client._transport.list_schema_bundles
-        ] = mock_rpc
+        client._transport._wrapped_methods[client._transport.list_schema_bundles] = (
+            mock_rpc
+        )
         request = {}
         client.list_schema_bundles(request)
 
@@ -13469,10 +13434,14 @@ async def test_list_schema_bundles_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_schema_bundles_async(
-    transport: str = "grpc_asyncio",
-    request_type=bigtable_table_admin.ListSchemaBundlesRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        bigtable_table_admin.ListSchemaBundlesRequest(),
+        {},
+    ],
+)
+async def test_list_schema_bundles_async(request_type, transport: str = "grpc_asyncio"):
     client = BaseBigtableTableAdminAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -13480,7 +13449,7 @@ async def test_list_schema_bundles_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -13503,11 +13472,6 @@ async def test_list_schema_bundles_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListSchemaBundlesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_schema_bundles_async_from_dict():
-    await test_list_schema_bundles_async(request_type=dict)
 
 
 def test_list_schema_bundles_field_headers():
@@ -13712,6 +13676,9 @@ def test_list_schema_bundles_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, table.SchemaBundle) for i in results)
@@ -13804,6 +13771,8 @@ async def test_list_schema_bundles_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -13853,11 +13822,7 @@ async def test_list_schema_bundles_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_schema_bundles(request={})
-        ).pages:
+        async for page_ in (await client.list_schema_bundles(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -13866,8 +13831,8 @@ async def test_list_schema_bundles_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        bigtable_table_admin.DeleteSchemaBundleRequest,
-        dict,
+        bigtable_table_admin.DeleteSchemaBundleRequest(),
+        {},
     ],
 )
 def test_delete_schema_bundle(request_type, transport: str = "grpc"):
@@ -13878,7 +13843,7 @@ def test_delete_schema_bundle(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -13924,10 +13889,11 @@ def test_delete_schema_bundle_non_empty_request_with_auto_populated_field():
         client.delete_schema_bundle(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == bigtable_table_admin.DeleteSchemaBundleRequest(
+        request_msg = bigtable_table_admin.DeleteSchemaBundleRequest(
             name="name_value",
             etag="etag_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_schema_bundle_use_cached_wrapped_rpc():
@@ -13953,9 +13919,9 @@ def test_delete_schema_bundle_use_cached_wrapped_rpc():
         mock_rpc.return_value.name = (
             "foo"  # operation_request.operation in compute client(s) expect a string.
         )
-        client._transport._wrapped_methods[
-            client._transport.delete_schema_bundle
-        ] = mock_rpc
+        client._transport._wrapped_methods[client._transport.delete_schema_bundle] = (
+            mock_rpc
+        )
         request = {}
         client.delete_schema_bundle(request)
 
@@ -14012,9 +13978,15 @@ async def test_delete_schema_bundle_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        bigtable_table_admin.DeleteSchemaBundleRequest(),
+        {},
+    ],
+)
 async def test_delete_schema_bundle_async(
-    transport: str = "grpc_asyncio",
-    request_type=bigtable_table_admin.DeleteSchemaBundleRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = BaseBigtableTableAdminAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -14023,7 +13995,7 @@ async def test_delete_schema_bundle_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -14041,11 +14013,6 @@ async def test_delete_schema_bundle_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_schema_bundle_async_from_dict():
-    await test_delete_schema_bundle_async(request_type=dict)
 
 
 def test_delete_schema_bundle_field_headers():
@@ -14247,20 +14214,20 @@ def test_create_table_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_table._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateTable,
+        "_BaseCreateTable__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
     jsonified_request["tableId"] = "table_id_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_table._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -14308,25 +14275,7 @@ def test_create_table_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_create_table_rest_unset_required_fields():
-    transport = transports.BigtableTableAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_table._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "parent",
-                "tableId",
-                "table",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_create_table_rest_flattened():
@@ -14452,9 +14401,14 @@ def test_create_table_from_snapshot_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_table_from_snapshot._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateTableFromSnapshot,
+        "_BaseCreateTableFromSnapshot__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -14462,11 +14416,6 @@ def test_create_table_from_snapshot_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["tableId"] = "table_id_value"
     jsonified_request["sourceSnapshot"] = "source_snapshot_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_table_from_snapshot._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -14513,25 +14462,7 @@ def test_create_table_from_snapshot_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_create_table_from_snapshot_rest_unset_required_fields():
-    transport = transports.BigtableTableAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_table_from_snapshot._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "parent",
-                "tableId",
-                "sourceSnapshot",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_create_table_from_snapshot_rest_flattened():
@@ -14645,27 +14576,28 @@ def test_list_tables_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_tables._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListTables,
+        "_BaseListTables__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_tables._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
             "view",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -14710,25 +14642,7 @@ def test_list_tables_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_tables_rest_unset_required_fields():
-    transport = transports.BigtableTableAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_tables._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-                "view",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_tables_rest_flattened():
@@ -14842,6 +14756,9 @@ def test_list_tables_rest_pager(transport: str = "rest"):
 
         pager = client.list_tables(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, table.Table) for i in results)
@@ -14902,21 +14819,22 @@ def test_get_table_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_table._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetTable,
+        "_BaseGetTable__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_table._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(("view",))
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -14961,16 +14879,7 @@ def test_get_table_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_table_rest_unset_required_fields():
-    transport = transports.BigtableTableAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_table._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("view",)) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_table_rest_flattened():
@@ -15084,24 +14993,25 @@ def test_update_table_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_table._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateTable,
+        "_BaseUpdateTable__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_table._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "ignore_warnings",
-            "update_mask",
+            "ignoreWarnings",
+            "updateMask",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
 
@@ -15142,29 +15052,7 @@ def test_update_table_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_update_table_rest_unset_required_fields():
-    transport = transports.BigtableTableAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_table._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "ignoreWarnings",
-                "updateMask",
-            )
-        )
-        & set(
-            (
-                "table",
-                "updateMask",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_update_table_rest_flattened():
@@ -15278,19 +15166,19 @@ def test_delete_table_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_table._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteTable,
+        "_BaseDeleteTable__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_table._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -15332,16 +15220,7 @@ def test_delete_table_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_delete_table_rest_unset_required_fields():
-    transport = transports.BigtableTableAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_table._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_delete_table_rest_flattened():
@@ -15454,19 +15333,19 @@ def test_undelete_table_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).undelete_table._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUndeleteTable,
+        "_BaseUndeleteTable__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).undelete_table._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -15509,16 +15388,7 @@ def test_undelete_table_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_undelete_table_rest_unset_required_fields():
-    transport = transports.BigtableTableAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.undelete_table._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_undelete_table_rest_flattened():
@@ -15601,9 +15471,9 @@ def test_create_authorized_view_rest_use_cached_wrapped_rpc():
         mock_rpc.return_value.name = (
             "foo"  # operation_request.operation in compute client(s) expect a string.
         )
-        client._transport._wrapped_methods[
-            client._transport.create_authorized_view
-        ] = mock_rpc
+        client._transport._wrapped_methods[client._transport.create_authorized_view] = (
+            mock_rpc
+        )
 
         request = {}
         client.create_authorized_view(request)
@@ -15639,9 +15509,14 @@ def test_create_authorized_view_rest_required_fields(
     # verify fields with default values are dropped
     assert "authorizedViewId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_authorized_view._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateAuthorizedView,
+        "_BaseCreateAuthorizedView__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -15651,12 +15526,8 @@ def test_create_authorized_view_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["authorizedViewId"] = "authorized_view_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_authorized_view._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("authorized_view_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("authorizedViewId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -15707,25 +15578,7 @@ def test_create_authorized_view_rest_required_fields(
                 ("$alt", "json;enum-encoding=int"),
             ]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_create_authorized_view_rest_unset_required_fields():
-    transport = transports.BigtableTableAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_authorized_view._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("authorizedViewId",))
-        & set(
-            (
-                "parent",
-                "authorizedViewId",
-                "authorizedView",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_create_authorized_view_rest_flattened():
@@ -15812,9 +15665,9 @@ def test_list_authorized_views_rest_use_cached_wrapped_rpc():
         mock_rpc.return_value.name = (
             "foo"  # operation_request.operation in compute client(s) expect a string.
         )
-        client._transport._wrapped_methods[
-            client._transport.list_authorized_views
-        ] = mock_rpc
+        client._transport._wrapped_methods[client._transport.list_authorized_views] = (
+            mock_rpc
+        )
 
         request = {}
         client.list_authorized_views(request)
@@ -15844,27 +15697,28 @@ def test_list_authorized_views_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_authorized_views._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListAuthorizedViews,
+        "_BaseListAuthorizedViews__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_authorized_views._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
             "view",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -15911,25 +15765,7 @@ def test_list_authorized_views_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_authorized_views_rest_unset_required_fields():
-    transport = transports.BigtableTableAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_authorized_views._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-                "view",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_authorized_views_rest_flattened():
@@ -16045,6 +15881,9 @@ def test_list_authorized_views_rest_pager(transport: str = "rest"):
 
         pager = client.list_authorized_views(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, table.AuthorizedView) for i in results)
@@ -16077,9 +15916,9 @@ def test_get_authorized_view_rest_use_cached_wrapped_rpc():
         mock_rpc.return_value.name = (
             "foo"  # operation_request.operation in compute client(s) expect a string.
         )
-        client._transport._wrapped_methods[
-            client._transport.get_authorized_view
-        ] = mock_rpc
+        client._transport._wrapped_methods[client._transport.get_authorized_view] = (
+            mock_rpc
+        )
 
         request = {}
         client.get_authorized_view(request)
@@ -16109,21 +15948,22 @@ def test_get_authorized_view_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_authorized_view._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetAuthorizedView,
+        "_BaseGetAuthorizedView__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_authorized_view._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(("view",))
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -16168,16 +16008,7 @@ def test_get_authorized_view_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_authorized_view_rest_unset_required_fields():
-    transport = transports.BigtableTableAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_authorized_view._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("view",)) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_authorized_view_rest_flattened():
@@ -16264,9 +16095,9 @@ def test_update_authorized_view_rest_use_cached_wrapped_rpc():
         mock_rpc.return_value.name = (
             "foo"  # operation_request.operation in compute client(s) expect a string.
         )
-        client._transport._wrapped_methods[
-            client._transport.update_authorized_view
-        ] = mock_rpc
+        client._transport._wrapped_methods[client._transport.update_authorized_view] = (
+            mock_rpc
+        )
 
         request = {}
         client.update_authorized_view(request)
@@ -16299,24 +16130,25 @@ def test_update_authorized_view_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_authorized_view._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateAuthorizedView,
+        "_BaseUpdateAuthorizedView__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_authorized_view._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "ignore_warnings",
-            "update_mask",
+            "ignoreWarnings",
+            "updateMask",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
 
@@ -16357,24 +16189,7 @@ def test_update_authorized_view_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_update_authorized_view_rest_unset_required_fields():
-    transport = transports.BigtableTableAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_authorized_view._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "ignoreWarnings",
-                "updateMask",
-            )
-        )
-        & set(("authorizedView",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_update_authorized_view_rest_flattened():
@@ -16463,9 +16278,9 @@ def test_delete_authorized_view_rest_use_cached_wrapped_rpc():
         mock_rpc.return_value.name = (
             "foo"  # operation_request.operation in compute client(s) expect a string.
         )
-        client._transport._wrapped_methods[
-            client._transport.delete_authorized_view
-        ] = mock_rpc
+        client._transport._wrapped_methods[client._transport.delete_authorized_view] = (
+            mock_rpc
+        )
 
         request = {}
         client.delete_authorized_view(request)
@@ -16495,21 +16310,22 @@ def test_delete_authorized_view_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_authorized_view._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteAuthorizedView,
+        "_BaseDeleteAuthorizedView__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_authorized_view._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(("etag",))
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -16551,16 +16367,7 @@ def test_delete_authorized_view_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_delete_authorized_view_rest_unset_required_fields():
-    transport = transports.BigtableTableAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_authorized_view._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("etag",)) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_delete_authorized_view_rest_flattened():
@@ -16645,9 +16452,9 @@ def test_modify_column_families_rest_use_cached_wrapped_rpc():
         mock_rpc.return_value.name = (
             "foo"  # operation_request.operation in compute client(s) expect a string.
         )
-        client._transport._wrapped_methods[
-            client._transport.modify_column_families
-        ] = mock_rpc
+        client._transport._wrapped_methods[client._transport.modify_column_families] = (
+            mock_rpc
+        )
 
         request = {}
         client.modify_column_families(request)
@@ -16677,19 +16484,19 @@ def test_modify_column_families_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).modify_column_families._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseModifyColumnFamilies,
+        "_BaseModifyColumnFamilies__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).modify_column_families._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -16735,24 +16542,7 @@ def test_modify_column_families_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_modify_column_families_rest_unset_required_fields():
-    transport = transports.BigtableTableAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.modify_column_families._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "name",
-                "modifications",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_modify_column_families_rest_flattened():
@@ -16874,19 +16664,19 @@ def test_drop_row_range_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).drop_row_range._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDropRowRange,
+        "_BaseDropRowRange__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).drop_row_range._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -16929,16 +16719,7 @@ def test_drop_row_range_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_drop_row_range_rest_unset_required_fields():
-    transport = transports.BigtableTableAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.drop_row_range._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_generate_consistency_token_rest_use_cached_wrapped_rpc():
@@ -16997,19 +16778,19 @@ def test_generate_consistency_token_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).generate_consistency_token._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGenerateConsistencyToken,
+        "_BaseGenerateConsistencyToken__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).generate_consistency_token._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -17057,16 +16838,7 @@ def test_generate_consistency_token_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_generate_consistency_token_rest_unset_required_fields():
-    transport = transports.BigtableTableAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.generate_consistency_token._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_generate_consistency_token_rest_flattened():
@@ -17150,9 +16922,9 @@ def test_check_consistency_rest_use_cached_wrapped_rpc():
         mock_rpc.return_value.name = (
             "foo"  # operation_request.operation in compute client(s) expect a string.
         )
-        client._transport._wrapped_methods[
-            client._transport.check_consistency
-        ] = mock_rpc
+        client._transport._wrapped_methods[client._transport.check_consistency] = (
+            mock_rpc
+        )
 
         request = {}
         client.check_consistency(request)
@@ -17183,20 +16955,20 @@ def test_check_consistency_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).check_consistency._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCheckConsistency,
+        "_BaseCheckConsistency__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
     jsonified_request["consistencyToken"] = "consistency_token_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).check_consistency._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -17246,24 +17018,7 @@ def test_check_consistency_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_check_consistency_rest_unset_required_fields():
-    transport = transports.BigtableTableAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.check_consistency._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "name",
-                "consistencyToken",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_check_consistency_rest_flattened():
@@ -17383,9 +17138,14 @@ def test_snapshot_table_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).snapshot_table._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseSnapshotTable,
+        "_BaseSnapshotTable__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -17393,11 +17153,6 @@ def test_snapshot_table_rest_required_fields(
     jsonified_request["name"] = "name_value"
     jsonified_request["cluster"] = "cluster_value"
     jsonified_request["snapshotId"] = "snapshot_id_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).snapshot_table._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -17444,25 +17199,7 @@ def test_snapshot_table_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_snapshot_table_rest_unset_required_fields():
-    transport = transports.BigtableTableAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.snapshot_table._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "name",
-                "cluster",
-                "snapshotId",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_snapshot_table_rest_flattened():
@@ -17578,19 +17315,19 @@ def test_get_snapshot_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_snapshot._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetSnapshot,
+        "_BaseGetSnapshot__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_snapshot._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -17635,16 +17372,7 @@ def test_get_snapshot_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_snapshot_rest_unset_required_fields():
-    transport = transports.BigtableTableAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_snapshot._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_snapshot_rest_flattened():
@@ -17758,26 +17486,27 @@ def test_list_snapshots_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_snapshots._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListSnapshots,
+        "_BaseListSnapshots__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_snapshots._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -17822,24 +17551,7 @@ def test_list_snapshots_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_snapshots_rest_unset_required_fields():
-    transport = transports.BigtableTableAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_snapshots._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_snapshots_rest_flattened():
@@ -17958,6 +17670,9 @@ def test_list_snapshots_rest_pager(transport: str = "rest"):
 
         pager = client.list_snapshots(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, table.Snapshot) for i in results)
@@ -18018,19 +17733,19 @@ def test_delete_snapshot_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_snapshot._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteSnapshot,
+        "_BaseDeleteSnapshot__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_snapshot._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -18072,16 +17787,7 @@ def test_delete_snapshot_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_delete_snapshot_rest_unset_required_fields():
-    transport = transports.BigtableTableAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_snapshot._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_delete_snapshot_rest_flattened():
@@ -18199,9 +17905,14 @@ def test_create_backup_rest_required_fields(
     # verify fields with default values are dropped
     assert "backupId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_backup._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateBackup,
+        "_BaseCreateBackup__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -18211,12 +17922,8 @@ def test_create_backup_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["backupId"] = "backup_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_backup._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("backup_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("backupId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -18267,25 +17974,7 @@ def test_create_backup_rest_required_fields(
                 ("$alt", "json;enum-encoding=int"),
             ]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_create_backup_rest_unset_required_fields():
-    transport = transports.BigtableTableAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_backup._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("backupId",))
-        & set(
-            (
-                "parent",
-                "backupId",
-                "backup",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_create_backup_rest_flattened():
@@ -18401,19 +18090,19 @@ def test_get_backup_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_backup._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetBackup,
+        "_BaseGetBackup__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_backup._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -18458,16 +18147,7 @@ def test_get_backup_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_backup_rest_unset_required_fields():
-    transport = transports.BigtableTableAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_backup._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_backup_rest_flattened():
@@ -18580,19 +18260,20 @@ def test_update_backup_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_backup._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateBackup,
+        "_BaseUpdateBackup__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_backup._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -18636,24 +18317,7 @@ def test_update_backup_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_update_backup_rest_unset_required_fields():
-    transport = transports.BigtableTableAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_backup._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("updateMask",))
-        & set(
-            (
-                "backup",
-                "updateMask",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_update_backup_rest_flattened():
@@ -18771,19 +18435,19 @@ def test_delete_backup_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_backup._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteBackup,
+        "_BaseDeleteBackup__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_backup._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -18825,16 +18489,7 @@ def test_delete_backup_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_delete_backup_rest_unset_required_fields():
-    transport = transports.BigtableTableAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_backup._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_delete_backup_rest_flattened():
@@ -18946,28 +18601,29 @@ def test_list_backups_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_backups._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListBackups,
+        "_BaseListBackups__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_backups._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -19012,26 +18668,7 @@ def test_list_backups_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_backups_rest_unset_required_fields():
-    transport = transports.BigtableTableAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_backups._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_backups_rest_flattened():
@@ -19150,6 +18787,9 @@ def test_list_backups_rest_pager(transport: str = "rest"):
 
         pager = client.list_backups(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, table.Backup) for i in results)
@@ -19215,20 +18855,20 @@ def test__restore_table_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).restore_table._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseRestoreTable,
+        "_BaseRestoreTable__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
     jsonified_request["tableId"] = "table_id_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).restore_table._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -19273,24 +18913,7 @@ def test__restore_table_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test__restore_table_rest_unset_required_fields():
-    transport = transports.BigtableTableAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.restore_table._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "parent",
-                "tableId",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_copy_backup_rest_use_cached_wrapped_rpc():
@@ -19350,9 +18973,14 @@ def test_copy_backup_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).copy_backup._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCopyBackup,
+        "_BaseCopyBackup__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -19360,11 +18988,6 @@ def test_copy_backup_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["backupId"] = "backup_id_value"
     jsonified_request["sourceBackup"] = "source_backup_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).copy_backup._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -19411,26 +19034,7 @@ def test_copy_backup_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_copy_backup_rest_unset_required_fields():
-    transport = transports.BigtableTableAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.copy_backup._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "parent",
-                "backupId",
-                "sourceBackup",
-                "expireTime",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_copy_backup_rest_flattened():
@@ -19548,19 +19152,19 @@ def test_get_iam_policy_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_iam_policy._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetIamPolicy,
+        "_BaseGetIamPolicy__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["resource"] = "resource_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_iam_policy._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "resource" in jsonified_request
@@ -19604,16 +19208,7 @@ def test_get_iam_policy_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_iam_policy_rest_unset_required_fields():
-    transport = transports.BigtableTableAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_iam_policy._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("resource",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_iam_policy_rest_flattened():
@@ -19725,19 +19320,19 @@ def test_set_iam_policy_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).set_iam_policy._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseSetIamPolicy,
+        "_BaseSetIamPolicy__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["resource"] = "resource_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).set_iam_policy._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "resource" in jsonified_request
@@ -19781,24 +19376,7 @@ def test_set_iam_policy_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_set_iam_policy_rest_unset_required_fields():
-    transport = transports.BigtableTableAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.set_iam_policy._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "resource",
-                "policy",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_set_iam_policy_rest_flattened():
@@ -19882,9 +19460,9 @@ def test_test_iam_permissions_rest_use_cached_wrapped_rpc():
         mock_rpc.return_value.name = (
             "foo"  # operation_request.operation in compute client(s) expect a string.
         )
-        client._transport._wrapped_methods[
-            client._transport.test_iam_permissions
-        ] = mock_rpc
+        client._transport._wrapped_methods[client._transport.test_iam_permissions] = (
+            mock_rpc
+        )
 
         request = {}
         client.test_iam_permissions(request)
@@ -19915,20 +19493,20 @@ def test_test_iam_permissions_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).test_iam_permissions._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseTestIamPermissions,
+        "_BaseTestIamPermissions__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["resource"] = "resource_value"
     jsonified_request["permissions"] = "permissions_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).test_iam_permissions._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "resource" in jsonified_request
@@ -19974,24 +19552,7 @@ def test_test_iam_permissions_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_test_iam_permissions_rest_unset_required_fields():
-    transport = transports.BigtableTableAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.test_iam_permissions._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "resource",
-                "permissions",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_test_iam_permissions_rest_flattened():
@@ -20077,9 +19638,9 @@ def test_create_schema_bundle_rest_use_cached_wrapped_rpc():
         mock_rpc.return_value.name = (
             "foo"  # operation_request.operation in compute client(s) expect a string.
         )
-        client._transport._wrapped_methods[
-            client._transport.create_schema_bundle
-        ] = mock_rpc
+        client._transport._wrapped_methods[client._transport.create_schema_bundle] = (
+            mock_rpc
+        )
 
         request = {}
         client.create_schema_bundle(request)
@@ -20115,9 +19676,14 @@ def test_create_schema_bundle_rest_required_fields(
     # verify fields with default values are dropped
     assert "schemaBundleId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_schema_bundle._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateSchemaBundle,
+        "_BaseCreateSchemaBundle__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -20127,12 +19693,8 @@ def test_create_schema_bundle_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["schemaBundleId"] = "schema_bundle_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_schema_bundle._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("schema_bundle_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("schemaBundleId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -20183,25 +19745,7 @@ def test_create_schema_bundle_rest_required_fields(
                 ("$alt", "json;enum-encoding=int"),
             ]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_create_schema_bundle_rest_unset_required_fields():
-    transport = transports.BigtableTableAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_schema_bundle._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("schemaBundleId",))
-        & set(
-            (
-                "parent",
-                "schemaBundleId",
-                "schemaBundle",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_create_schema_bundle_rest_flattened():
@@ -20287,9 +19831,9 @@ def test_update_schema_bundle_rest_use_cached_wrapped_rpc():
         mock_rpc.return_value.name = (
             "foo"  # operation_request.operation in compute client(s) expect a string.
         )
-        client._transport._wrapped_methods[
-            client._transport.update_schema_bundle
-        ] = mock_rpc
+        client._transport._wrapped_methods[client._transport.update_schema_bundle] = (
+            mock_rpc
+        )
 
         request = {}
         client.update_schema_bundle(request)
@@ -20322,24 +19866,25 @@ def test_update_schema_bundle_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_schema_bundle._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateSchemaBundle,
+        "_BaseUpdateSchemaBundle__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_schema_bundle._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "ignore_warnings",
-            "update_mask",
+            "ignoreWarnings",
+            "updateMask",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
 
@@ -20380,24 +19925,7 @@ def test_update_schema_bundle_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_update_schema_bundle_rest_unset_required_fields():
-    transport = transports.BigtableTableAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_schema_bundle._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "ignoreWarnings",
-                "updateMask",
-            )
-        )
-        & set(("schemaBundle",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_update_schema_bundle_rest_flattened():
@@ -20483,9 +20011,9 @@ def test_get_schema_bundle_rest_use_cached_wrapped_rpc():
         mock_rpc.return_value.name = (
             "foo"  # operation_request.operation in compute client(s) expect a string.
         )
-        client._transport._wrapped_methods[
-            client._transport.get_schema_bundle
-        ] = mock_rpc
+        client._transport._wrapped_methods[client._transport.get_schema_bundle] = (
+            mock_rpc
+        )
 
         request = {}
         client.get_schema_bundle(request)
@@ -20515,19 +20043,19 @@ def test_get_schema_bundle_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_schema_bundle._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetSchemaBundle,
+        "_BaseGetSchemaBundle__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_schema_bundle._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -20572,16 +20100,7 @@ def test_get_schema_bundle_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_schema_bundle_rest_unset_required_fields():
-    transport = transports.BigtableTableAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_schema_bundle._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_schema_bundle_rest_flattened():
@@ -20667,9 +20186,9 @@ def test_list_schema_bundles_rest_use_cached_wrapped_rpc():
         mock_rpc.return_value.name = (
             "foo"  # operation_request.operation in compute client(s) expect a string.
         )
-        client._transport._wrapped_methods[
-            client._transport.list_schema_bundles
-        ] = mock_rpc
+        client._transport._wrapped_methods[client._transport.list_schema_bundles] = (
+            mock_rpc
+        )
 
         request = {}
         client.list_schema_bundles(request)
@@ -20699,26 +20218,27 @@ def test_list_schema_bundles_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_schema_bundles._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListSchemaBundles,
+        "_BaseListSchemaBundles__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_schema_bundles._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -20765,24 +20285,7 @@ def test_list_schema_bundles_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_schema_bundles_rest_unset_required_fields():
-    transport = transports.BigtableTableAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_schema_bundles._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_schema_bundles_rest_flattened():
@@ -20897,6 +20400,9 @@ def test_list_schema_bundles_rest_pager(transport: str = "rest"):
 
         pager = client.list_schema_bundles(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, table.SchemaBundle) for i in results)
@@ -20929,9 +20435,9 @@ def test_delete_schema_bundle_rest_use_cached_wrapped_rpc():
         mock_rpc.return_value.name = (
             "foo"  # operation_request.operation in compute client(s) expect a string.
         )
-        client._transport._wrapped_methods[
-            client._transport.delete_schema_bundle
-        ] = mock_rpc
+        client._transport._wrapped_methods[client._transport.delete_schema_bundle] = (
+            mock_rpc
+        )
 
         request = {}
         client.delete_schema_bundle(request)
@@ -20961,21 +20467,22 @@ def test_delete_schema_bundle_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_schema_bundle._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteSchemaBundle,
+        "_BaseDeleteSchemaBundle__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_schema_bundle._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(("etag",))
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -21017,16 +20524,7 @@ def test_delete_schema_bundle_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_delete_schema_bundle_rest_unset_required_fields():
-    transport = transports.BigtableTableAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_schema_bundle._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("etag",)) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_delete_schema_bundle_rest_flattened():
@@ -21210,7 +20708,6 @@ def test_create_table_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.CreateTableRequest()
-
         assert args[0] == request_msg
 
 
@@ -21233,7 +20730,6 @@ def test_create_table_from_snapshot_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.CreateTableFromSnapshotRequest()
-
         assert args[0] == request_msg
 
 
@@ -21254,7 +20750,6 @@ def test_list_tables_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.ListTablesRequest()
-
         assert args[0] == request_msg
 
 
@@ -21275,7 +20770,6 @@ def test_get_table_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.GetTableRequest()
-
         assert args[0] == request_msg
 
 
@@ -21296,7 +20790,6 @@ def test_update_table_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.UpdateTableRequest()
-
         assert args[0] == request_msg
 
 
@@ -21317,7 +20810,6 @@ def test_delete_table_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.DeleteTableRequest()
-
         assert args[0] == request_msg
 
 
@@ -21338,7 +20830,6 @@ def test_undelete_table_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.UndeleteTableRequest()
-
         assert args[0] == request_msg
 
 
@@ -21361,7 +20852,6 @@ def test_create_authorized_view_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.CreateAuthorizedViewRequest()
-
         assert args[0] == request_msg
 
 
@@ -21384,7 +20874,6 @@ def test_list_authorized_views_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.ListAuthorizedViewsRequest()
-
         assert args[0] == request_msg
 
 
@@ -21407,7 +20896,6 @@ def test_get_authorized_view_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.GetAuthorizedViewRequest()
-
         assert args[0] == request_msg
 
 
@@ -21430,7 +20918,6 @@ def test_update_authorized_view_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.UpdateAuthorizedViewRequest()
-
         assert args[0] == request_msg
 
 
@@ -21453,7 +20940,6 @@ def test_delete_authorized_view_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.DeleteAuthorizedViewRequest()
-
         assert args[0] == request_msg
 
 
@@ -21476,7 +20962,6 @@ def test_modify_column_families_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.ModifyColumnFamiliesRequest()
-
         assert args[0] == request_msg
 
 
@@ -21497,7 +20982,6 @@ def test_drop_row_range_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.DropRowRangeRequest()
-
         assert args[0] == request_msg
 
 
@@ -21520,7 +21004,6 @@ def test_generate_consistency_token_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.GenerateConsistencyTokenRequest()
-
         assert args[0] == request_msg
 
 
@@ -21543,7 +21026,6 @@ def test_check_consistency_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.CheckConsistencyRequest()
-
         assert args[0] == request_msg
 
 
@@ -21564,7 +21046,6 @@ def test_snapshot_table_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.SnapshotTableRequest()
-
         assert args[0] == request_msg
 
 
@@ -21585,7 +21066,6 @@ def test_get_snapshot_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.GetSnapshotRequest()
-
         assert args[0] == request_msg
 
 
@@ -21606,7 +21086,6 @@ def test_list_snapshots_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.ListSnapshotsRequest()
-
         assert args[0] == request_msg
 
 
@@ -21627,7 +21106,6 @@ def test_delete_snapshot_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.DeleteSnapshotRequest()
-
         assert args[0] == request_msg
 
 
@@ -21648,7 +21126,6 @@ def test_create_backup_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.CreateBackupRequest()
-
         assert args[0] == request_msg
 
 
@@ -21669,7 +21146,6 @@ def test_get_backup_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.GetBackupRequest()
-
         assert args[0] == request_msg
 
 
@@ -21690,7 +21166,6 @@ def test_update_backup_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.UpdateBackupRequest()
-
         assert args[0] == request_msg
 
 
@@ -21711,7 +21186,6 @@ def test_delete_backup_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.DeleteBackupRequest()
-
         assert args[0] == request_msg
 
 
@@ -21732,7 +21206,6 @@ def test_list_backups_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.ListBackupsRequest()
-
         assert args[0] == request_msg
 
 
@@ -21753,7 +21226,6 @@ def test__restore_table_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.RestoreTableRequest()
-
         assert args[0] == request_msg
 
 
@@ -21774,7 +21246,6 @@ def test_copy_backup_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.CopyBackupRequest()
-
         assert args[0] == request_msg
 
 
@@ -21795,7 +21266,6 @@ def test_get_iam_policy_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = iam_policy_pb2.GetIamPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -21816,7 +21286,6 @@ def test_set_iam_policy_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = iam_policy_pb2.SetIamPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -21839,7 +21308,6 @@ def test_test_iam_permissions_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = iam_policy_pb2.TestIamPermissionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -21862,7 +21330,6 @@ def test_create_schema_bundle_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.CreateSchemaBundleRequest()
-
         assert args[0] == request_msg
 
 
@@ -21885,7 +21352,6 @@ def test_update_schema_bundle_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.UpdateSchemaBundleRequest()
-
         assert args[0] == request_msg
 
 
@@ -21908,7 +21374,6 @@ def test_get_schema_bundle_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.GetSchemaBundleRequest()
-
         assert args[0] == request_msg
 
 
@@ -21931,7 +21396,6 @@ def test_list_schema_bundles_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.ListSchemaBundlesRequest()
-
         assert args[0] == request_msg
 
 
@@ -21954,7 +21418,6 @@ def test_delete_schema_bundle_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.DeleteSchemaBundleRequest()
-
         assert args[0] == request_msg
 
 
@@ -21997,7 +21460,6 @@ async def test_create_table_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.CreateTableRequest()
-
         assert args[0] == request_msg
 
 
@@ -22024,7 +21486,6 @@ async def test_create_table_from_snapshot_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.CreateTableFromSnapshotRequest()
-
         assert args[0] == request_msg
 
 
@@ -22051,7 +21512,6 @@ async def test_list_tables_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.ListTablesRequest()
-
         assert args[0] == request_msg
 
 
@@ -22080,7 +21540,6 @@ async def test_get_table_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.GetTableRequest()
-
         assert args[0] == request_msg
 
 
@@ -22105,7 +21564,6 @@ async def test_update_table_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.UpdateTableRequest()
-
         assert args[0] == request_msg
 
 
@@ -22128,7 +21586,6 @@ async def test_delete_table_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.DeleteTableRequest()
-
         assert args[0] == request_msg
 
 
@@ -22153,7 +21610,6 @@ async def test_undelete_table_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.UndeleteTableRequest()
-
         assert args[0] == request_msg
 
 
@@ -22180,7 +21636,6 @@ async def test_create_authorized_view_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.CreateAuthorizedViewRequest()
-
         assert args[0] == request_msg
 
 
@@ -22209,7 +21664,6 @@ async def test_list_authorized_views_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.ListAuthorizedViewsRequest()
-
         assert args[0] == request_msg
 
 
@@ -22240,7 +21694,6 @@ async def test_get_authorized_view_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.GetAuthorizedViewRequest()
-
         assert args[0] == request_msg
 
 
@@ -22267,7 +21720,6 @@ async def test_update_authorized_view_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.UpdateAuthorizedViewRequest()
-
         assert args[0] == request_msg
 
 
@@ -22292,7 +21744,6 @@ async def test_delete_authorized_view_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.DeleteAuthorizedViewRequest()
-
         assert args[0] == request_msg
 
 
@@ -22323,7 +21774,6 @@ async def test_modify_column_families_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.ModifyColumnFamiliesRequest()
-
         assert args[0] == request_msg
 
 
@@ -22346,7 +21796,6 @@ async def test_drop_row_range_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.DropRowRangeRequest()
-
         assert args[0] == request_msg
 
 
@@ -22375,7 +21824,6 @@ async def test_generate_consistency_token_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.GenerateConsistencyTokenRequest()
-
         assert args[0] == request_msg
 
 
@@ -22404,7 +21852,6 @@ async def test_check_consistency_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.CheckConsistencyRequest()
-
         assert args[0] == request_msg
 
 
@@ -22429,7 +21876,6 @@ async def test_snapshot_table_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.SnapshotTableRequest()
-
         assert args[0] == request_msg
 
 
@@ -22459,7 +21905,6 @@ async def test_get_snapshot_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.GetSnapshotRequest()
-
         assert args[0] == request_msg
 
 
@@ -22486,7 +21931,6 @@ async def test_list_snapshots_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.ListSnapshotsRequest()
-
         assert args[0] == request_msg
 
 
@@ -22509,7 +21953,6 @@ async def test_delete_snapshot_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.DeleteSnapshotRequest()
-
         assert args[0] == request_msg
 
 
@@ -22534,7 +21977,6 @@ async def test_create_backup_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.CreateBackupRequest()
-
         assert args[0] == request_msg
 
 
@@ -22566,7 +22008,6 @@ async def test_get_backup_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.GetBackupRequest()
-
         assert args[0] == request_msg
 
 
@@ -22598,7 +22039,6 @@ async def test_update_backup_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.UpdateBackupRequest()
-
         assert args[0] == request_msg
 
 
@@ -22621,7 +22061,6 @@ async def test_delete_backup_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.DeleteBackupRequest()
-
         assert args[0] == request_msg
 
 
@@ -22648,7 +22087,6 @@ async def test_list_backups_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.ListBackupsRequest()
-
         assert args[0] == request_msg
 
 
@@ -22673,7 +22111,6 @@ async def test__restore_table_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.RestoreTableRequest()
-
         assert args[0] == request_msg
 
 
@@ -22698,7 +22135,6 @@ async def test_copy_backup_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.CopyBackupRequest()
-
         assert args[0] == request_msg
 
 
@@ -22726,7 +22162,6 @@ async def test_get_iam_policy_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = iam_policy_pb2.GetIamPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -22754,7 +22189,6 @@ async def test_set_iam_policy_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = iam_policy_pb2.SetIamPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -22783,7 +22217,6 @@ async def test_test_iam_permissions_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = iam_policy_pb2.TestIamPermissionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -22810,7 +22243,6 @@ async def test_create_schema_bundle_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.CreateSchemaBundleRequest()
-
         assert args[0] == request_msg
 
 
@@ -22837,7 +22269,6 @@ async def test_update_schema_bundle_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.UpdateSchemaBundleRequest()
-
         assert args[0] == request_msg
 
 
@@ -22867,7 +22298,6 @@ async def test_get_schema_bundle_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.GetSchemaBundleRequest()
-
         assert args[0] == request_msg
 
 
@@ -22896,7 +22326,6 @@ async def test_list_schema_bundles_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.ListSchemaBundlesRequest()
-
         assert args[0] == request_msg
 
 
@@ -22921,7 +22350,6 @@ async def test_delete_schema_bundle_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.DeleteSchemaBundleRequest()
-
         assert args[0] == request_msg
 
 
@@ -22943,8 +22371,9 @@ def test_create_table_rest_bad_request(
     request = request_type(**request_init)
 
     # Mock the http request call within the method and fake a BadRequest error.
-    with mock.patch.object(Session, "request") as req, pytest.raises(
-        core_exceptions.BadRequest
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
     ):
         # Wrap the value into a proper Response obj
         response_value = mock.Mock()
@@ -23011,17 +22440,20 @@ def test_create_table_rest_interceptors(null_interceptor):
     )
     client = BaseBigtableTableAdminClient(transport=transport)
 
-    with mock.patch.object(
-        type(client.transport._session), "request"
-    ) as req, mock.patch.object(
-        path_template, "transcode"
-    ) as transcode, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "post_create_table"
-    ) as post, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "post_create_table_with_metadata"
-    ) as post_with_metadata, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "pre_create_table"
-    ) as pre:
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "post_create_table"
+        ) as post,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor,
+            "post_create_table_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "pre_create_table"
+        ) as pre,
+    ):
         pre.assert_not_called()
         post.assert_not_called()
         post_with_metadata.assert_not_called()
@@ -23074,8 +22506,9 @@ def test_create_table_from_snapshot_rest_bad_request(
     request = request_type(**request_init)
 
     # Mock the http request call within the method and fake a BadRequest error.
-    with mock.patch.object(Session, "request") as req, pytest.raises(
-        core_exceptions.BadRequest
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
     ):
         # Wrap the value into a proper Response obj
         response_value = mock.Mock()
@@ -23132,20 +22565,23 @@ def test_create_table_from_snapshot_rest_interceptors(null_interceptor):
     )
     client = BaseBigtableTableAdminClient(transport=transport)
 
-    with mock.patch.object(
-        type(client.transport._session), "request"
-    ) as req, mock.patch.object(
-        path_template, "transcode"
-    ) as transcode, mock.patch.object(
-        operation.Operation, "_set_result_from_operation"
-    ), mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "post_create_table_from_snapshot"
-    ) as post, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor,
-        "post_create_table_from_snapshot_with_metadata",
-    ) as post_with_metadata, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "pre_create_table_from_snapshot"
-    ) as pre:
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(operation.Operation, "_set_result_from_operation"),
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor,
+            "post_create_table_from_snapshot",
+        ) as post,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor,
+            "post_create_table_from_snapshot_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor,
+            "pre_create_table_from_snapshot",
+        ) as pre,
+    ):
         pre.assert_not_called()
         post.assert_not_called()
         post_with_metadata.assert_not_called()
@@ -23198,8 +22634,9 @@ def test_list_tables_rest_bad_request(
     request = request_type(**request_init)
 
     # Mock the http request call within the method and fake a BadRequest error.
-    with mock.patch.object(Session, "request") as req, pytest.raises(
-        core_exceptions.BadRequest
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
     ):
         # Wrap the value into a proper Response obj
         response_value = mock.Mock()
@@ -23262,17 +22699,20 @@ def test_list_tables_rest_interceptors(null_interceptor):
     )
     client = BaseBigtableTableAdminClient(transport=transport)
 
-    with mock.patch.object(
-        type(client.transport._session), "request"
-    ) as req, mock.patch.object(
-        path_template, "transcode"
-    ) as transcode, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "post_list_tables"
-    ) as post, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "post_list_tables_with_metadata"
-    ) as post_with_metadata, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "pre_list_tables"
-    ) as pre:
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "post_list_tables"
+        ) as post,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor,
+            "post_list_tables_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "pre_list_tables"
+        ) as pre,
+    ):
         pre.assert_not_called()
         post.assert_not_called()
         post_with_metadata.assert_not_called()
@@ -23328,8 +22768,9 @@ def test_get_table_rest_bad_request(request_type=bigtable_table_admin.GetTableRe
     request = request_type(**request_init)
 
     # Mock the http request call within the method and fake a BadRequest error.
-    with mock.patch.object(Session, "request") as req, pytest.raises(
-        core_exceptions.BadRequest
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
     ):
         # Wrap the value into a proper Response obj
         response_value = mock.Mock()
@@ -23396,17 +22837,19 @@ def test_get_table_rest_interceptors(null_interceptor):
     )
     client = BaseBigtableTableAdminClient(transport=transport)
 
-    with mock.patch.object(
-        type(client.transport._session), "request"
-    ) as req, mock.patch.object(
-        path_template, "transcode"
-    ) as transcode, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "post_get_table"
-    ) as post, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "post_get_table_with_metadata"
-    ) as post_with_metadata, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "pre_get_table"
-    ) as pre:
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "post_get_table"
+        ) as post,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "post_get_table_with_metadata"
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "pre_get_table"
+        ) as pre,
+    ):
         pre.assert_not_called()
         post.assert_not_called()
         post_with_metadata.assert_not_called()
@@ -23461,8 +22904,9 @@ def test_update_table_rest_bad_request(
     request = request_type(**request_init)
 
     # Mock the http request call within the method and fake a BadRequest error.
-    with mock.patch.object(Session, "request") as req, pytest.raises(
-        core_exceptions.BadRequest
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
     ):
         # Wrap the value into a proper Response obj
         response_value = mock.Mock()
@@ -23508,7 +22952,14 @@ def test_update_table_rest_call_success(request_type):
         },
         "change_stream_config": {"retention_period": {"seconds": 751, "nanos": 543}},
         "deletion_protection": True,
-        "automated_backup_policy": {"retention_period": {}, "frequency": {}},
+        "automated_backup_policy": {
+            "retention_period": {},
+            "frequency": {},
+            "locations": ["locations_value1", "locations_value2"],
+            "keep_hot_duration": {},
+            "disabled": True,
+        },
+        "effective_automated_backup_policy": {},
         "tiered_storage_config": {"infrequent_access": {"include_if_older_than": {}}},
         "row_key_schema": {
             "fields": [
@@ -23654,19 +23105,21 @@ def test_update_table_rest_interceptors(null_interceptor):
     )
     client = BaseBigtableTableAdminClient(transport=transport)
 
-    with mock.patch.object(
-        type(client.transport._session), "request"
-    ) as req, mock.patch.object(
-        path_template, "transcode"
-    ) as transcode, mock.patch.object(
-        operation.Operation, "_set_result_from_operation"
-    ), mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "post_update_table"
-    ) as post, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "post_update_table_with_metadata"
-    ) as post_with_metadata, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "pre_update_table"
-    ) as pre:
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(operation.Operation, "_set_result_from_operation"),
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "post_update_table"
+        ) as post,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor,
+            "post_update_table_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "pre_update_table"
+        ) as pre,
+    ):
         pre.assert_not_called()
         post.assert_not_called()
         post_with_metadata.assert_not_called()
@@ -23719,8 +23172,9 @@ def test_delete_table_rest_bad_request(
     request = request_type(**request_init)
 
     # Mock the http request call within the method and fake a BadRequest error.
-    with mock.patch.object(Session, "request") as req, pytest.raises(
-        core_exceptions.BadRequest
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
     ):
         # Wrap the value into a proper Response obj
         response_value = mock.Mock()
@@ -23777,13 +23231,13 @@ def test_delete_table_rest_interceptors(null_interceptor):
     )
     client = BaseBigtableTableAdminClient(transport=transport)
 
-    with mock.patch.object(
-        type(client.transport._session), "request"
-    ) as req, mock.patch.object(
-        path_template, "transcode"
-    ) as transcode, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "pre_delete_table"
-    ) as pre:
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "pre_delete_table"
+        ) as pre,
+    ):
         pre.assert_not_called()
         pb_message = bigtable_table_admin.DeleteTableRequest.pb(
             bigtable_table_admin.DeleteTableRequest()
@@ -23828,8 +23282,9 @@ def test_undelete_table_rest_bad_request(
     request = request_type(**request_init)
 
     # Mock the http request call within the method and fake a BadRequest error.
-    with mock.patch.object(Session, "request") as req, pytest.raises(
-        core_exceptions.BadRequest
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
     ):
         # Wrap the value into a proper Response obj
         response_value = mock.Mock()
@@ -23886,20 +23341,21 @@ def test_undelete_table_rest_interceptors(null_interceptor):
     )
     client = BaseBigtableTableAdminClient(transport=transport)
 
-    with mock.patch.object(
-        type(client.transport._session), "request"
-    ) as req, mock.patch.object(
-        path_template, "transcode"
-    ) as transcode, mock.patch.object(
-        operation.Operation, "_set_result_from_operation"
-    ), mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "post_undelete_table"
-    ) as post, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor,
-        "post_undelete_table_with_metadata",
-    ) as post_with_metadata, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "pre_undelete_table"
-    ) as pre:
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(operation.Operation, "_set_result_from_operation"),
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "post_undelete_table"
+        ) as post,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor,
+            "post_undelete_table_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "pre_undelete_table"
+        ) as pre,
+    ):
         pre.assert_not_called()
         post.assert_not_called()
         post_with_metadata.assert_not_called()
@@ -23952,8 +23408,9 @@ def test_create_authorized_view_rest_bad_request(
     request = request_type(**request_init)
 
     # Mock the http request call within the method and fake a BadRequest error.
-    with mock.patch.object(Session, "request") as req, pytest.raises(
-        core_exceptions.BadRequest
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
     ):
         # Wrap the value into a proper Response obj
         response_value = mock.Mock()
@@ -24088,20 +23545,21 @@ def test_create_authorized_view_rest_interceptors(null_interceptor):
     )
     client = BaseBigtableTableAdminClient(transport=transport)
 
-    with mock.patch.object(
-        type(client.transport._session), "request"
-    ) as req, mock.patch.object(
-        path_template, "transcode"
-    ) as transcode, mock.patch.object(
-        operation.Operation, "_set_result_from_operation"
-    ), mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "post_create_authorized_view"
-    ) as post, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor,
-        "post_create_authorized_view_with_metadata",
-    ) as post_with_metadata, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "pre_create_authorized_view"
-    ) as pre:
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(operation.Operation, "_set_result_from_operation"),
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "post_create_authorized_view"
+        ) as post,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor,
+            "post_create_authorized_view_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "pre_create_authorized_view"
+        ) as pre,
+    ):
         pre.assert_not_called()
         post.assert_not_called()
         post_with_metadata.assert_not_called()
@@ -24154,8 +23612,9 @@ def test_list_authorized_views_rest_bad_request(
     request = request_type(**request_init)
 
     # Mock the http request call within the method and fake a BadRequest error.
-    with mock.patch.object(Session, "request") as req, pytest.raises(
-        core_exceptions.BadRequest
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
     ):
         # Wrap the value into a proper Response obj
         response_value = mock.Mock()
@@ -24218,18 +23677,20 @@ def test_list_authorized_views_rest_interceptors(null_interceptor):
     )
     client = BaseBigtableTableAdminClient(transport=transport)
 
-    with mock.patch.object(
-        type(client.transport._session), "request"
-    ) as req, mock.patch.object(
-        path_template, "transcode"
-    ) as transcode, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "post_list_authorized_views"
-    ) as post, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor,
-        "post_list_authorized_views_with_metadata",
-    ) as post_with_metadata, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "pre_list_authorized_views"
-    ) as pre:
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "post_list_authorized_views"
+        ) as post,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor,
+            "post_list_authorized_views_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "pre_list_authorized_views"
+        ) as pre,
+    ):
         pre.assert_not_called()
         post.assert_not_called()
         post_with_metadata.assert_not_called()
@@ -24289,8 +23750,9 @@ def test_get_authorized_view_rest_bad_request(
     request = request_type(**request_init)
 
     # Mock the http request call within the method and fake a BadRequest error.
-    with mock.patch.object(Session, "request") as req, pytest.raises(
-        core_exceptions.BadRequest
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
     ):
         # Wrap the value into a proper Response obj
         response_value = mock.Mock()
@@ -24359,18 +23821,20 @@ def test_get_authorized_view_rest_interceptors(null_interceptor):
     )
     client = BaseBigtableTableAdminClient(transport=transport)
 
-    with mock.patch.object(
-        type(client.transport._session), "request"
-    ) as req, mock.patch.object(
-        path_template, "transcode"
-    ) as transcode, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "post_get_authorized_view"
-    ) as post, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor,
-        "post_get_authorized_view_with_metadata",
-    ) as post_with_metadata, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "pre_get_authorized_view"
-    ) as pre:
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "post_get_authorized_view"
+        ) as post,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor,
+            "post_get_authorized_view_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "pre_get_authorized_view"
+        ) as pre,
+    ):
         pre.assert_not_called()
         post.assert_not_called()
         post_with_metadata.assert_not_called()
@@ -24427,8 +23891,9 @@ def test_update_authorized_view_rest_bad_request(
     request = request_type(**request_init)
 
     # Mock the http request call within the method and fake a BadRequest error.
-    with mock.patch.object(Session, "request") as req, pytest.raises(
-        core_exceptions.BadRequest
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
     ):
         # Wrap the value into a proper Response obj
         response_value = mock.Mock()
@@ -24567,20 +24032,21 @@ def test_update_authorized_view_rest_interceptors(null_interceptor):
     )
     client = BaseBigtableTableAdminClient(transport=transport)
 
-    with mock.patch.object(
-        type(client.transport._session), "request"
-    ) as req, mock.patch.object(
-        path_template, "transcode"
-    ) as transcode, mock.patch.object(
-        operation.Operation, "_set_result_from_operation"
-    ), mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "post_update_authorized_view"
-    ) as post, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor,
-        "post_update_authorized_view_with_metadata",
-    ) as post_with_metadata, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "pre_update_authorized_view"
-    ) as pre:
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(operation.Operation, "_set_result_from_operation"),
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "post_update_authorized_view"
+        ) as post,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor,
+            "post_update_authorized_view_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "pre_update_authorized_view"
+        ) as pre,
+    ):
         pre.assert_not_called()
         post.assert_not_called()
         post_with_metadata.assert_not_called()
@@ -24635,8 +24101,9 @@ def test_delete_authorized_view_rest_bad_request(
     request = request_type(**request_init)
 
     # Mock the http request call within the method and fake a BadRequest error.
-    with mock.patch.object(Session, "request") as req, pytest.raises(
-        core_exceptions.BadRequest
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
     ):
         # Wrap the value into a proper Response obj
         response_value = mock.Mock()
@@ -24695,13 +24162,13 @@ def test_delete_authorized_view_rest_interceptors(null_interceptor):
     )
     client = BaseBigtableTableAdminClient(transport=transport)
 
-    with mock.patch.object(
-        type(client.transport._session), "request"
-    ) as req, mock.patch.object(
-        path_template, "transcode"
-    ) as transcode, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "pre_delete_authorized_view"
-    ) as pre:
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "pre_delete_authorized_view"
+        ) as pre,
+    ):
         pre.assert_not_called()
         pb_message = bigtable_table_admin.DeleteAuthorizedViewRequest.pb(
             bigtable_table_admin.DeleteAuthorizedViewRequest()
@@ -24746,8 +24213,9 @@ def test_modify_column_families_rest_bad_request(
     request = request_type(**request_init)
 
     # Mock the http request call within the method and fake a BadRequest error.
-    with mock.patch.object(Session, "request") as req, pytest.raises(
-        core_exceptions.BadRequest
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
     ):
         # Wrap the value into a proper Response obj
         response_value = mock.Mock()
@@ -24814,18 +24282,20 @@ def test_modify_column_families_rest_interceptors(null_interceptor):
     )
     client = BaseBigtableTableAdminClient(transport=transport)
 
-    with mock.patch.object(
-        type(client.transport._session), "request"
-    ) as req, mock.patch.object(
-        path_template, "transcode"
-    ) as transcode, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "post_modify_column_families"
-    ) as post, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor,
-        "post_modify_column_families_with_metadata",
-    ) as post_with_metadata, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "pre_modify_column_families"
-    ) as pre:
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "post_modify_column_families"
+        ) as post,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor,
+            "post_modify_column_families_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "pre_modify_column_families"
+        ) as pre,
+    ):
         pre.assert_not_called()
         post.assert_not_called()
         post_with_metadata.assert_not_called()
@@ -24878,8 +24348,9 @@ def test_drop_row_range_rest_bad_request(
     request = request_type(**request_init)
 
     # Mock the http request call within the method and fake a BadRequest error.
-    with mock.patch.object(Session, "request") as req, pytest.raises(
-        core_exceptions.BadRequest
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
     ):
         # Wrap the value into a proper Response obj
         response_value = mock.Mock()
@@ -24936,13 +24407,13 @@ def test_drop_row_range_rest_interceptors(null_interceptor):
     )
     client = BaseBigtableTableAdminClient(transport=transport)
 
-    with mock.patch.object(
-        type(client.transport._session), "request"
-    ) as req, mock.patch.object(
-        path_template, "transcode"
-    ) as transcode, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "pre_drop_row_range"
-    ) as pre:
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "pre_drop_row_range"
+        ) as pre,
+    ):
         pre.assert_not_called()
         pb_message = bigtable_table_admin.DropRowRangeRequest.pb(
             bigtable_table_admin.DropRowRangeRequest()
@@ -24987,8 +24458,9 @@ def test_generate_consistency_token_rest_bad_request(
     request = request_type(**request_init)
 
     # Mock the http request call within the method and fake a BadRequest error.
-    with mock.patch.object(Session, "request") as req, pytest.raises(
-        core_exceptions.BadRequest
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
     ):
         # Wrap the value into a proper Response obj
         response_value = mock.Mock()
@@ -25053,18 +24525,22 @@ def test_generate_consistency_token_rest_interceptors(null_interceptor):
     )
     client = BaseBigtableTableAdminClient(transport=transport)
 
-    with mock.patch.object(
-        type(client.transport._session), "request"
-    ) as req, mock.patch.object(
-        path_template, "transcode"
-    ) as transcode, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "post_generate_consistency_token"
-    ) as post, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor,
-        "post_generate_consistency_token_with_metadata",
-    ) as post_with_metadata, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "pre_generate_consistency_token"
-    ) as pre:
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor,
+            "post_generate_consistency_token",
+        ) as post,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor,
+            "post_generate_consistency_token_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor,
+            "pre_generate_consistency_token",
+        ) as pre,
+    ):
         pre.assert_not_called()
         post.assert_not_called()
         post_with_metadata.assert_not_called()
@@ -25122,8 +24598,9 @@ def test_check_consistency_rest_bad_request(
     request = request_type(**request_init)
 
     # Mock the http request call within the method and fake a BadRequest error.
-    with mock.patch.object(Session, "request") as req, pytest.raises(
-        core_exceptions.BadRequest
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
     ):
         # Wrap the value into a proper Response obj
         response_value = mock.Mock()
@@ -25186,18 +24663,20 @@ def test_check_consistency_rest_interceptors(null_interceptor):
     )
     client = BaseBigtableTableAdminClient(transport=transport)
 
-    with mock.patch.object(
-        type(client.transport._session), "request"
-    ) as req, mock.patch.object(
-        path_template, "transcode"
-    ) as transcode, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "post_check_consistency"
-    ) as post, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor,
-        "post_check_consistency_with_metadata",
-    ) as post_with_metadata, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "pre_check_consistency"
-    ) as pre:
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "post_check_consistency"
+        ) as post,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor,
+            "post_check_consistency_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "pre_check_consistency"
+        ) as pre,
+    ):
         pre.assert_not_called()
         post.assert_not_called()
         post_with_metadata.assert_not_called()
@@ -25255,8 +24734,9 @@ def test_snapshot_table_rest_bad_request(
     request = request_type(**request_init)
 
     # Mock the http request call within the method and fake a BadRequest error.
-    with mock.patch.object(Session, "request") as req, pytest.raises(
-        core_exceptions.BadRequest
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
     ):
         # Wrap the value into a proper Response obj
         response_value = mock.Mock()
@@ -25313,20 +24793,21 @@ def test_snapshot_table_rest_interceptors(null_interceptor):
     )
     client = BaseBigtableTableAdminClient(transport=transport)
 
-    with mock.patch.object(
-        type(client.transport._session), "request"
-    ) as req, mock.patch.object(
-        path_template, "transcode"
-    ) as transcode, mock.patch.object(
-        operation.Operation, "_set_result_from_operation"
-    ), mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "post_snapshot_table"
-    ) as post, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor,
-        "post_snapshot_table_with_metadata",
-    ) as post_with_metadata, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "pre_snapshot_table"
-    ) as pre:
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(operation.Operation, "_set_result_from_operation"),
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "post_snapshot_table"
+        ) as post,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor,
+            "post_snapshot_table_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "pre_snapshot_table"
+        ) as pre,
+    ):
         pre.assert_not_called()
         post.assert_not_called()
         post_with_metadata.assert_not_called()
@@ -25381,8 +24862,9 @@ def test_get_snapshot_rest_bad_request(
     request = request_type(**request_init)
 
     # Mock the http request call within the method and fake a BadRequest error.
-    with mock.patch.object(Session, "request") as req, pytest.raises(
-        core_exceptions.BadRequest
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
     ):
         # Wrap the value into a proper Response obj
         response_value = mock.Mock()
@@ -25453,17 +24935,20 @@ def test_get_snapshot_rest_interceptors(null_interceptor):
     )
     client = BaseBigtableTableAdminClient(transport=transport)
 
-    with mock.patch.object(
-        type(client.transport._session), "request"
-    ) as req, mock.patch.object(
-        path_template, "transcode"
-    ) as transcode, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "post_get_snapshot"
-    ) as post, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "post_get_snapshot_with_metadata"
-    ) as post_with_metadata, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "pre_get_snapshot"
-    ) as pre:
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "post_get_snapshot"
+        ) as post,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor,
+            "post_get_snapshot_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "pre_get_snapshot"
+        ) as pre,
+    ):
         pre.assert_not_called()
         post.assert_not_called()
         post_with_metadata.assert_not_called()
@@ -25516,8 +25001,9 @@ def test_list_snapshots_rest_bad_request(
     request = request_type(**request_init)
 
     # Mock the http request call within the method and fake a BadRequest error.
-    with mock.patch.object(Session, "request") as req, pytest.raises(
-        core_exceptions.BadRequest
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
     ):
         # Wrap the value into a proper Response obj
         response_value = mock.Mock()
@@ -25580,18 +25066,20 @@ def test_list_snapshots_rest_interceptors(null_interceptor):
     )
     client = BaseBigtableTableAdminClient(transport=transport)
 
-    with mock.patch.object(
-        type(client.transport._session), "request"
-    ) as req, mock.patch.object(
-        path_template, "transcode"
-    ) as transcode, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "post_list_snapshots"
-    ) as post, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor,
-        "post_list_snapshots_with_metadata",
-    ) as post_with_metadata, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "pre_list_snapshots"
-    ) as pre:
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "post_list_snapshots"
+        ) as post,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor,
+            "post_list_snapshots_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "pre_list_snapshots"
+        ) as pre,
+    ):
         pre.assert_not_called()
         post.assert_not_called()
         post_with_metadata.assert_not_called()
@@ -25651,8 +25139,9 @@ def test_delete_snapshot_rest_bad_request(
     request = request_type(**request_init)
 
     # Mock the http request call within the method and fake a BadRequest error.
-    with mock.patch.object(Session, "request") as req, pytest.raises(
-        core_exceptions.BadRequest
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
     ):
         # Wrap the value into a proper Response obj
         response_value = mock.Mock()
@@ -25711,13 +25200,13 @@ def test_delete_snapshot_rest_interceptors(null_interceptor):
     )
     client = BaseBigtableTableAdminClient(transport=transport)
 
-    with mock.patch.object(
-        type(client.transport._session), "request"
-    ) as req, mock.patch.object(
-        path_template, "transcode"
-    ) as transcode, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "pre_delete_snapshot"
-    ) as pre:
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "pre_delete_snapshot"
+        ) as pre,
+    ):
         pre.assert_not_called()
         pb_message = bigtable_table_admin.DeleteSnapshotRequest.pb(
             bigtable_table_admin.DeleteSnapshotRequest()
@@ -25762,8 +25251,9 @@ def test_create_backup_rest_bad_request(
     request = request_type(**request_init)
 
     # Mock the http request call within the method and fake a BadRequest error.
-    with mock.patch.object(Session, "request") as req, pytest.raises(
-        core_exceptions.BadRequest
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
     ):
         # Wrap the value into a proper Response obj
         response_value = mock.Mock()
@@ -25913,19 +25403,21 @@ def test_create_backup_rest_interceptors(null_interceptor):
     )
     client = BaseBigtableTableAdminClient(transport=transport)
 
-    with mock.patch.object(
-        type(client.transport._session), "request"
-    ) as req, mock.patch.object(
-        path_template, "transcode"
-    ) as transcode, mock.patch.object(
-        operation.Operation, "_set_result_from_operation"
-    ), mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "post_create_backup"
-    ) as post, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "post_create_backup_with_metadata"
-    ) as post_with_metadata, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "pre_create_backup"
-    ) as pre:
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(operation.Operation, "_set_result_from_operation"),
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "post_create_backup"
+        ) as post,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor,
+            "post_create_backup_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "pre_create_backup"
+        ) as pre,
+    ):
         pre.assert_not_called()
         post.assert_not_called()
         post_with_metadata.assert_not_called()
@@ -25980,8 +25472,9 @@ def test_get_backup_rest_bad_request(
     request = request_type(**request_init)
 
     # Mock the http request call within the method and fake a BadRequest error.
-    with mock.patch.object(Session, "request") as req, pytest.raises(
-        core_exceptions.BadRequest
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
     ):
         # Wrap the value into a proper Response obj
         response_value = mock.Mock()
@@ -26056,17 +25549,20 @@ def test_get_backup_rest_interceptors(null_interceptor):
     )
     client = BaseBigtableTableAdminClient(transport=transport)
 
-    with mock.patch.object(
-        type(client.transport._session), "request"
-    ) as req, mock.patch.object(
-        path_template, "transcode"
-    ) as transcode, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "post_get_backup"
-    ) as post, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "post_get_backup_with_metadata"
-    ) as post_with_metadata, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "pre_get_backup"
-    ) as pre:
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "post_get_backup"
+        ) as post,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor,
+            "post_get_backup_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "pre_get_backup"
+        ) as pre,
+    ):
         pre.assert_not_called()
         post.assert_not_called()
         post_with_metadata.assert_not_called()
@@ -26123,8 +25619,9 @@ def test_update_backup_rest_bad_request(
     request = request_type(**request_init)
 
     # Mock the http request call within the method and fake a BadRequest error.
-    with mock.patch.object(Session, "request") as req, pytest.raises(
-        core_exceptions.BadRequest
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
     ):
         # Wrap the value into a proper Response obj
         response_value = mock.Mock()
@@ -26294,17 +25791,20 @@ def test_update_backup_rest_interceptors(null_interceptor):
     )
     client = BaseBigtableTableAdminClient(transport=transport)
 
-    with mock.patch.object(
-        type(client.transport._session), "request"
-    ) as req, mock.patch.object(
-        path_template, "transcode"
-    ) as transcode, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "post_update_backup"
-    ) as post, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "post_update_backup_with_metadata"
-    ) as post_with_metadata, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "pre_update_backup"
-    ) as pre:
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "post_update_backup"
+        ) as post,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor,
+            "post_update_backup_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "pre_update_backup"
+        ) as pre,
+    ):
         pre.assert_not_called()
         post.assert_not_called()
         post_with_metadata.assert_not_called()
@@ -26359,8 +25859,9 @@ def test_delete_backup_rest_bad_request(
     request = request_type(**request_init)
 
     # Mock the http request call within the method and fake a BadRequest error.
-    with mock.patch.object(Session, "request") as req, pytest.raises(
-        core_exceptions.BadRequest
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
     ):
         # Wrap the value into a proper Response obj
         response_value = mock.Mock()
@@ -26419,13 +25920,13 @@ def test_delete_backup_rest_interceptors(null_interceptor):
     )
     client = BaseBigtableTableAdminClient(transport=transport)
 
-    with mock.patch.object(
-        type(client.transport._session), "request"
-    ) as req, mock.patch.object(
-        path_template, "transcode"
-    ) as transcode, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "pre_delete_backup"
-    ) as pre:
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "pre_delete_backup"
+        ) as pre,
+    ):
         pre.assert_not_called()
         pb_message = bigtable_table_admin.DeleteBackupRequest.pb(
             bigtable_table_admin.DeleteBackupRequest()
@@ -26470,8 +25971,9 @@ def test_list_backups_rest_bad_request(
     request = request_type(**request_init)
 
     # Mock the http request call within the method and fake a BadRequest error.
-    with mock.patch.object(Session, "request") as req, pytest.raises(
-        core_exceptions.BadRequest
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
     ):
         # Wrap the value into a proper Response obj
         response_value = mock.Mock()
@@ -26534,17 +26036,20 @@ def test_list_backups_rest_interceptors(null_interceptor):
     )
     client = BaseBigtableTableAdminClient(transport=transport)
 
-    with mock.patch.object(
-        type(client.transport._session), "request"
-    ) as req, mock.patch.object(
-        path_template, "transcode"
-    ) as transcode, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "post_list_backups"
-    ) as post, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "post_list_backups_with_metadata"
-    ) as post_with_metadata, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "pre_list_backups"
-    ) as pre:
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "post_list_backups"
+        ) as post,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor,
+            "post_list_backups_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "pre_list_backups"
+        ) as pre,
+    ):
         pre.assert_not_called()
         post.assert_not_called()
         post_with_metadata.assert_not_called()
@@ -26602,8 +26107,9 @@ def test__restore_table_rest_bad_request(
     request = request_type(**request_init)
 
     # Mock the http request call within the method and fake a BadRequest error.
-    with mock.patch.object(Session, "request") as req, pytest.raises(
-        core_exceptions.BadRequest
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
     ):
         # Wrap the value into a proper Response obj
         response_value = mock.Mock()
@@ -26660,19 +26166,21 @@ def test__restore_table_rest_interceptors(null_interceptor):
     )
     client = BaseBigtableTableAdminClient(transport=transport)
 
-    with mock.patch.object(
-        type(client.transport._session), "request"
-    ) as req, mock.patch.object(
-        path_template, "transcode"
-    ) as transcode, mock.patch.object(
-        operation.Operation, "_set_result_from_operation"
-    ), mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "post_restore_table"
-    ) as post, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "post_restore_table_with_metadata"
-    ) as post_with_metadata, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "pre_restore_table"
-    ) as pre:
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(operation.Operation, "_set_result_from_operation"),
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "post_restore_table"
+        ) as post,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor,
+            "post_restore_table_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "pre_restore_table"
+        ) as pre,
+    ):
         pre.assert_not_called()
         post.assert_not_called()
         post_with_metadata.assert_not_called()
@@ -26725,8 +26233,9 @@ def test_copy_backup_rest_bad_request(
     request = request_type(**request_init)
 
     # Mock the http request call within the method and fake a BadRequest error.
-    with mock.patch.object(Session, "request") as req, pytest.raises(
-        core_exceptions.BadRequest
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
     ):
         # Wrap the value into a proper Response obj
         response_value = mock.Mock()
@@ -26783,19 +26292,21 @@ def test_copy_backup_rest_interceptors(null_interceptor):
     )
     client = BaseBigtableTableAdminClient(transport=transport)
 
-    with mock.patch.object(
-        type(client.transport._session), "request"
-    ) as req, mock.patch.object(
-        path_template, "transcode"
-    ) as transcode, mock.patch.object(
-        operation.Operation, "_set_result_from_operation"
-    ), mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "post_copy_backup"
-    ) as post, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "post_copy_backup_with_metadata"
-    ) as post_with_metadata, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "pre_copy_backup"
-    ) as pre:
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(operation.Operation, "_set_result_from_operation"),
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "post_copy_backup"
+        ) as post,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor,
+            "post_copy_backup_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "pre_copy_backup"
+        ) as pre,
+    ):
         pre.assert_not_called()
         post.assert_not_called()
         post_with_metadata.assert_not_called()
@@ -26848,8 +26359,9 @@ def test_get_iam_policy_rest_bad_request(
     request = request_type(**request_init)
 
     # Mock the http request call within the method and fake a BadRequest error.
-    with mock.patch.object(Session, "request") as req, pytest.raises(
-        core_exceptions.BadRequest
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
     ):
         # Wrap the value into a proper Response obj
         response_value = mock.Mock()
@@ -26911,18 +26423,20 @@ def test_get_iam_policy_rest_interceptors(null_interceptor):
     )
     client = BaseBigtableTableAdminClient(transport=transport)
 
-    with mock.patch.object(
-        type(client.transport._session), "request"
-    ) as req, mock.patch.object(
-        path_template, "transcode"
-    ) as transcode, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "post_get_iam_policy"
-    ) as post, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor,
-        "post_get_iam_policy_with_metadata",
-    ) as post_with_metadata, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "pre_get_iam_policy"
-    ) as pre:
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "post_get_iam_policy"
+        ) as post,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor,
+            "post_get_iam_policy_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "pre_get_iam_policy"
+        ) as pre,
+    ):
         pre.assert_not_called()
         post.assert_not_called()
         post_with_metadata.assert_not_called()
@@ -26973,8 +26487,9 @@ def test_set_iam_policy_rest_bad_request(
     request = request_type(**request_init)
 
     # Mock the http request call within the method and fake a BadRequest error.
-    with mock.patch.object(Session, "request") as req, pytest.raises(
-        core_exceptions.BadRequest
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
     ):
         # Wrap the value into a proper Response obj
         response_value = mock.Mock()
@@ -27036,18 +26551,20 @@ def test_set_iam_policy_rest_interceptors(null_interceptor):
     )
     client = BaseBigtableTableAdminClient(transport=transport)
 
-    with mock.patch.object(
-        type(client.transport._session), "request"
-    ) as req, mock.patch.object(
-        path_template, "transcode"
-    ) as transcode, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "post_set_iam_policy"
-    ) as post, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor,
-        "post_set_iam_policy_with_metadata",
-    ) as post_with_metadata, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "pre_set_iam_policy"
-    ) as pre:
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "post_set_iam_policy"
+        ) as post,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor,
+            "post_set_iam_policy_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "pre_set_iam_policy"
+        ) as pre,
+    ):
         pre.assert_not_called()
         post.assert_not_called()
         post_with_metadata.assert_not_called()
@@ -27098,8 +26615,9 @@ def test_test_iam_permissions_rest_bad_request(
     request = request_type(**request_init)
 
     # Mock the http request call within the method and fake a BadRequest error.
-    with mock.patch.object(Session, "request") as req, pytest.raises(
-        core_exceptions.BadRequest
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
     ):
         # Wrap the value into a proper Response obj
         response_value = mock.Mock()
@@ -27159,18 +26677,20 @@ def test_test_iam_permissions_rest_interceptors(null_interceptor):
     )
     client = BaseBigtableTableAdminClient(transport=transport)
 
-    with mock.patch.object(
-        type(client.transport._session), "request"
-    ) as req, mock.patch.object(
-        path_template, "transcode"
-    ) as transcode, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "post_test_iam_permissions"
-    ) as post, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor,
-        "post_test_iam_permissions_with_metadata",
-    ) as post_with_metadata, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "pre_test_iam_permissions"
-    ) as pre:
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "post_test_iam_permissions"
+        ) as post,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor,
+            "post_test_iam_permissions_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "pre_test_iam_permissions"
+        ) as pre,
+    ):
         pre.assert_not_called()
         post.assert_not_called()
         post_with_metadata.assert_not_called()
@@ -27226,8 +26746,9 @@ def test_create_schema_bundle_rest_bad_request(
     request = request_type(**request_init)
 
     # Mock the http request call within the method and fake a BadRequest error.
-    with mock.patch.object(Session, "request") as req, pytest.raises(
-        core_exceptions.BadRequest
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
     ):
         # Wrap the value into a proper Response obj
         response_value = mock.Mock()
@@ -27257,6 +26778,7 @@ def test_create_schema_bundle_rest_call_success(request_type):
     request_init["schema_bundle"] = {
         "name": "name_value",
         "proto_schema": {"proto_descriptors": b"proto_descriptors_blob"},
+        "avro_schema": {"json_schemas": ["json_schemas_value1", "json_schemas_value2"]},
         "etag": "etag_value",
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
@@ -27358,20 +26880,21 @@ def test_create_schema_bundle_rest_interceptors(null_interceptor):
     )
     client = BaseBigtableTableAdminClient(transport=transport)
 
-    with mock.patch.object(
-        type(client.transport._session), "request"
-    ) as req, mock.patch.object(
-        path_template, "transcode"
-    ) as transcode, mock.patch.object(
-        operation.Operation, "_set_result_from_operation"
-    ), mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "post_create_schema_bundle"
-    ) as post, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor,
-        "post_create_schema_bundle_with_metadata",
-    ) as post_with_metadata, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "pre_create_schema_bundle"
-    ) as pre:
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(operation.Operation, "_set_result_from_operation"),
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "post_create_schema_bundle"
+        ) as post,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor,
+            "post_create_schema_bundle_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "pre_create_schema_bundle"
+        ) as pre,
+    ):
         pre.assert_not_called()
         post.assert_not_called()
         post_with_metadata.assert_not_called()
@@ -27428,8 +26951,9 @@ def test_update_schema_bundle_rest_bad_request(
     request = request_type(**request_init)
 
     # Mock the http request call within the method and fake a BadRequest error.
-    with mock.patch.object(Session, "request") as req, pytest.raises(
-        core_exceptions.BadRequest
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
     ):
         # Wrap the value into a proper Response obj
         response_value = mock.Mock()
@@ -27463,6 +26987,7 @@ def test_update_schema_bundle_rest_call_success(request_type):
     request_init["schema_bundle"] = {
         "name": "projects/sample1/instances/sample2/tables/sample3/schemaBundles/sample4",
         "proto_schema": {"proto_descriptors": b"proto_descriptors_blob"},
+        "avro_schema": {"json_schemas": ["json_schemas_value1", "json_schemas_value2"]},
         "etag": "etag_value",
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
@@ -27564,20 +27089,21 @@ def test_update_schema_bundle_rest_interceptors(null_interceptor):
     )
     client = BaseBigtableTableAdminClient(transport=transport)
 
-    with mock.patch.object(
-        type(client.transport._session), "request"
-    ) as req, mock.patch.object(
-        path_template, "transcode"
-    ) as transcode, mock.patch.object(
-        operation.Operation, "_set_result_from_operation"
-    ), mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "post_update_schema_bundle"
-    ) as post, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor,
-        "post_update_schema_bundle_with_metadata",
-    ) as post_with_metadata, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "pre_update_schema_bundle"
-    ) as pre:
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(operation.Operation, "_set_result_from_operation"),
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "post_update_schema_bundle"
+        ) as post,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor,
+            "post_update_schema_bundle_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "pre_update_schema_bundle"
+        ) as pre,
+    ):
         pre.assert_not_called()
         post.assert_not_called()
         post_with_metadata.assert_not_called()
@@ -27632,8 +27158,9 @@ def test_get_schema_bundle_rest_bad_request(
     request = request_type(**request_init)
 
     # Mock the http request call within the method and fake a BadRequest error.
-    with mock.patch.object(Session, "request") as req, pytest.raises(
-        core_exceptions.BadRequest
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
     ):
         # Wrap the value into a proper Response obj
         response_value = mock.Mock()
@@ -27700,18 +27227,20 @@ def test_get_schema_bundle_rest_interceptors(null_interceptor):
     )
     client = BaseBigtableTableAdminClient(transport=transport)
 
-    with mock.patch.object(
-        type(client.transport._session), "request"
-    ) as req, mock.patch.object(
-        path_template, "transcode"
-    ) as transcode, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "post_get_schema_bundle"
-    ) as post, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor,
-        "post_get_schema_bundle_with_metadata",
-    ) as post_with_metadata, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "pre_get_schema_bundle"
-    ) as pre:
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "post_get_schema_bundle"
+        ) as post,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor,
+            "post_get_schema_bundle_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "pre_get_schema_bundle"
+        ) as pre,
+    ):
         pre.assert_not_called()
         post.assert_not_called()
         post_with_metadata.assert_not_called()
@@ -27764,8 +27293,9 @@ def test_list_schema_bundles_rest_bad_request(
     request = request_type(**request_init)
 
     # Mock the http request call within the method and fake a BadRequest error.
-    with mock.patch.object(Session, "request") as req, pytest.raises(
-        core_exceptions.BadRequest
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
     ):
         # Wrap the value into a proper Response obj
         response_value = mock.Mock()
@@ -27828,18 +27358,20 @@ def test_list_schema_bundles_rest_interceptors(null_interceptor):
     )
     client = BaseBigtableTableAdminClient(transport=transport)
 
-    with mock.patch.object(
-        type(client.transport._session), "request"
-    ) as req, mock.patch.object(
-        path_template, "transcode"
-    ) as transcode, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "post_list_schema_bundles"
-    ) as post, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor,
-        "post_list_schema_bundles_with_metadata",
-    ) as post_with_metadata, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "pre_list_schema_bundles"
-    ) as pre:
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "post_list_schema_bundles"
+        ) as post,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor,
+            "post_list_schema_bundles_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "pre_list_schema_bundles"
+        ) as pre,
+    ):
         pre.assert_not_called()
         post.assert_not_called()
         post_with_metadata.assert_not_called()
@@ -27899,8 +27431,9 @@ def test_delete_schema_bundle_rest_bad_request(
     request = request_type(**request_init)
 
     # Mock the http request call within the method and fake a BadRequest error.
-    with mock.patch.object(Session, "request") as req, pytest.raises(
-        core_exceptions.BadRequest
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
     ):
         # Wrap the value into a proper Response obj
         response_value = mock.Mock()
@@ -27959,13 +27492,13 @@ def test_delete_schema_bundle_rest_interceptors(null_interceptor):
     )
     client = BaseBigtableTableAdminClient(transport=transport)
 
-    with mock.patch.object(
-        type(client.transport._session), "request"
-    ) as req, mock.patch.object(
-        path_template, "transcode"
-    ) as transcode, mock.patch.object(
-        transports.BigtableTableAdminRestInterceptor, "pre_delete_schema_bundle"
-    ) as pre:
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.BigtableTableAdminRestInterceptor, "pre_delete_schema_bundle"
+        ) as pre,
+    ):
         pre.assert_not_called()
         pb_message = bigtable_table_admin.DeleteSchemaBundleRequest.pb(
             bigtable_table_admin.DeleteSchemaBundleRequest()
@@ -28022,7 +27555,6 @@ def test_create_table_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.CreateTableRequest()
-
         assert args[0] == request_msg
 
 
@@ -28044,7 +27576,6 @@ def test_create_table_from_snapshot_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.CreateTableFromSnapshotRequest()
-
         assert args[0] == request_msg
 
 
@@ -28064,7 +27595,6 @@ def test_list_tables_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.ListTablesRequest()
-
         assert args[0] == request_msg
 
 
@@ -28084,7 +27614,6 @@ def test_get_table_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.GetTableRequest()
-
         assert args[0] == request_msg
 
 
@@ -28104,7 +27633,6 @@ def test_update_table_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.UpdateTableRequest()
-
         assert args[0] == request_msg
 
 
@@ -28124,7 +27652,6 @@ def test_delete_table_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.DeleteTableRequest()
-
         assert args[0] == request_msg
 
 
@@ -28144,7 +27671,6 @@ def test_undelete_table_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.UndeleteTableRequest()
-
         assert args[0] == request_msg
 
 
@@ -28166,7 +27692,6 @@ def test_create_authorized_view_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.CreateAuthorizedViewRequest()
-
         assert args[0] == request_msg
 
 
@@ -28188,7 +27713,6 @@ def test_list_authorized_views_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.ListAuthorizedViewsRequest()
-
         assert args[0] == request_msg
 
 
@@ -28210,7 +27734,6 @@ def test_get_authorized_view_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.GetAuthorizedViewRequest()
-
         assert args[0] == request_msg
 
 
@@ -28232,7 +27755,6 @@ def test_update_authorized_view_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.UpdateAuthorizedViewRequest()
-
         assert args[0] == request_msg
 
 
@@ -28254,7 +27776,6 @@ def test_delete_authorized_view_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.DeleteAuthorizedViewRequest()
-
         assert args[0] == request_msg
 
 
@@ -28276,7 +27797,6 @@ def test_modify_column_families_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.ModifyColumnFamiliesRequest()
-
         assert args[0] == request_msg
 
 
@@ -28296,7 +27816,6 @@ def test_drop_row_range_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.DropRowRangeRequest()
-
         assert args[0] == request_msg
 
 
@@ -28318,7 +27837,6 @@ def test_generate_consistency_token_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.GenerateConsistencyTokenRequest()
-
         assert args[0] == request_msg
 
 
@@ -28340,7 +27858,6 @@ def test_check_consistency_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.CheckConsistencyRequest()
-
         assert args[0] == request_msg
 
 
@@ -28360,7 +27877,6 @@ def test_snapshot_table_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.SnapshotTableRequest()
-
         assert args[0] == request_msg
 
 
@@ -28380,7 +27896,6 @@ def test_get_snapshot_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.GetSnapshotRequest()
-
         assert args[0] == request_msg
 
 
@@ -28400,7 +27915,6 @@ def test_list_snapshots_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.ListSnapshotsRequest()
-
         assert args[0] == request_msg
 
 
@@ -28420,7 +27934,6 @@ def test_delete_snapshot_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.DeleteSnapshotRequest()
-
         assert args[0] == request_msg
 
 
@@ -28440,7 +27953,6 @@ def test_create_backup_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.CreateBackupRequest()
-
         assert args[0] == request_msg
 
 
@@ -28460,7 +27972,6 @@ def test_get_backup_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.GetBackupRequest()
-
         assert args[0] == request_msg
 
 
@@ -28480,7 +27991,6 @@ def test_update_backup_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.UpdateBackupRequest()
-
         assert args[0] == request_msg
 
 
@@ -28500,7 +28010,6 @@ def test_delete_backup_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.DeleteBackupRequest()
-
         assert args[0] == request_msg
 
 
@@ -28520,7 +28029,6 @@ def test_list_backups_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.ListBackupsRequest()
-
         assert args[0] == request_msg
 
 
@@ -28540,7 +28048,6 @@ def test__restore_table_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.RestoreTableRequest()
-
         assert args[0] == request_msg
 
 
@@ -28560,7 +28067,6 @@ def test_copy_backup_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.CopyBackupRequest()
-
         assert args[0] == request_msg
 
 
@@ -28580,7 +28086,6 @@ def test_get_iam_policy_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = iam_policy_pb2.GetIamPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -28600,7 +28105,6 @@ def test_set_iam_policy_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = iam_policy_pb2.SetIamPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -28622,7 +28126,6 @@ def test_test_iam_permissions_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = iam_policy_pb2.TestIamPermissionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -28644,7 +28147,6 @@ def test_create_schema_bundle_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.CreateSchemaBundleRequest()
-
         assert args[0] == request_msg
 
 
@@ -28666,7 +28168,6 @@ def test_update_schema_bundle_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.UpdateSchemaBundleRequest()
-
         assert args[0] == request_msg
 
 
@@ -28688,7 +28189,6 @@ def test_get_schema_bundle_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.GetSchemaBundleRequest()
-
         assert args[0] == request_msg
 
 
@@ -28710,7 +28210,6 @@ def test_list_schema_bundles_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.ListSchemaBundlesRequest()
-
         assert args[0] == request_msg
 
 
@@ -28732,7 +28231,6 @@ def test_delete_schema_bundle_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable_table_admin.DeleteSchemaBundleRequest()
-
         assert args[0] == request_msg
 
 
@@ -28845,11 +28343,14 @@ def test_bigtable_table_admin_base_transport():
 
 def test_bigtable_table_admin_base_transport_with_credentials_file():
     # Instantiate the base transport with a credentials file
-    with mock.patch.object(
-        google.auth, "load_credentials_from_file", autospec=True
-    ) as load_creds, mock.patch(
-        "google.cloud.bigtable_admin_v2.services.bigtable_table_admin.transports.BigtableTableAdminTransport._prep_wrapped_messages"
-    ) as Transport:
+    with (
+        mock.patch.object(
+            google.auth, "load_credentials_from_file", autospec=True
+        ) as load_creds,
+        mock.patch(
+            "google.cloud.bigtable_admin_v2.services.bigtable_table_admin.transports.BigtableTableAdminTransport._prep_wrapped_messages"
+        ) as Transport,
+    ):
         Transport.return_value = None
         load_creds.return_value = (ga_credentials.AnonymousCredentials(), None)
         transport = transports.BigtableTableAdminTransport(
@@ -28873,13 +28374,46 @@ def test_bigtable_table_admin_base_transport_with_credentials_file():
 
 def test_bigtable_table_admin_base_transport_with_adc():
     # Test the default credentials are used if credentials and credentials_file are None.
-    with mock.patch.object(google.auth, "default", autospec=True) as adc, mock.patch(
-        "google.cloud.bigtable_admin_v2.services.bigtable_table_admin.transports.BigtableTableAdminTransport._prep_wrapped_messages"
-    ) as Transport:
+    with (
+        mock.patch.object(google.auth, "default", autospec=True) as adc,
+        mock.patch(
+            "google.cloud.bigtable_admin_v2.services.bigtable_table_admin.transports.BigtableTableAdminTransport._prep_wrapped_messages"
+        ) as Transport,
+    ):
         Transport.return_value = None
         adc.return_value = (ga_credentials.AnonymousCredentials(), None)
         transport = transports.BigtableTableAdminTransport()
         adc.assert_called_once()
+
+
+# Test _ignore_credentials=True skips Application Default Credentials (ADC)
+# and a host without a port defaults to :443.
+
+
+@pytest.mark.parametrize(
+    "host,expected_host",
+    [
+        pytest.param(
+            "squid.clam.whelk",
+            "squid.clam.whelk:443",
+            id="host_without_port_defaults_to_443",
+        ),
+        pytest.param(
+            "squid.clam.whelk:8080",
+            "squid.clam.whelk:8080",
+            id="host_with_port_preserved",
+        ),
+    ],
+)
+def test_bigtable_table_admin_base_transport_ignore_credentials(host, expected_host):
+    class IgnoreCredsTransport(transports.BigtableTableAdminTransport):
+        _ignore_credentials = True
+
+    with mock.patch.object(google.auth, "default", autospec=True, spec_set=True) as adc:
+        transport = IgnoreCredsTransport(host=host)
+        adc.assert_not_called()
+        assert transport._credentials is None
+        assert transport.host == expected_host
 
 
 def test_bigtable_table_admin_auth_adc():
@@ -28961,11 +28495,12 @@ def test_bigtable_table_admin_transport_auth_gdch_credentials(transport_class):
 def test_bigtable_table_admin_transport_create_channel(transport_class, grpc_helpers):
     # If credentials and host are not provided, the transport class should use
     # ADC credentials.
-    with mock.patch.object(
-        google.auth, "default", autospec=True
-    ) as adc, mock.patch.object(
-        grpc_helpers, "create_channel", autospec=True
-    ) as create_channel:
+    with (
+        mock.patch.object(google.auth, "default", autospec=True) as adc,
+        mock.patch.object(
+            grpc_helpers, "create_channel", autospec=True
+        ) as create_channel,
+    ):
         creds = ga_credentials.AnonymousCredentials()
         adc.return_value = (creds, None)
         transport_class(quota_project_id="octopus", scopes=["1", "2"])
@@ -29232,6 +28767,8 @@ def test_bigtable_table_admin_grpc_transport_channel():
     assert transport.grpc_channel == channel
     assert transport._host == "squid.clam.whelk:443"
     assert transport._ssl_channel_credentials == None
+    assert transport._user_provided_channel is True
+    assert transport._default_host is None
 
 
 def test_bigtable_table_admin_grpc_asyncio_transport_channel():
@@ -29245,6 +28782,8 @@ def test_bigtable_table_admin_grpc_asyncio_transport_channel():
     assert transport.grpc_channel == channel
     assert transport._host == "squid.clam.whelk:443"
     assert transport._ssl_channel_credentials == None
+    assert transport._user_provided_channel is True
+    assert transport._default_host is None
 
 
 # Remove this test when deprecated arguments (api_mtls_endpoint, client_cert_source) are
@@ -29829,3 +29368,346 @@ def test_api_key_credentials(client_class, transport_class):
                 always_use_jwt_access=True,
                 api_audience=None,
             )
+
+
+@pytest.mark.parametrize(
+    "supports_default_host,is_concrete,expected_kind,expected_has_default_host",
+    [
+        pytest.param(
+            True,
+            True,
+            "grpc",
+            True,
+            id="concrete_transport_supports_default_host",
+        ),
+        pytest.param(
+            False,
+            False,
+            None,
+            False,
+            id="base_transport_no_default_host",
+        ),
+    ],
+)
+def test_bigtable_table_admin_base_transport_wrap_method_modern_api_core(
+    monkeypatch,
+    supports_default_host,
+    is_concrete,
+    expected_kind,
+    expected_has_default_host,
+):
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_TRACING", True)
+    monkeypatch.setattr(
+        transports.base, "_SUPPORTS_DEFAULT_HOST", supports_default_host
+    )
+    transport_cls = (
+        transports.BigtableTableAdminGrpcTransport
+        if is_concrete
+        else transports.BigtableTableAdminTransport
+    )
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        transport = transport_cls(credentials=ga_credentials.AnonymousCredentials())
+        func = mock.MagicMock()
+        transport._wrap_method(func)
+        if expected_kind:
+            assert mock_wrap.call_args.kwargs["kind"] == expected_kind
+        else:
+            assert "kind" not in mock_wrap.call_args.kwargs
+        assert "client_options" in mock_wrap.call_args.kwargs
+        if expected_has_default_host:
+            assert mock_wrap.call_args.kwargs["default_host"] == transport._default_host
+        else:
+            assert "default_host" not in mock_wrap.call_args.kwargs
+
+
+def test_bigtable_table_admin_base_transport_client_options_none():
+    transport = transports.BigtableTableAdminTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=None,
+    )
+    assert transport._client_options is None
+    assert transport._default_host == "default.example.com:443"
+
+
+@pytest.mark.parametrize(
+    "initial_endpoint",
+    [
+        pytest.param(None, id="unset_api_endpoint"),
+        pytest.param("custom.example.com:443", id="explicit_api_endpoint"),
+    ],
+)
+def test_bigtable_table_admin_base_transport_client_options_object(
+    initial_endpoint,
+):
+    options = client_options.ClientOptions(api_endpoint=initial_endpoint)
+    transport = transports.BigtableTableAdminTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.api_endpoint == initial_endpoint
+    assert transport._user_provided_channel is False
+    assert transport._default_host == "default.example.com:443"
+
+
+@pytest.mark.parametrize(
+    "initial_options,expected_endpoint",
+    [
+        pytest.param(
+            {},
+            None,
+            id="unset_api_endpoint",
+        ),
+        pytest.param(
+            {"api_endpoint": "custom.example.com:443"},
+            "custom.example.com:443",
+            id="explicit_api_endpoint",
+        ),
+    ],
+)
+def test_bigtable_table_admin_base_transport_client_options_dict(
+    initial_options, expected_endpoint
+):
+    options = dict(initial_options)
+    transport = transports.BigtableTableAdminTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.get("api_endpoint") == expected_endpoint
+    assert transport._user_provided_channel is False
+    assert transport._default_host == "default.example.com:443"
+    assert options == initial_options
+
+
+def test_bigtable_table_admin_base_transport_default_host_ignored_when_custom_grpc_channel():
+    class _CustomChannelTransport(transports.BigtableTableAdminTransport):
+        def __init__(self, **kwargs):
+            self._ignore_credentials = True
+            self._user_provided_channel = True
+            super().__init__(**kwargs)
+
+    options = client_options.ClientOptions()
+    transport = _CustomChannelTransport(
+        host="default.example.com:443",
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.api_endpoint is None
+    assert transport._user_provided_channel is True
+    assert transport._default_host is None
+
+
+def test_bigtable_table_admin_base_transport_wrap_method_older_api_core_fallbacks(
+    monkeypatch,
+):
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_TRACING", False)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method"):
+        transport = transports.BigtableTableAdminGrpcTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+
+    # Era 1: Ancient google-api-core (< 2.29.0: can be removed once google-api-core < 2.29.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_KIND", False)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        base_transport = transports.BigtableTableAdminTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    # Era 2: Intermediate google-api-core (>= 2.29.0, < 2.36.0: can be removed once google-api-core < 2.36.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_KIND", True)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert kwargs.get("kind") == "grpc"
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        base_transport = transports.BigtableTableAdminTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+
+@pytest.mark.parametrize(
+    "supports_default_host,is_concrete,expected_kind,expected_has_default_host",
+    [
+        pytest.param(
+            True,
+            True,
+            "grpc_asyncio",
+            True,
+            id="concrete_transport_supports_default_host",
+        ),
+        pytest.param(
+            False,
+            False,
+            None,
+            False,
+            id="base_transport_no_default_host",
+        ),
+    ],
+)
+def test_bigtable_table_admin_base_transport_wrap_async_method_modern_api_core(
+    monkeypatch,
+    supports_default_host,
+    is_concrete,
+    expected_kind,
+    expected_has_default_host,
+):
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_TRACING", True)
+    monkeypatch.setattr(
+        transports.base, "_SUPPORTS_DEFAULT_HOST", supports_default_host
+    )
+    transport_cls = (
+        transports.BigtableTableAdminGrpcAsyncIOTransport
+        if is_concrete
+        else transports.BigtableTableAdminTransport
+    )
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        transport = transport_cls(credentials=ga_credentials.AnonymousCredentials())
+        func = mock.MagicMock()
+        transport._wrap_async_method(func)
+        if expected_kind:
+            assert mock_wrap.call_args.kwargs["kind"] == expected_kind
+        else:
+            assert "kind" not in mock_wrap.call_args.kwargs
+        assert "client_options" in mock_wrap.call_args.kwargs
+        if expected_has_default_host:
+            assert mock_wrap.call_args.kwargs["default_host"] == transport._default_host
+        else:
+            assert "default_host" not in mock_wrap.call_args.kwargs
+
+
+def test_bigtable_table_admin_base_transport_wrap_async_method_older_api_core_fallbacks(
+    monkeypatch,
+):
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_TRACING", False)
+    with mock.patch.object(transports.base.gapic_v1.method_async, "wrap_method"):
+        transport = transports.BigtableTableAdminGrpcAsyncIOTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+
+    # Era 1: Ancient google-api-core (< 2.29.0: can be removed once google-api-core < 2.29.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_KIND", False)
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        base_transport = transports.BigtableTableAdminTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    # Era 2: Intermediate google-api-core (>= 2.29.0, < 2.36.0: can be removed once google-api-core < 2.36.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_KIND", True)
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert kwargs.get("kind") == "grpc_asyncio"
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        base_transport = transports.BigtableTableAdminTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs

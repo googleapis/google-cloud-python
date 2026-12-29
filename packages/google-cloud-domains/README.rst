@@ -3,7 +3,7 @@ Python Client for Cloud Domains
 
 |stable| |pypi| |versions|
 
-`Cloud Domains`_: allows you to register and manage domains by using Cloud Domains.
+`Cloud Domains`_: Enables management and configuration of domain names.
 
 - `Client Library Documentation`_
 - `Product Documentation`_
@@ -54,26 +54,6 @@ Code samples and snippets
 Code samples and snippets live in the `samples/`_ folder.
 
 .. _samples/: https://github.com/googleapis/google-cloud-python/tree/main/packages/google-cloud-domains/samples
-
-
-Supported Python Versions
-^^^^^^^^^^^^^^^^^^^^^^^^^
-Our client libraries are compatible with all current `active`_ and `maintenance`_ versions of
-Python.
-
-Python >= 3.9, including 3.14
-
-.. _active: https://devguide.python.org/devcycle/#in-development-main-branch
-.. _maintenance: https://devguide.python.org/devcycle/#maintenance-branches
-
-Unsupported Python Versions
-^^^^^^^^^^^^^^^^^^^^^^^^^^^
-Python <= 3.8
-
-If you are using an `end-of-life`_
-version of Python, we recommend that you update as soon as possible to an actively supported version.
-
-.. _end-of-life: https://devguide.python.org/devcycle/#end-of-life-branches
 
 Mac/Linux
 ^^^^^^^^^

@@ -14,13 +14,13 @@
 
 """User-friendly container for Google Cloud Bigtable AppProfile."""
 
-
 import re
+
+from google.api_core.exceptions import NotFound
+from google.protobuf import field_mask_pb2
 
 from google.cloud.bigtable.enums import RoutingPolicyType
 from google.cloud.bigtable_admin_v2.types import instance
-from google.protobuf import field_mask_pb2
-from google.api_core.exceptions import NotFound
 
 _APP_PROFILE_NAME_RE = re.compile(
     r"^projects/(?P<project>[^/]+)/"
@@ -31,6 +31,9 @@ _APP_PROFILE_NAME_RE = re.compile(
 
 class AppProfile(object):
     """Representation of a Google Cloud Bigtable AppProfile.
+
+    .. deprecated:: 2.30.0
+        Use :class:`google.cloud.bigtable_admin_v2.BigtableInstanceAdminClient` instead.
 
     We can use a :class:`AppProfile` to:
 
@@ -165,7 +168,7 @@ class AppProfile(object):
         match_app_profile_name = _APP_PROFILE_NAME_RE.match(app_profile_pb.name)
         if match_app_profile_name is None:
             raise ValueError(
-                "AppProfile protobuf name was not in the " "expected format.",
+                "AppProfile protobuf name was not in the expected format.",
                 app_profile_pb.name,
             )
         if match_app_profile_name.group("instance") != instance.instance_id:
@@ -175,8 +178,7 @@ class AppProfile(object):
             )
         if match_app_profile_name.group("project") != instance._client.project:
             raise ValueError(
-                "Project ID on app_profile does not match the "
-                "project ID on the client"
+                "Project ID on app_profile does not match the project ID on the client"
             )
         app_profile_id = match_app_profile_name.group("app_profile_id")
 
@@ -247,6 +249,11 @@ class AppProfile(object):
     def reload(self):
         """Reload the metadata for this cluster
 
+        .. deprecated:: 2.30.0
+            Use
+            :meth:`google.cloud.bigtable_admin_v2.BigtableInstanceAdminClient.get_app_profile`
+            instead.
+
         For example:
 
         .. literalinclude:: snippets.py
@@ -265,6 +272,11 @@ class AppProfile(object):
 
     def exists(self):
         """Check whether the AppProfile already exists.
+
+        .. deprecated:: 2.30.0
+            Use
+            :meth:`google.cloud.bigtable_admin_v2.BigtableInstanceAdminClient.get_app_profile`
+            instead.
 
         For example:
 
@@ -285,6 +297,11 @@ class AppProfile(object):
 
     def create(self, ignore_warnings=None):
         """Create this AppProfile.
+
+        .. deprecated:: 2.30.0
+            Use
+            :meth:`google.cloud.bigtable_admin_v2.BigtableInstanceAdminClient.create_app_profile`
+            instead.
 
         .. note::
 
@@ -318,6 +335,11 @@ class AppProfile(object):
 
     def update(self, ignore_warnings=None):
         """Update this app_profile.
+
+        .. deprecated:: 2.30.0
+            Use
+            :meth:`google.cloud.bigtable_admin_v2.BigtableInstanceAdminClient.update_app_profile`
+            instead.
 
         .. note::
 
@@ -355,6 +377,11 @@ class AppProfile(object):
 
     def delete(self, ignore_warnings=None):
         """Delete this AppProfile.
+
+        .. deprecated:: 2.30.0
+            Use
+            :meth:`google.cloud.bigtable_admin_v2.BigtableInstanceAdminClient.delete_app_profile`
+            instead.
 
         For example:
 

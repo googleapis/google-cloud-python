@@ -13,10 +13,22 @@
 # limitations under the License.
 
 """Helpers for :mod:`grpc`."""
+
 import collections
 import functools
-from typing import Generic, Iterator, Optional, TypeVar
+import os
 import warnings
+from typing import (
+    Callable,
+    Generic,
+    Iterator,
+    Optional,
+    Sequence,
+    TypeAlias,
+    TypeVar,
+    cast,
+    get_args,
+)
 
 import google.auth
 import google.auth.credentials
@@ -25,7 +37,69 @@ import google.auth.transport.requests
 import google.protobuf
 import grpc
 
-from google.api_core import exceptions, general_helpers
+from google.api_core import exceptions, general_helpers, universe
+from google.api_core._feature_gating_helpers import _strtobool
+
+_DIRECT_PATH_INTERCONNECT_ENV = "GOOGLE_CLOUD_ENABLE_DIRECT_PATH_XDS_OVER_INTERCONNECT"
+
+
+def _resolve_direct_path_interconnect(
+    attempt_direct_path_xds_over_interconnect: Optional[bool] = None,
+) -> bool:
+    """Resolves whether DirectPath over Interconnect is enabled.
+
+    Args:
+        attempt_direct_path_xds_over_interconnect (Optional[bool]): Programmatic
+            override. If specified, this value takes precedence over environment
+            variables. If None, falls back to the environment variable.
+
+    Returns:
+        bool: True if DirectPath over Interconnect is enabled, False otherwise.
+
+    Raises:
+        ValueError: If the environment variable contains an invalid boolean value.
+    """
+    if attempt_direct_path_xds_over_interconnect is not None:
+        return attempt_direct_path_xds_over_interconnect
+
+    env_val = os.environ.get(_DIRECT_PATH_INTERCONNECT_ENV)
+    if env_val is not None:
+        try:
+            val = _strtobool(env_val)
+        except ValueError:
+            val = None
+        if val is None:
+            raise ValueError(
+                f"Invalid value for {_DIRECT_PATH_INTERCONNECT_ENV}: {env_val!r}"
+            )
+        return val
+
+    return False
+
+
+def _extract_target_host(target: str) -> str:
+    """Extracts the host from a target URI or address."""
+    parsed = universe._parse_target(target)
+    return parsed.host if parsed is not None else target
+
+
+def _is_direct_path_googleapis_target(target: str) -> bool:
+    """Returns True if ``target`` is a DirectPath-eligible ``googleapis.com`` host."""
+    parsed = universe._parse_target(target)
+    if parsed is None or parsed.authority:
+        return False
+    return bool(universe._GOOGLEAPIS_HOST_PATTERN.fullmatch(parsed.host))
+
+
+def _extract_direct_path_authority(target: str) -> Optional[str]:
+    """Extracts the canonical TLS/HTTP2 authority for a ``-direct.googleapis.com`` target."""
+    clean_host = _extract_target_host(target)
+    suffix = "-direct.googleapis.com"
+    if clean_host.endswith(suffix):
+        service_prefix = clean_host.removesuffix(suffix)
+        if service_prefix:
+            return f"{service_prefix}.googleapis.com"
+    return None
 
 
 # The list of gRPC Callable interfaces that return iterators.
@@ -33,6 +107,17 @@ _STREAM_WRAP_CLASSES = (grpc.UnaryStreamMultiCallable, grpc.StreamStreamMultiCal
 
 # denotes the proto response type for grpc calls
 P = TypeVar("P")
+
+# Type alias representing any client-side gRPC interceptor
+ClientInterceptor: TypeAlias = (
+    grpc.UnaryUnaryClientInterceptor
+    | grpc.UnaryStreamClientInterceptor
+    | grpc.StreamUnaryClientInterceptor
+    | grpc.StreamStreamClientInterceptor
+)
+
+# Runtime tuple of gRPC client interceptor base classes for isinstance checks
+_CLIENT_INTERCEPTOR_CLASSES = get_args(ClientInterceptor)
 
 
 def _patch_callable_name(callable_):
@@ -177,54 +262,14 @@ def wrap_errors(callable_):
         return _wrap_unary_errors(callable_)
 
 
-def _create_composite_credentials(
+def _resolve_credentials(
     credentials=None,
     credentials_file=None,
     default_scopes=None,
     scopes=None,
-    ssl_credentials=None,
     quota_project_id=None,
-    default_host=None,
 ):
-    """Create the composite credentials for secure channels.
-
-    Args:
-        credentials (google.auth.credentials.Credentials): The credentials. If
-            not specified, then this function will attempt to ascertain the
-            credentials from the environment using :func:`google.auth.default`.
-        credentials_file (str): Deprecated. A file with credentials that can be loaded with
-            :func:`google.auth.load_credentials_from_file`. This argument is
-            mutually exclusive with credentials. This argument will be
-            removed in the next major version of `google-api-core`.
-
-            .. warning::
-                Important: If you accept a credential configuration (credential JSON/File/Stream)
-                from an external source for authentication to Google Cloud Platform, you must
-                validate it before providing it to any Google API or client library. Providing an
-                unvalidated credential configuration to Google APIs or libraries can compromise
-                the security of your systems and data. For more information, refer to
-                `Validate credential configurations from external sources`_.
-
-            .. _Validate credential configurations from external sources:
-
-            https://cloud.google.com/docs/authentication/external/externally-sourced-credentials
-        default_scopes (Sequence[str]): A optional list of scopes needed for this
-            service. These are only used when credentials are not specified and
-            are passed to :func:`google.auth.default`.
-        scopes (Sequence[str]): A optional list of scopes needed for this
-            service. These are only used when credentials are not specified and
-            are passed to :func:`google.auth.default`.
-        ssl_credentials (grpc.ChannelCredentials): Optional SSL channel
-            credentials. This can be used to specify different certificates.
-        quota_project_id (str): An optional project to use for billing and quota.
-        default_host (str): The default endpoint. e.g., "pubsub.googleapis.com".
-
-    Returns:
-        grpc.ChannelCredentials: The composed channel credentials object.
-
-    Raises:
-        google.api_core.DuplicateCredentialArgs: If both a credentials object and credentials_file are passed.
-    """
+    """Resolve auth credentials from explicit credentials, a file, or ADC."""
     if credentials_file is not None:
         warnings.warn(general_helpers._CREDENTIALS_FILE_WARNING, DeprecationWarning)
 
@@ -251,14 +296,32 @@ def _create_composite_credentials(
     ):
         credentials = credentials.with_quota_project(quota_project_id)
 
+    return credentials
+
+
+def _compose_channel_credentials(
+    credentials,
+    ssl_credentials=None,
+    default_host=None,
+):
+    """Compose gRPC channel credentials from resolved auth credentials."""
     request = google.auth.transport.requests.Request()
 
     # Create the metadata plugin for inserting the authorization header.
-    metadata_plugin = google.auth.transport.grpc.AuthMetadataPlugin(
-        credentials,
-        request,
-        default_host=default_host,
-    )
+    try:
+        metadata_plugin = google.auth.transport.grpc.AuthMetadataPlugin(
+            credentials,
+            request,
+            default_host=default_host,
+            suppress_metrics_header=True,
+        )
+    except TypeError:
+        # Support older versions of google-auth that do not accept suppress_metrics_header
+        metadata_plugin = google.auth.transport.grpc.AuthMetadataPlugin(
+            credentials,
+            request,
+            default_host=default_host,
+        )
 
     # Create a set of grpc.CallCredentials using the metadata plugin.
     google_auth_credentials = grpc.metadata_call_credentials(metadata_plugin)
@@ -283,6 +346,134 @@ def _create_composite_credentials(
         return grpc.compute_engine_channel_credentials(google_auth_credentials)
 
 
+def _setup_direct_path_and_credentials(
+    target,
+    credentials=None,
+    scopes=None,
+    ssl_credentials=None,
+    credentials_file=None,
+    quota_project_id=None,
+    default_scopes=None,
+    default_host=None,
+    attempt_direct_path: Optional[bool] = False,
+    attempt_direct_path_xds_over_interconnect: Optional[bool] = None,
+    **kwargs,
+):
+    """Configures credentials, options, and target for DirectPath and Interconnect.
+
+    Args:
+        target (str): The target service address in the format 'hostname:port'.
+        credentials (google.auth.credentials.Credentials): The credentials. If
+            not specified, then this function will attempt to ascertain the
+            credentials from the environment using :func:`google.auth.default`.
+        scopes (Sequence[str]): A optional list of scopes needed for this
+            service. These are only used when credentials are not specified and
+            are passed to :func:`google.auth.default`.
+        ssl_credentials (grpc.ChannelCredentials): Optional SSL channel
+            credentials. This can be used to specify different certificates.
+        credentials_file (str): Deprecated. A file with credentials that can be
+            loaded with :func:`google.auth.load_credentials_from_file`.
+        quota_project_id (str): An optional project to use for billing and quota.
+        default_scopes (Sequence[str]): Default scopes passed by a Google client
+            library. Use 'scopes' for user-defined scopes.
+        default_host (str): The default endpoint. e.g., "pubsub.googleapis.com".
+        attempt_direct_path (Optional[bool]): If set, Direct Path will be attempted.
+            Ignored if ``target`` is not a ``googleapis.com`` host or the
+            resolved credentials' ``universe_domain`` is not ``googleapis.com``.
+        attempt_direct_path_xds_over_interconnect (Optional[bool]): If set,
+            DirectPath over Cloud Interconnect will be attempted using standard
+            TLS credentials and ``?force-xds`` C2P target resolution. If None
+            (default), the setting is resolved from the
+            ``GOOGLE_CLOUD_ENABLE_DIRECT_PATH_XDS_OVER_INTERCONNECT``
+            environment variable. Ignored if ``target`` is not a
+            ``googleapis.com`` host or the resolved credentials'
+            ``universe_domain`` is not ``googleapis.com``.
+        kwargs: Additional key-word args passed to the channel creation function.
+
+    Returns:
+        tuple[str, grpc.ChannelCredentials, dict]: A tuple containing the resolved
+            target, composite credentials, and kwargs.
+
+    Raises:
+        google.api_core.DuplicateCredentialArgs: If both a credentials object
+            and credentials_file are passed.
+        ValueError: If `ssl_credentials` is set and `attempt_direct_path` is
+            set to `True` without `attempt_direct_path_xds_over_interconnect`
+            in the ``googleapis.com`` universe.
+    """
+    if attempt_direct_path or attempt_direct_path_xds_over_interconnect is not None:
+        use_dp_interconnect = _resolve_direct_path_interconnect(
+            attempt_direct_path_xds_over_interconnect
+        )
+    else:
+        use_dp_interconnect = False
+
+    credentials = _resolve_credentials(
+        credentials=credentials,
+        credentials_file=credentials_file,
+        default_scopes=default_scopes,
+        scopes=scopes,
+        quota_project_id=quota_project_id,
+    )
+
+    # DirectPath and DirectPath over Interconnect are only supported in the
+    # Google Default Universe (googleapis.com). Disable both if either the
+    # target host or the resolved credential universe_domain is non-GDU.
+    if attempt_direct_path or use_dp_interconnect:
+        if not (
+            _is_direct_path_googleapis_target(target)
+            and getattr(credentials, "universe_domain", universe.DEFAULT_UNIVERSE)
+            == universe.DEFAULT_UNIVERSE
+        ):
+            attempt_direct_path = False
+            use_dp_interconnect = False
+
+    # If `ssl_credentials` is set and `attempt_direct_path` is set to `True`,
+    # raise ValueError as this is not yet supported for GCE ALTS DirectPath.
+    # See https://github.com/googleapis/python-api-core/issues/590
+    if ssl_credentials and attempt_direct_path and not use_dp_interconnect:
+        raise ValueError("Using ssl_credentials with Direct Path is not supported")
+
+    if use_dp_interconnect and ssl_credentials is None:
+        ssl_credentials = grpc.ssl_channel_credentials()
+
+    composite_credentials = _compose_channel_credentials(
+        credentials=credentials,
+        ssl_credentials=ssl_credentials,
+        default_host=default_host,
+    )
+
+    if use_dp_interconnect:
+        authority = _extract_direct_path_authority(target)
+        if authority:
+            existing_options = tuple(kwargs.get("options") or ())
+            option_keys = {opt[0] for opt in existing_options}
+            if (
+                "grpc.ssl_target_name_override" not in option_keys
+                and "grpc.default_authority" not in option_keys
+            ):
+                kwargs["options"] = existing_options + (
+                    ("grpc.default_authority", authority),
+                )
+
+    if attempt_direct_path or use_dp_interconnect:
+        target = _modify_target_for_direct_path(
+            target,
+            attempt_direct_path_xds_over_interconnect=use_dp_interconnect,
+        )
+    elif not target.lower().startswith("google-c2p:///"):
+        clean_host = _extract_target_host(target)
+        if clean_host.endswith("-direct.googleapis.com") and len(clean_host) > len(
+            "-direct.googleapis.com"
+        ):
+            new_host = (
+                clean_host.removesuffix("-direct.googleapis.com") + ".googleapis.com"
+            )
+            target = target.replace(clean_host, new_host, 1)
+
+    return target, composite_credentials, kwargs
+
+
 def create_channel(
     target,
     credentials=None,
@@ -294,6 +485,7 @@ def create_channel(
     default_host=None,
     compression=None,
     attempt_direct_path: Optional[bool] = False,
+    attempt_direct_path_xds_over_interconnect: Optional[bool] = None,
     **kwargs,
 ):
     """Create a secure channel with credentials.
@@ -344,6 +536,17 @@ def create_channel(
               `False` as the Service may not support Direct Path.
             - Using `ssl_credentials` with `attempt_direct_path` set to `True` will
               result in `ValueError` as this combination  is not yet supported.
+            - Ignored if ``target`` is not a ``googleapis.com`` host or the
+              resolved credentials' ``universe_domain`` is not
+              ``googleapis.com``.
+        attempt_direct_path_xds_over_interconnect (Optional[bool]): If set,
+            DirectPath over Cloud Interconnect will be attempted using standard
+            TLS credentials and ``?force-xds`` C2P target resolution. If None
+            (default), the setting is resolved from the
+            ``GOOGLE_CLOUD_ENABLE_DIRECT_PATH_XDS_OVER_INTERCONNECT``
+            environment variable. Ignored if ``target`` is not a
+            ``googleapis.com`` host or the resolved credentials'
+            ``universe_domain`` is not ``googleapis.com``.
 
         kwargs: Additional key-word args passed to
             :func:`grpc.secure_channel`.
@@ -352,41 +555,43 @@ def create_channel(
         grpc.Channel: The created channel.
 
     Raises:
-        google.api_core.DuplicateCredentialArgs: If both a credentials object and credentials_file are passed.
-        ValueError: If `ssl_credentials` is set and `attempt_direct_path` is set to `True`.
+        google.api_core.DuplicateCredentialArgs: If both a credentials object
+            and credentials_file are passed.
+        ValueError: If `ssl_credentials` is set and `attempt_direct_path` is
+            set to `True` without `attempt_direct_path_xds_over_interconnect`.
     """
 
-    # If `ssl_credentials` is set and `attempt_direct_path` is set to `True`,
-    # raise ValueError as this is not yet supported.
-    # See https://github.com/googleapis/python-api-core/issues/590
-    if ssl_credentials and attempt_direct_path:
-        raise ValueError("Using ssl_credentials with Direct Path is not supported")
-
-    composite_credentials = _create_composite_credentials(
+    target, composite_credentials, kwargs = _setup_direct_path_and_credentials(
+        target=target,
         credentials=credentials,
-        credentials_file=credentials_file,
-        default_scopes=default_scopes,
         scopes=scopes,
         ssl_credentials=ssl_credentials,
+        credentials_file=credentials_file,
         quota_project_id=quota_project_id,
+        default_scopes=default_scopes,
         default_host=default_host,
+        attempt_direct_path=attempt_direct_path,
+        attempt_direct_path_xds_over_interconnect=attempt_direct_path_xds_over_interconnect,
+        **kwargs,
     )
-
-    if attempt_direct_path:
-        target = _modify_target_for_direct_path(target)
 
     return grpc.secure_channel(
         target, composite_credentials, compression=compression, **kwargs
     )
 
 
-def _modify_target_for_direct_path(target: str) -> str:
+def _modify_target_for_direct_path(
+    target: str,
+    attempt_direct_path_xds_over_interconnect: Optional[bool] = False,
+) -> str:
     """
     Given a target, return a modified version which is compatible with Direct Path.
 
     Args:
         target (str): The target service address in the format 'hostname[:port]' or
             'dns://hostname[:port]'.
+        attempt_direct_path_xds_over_interconnect (Optional[bool]): Whether to
+            append ``?force-xds`` for DirectPath over Cloud Interconnect.
 
     Returns:
         target (str): The target service address which is converted into a format compatible with Direct Path.
@@ -395,19 +600,67 @@ def _modify_target_for_direct_path(target: str) -> str:
             original target may already denote Direct Path.
     """
 
-    # A DNS prefix may be included with the target to indicate the endpoint is living in the Internet,
-    # outside of Google Cloud Platform.
-    dns_prefix = "dns:///"
-    # Remove "dns:///" if `attempt_direct_path` is set to True as
-    # the Direct Path prefix `google-c2p:///` will be used instead.
-    target = target.replace(dns_prefix, "")
+    parsed = universe._parse_target(target)
+    if parsed is None or parsed.authority:
+        return target
 
-    direct_path_separator = ":///"
-    if direct_path_separator not in target:
-        target_without_port = target.split(":")[0]
-        # Modify the target to use Direct Path by adding the `google-c2p:///` prefix
-        target = f"google-c2p{direct_path_separator}{target_without_port}"
-    return target
+    query = parsed.query
+    if attempt_direct_path_xds_over_interconnect and "force-xds" not in query.split(
+        "&"
+    ):
+        query = f"{query}&force-xds" if query else "force-xds"
+
+    return (
+        f"google-c2p:///{parsed.host}?{query}"
+        if query
+        else f"google-c2p:///{parsed.host}"
+    )
+
+
+def apply_channel_interceptors(
+    channel: grpc.Channel,
+    interceptors: (
+        Sequence[ClientInterceptor | Callable[[grpc.Channel], grpc.Channel]] | None
+    ) = None,
+) -> grpc.Channel:
+    """Applies client interceptors or channel-intercepting callables to a gRPC channel.
+
+    Executes in reverse order so the first interceptor in the sequence becomes the
+    outermost layer on outbound requests and the innermost layer on inbound responses,
+    aligning with the behavior of ``grpc.intercept_channel``.
+
+    Args:
+        channel (grpc.Channel): The channel to intercept.
+        interceptors (Optional[Sequence[Union[ClientInterceptor, Callable[[grpc.Channel], grpc.Channel]]]]):
+            Additional interceptors (or callables that apply interceptors) to apply to the gRPC channel.
+
+    Returns:
+        grpc.Channel: The intercepted channel, or the original channel if no
+            interceptors were provided.
+
+    Raises:
+        TypeError: If an item in ``interceptors`` is neither a gRPC ClientInterceptor
+            nor a Callable[[Channel], Channel].
+    """
+    if not interceptors:
+        return channel
+
+    modified_channel = channel
+    # Reverse the inputs to align with the behavior of grpc.create_channel(*interceptors)
+    for interceptor in reversed(list(interceptors)):
+        if isinstance(interceptor, _CLIENT_INTERCEPTOR_CLASSES):
+            modified_channel = grpc.intercept_channel(modified_channel, interceptor)
+        elif callable(interceptor):
+            interceptor_callable = cast(
+                Callable[[grpc.Channel], grpc.Channel], interceptor
+            )
+            modified_channel = interceptor_callable(modified_channel)
+        else:
+            raise TypeError(
+                f"Expected ClientInterceptor or Callable[[Channel], Channel], got {type(interceptor).__name__}"
+            )
+
+    return modified_channel
 
 
 _MethodCall = collections.namedtuple(

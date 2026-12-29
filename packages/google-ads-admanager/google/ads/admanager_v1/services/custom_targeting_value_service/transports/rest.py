@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -20,6 +20,7 @@ import warnings
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 import google.protobuf
+from google.api_core import client_options as client_options_lib
 from google.api_core import exceptions as core_exceptions
 from google.api_core import gapic_v1, rest_helpers, rest_streaming
 from google.api_core import retry as retries
@@ -29,6 +30,7 @@ from google.longrunning import operations_pb2  # type: ignore
 from google.protobuf import json_format
 from requests import __version__ as requests_version
 
+from google.ads.admanager_v1._compat import trace_http_request, transcode_request
 from google.ads.admanager_v1.types import (
     custom_targeting_value_messages,
     custom_targeting_value_service,
@@ -57,8 +59,7 @@ DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(
     rest_version=f"requests@{requests_version}",
 )
 
-if hasattr(DEFAULT_CLIENT_INFO, "protobuf_runtime_version"):  # pragma: NO COVER
-    DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
+DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
 
 
 class CustomTargetingValueServiceRestInterceptor:
@@ -76,6 +77,46 @@ class CustomTargetingValueServiceRestInterceptor:
 
     .. code-block:: python
         class MyCustomCustomTargetingValueServiceInterceptor(CustomTargetingValueServiceRestInterceptor):
+            def pre_batch_activate_custom_targeting_values(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_batch_activate_custom_targeting_values(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_batch_create_custom_targeting_values(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_batch_create_custom_targeting_values(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_batch_deactivate_custom_targeting_values(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_batch_deactivate_custom_targeting_values(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_batch_update_custom_targeting_values(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_batch_update_custom_targeting_values(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_create_custom_targeting_value(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_create_custom_targeting_value(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
             def pre_get_custom_targeting_value(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
@@ -92,11 +133,283 @@ class CustomTargetingValueServiceRestInterceptor:
                 logging.log(f"Received response: {response}")
                 return response
 
+            def pre_update_custom_targeting_value(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_update_custom_targeting_value(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
         transport = CustomTargetingValueServiceRestTransport(interceptor=MyCustomCustomTargetingValueServiceInterceptor())
         client = CustomTargetingValueServiceClient(transport=transport)
 
 
     """
+
+    def pre_batch_activate_custom_targeting_values(
+        self,
+        request: custom_targeting_value_service.BatchActivateCustomTargetingValuesRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        custom_targeting_value_service.BatchActivateCustomTargetingValuesRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for batch_activate_custom_targeting_values
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the CustomTargetingValueService server.
+        """
+        return request, metadata
+
+    def post_batch_activate_custom_targeting_values(
+        self,
+        response: custom_targeting_value_service.BatchActivateCustomTargetingValuesResponse,
+    ) -> custom_targeting_value_service.BatchActivateCustomTargetingValuesResponse:
+        """Post-rpc interceptor for batch_activate_custom_targeting_values
+
+        DEPRECATED. Please use the `post_batch_activate_custom_targeting_values_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the CustomTargetingValueService server but before
+        it is returned to user code. This `post_batch_activate_custom_targeting_values` interceptor runs
+        before the `post_batch_activate_custom_targeting_values_with_metadata` interceptor.
+        """
+        return response
+
+    def post_batch_activate_custom_targeting_values_with_metadata(
+        self,
+        response: custom_targeting_value_service.BatchActivateCustomTargetingValuesResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        custom_targeting_value_service.BatchActivateCustomTargetingValuesResponse,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for batch_activate_custom_targeting_values
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the CustomTargetingValueService server but before it is returned to user code.
+
+        We recommend only using this `post_batch_activate_custom_targeting_values_with_metadata`
+        interceptor in new development instead of the `post_batch_activate_custom_targeting_values` interceptor.
+        When both interceptors are used, this `post_batch_activate_custom_targeting_values_with_metadata` interceptor runs after the
+        `post_batch_activate_custom_targeting_values` interceptor. The (possibly modified) response returned by
+        `post_batch_activate_custom_targeting_values` will be passed to
+        `post_batch_activate_custom_targeting_values_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_batch_create_custom_targeting_values(
+        self,
+        request: custom_targeting_value_service.BatchCreateCustomTargetingValuesRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        custom_targeting_value_service.BatchCreateCustomTargetingValuesRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for batch_create_custom_targeting_values
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the CustomTargetingValueService server.
+        """
+        return request, metadata
+
+    def post_batch_create_custom_targeting_values(
+        self,
+        response: custom_targeting_value_service.BatchCreateCustomTargetingValuesResponse,
+    ) -> custom_targeting_value_service.BatchCreateCustomTargetingValuesResponse:
+        """Post-rpc interceptor for batch_create_custom_targeting_values
+
+        DEPRECATED. Please use the `post_batch_create_custom_targeting_values_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the CustomTargetingValueService server but before
+        it is returned to user code. This `post_batch_create_custom_targeting_values` interceptor runs
+        before the `post_batch_create_custom_targeting_values_with_metadata` interceptor.
+        """
+        return response
+
+    def post_batch_create_custom_targeting_values_with_metadata(
+        self,
+        response: custom_targeting_value_service.BatchCreateCustomTargetingValuesResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        custom_targeting_value_service.BatchCreateCustomTargetingValuesResponse,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for batch_create_custom_targeting_values
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the CustomTargetingValueService server but before it is returned to user code.
+
+        We recommend only using this `post_batch_create_custom_targeting_values_with_metadata`
+        interceptor in new development instead of the `post_batch_create_custom_targeting_values` interceptor.
+        When both interceptors are used, this `post_batch_create_custom_targeting_values_with_metadata` interceptor runs after the
+        `post_batch_create_custom_targeting_values` interceptor. The (possibly modified) response returned by
+        `post_batch_create_custom_targeting_values` will be passed to
+        `post_batch_create_custom_targeting_values_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_batch_deactivate_custom_targeting_values(
+        self,
+        request: custom_targeting_value_service.BatchDeactivateCustomTargetingValuesRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        custom_targeting_value_service.BatchDeactivateCustomTargetingValuesRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for batch_deactivate_custom_targeting_values
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the CustomTargetingValueService server.
+        """
+        return request, metadata
+
+    def post_batch_deactivate_custom_targeting_values(
+        self,
+        response: custom_targeting_value_service.BatchDeactivateCustomTargetingValuesResponse,
+    ) -> custom_targeting_value_service.BatchDeactivateCustomTargetingValuesResponse:
+        """Post-rpc interceptor for batch_deactivate_custom_targeting_values
+
+        DEPRECATED. Please use the `post_batch_deactivate_custom_targeting_values_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the CustomTargetingValueService server but before
+        it is returned to user code. This `post_batch_deactivate_custom_targeting_values` interceptor runs
+        before the `post_batch_deactivate_custom_targeting_values_with_metadata` interceptor.
+        """
+        return response
+
+    def post_batch_deactivate_custom_targeting_values_with_metadata(
+        self,
+        response: custom_targeting_value_service.BatchDeactivateCustomTargetingValuesResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        custom_targeting_value_service.BatchDeactivateCustomTargetingValuesResponse,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for batch_deactivate_custom_targeting_values
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the CustomTargetingValueService server but before it is returned to user code.
+
+        We recommend only using this `post_batch_deactivate_custom_targeting_values_with_metadata`
+        interceptor in new development instead of the `post_batch_deactivate_custom_targeting_values` interceptor.
+        When both interceptors are used, this `post_batch_deactivate_custom_targeting_values_with_metadata` interceptor runs after the
+        `post_batch_deactivate_custom_targeting_values` interceptor. The (possibly modified) response returned by
+        `post_batch_deactivate_custom_targeting_values` will be passed to
+        `post_batch_deactivate_custom_targeting_values_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_batch_update_custom_targeting_values(
+        self,
+        request: custom_targeting_value_service.BatchUpdateCustomTargetingValuesRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        custom_targeting_value_service.BatchUpdateCustomTargetingValuesRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for batch_update_custom_targeting_values
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the CustomTargetingValueService server.
+        """
+        return request, metadata
+
+    def post_batch_update_custom_targeting_values(
+        self,
+        response: custom_targeting_value_service.BatchUpdateCustomTargetingValuesResponse,
+    ) -> custom_targeting_value_service.BatchUpdateCustomTargetingValuesResponse:
+        """Post-rpc interceptor for batch_update_custom_targeting_values
+
+        DEPRECATED. Please use the `post_batch_update_custom_targeting_values_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the CustomTargetingValueService server but before
+        it is returned to user code. This `post_batch_update_custom_targeting_values` interceptor runs
+        before the `post_batch_update_custom_targeting_values_with_metadata` interceptor.
+        """
+        return response
+
+    def post_batch_update_custom_targeting_values_with_metadata(
+        self,
+        response: custom_targeting_value_service.BatchUpdateCustomTargetingValuesResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        custom_targeting_value_service.BatchUpdateCustomTargetingValuesResponse,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for batch_update_custom_targeting_values
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the CustomTargetingValueService server but before it is returned to user code.
+
+        We recommend only using this `post_batch_update_custom_targeting_values_with_metadata`
+        interceptor in new development instead of the `post_batch_update_custom_targeting_values` interceptor.
+        When both interceptors are used, this `post_batch_update_custom_targeting_values_with_metadata` interceptor runs after the
+        `post_batch_update_custom_targeting_values` interceptor. The (possibly modified) response returned by
+        `post_batch_update_custom_targeting_values` will be passed to
+        `post_batch_update_custom_targeting_values_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_create_custom_targeting_value(
+        self,
+        request: custom_targeting_value_service.CreateCustomTargetingValueRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        custom_targeting_value_service.CreateCustomTargetingValueRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for create_custom_targeting_value
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the CustomTargetingValueService server.
+        """
+        return request, metadata
+
+    def post_create_custom_targeting_value(
+        self, response: custom_targeting_value_messages.CustomTargetingValue
+    ) -> custom_targeting_value_messages.CustomTargetingValue:
+        """Post-rpc interceptor for create_custom_targeting_value
+
+        DEPRECATED. Please use the `post_create_custom_targeting_value_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the CustomTargetingValueService server but before
+        it is returned to user code. This `post_create_custom_targeting_value` interceptor runs
+        before the `post_create_custom_targeting_value_with_metadata` interceptor.
+        """
+        return response
+
+    def post_create_custom_targeting_value_with_metadata(
+        self,
+        response: custom_targeting_value_messages.CustomTargetingValue,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        custom_targeting_value_messages.CustomTargetingValue,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for create_custom_targeting_value
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the CustomTargetingValueService server but before it is returned to user code.
+
+        We recommend only using this `post_create_custom_targeting_value_with_metadata`
+        interceptor in new development instead of the `post_create_custom_targeting_value` interceptor.
+        When both interceptors are used, this `post_create_custom_targeting_value_with_metadata` interceptor runs after the
+        `post_create_custom_targeting_value` interceptor. The (possibly modified) response returned by
+        `post_create_custom_targeting_value` will be passed to
+        `post_create_custom_targeting_value_with_metadata`.
+        """
+        return response, metadata
 
     def pre_get_custom_targeting_value(
         self,
@@ -202,6 +515,81 @@ class CustomTargetingValueServiceRestInterceptor:
         """
         return response, metadata
 
+    def pre_update_custom_targeting_value(
+        self,
+        request: custom_targeting_value_service.UpdateCustomTargetingValueRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        custom_targeting_value_service.UpdateCustomTargetingValueRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for update_custom_targeting_value
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the CustomTargetingValueService server.
+        """
+        return request, metadata
+
+    def post_update_custom_targeting_value(
+        self, response: custom_targeting_value_messages.CustomTargetingValue
+    ) -> custom_targeting_value_messages.CustomTargetingValue:
+        """Post-rpc interceptor for update_custom_targeting_value
+
+        DEPRECATED. Please use the `post_update_custom_targeting_value_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the CustomTargetingValueService server but before
+        it is returned to user code. This `post_update_custom_targeting_value` interceptor runs
+        before the `post_update_custom_targeting_value_with_metadata` interceptor.
+        """
+        return response
+
+    def post_update_custom_targeting_value_with_metadata(
+        self,
+        response: custom_targeting_value_messages.CustomTargetingValue,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        custom_targeting_value_messages.CustomTargetingValue,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for update_custom_targeting_value
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the CustomTargetingValueService server but before it is returned to user code.
+
+        We recommend only using this `post_update_custom_targeting_value_with_metadata`
+        interceptor in new development instead of the `post_update_custom_targeting_value` interceptor.
+        When both interceptors are used, this `post_update_custom_targeting_value_with_metadata` interceptor runs after the
+        `post_update_custom_targeting_value` interceptor. The (possibly modified) response returned by
+        `post_update_custom_targeting_value` will be passed to
+        `post_update_custom_targeting_value_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_cancel_operation(
+        self,
+        request: operations_pb2.CancelOperationRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        operations_pb2.CancelOperationRequest, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Pre-rpc interceptor for cancel_operation
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the CustomTargetingValueService server.
+        """
+        return request, metadata
+
+    def post_cancel_operation(self, response: None) -> None:
+        """Post-rpc interceptor for cancel_operation
+
+        Override in a subclass to manipulate the response
+        after it is returned by the CustomTargetingValueService server but before
+        it is returned to user code.
+        """
+        return response
+
     def pre_get_operation(
         self,
         request: operations_pb2.GetOperationRequest,
@@ -233,6 +621,7 @@ class CustomTargetingValueServiceRestStub:
     _session: AuthorizedSession
     _host: str
     _interceptor: CustomTargetingValueServiceRestInterceptor
+    _client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None
 
 
 class CustomTargetingValueServiceRestTransport(
@@ -263,6 +652,8 @@ class CustomTargetingValueServiceRestTransport(
         url_scheme: str = "https",
         interceptor: Optional[CustomTargetingValueServiceRestInterceptor] = None,
         api_audience: Optional[str] = None,
+        client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None,
+        **kwargs,
     ) -> None:
         """Instantiate the transport.
 
@@ -302,6 +693,9 @@ class CustomTargetingValueServiceRestTransport(
                 to the service that will be set when using certain 3rd party
                 authentication flows. Audience is typically a resource identifier.
                 If not set, the host value will be used as a default.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
         """
         # Run the base constructor
         # TODO(yon-mg): resolve other ctor params i.e. scopes, quota, etc.
@@ -314,6 +708,8 @@ class CustomTargetingValueServiceRestTransport(
             always_use_jwt_access=always_use_jwt_access,
             url_scheme=url_scheme,
             api_audience=api_audience,
+            client_options=client_options,
+            **kwargs,
         )
         self._session = AuthorizedSession(
             self._credentials, default_host=self.DEFAULT_HOST
@@ -322,6 +718,899 @@ class CustomTargetingValueServiceRestTransport(
             self._session.configure_mtls_channel(client_cert_source_for_mtls)
         self._interceptor = interceptor or CustomTargetingValueServiceRestInterceptor()
         self._prep_wrapped_messages(client_info)
+
+    class _BatchActivateCustomTargetingValues(
+        _BaseCustomTargetingValueServiceRestTransport._BaseBatchActivateCustomTargetingValues,
+        CustomTargetingValueServiceRestStub,
+    ):
+        def __hash__(self):
+            return hash(
+                "CustomTargetingValueServiceRestTransport.BatchActivateCustomTargetingValues"
+            )
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: custom_targeting_value_service.BatchActivateCustomTargetingValuesRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> custom_targeting_value_service.BatchActivateCustomTargetingValuesResponse:
+            r"""Call the batch activate custom
+            targeting values method over HTTP.
+
+                Args:
+                    request (~.custom_targeting_value_service.BatchActivateCustomTargetingValuesRequest):
+                        The request object. Request object for
+                    ``BatchActivateCustomTargetingValues`` method.
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.custom_targeting_value_service.BatchActivateCustomTargetingValuesResponse:
+                        Response object for
+                    ``BatchActivateCustomTargetingValues`` method.
+
+            """
+
+            http_options = _BaseCustomTargetingValueServiceRestTransport._BaseBatchActivateCustomTargetingValues._get_http_options()
+            request, metadata = (
+                self._interceptor.pre_batch_activate_custom_targeting_values(
+                    request, metadata
+                )
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCustomTargetingValueServiceRestTransport._BaseBatchActivateCustomTargetingValues,
+                    "_BaseBatchActivateCustomTargetingValues__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.ads.admanager_v1.CustomTargetingValueServiceClient.BatchActivateCustomTargetingValues",
+                    extra={
+                        "serviceName": "google.ads.admanager.v1.CustomTargetingValueService",
+                        "rpcName": "BatchActivateCustomTargetingValues",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = CustomTargetingValueServiceRestTransport._BatchActivateCustomTargetingValues._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = custom_targeting_value_service.BatchActivateCustomTargetingValuesResponse()
+            pb_resp = custom_targeting_value_service.BatchActivateCustomTargetingValuesResponse.pb(
+                resp
+            )
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_batch_activate_custom_targeting_values(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_batch_activate_custom_targeting_values_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = custom_targeting_value_service.BatchActivateCustomTargetingValuesResponse.to_json(
+                        response
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.ads.admanager_v1.CustomTargetingValueServiceClient.batch_activate_custom_targeting_values",
+                    extra={
+                        "serviceName": "google.ads.admanager.v1.CustomTargetingValueService",
+                        "rpcName": "BatchActivateCustomTargetingValues",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _BatchCreateCustomTargetingValues(
+        _BaseCustomTargetingValueServiceRestTransport._BaseBatchCreateCustomTargetingValues,
+        CustomTargetingValueServiceRestStub,
+    ):
+        def __hash__(self):
+            return hash(
+                "CustomTargetingValueServiceRestTransport.BatchCreateCustomTargetingValues"
+            )
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: custom_targeting_value_service.BatchCreateCustomTargetingValuesRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> custom_targeting_value_service.BatchCreateCustomTargetingValuesResponse:
+            r"""Call the batch create custom
+            targeting values method over HTTP.
+
+                Args:
+                    request (~.custom_targeting_value_service.BatchCreateCustomTargetingValuesRequest):
+                        The request object. Request object for ``BatchCreateCustomTargetingValues``
+                    method.
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.custom_targeting_value_service.BatchCreateCustomTargetingValuesResponse:
+                        Response object for ``BatchCreateCustomTargetingValues``
+                    method.
+
+            """
+
+            http_options = _BaseCustomTargetingValueServiceRestTransport._BaseBatchCreateCustomTargetingValues._get_http_options()
+            request, metadata = (
+                self._interceptor.pre_batch_create_custom_targeting_values(
+                    request, metadata
+                )
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCustomTargetingValueServiceRestTransport._BaseBatchCreateCustomTargetingValues,
+                    "_BaseBatchCreateCustomTargetingValues__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.ads.admanager_v1.CustomTargetingValueServiceClient.BatchCreateCustomTargetingValues",
+                    extra={
+                        "serviceName": "google.ads.admanager.v1.CustomTargetingValueService",
+                        "rpcName": "BatchCreateCustomTargetingValues",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = CustomTargetingValueServiceRestTransport._BatchCreateCustomTargetingValues._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = custom_targeting_value_service.BatchCreateCustomTargetingValuesResponse()
+            pb_resp = custom_targeting_value_service.BatchCreateCustomTargetingValuesResponse.pb(
+                resp
+            )
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_batch_create_custom_targeting_values(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_batch_create_custom_targeting_values_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = custom_targeting_value_service.BatchCreateCustomTargetingValuesResponse.to_json(
+                        response
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.ads.admanager_v1.CustomTargetingValueServiceClient.batch_create_custom_targeting_values",
+                    extra={
+                        "serviceName": "google.ads.admanager.v1.CustomTargetingValueService",
+                        "rpcName": "BatchCreateCustomTargetingValues",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _BatchDeactivateCustomTargetingValues(
+        _BaseCustomTargetingValueServiceRestTransport._BaseBatchDeactivateCustomTargetingValues,
+        CustomTargetingValueServiceRestStub,
+    ):
+        def __hash__(self):
+            return hash(
+                "CustomTargetingValueServiceRestTransport.BatchDeactivateCustomTargetingValues"
+            )
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: custom_targeting_value_service.BatchDeactivateCustomTargetingValuesRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> (
+            custom_targeting_value_service.BatchDeactivateCustomTargetingValuesResponse
+        ):
+            r"""Call the batch deactivate custom
+            targeting values method over HTTP.
+
+                Args:
+                    request (~.custom_targeting_value_service.BatchDeactivateCustomTargetingValuesRequest):
+                        The request object. Request message for
+                    ``BatchDeactivateCustomTargetingValues`` method.
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.custom_targeting_value_service.BatchDeactivateCustomTargetingValuesResponse:
+                        Response object for
+                    ``BatchDeactivateCustomTargetingValues`` method.
+
+            """
+
+            http_options = _BaseCustomTargetingValueServiceRestTransport._BaseBatchDeactivateCustomTargetingValues._get_http_options()
+            request, metadata = (
+                self._interceptor.pre_batch_deactivate_custom_targeting_values(
+                    request, metadata
+                )
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCustomTargetingValueServiceRestTransport._BaseBatchDeactivateCustomTargetingValues,
+                    "_BaseBatchDeactivateCustomTargetingValues__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.ads.admanager_v1.CustomTargetingValueServiceClient.BatchDeactivateCustomTargetingValues",
+                    extra={
+                        "serviceName": "google.ads.admanager.v1.CustomTargetingValueService",
+                        "rpcName": "BatchDeactivateCustomTargetingValues",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = CustomTargetingValueServiceRestTransport._BatchDeactivateCustomTargetingValues._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = custom_targeting_value_service.BatchDeactivateCustomTargetingValuesResponse()
+            pb_resp = custom_targeting_value_service.BatchDeactivateCustomTargetingValuesResponse.pb(
+                resp
+            )
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_batch_deactivate_custom_targeting_values(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_batch_deactivate_custom_targeting_values_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = custom_targeting_value_service.BatchDeactivateCustomTargetingValuesResponse.to_json(
+                        response
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.ads.admanager_v1.CustomTargetingValueServiceClient.batch_deactivate_custom_targeting_values",
+                    extra={
+                        "serviceName": "google.ads.admanager.v1.CustomTargetingValueService",
+                        "rpcName": "BatchDeactivateCustomTargetingValues",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _BatchUpdateCustomTargetingValues(
+        _BaseCustomTargetingValueServiceRestTransport._BaseBatchUpdateCustomTargetingValues,
+        CustomTargetingValueServiceRestStub,
+    ):
+        def __hash__(self):
+            return hash(
+                "CustomTargetingValueServiceRestTransport.BatchUpdateCustomTargetingValues"
+            )
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: custom_targeting_value_service.BatchUpdateCustomTargetingValuesRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> custom_targeting_value_service.BatchUpdateCustomTargetingValuesResponse:
+            r"""Call the batch update custom
+            targeting values method over HTTP.
+
+                Args:
+                    request (~.custom_targeting_value_service.BatchUpdateCustomTargetingValuesRequest):
+                        The request object. Request object for ``BatchUpdateCustomTargetingValues``
+                    method.
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.custom_targeting_value_service.BatchUpdateCustomTargetingValuesResponse:
+                        Response object for ``BatchUpdateCustomTargetingValues``
+                    method.
+
+            """
+
+            http_options = _BaseCustomTargetingValueServiceRestTransport._BaseBatchUpdateCustomTargetingValues._get_http_options()
+            request, metadata = (
+                self._interceptor.pre_batch_update_custom_targeting_values(
+                    request, metadata
+                )
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCustomTargetingValueServiceRestTransport._BaseBatchUpdateCustomTargetingValues,
+                    "_BaseBatchUpdateCustomTargetingValues__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.ads.admanager_v1.CustomTargetingValueServiceClient.BatchUpdateCustomTargetingValues",
+                    extra={
+                        "serviceName": "google.ads.admanager.v1.CustomTargetingValueService",
+                        "rpcName": "BatchUpdateCustomTargetingValues",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = CustomTargetingValueServiceRestTransport._BatchUpdateCustomTargetingValues._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = custom_targeting_value_service.BatchUpdateCustomTargetingValuesResponse()
+            pb_resp = custom_targeting_value_service.BatchUpdateCustomTargetingValuesResponse.pb(
+                resp
+            )
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_batch_update_custom_targeting_values(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_batch_update_custom_targeting_values_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = custom_targeting_value_service.BatchUpdateCustomTargetingValuesResponse.to_json(
+                        response
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.ads.admanager_v1.CustomTargetingValueServiceClient.batch_update_custom_targeting_values",
+                    extra={
+                        "serviceName": "google.ads.admanager.v1.CustomTargetingValueService",
+                        "rpcName": "BatchUpdateCustomTargetingValues",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _CreateCustomTargetingValue(
+        _BaseCustomTargetingValueServiceRestTransport._BaseCreateCustomTargetingValue,
+        CustomTargetingValueServiceRestStub,
+    ):
+        def __hash__(self):
+            return hash(
+                "CustomTargetingValueServiceRestTransport.CreateCustomTargetingValue"
+            )
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: custom_targeting_value_service.CreateCustomTargetingValueRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> custom_targeting_value_messages.CustomTargetingValue:
+            r"""Call the create custom targeting
+            value method over HTTP.
+
+                Args:
+                    request (~.custom_targeting_value_service.CreateCustomTargetingValueRequest):
+                        The request object. Request object for ``CreateCustomTargetingValue``
+                    method.
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.custom_targeting_value_messages.CustomTargetingValue:
+                        The ``CustomTargetingValue`` resource.
+            """
+
+            http_options = _BaseCustomTargetingValueServiceRestTransport._BaseCreateCustomTargetingValue._get_http_options()
+            request, metadata = self._interceptor.pre_create_custom_targeting_value(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCustomTargetingValueServiceRestTransport._BaseCreateCustomTargetingValue,
+                    "_BaseCreateCustomTargetingValue__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.ads.admanager_v1.CustomTargetingValueServiceClient.CreateCustomTargetingValue",
+                    extra={
+                        "serviceName": "google.ads.admanager.v1.CustomTargetingValueService",
+                        "rpcName": "CreateCustomTargetingValue",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = CustomTargetingValueServiceRestTransport._CreateCustomTargetingValue._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = custom_targeting_value_messages.CustomTargetingValue()
+            pb_resp = custom_targeting_value_messages.CustomTargetingValue.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_create_custom_targeting_value(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_create_custom_targeting_value_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = (
+                        custom_targeting_value_messages.CustomTargetingValue.to_json(
+                            response
+                        )
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.ads.admanager_v1.CustomTargetingValueServiceClient.create_custom_targeting_value",
+                    extra={
+                        "serviceName": "google.ads.admanager.v1.CustomTargetingValueService",
+                        "rpcName": "CreateCustomTargetingValue",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
 
     class _GetCustomTargetingValue(
         _BaseCustomTargetingValueServiceRestTransport._BaseGetCustomTargetingValue,
@@ -341,18 +1630,34 @@ class CustomTargetingValueServiceRestTransport(
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -382,17 +1687,18 @@ class CustomTargetingValueServiceRestTransport(
             """
 
             http_options = _BaseCustomTargetingValueServiceRestTransport._BaseGetCustomTargetingValue._get_http_options()
-
             request, metadata = self._interceptor.pre_get_custom_targeting_value(
                 request, metadata
             )
-            transcoded_request = _BaseCustomTargetingValueServiceRestTransport._BaseGetCustomTargetingValue._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseCustomTargetingValueServiceRestTransport._BaseGetCustomTargetingValue._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCustomTargetingValueServiceRestTransport._BaseGetCustomTargetingValue,
+                    "_BaseGetCustomTargetingValue__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -430,6 +1736,8 @@ class CustomTargetingValueServiceRestTransport(
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -442,7 +1750,6 @@ class CustomTargetingValueServiceRestTransport(
             pb_resp = custom_targeting_value_messages.CustomTargetingValue.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_get_custom_targeting_value(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_get_custom_targeting_value_with_metadata(
@@ -493,18 +1800,34 @@ class CustomTargetingValueServiceRestTransport(
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -536,17 +1859,18 @@ class CustomTargetingValueServiceRestTransport(
             """
 
             http_options = _BaseCustomTargetingValueServiceRestTransport._BaseListCustomTargetingValues._get_http_options()
-
             request, metadata = self._interceptor.pre_list_custom_targeting_values(
                 request, metadata
             )
-            transcoded_request = _BaseCustomTargetingValueServiceRestTransport._BaseListCustomTargetingValues._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseCustomTargetingValueServiceRestTransport._BaseListCustomTargetingValues._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCustomTargetingValueServiceRestTransport._BaseListCustomTargetingValues,
+                    "_BaseListCustomTargetingValues__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -584,6 +1908,8 @@ class CustomTargetingValueServiceRestTransport(
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -600,7 +1926,6 @@ class CustomTargetingValueServiceRestTransport(
             )
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_list_custom_targeting_values(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_list_custom_targeting_values_with_metadata(
@@ -631,6 +1956,261 @@ class CustomTargetingValueServiceRestTransport(
                 )
             return resp
 
+    class _UpdateCustomTargetingValue(
+        _BaseCustomTargetingValueServiceRestTransport._BaseUpdateCustomTargetingValue,
+        CustomTargetingValueServiceRestStub,
+    ):
+        def __hash__(self):
+            return hash(
+                "CustomTargetingValueServiceRestTransport.UpdateCustomTargetingValue"
+            )
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: custom_targeting_value_service.UpdateCustomTargetingValueRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> custom_targeting_value_messages.CustomTargetingValue:
+            r"""Call the update custom targeting
+            value method over HTTP.
+
+                Args:
+                    request (~.custom_targeting_value_service.UpdateCustomTargetingValueRequest):
+                        The request object. Request object for ``UpdateCustomTargetingValue``
+                    method.
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.custom_targeting_value_messages.CustomTargetingValue:
+                        The ``CustomTargetingValue`` resource.
+            """
+
+            http_options = _BaseCustomTargetingValueServiceRestTransport._BaseUpdateCustomTargetingValue._get_http_options()
+            request, metadata = self._interceptor.pre_update_custom_targeting_value(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCustomTargetingValueServiceRestTransport._BaseUpdateCustomTargetingValue,
+                    "_BaseUpdateCustomTargetingValue__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.ads.admanager_v1.CustomTargetingValueServiceClient.UpdateCustomTargetingValue",
+                    extra={
+                        "serviceName": "google.ads.admanager.v1.CustomTargetingValueService",
+                        "rpcName": "UpdateCustomTargetingValue",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = CustomTargetingValueServiceRestTransport._UpdateCustomTargetingValue._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = custom_targeting_value_messages.CustomTargetingValue()
+            pb_resp = custom_targeting_value_messages.CustomTargetingValue.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_update_custom_targeting_value(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_update_custom_targeting_value_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = (
+                        custom_targeting_value_messages.CustomTargetingValue.to_json(
+                            response
+                        )
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.ads.admanager_v1.CustomTargetingValueServiceClient.update_custom_targeting_value",
+                    extra={
+                        "serviceName": "google.ads.admanager.v1.CustomTargetingValueService",
+                        "rpcName": "UpdateCustomTargetingValue",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    @property
+    def batch_activate_custom_targeting_values(
+        self,
+    ) -> Callable[
+        [custom_targeting_value_service.BatchActivateCustomTargetingValuesRequest],
+        custom_targeting_value_service.BatchActivateCustomTargetingValuesResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._BatchActivateCustomTargetingValues(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def batch_create_custom_targeting_values(
+        self,
+    ) -> Callable[
+        [custom_targeting_value_service.BatchCreateCustomTargetingValuesRequest],
+        custom_targeting_value_service.BatchCreateCustomTargetingValuesResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._BatchCreateCustomTargetingValues(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def batch_deactivate_custom_targeting_values(
+        self,
+    ) -> Callable[
+        [custom_targeting_value_service.BatchDeactivateCustomTargetingValuesRequest],
+        custom_targeting_value_service.BatchDeactivateCustomTargetingValuesResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._BatchDeactivateCustomTargetingValues(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def batch_update_custom_targeting_values(
+        self,
+    ) -> Callable[
+        [custom_targeting_value_service.BatchUpdateCustomTargetingValuesRequest],
+        custom_targeting_value_service.BatchUpdateCustomTargetingValuesResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._BatchUpdateCustomTargetingValues(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def create_custom_targeting_value(
+        self,
+    ) -> Callable[
+        [custom_targeting_value_service.CreateCustomTargetingValueRequest],
+        custom_targeting_value_messages.CustomTargetingValue,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._CreateCustomTargetingValue(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
     @property
     def get_custom_targeting_value(
         self,
@@ -641,7 +2221,10 @@ class CustomTargetingValueServiceRestTransport(
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._GetCustomTargetingValue(
-            self._session, self._host, self._interceptor
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
         )  # type: ignore
 
     @property
@@ -654,12 +2237,175 @@ class CustomTargetingValueServiceRestTransport(
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._ListCustomTargetingValues(
-            self._session, self._host, self._interceptor
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
         )  # type: ignore
 
     @property
+    def update_custom_targeting_value(
+        self,
+    ) -> Callable[
+        [custom_targeting_value_service.UpdateCustomTargetingValueRequest],
+        custom_targeting_value_messages.CustomTargetingValue,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._UpdateCustomTargetingValue(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def cancel_operation(self):
+        return self._CancelOperation(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    class _CancelOperation(
+        _BaseCustomTargetingValueServiceRestTransport._BaseCancelOperation,
+        CustomTargetingValueServiceRestStub,
+    ):
+        def __hash__(self):
+            return hash("CustomTargetingValueServiceRestTransport.CancelOperation")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: operations_pb2.CancelOperationRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> None:
+            r"""Call the cancel operation method over HTTP.
+
+            Args:
+                request (operations_pb2.CancelOperationRequest):
+                    The request object for CancelOperation method.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+            """
+
+            http_options = _BaseCustomTargetingValueServiceRestTransport._BaseCancelOperation._get_http_options()
+            request, metadata = self._interceptor.pre_cancel_operation(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCustomTargetingValueServiceRestTransport._BaseCancelOperation,
+                    "_BaseCancelOperation__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = json_format.MessageToJson(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.ads.admanager_v1.CustomTargetingValueServiceClient.CancelOperation",
+                    extra={
+                        "serviceName": "google.ads.admanager.v1.CustomTargetingValueService",
+                        "rpcName": "CancelOperation",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = (
+                CustomTargetingValueServiceRestTransport._CancelOperation._get_response(
+                    self._host,
+                    metadata,
+                    query_params,
+                    self._session,
+                    timeout,
+                    transcoded_request,
+                    client_options=getattr(self, "_client_options", None),
+                    url_template=http_options[0].get("uri") if http_options else None,
+                )
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            return self._interceptor.post_cancel_operation(None)
+
+    @property
     def get_operation(self):
-        return self._GetOperation(self._session, self._host, self._interceptor)  # type: ignore
+        return self._GetOperation(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     class _GetOperation(
         _BaseCustomTargetingValueServiceRestTransport._BaseGetOperation,
@@ -677,18 +2423,34 @@ class CustomTargetingValueServiceRestTransport(
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -716,15 +2478,16 @@ class CustomTargetingValueServiceRestTransport(
             """
 
             http_options = _BaseCustomTargetingValueServiceRestTransport._BaseGetOperation._get_http_options()
-
             request, metadata = self._interceptor.pre_get_operation(request, metadata)
-            transcoded_request = _BaseCustomTargetingValueServiceRestTransport._BaseGetOperation._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseCustomTargetingValueServiceRestTransport._BaseGetOperation._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCustomTargetingValueServiceRestTransport._BaseGetOperation,
+                    "_BaseGetOperation__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -763,6 +2526,8 @@ class CustomTargetingValueServiceRestTransport(
                     self._session,
                     timeout,
                     transcoded_request,
+                    client_options=getattr(self, "_client_options", None),
+                    url_template=http_options[0].get("uri") if http_options else None,
                 )
             )
 

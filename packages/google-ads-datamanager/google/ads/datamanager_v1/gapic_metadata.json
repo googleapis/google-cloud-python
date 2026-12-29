@@ -10,6 +10,11 @@
         "grpc": {
           "libraryClient": "IngestionServiceClient",
           "rpcs": {
+            "IngestAdEvents": {
+              "methods": [
+                "ingest_ad_events"
+              ]
+            },
             "IngestAudienceMembers": {
               "methods": [
                 "ingest_audience_members"
@@ -20,9 +25,24 @@
                 "ingest_events"
               ]
             },
+            "IngestUsers": {
+              "methods": [
+                "ingest_users"
+              ]
+            },
+            "RemoveAllAudienceMembers": {
+              "methods": [
+                "remove_all_audience_members"
+              ]
+            },
             "RemoveAudienceMembers": {
               "methods": [
                 "remove_audience_members"
+              ]
+            },
+            "RemoveUsers": {
+              "methods": [
+                "remove_users"
               ]
             },
             "RetrieveRequestStatus": {
@@ -35,6 +55,11 @@
         "grpc-async": {
           "libraryClient": "IngestionServiceAsyncClient",
           "rpcs": {
+            "IngestAdEvents": {
+              "methods": [
+                "ingest_ad_events"
+              ]
+            },
             "IngestAudienceMembers": {
               "methods": [
                 "ingest_audience_members"
@@ -45,9 +70,24 @@
                 "ingest_events"
               ]
             },
+            "IngestUsers": {
+              "methods": [
+                "ingest_users"
+              ]
+            },
+            "RemoveAllAudienceMembers": {
+              "methods": [
+                "remove_all_audience_members"
+              ]
+            },
             "RemoveAudienceMembers": {
               "methods": [
                 "remove_audience_members"
+              ]
+            },
+            "RemoveUsers": {
+              "methods": [
+                "remove_users"
               ]
             },
             "RetrieveRequestStatus": {
@@ -60,6 +100,11 @@
         "rest": {
           "libraryClient": "IngestionServiceClient",
           "rpcs": {
+            "IngestAdEvents": {
+              "methods": [
+                "ingest_ad_events"
+              ]
+            },
             "IngestAudienceMembers": {
               "methods": [
                 "ingest_audience_members"
@@ -70,9 +115,24 @@
                 "ingest_events"
               ]
             },
+            "IngestUsers": {
+              "methods": [
+                "ingest_users"
+              ]
+            },
+            "RemoveAllAudienceMembers": {
+              "methods": [
+                "remove_all_audience_members"
+              ]
+            },
             "RemoveAudienceMembers": {
               "methods": [
                 "remove_audience_members"
+              ]
+            },
+            "RemoveUsers": {
+              "methods": [
+                "remove_users"
               ]
             },
             "RetrieveRequestStatus": {
@@ -176,6 +236,40 @@
             "SearchPartnerLinks": {
               "methods": [
                 "search_partner_links"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "ReportingService": {
+      "clients": {
+        "grpc": {
+          "libraryClient": "ReportingServiceClient",
+          "rpcs": {
+            "RetrievePartnerMatchReport": {
+              "methods": [
+                "retrieve_partner_match_report"
+              ]
+            }
+          }
+        },
+        "grpc-async": {
+          "libraryClient": "ReportingServiceAsyncClient",
+          "rpcs": {
+            "RetrievePartnerMatchReport": {
+              "methods": [
+                "retrieve_partner_match_report"
+              ]
+            }
+          }
+        },
+        "rest": {
+          "libraryClient": "ReportingServiceClient",
+          "rpcs": {
+            "RetrievePartnerMatchReport": {
+              "methods": [
+                "retrieve_partner_match_report"
               ]
             }
           }

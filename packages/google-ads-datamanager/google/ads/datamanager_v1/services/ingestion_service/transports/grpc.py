@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -17,20 +17,34 @@ import json
 import logging as std_logging
 import pickle
 import warnings
-from typing import Callable, Dict, Optional, Sequence, Tuple, Union
+from typing import TYPE_CHECKING, Callable, Dict, Optional, Sequence, Tuple, Union
 
 import google.auth  # type: ignore
 import google.protobuf.message
 import grpc  # type: ignore
 import proto  # type: ignore
+from google.api_core import client_options as client_options_lib
 from google.api_core import gapic_v1, grpc_helpers
 from google.auth import credentials as ga_credentials  # type: ignore
 from google.auth.transport.grpc import SslCredentials  # type: ignore
 from google.protobuf.json_format import MessageToJson
 
+from google.ads.datamanager_v1._compat import (
+    SUPPORTS_DEFAULT_HOST as _SUPPORTS_DEFAULT_HOST,
+)
+from google.ads.datamanager_v1._compat import (
+    _observability,
+    apply_channel_interceptors,
+)
 from google.ads.datamanager_v1.types import ingestion_service
 
 from .base import DEFAULT_CLIENT_INFO, IngestionServiceTransport
+
+if TYPE_CHECKING:  # pragma: NO COVER
+    # ClientInterceptor was added in google-api-core 2.36.0+; ignore attribute-defined for older api-core versions during type checking
+    from google.api_core.grpc_helpers import (
+        ClientInterceptor,  # type: ignore[attr-defined]
+    )
 
 try:
     from google.api_core import client_logging  # type: ignore
@@ -138,6 +152,10 @@ class IngestionServiceGrpcTransport(IngestionServiceTransport):
         client_info: gapic_v1.client_info.ClientInfo = DEFAULT_CLIENT_INFO,
         always_use_jwt_access: Optional[bool] = False,
         api_audience: Optional[str] = None,
+        interceptors: Optional[
+            Sequence[Union["ClientInterceptor", Callable[[grpc.Channel], grpc.Channel]]]
+        ] = None,
+        client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None,
     ) -> None:
         """Instantiate the transport.
 
@@ -188,6 +206,12 @@ class IngestionServiceGrpcTransport(IngestionServiceTransport):
                 to the service that will be set when using certain 3rd party
                 authentication flows. Audience is typically a resource identifier.
                 If not set, the host value will be used as a default.
+            interceptors (Optional[Sequence[Union[ClientInterceptor, Callable[[grpc.Channel], grpc.Channel]]]]):
+                Additional interceptors (or callables that apply interceptors) to apply to the
+                gRPC channel.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
 
         Raises:
           google.auth.exceptions.MutualTLSChannelError: If mutual TLS transport
@@ -210,6 +234,7 @@ class IngestionServiceGrpcTransport(IngestionServiceTransport):
             self._ignore_credentials = True
             # If a channel was explicitly provided, set it.
             self._grpc_channel = channel
+            self._user_provided_channel = True
             self._ssl_channel_credentials = None
 
         else:
@@ -243,6 +268,7 @@ class IngestionServiceGrpcTransport(IngestionServiceTransport):
             client_info=client_info,
             always_use_jwt_access=always_use_jwt_access,
             api_audience=api_audience,
+            client_options=client_options,
         )
 
         if not self._grpc_channel:
@@ -263,6 +289,30 @@ class IngestionServiceGrpcTransport(IngestionServiceTransport):
                     ("grpc.max_receive_message_length", -1),
                 ],
             )
+
+        channel_interceptors = list(interceptors) if interceptors else []
+        _otel_interceptor_kwargs = (
+            {"default_host": self._default_host} if _SUPPORTS_DEFAULT_HOST else {}
+        )
+        if (
+            _observability is not None
+            and (
+                otel_interceptor := _observability.get_otel_interceptor(
+                    self._client_options, **_otel_interceptor_kwargs
+                )
+            )
+            is not None
+            and otel_interceptor not in channel_interceptors
+            and not any(
+                getattr(i, "_is_otel_interceptor", None) is True
+                for i in channel_interceptors
+            )
+        ):
+            channel_interceptors.append(otel_interceptor)
+
+        self._grpc_channel = apply_channel_interceptors(
+            self._grpc_channel, channel_interceptors
+        )
 
         self._interceptor = _LoggingClientInterceptor()
         self._logged_channel = grpc.intercept_channel(
@@ -390,6 +440,38 @@ class IngestionServiceGrpcTransport(IngestionServiceTransport):
         return self._stubs["remove_audience_members"]
 
     @property
+    def remove_all_audience_members(
+        self,
+    ) -> Callable[
+        [ingestion_service.RemoveAllAudienceMembersRequest],
+        ingestion_service.RemoveAllAudienceMembersResponse,
+    ]:
+        r"""Return a callable for the remove all audience members method over gRPC.
+
+        Removes all audience members from the provided
+        destinations.
+
+        Returns:
+            Callable[[~.RemoveAllAudienceMembersRequest],
+                    ~.RemoveAllAudienceMembersResponse]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "remove_all_audience_members" not in self._stubs:
+            self._stubs["remove_all_audience_members"] = (
+                self._logged_channel.unary_unary(
+                    "/google.ads.datamanager.v1.IngestionService/RemoveAllAudienceMembers",
+                    request_serializer=ingestion_service.RemoveAllAudienceMembersRequest.serialize,
+                    response_deserializer=ingestion_service.RemoveAllAudienceMembersResponse.deserialize,
+                )
+            )
+        return self._stubs["remove_all_audience_members"]
+
+    @property
     def ingest_events(
         self,
     ) -> Callable[
@@ -418,6 +500,114 @@ class IngestionServiceGrpcTransport(IngestionServiceTransport):
                 response_deserializer=ingestion_service.IngestEventsResponse.deserialize,
             )
         return self._stubs["ingest_events"]
+
+    @property
+    def ingest_users(
+        self,
+    ) -> Callable[
+        [ingestion_service.IngestUsersRequest], ingestion_service.IngestUsersResponse
+    ]:
+        r"""Return a callable for the ingest users method over gRPC.
+
+        Uploads a list of users to the provided destinations. Unlike
+        [IngestAudienceMembers][google.ads.datamanager.v1.IngestionService.IngestAudienceMembers]
+        (which adds users to specific advertiser audience lists for
+        targeting), ``IngestUsers`` ingests account level identity
+        linkage data (for example, user identifiers linked to mobile
+        IDs) independent of specific audience segments.
+
+        This feature is only available to accounts on an allowlist.
+
+        Returns:
+            Callable[[~.IngestUsersRequest],
+                    ~.IngestUsersResponse]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "ingest_users" not in self._stubs:
+            self._stubs["ingest_users"] = self._logged_channel.unary_unary(
+                "/google.ads.datamanager.v1.IngestionService/IngestUsers",
+                request_serializer=ingestion_service.IngestUsersRequest.serialize,
+                response_deserializer=ingestion_service.IngestUsersResponse.deserialize,
+            )
+        return self._stubs["ingest_users"]
+
+    @property
+    def remove_users(
+        self,
+    ) -> Callable[
+        [ingestion_service.RemoveUsersRequest], ingestion_service.RemoveUsersResponse
+    ]:
+        r"""Return a callable for the remove users method over gRPC.
+
+        Removes a list of users from the provided
+        destinations.
+        This feature is only available to accounts on an
+        allowlist.
+
+        Returns:
+            Callable[[~.RemoveUsersRequest],
+                    ~.RemoveUsersResponse]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "remove_users" not in self._stubs:
+            self._stubs["remove_users"] = self._logged_channel.unary_unary(
+                "/google.ads.datamanager.v1.IngestionService/RemoveUsers",
+                request_serializer=ingestion_service.RemoveUsersRequest.serialize,
+                response_deserializer=ingestion_service.RemoveUsersResponse.deserialize,
+            )
+        return self._stubs["remove_users"]
+
+    @property
+    def ingest_ad_events(
+        self,
+    ) -> Callable[
+        [ingestion_service.IngestAdEventsRequest],
+        ingestion_service.IngestAdEventsResponse,
+    ]:
+        r"""Return a callable for the ingest ad events method over gRPC.
+
+        Uploads a list of [AdEvent][google.ads.datamanager.v1.AdEvent]
+        resources to Google Analytics.
+
+        This feature is only available to accounts on an allowlist.
+
+        Authorization Headers:
+
+        This method also requires the following header to define how the
+        API authorizes access for the request:
+
+        - ``login-account``: (Required) The resource name of the Data
+          Partner account where the Google Account of the credentials is
+          a user. Format:
+          ``accountTypes/DATA_PARTNER/accounts/{loginAccountId}``
+
+        Returns:
+            Callable[[~.IngestAdEventsRequest],
+                    ~.IngestAdEventsResponse]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "ingest_ad_events" not in self._stubs:
+            self._stubs["ingest_ad_events"] = self._logged_channel.unary_unary(
+                "/google.ads.datamanager.v1.IngestionService/IngestAdEvents",
+                request_serializer=ingestion_service.IngestAdEventsRequest.serialize,
+                response_deserializer=ingestion_service.IngestAdEventsResponse.deserialize,
+            )
+        return self._stubs["ingest_ad_events"]
 
     @property
     def retrieve_request_status(

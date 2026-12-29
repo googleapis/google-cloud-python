@@ -4,6 +4,48 @@
 
 [1]: https://pypi.org/project/google-cloud-datastore/#history
 
+## [2.27.2](https://github.com/googleapis/google-cloud-python/compare/google-cloud-datastore-v2.27.1...google-cloud-datastore-v2.27.2) (2026-12-04)
+
+
+### Bug Fixes
+
+* **datastore:** support IN and NOT_IN operators on __key__ filters ([#19076](https://github.com/googleapis/google-cloud-python/issues/19076)) ([e40fb36](https://github.com/googleapis/google-cloud-python/commit/e40fb36505f31d1aadbde5379e90f718bd0b1743))
+
+## [2.27.1](https://github.com/googleapis/google-cloud-python/compare/google-cloud-datastore-v2.27.0...google-cloud-datastore-v2.27.1) (2026-11-12)
+
+
+### Bug Fixes
+
+* **datastore:** pass retry and timeout to begin when commit starts the transaction ([#18939](https://github.com/googleapis/google-cloud-python/issues/18939)) ([cad0a39](https://github.com/googleapis/google-cloud-python/commit/cad0a39ee25727ff7313272f5650fb24debef72f))
+
+## [2.27.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-datastore-v2.26.1...google-cloud-datastore-v2.27.0) (2026-10-01)
+
+
+### Features
+
+* declare Python3.15 support ([8775794](https://github.com/googleapis/google-cloud-python/commit/8775794508e17150023c8e7152543410014458bf))
+
+## [2.26.1](https://github.com/googleapis/google-cloud-python/compare/google-cloud-datastore-v2.26.0...google-cloud-datastore-v2.26.1) (2026-08-21)
+
+
+### Documentation
+
+* **handwritten:** centralize CONTRIBUTING.rst pointers ([#17642](https://github.com/googleapis/google-cloud-python/issues/17642)) ([23b9499](https://github.com/googleapis/google-cloud-python/commit/23b94994bd5251493b81d91657d1f79a5d3c4b97))
+
+## [2.26.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-datastore-v2.25.0...google-cloud-datastore-v2.26.0) (2026-07-07)
+
+
+### Features
+
+* update googleapis and regenerate ([#17635](https://github.com/googleapis/google-cloud-python/issues/17635)) ([9638879](https://github.com/googleapis/google-cloud-python/commit/96388796440b226440f885c04ce565782b1d9190))
+
+## [2.25.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-datastore-v2.24.0...google-cloud-datastore-v2.25.0) (2026-06-02)
+
+
+### Features
+
+* regenerate google-cloud-d packages (#17092) ([d49a2b9412b4ee9105125db36104a3e18344e0ad](https://github.com/googleapis/google-cloud-python/commit/d49a2b9412b4ee9105125db36104a3e18344e0ad))
+
 ## [2.24.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-datastore-v2.23.0...google-cloud-datastore-v2.24.0) (2026-03-26)
 
 

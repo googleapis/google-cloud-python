@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -104,7 +104,7 @@ class Widget(proto.Message):
 
             This field is a member of `oneof`_ ``content``.
         incident_list (google.cloud.monitoring_dashboard_v1.types.IncidentList):
-            A widget that shows list of incidents.
+            A widget that shows list of alerts.
 
             This field is a member of `oneof`_ ``content``.
         pie_chart (google.cloud.monitoring_dashboard_v1.types.PieChart):

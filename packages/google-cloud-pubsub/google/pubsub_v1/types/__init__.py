@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -21,6 +21,7 @@ from .pubsub import (
     BigQueryConfig,
     BigtableConfig,
     CloudStorageConfig,
+    Compression,
     CreateSnapshotRequest,
     DeadLetterPolicy,
     DeleteSnapshotRequest,
@@ -52,6 +53,7 @@ from .pubsub import (
     PlatformLogsSettings,
     PublishRequest,
     PublishResponse,
+    PubsubClientTelemetry,
     PubsubMessage,
     PullRequest,
     PullResponse,
@@ -72,6 +74,7 @@ from .pubsub import (
 )
 from .schema import (
     CommitSchemaRequest,
+    CompiledProtoSchema,
     CreateSchemaRequest,
     DeleteSchemaRequest,
     DeleteSchemaRevisionRequest,
@@ -105,6 +108,7 @@ __all__ = (
     "BigQueryConfig",
     "BigtableConfig",
     "CloudStorageConfig",
+    "Compression",
     "CreateSnapshotRequest",
     "DeadLetterPolicy",
     "DeleteSnapshotRequest",
@@ -136,6 +140,7 @@ __all__ = (
     "PlatformLogsSettings",
     "PublishRequest",
     "PublishResponse",
+    "PubsubClientTelemetry",
     "PubsubMessage",
     "PullRequest",
     "PullResponse",
@@ -154,6 +159,7 @@ __all__ = (
     "UpdateSubscriptionRequest",
     "UpdateTopicRequest",
     "CommitSchemaRequest",
+    "CompiledProtoSchema",
     "CreateSchemaRequest",
     "DeleteSchemaRequest",
     "DeleteSchemaRevisionRequest",

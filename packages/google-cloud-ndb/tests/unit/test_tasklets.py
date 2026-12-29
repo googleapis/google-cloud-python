@@ -12,15 +12,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import warnings
 from unittest import mock
 
 import pytest
 
+from google.cloud.ndb import _eventloop, _remote, exceptions, tasklets
 from google.cloud.ndb import context as context_module
-from google.cloud.ndb import _eventloop
-from google.cloud.ndb import exceptions
-from google.cloud.ndb import _remote
-from google.cloud.ndb import tasklets
 
 from . import utils
 
@@ -367,6 +365,39 @@ class Test_TaskletFuture:
             future.result()
 
     @staticmethod
+    def test__advance_tasklet_dependency_raises_preserves_traceback(in_context):
+        """Regression test: the error reaches the generator with its traceback
+        and without a DeprecationWarning from the legacy throw() signature."""
+
+        def generator_function(dependency):
+            try:
+                yield dependency
+            except Exception as caught:
+                raise tasklets.Return(caught.__traceback__ is not None)
+
+        error = Exception("Spurious error.")
+        dependency = tasklets.Future()
+        generator = generator_function(dependency)
+        future = tasklets._TaskletFuture(generator, in_context)
+        future._advance_tasklet()
+
+        try:
+            raise error
+        except Exception:
+            pass  # give the exception a traceback, as a real failure would have
+
+        with warnings.catch_warnings(record=True) as caught_warnings:
+            warnings.simplefilter("always")
+            dependency.set_exception(error)
+
+        assert future.result() is True
+        assert not [
+            warning
+            for warning in caught_warnings
+            if issubclass(warning.category, DeprecationWarning)
+        ]
+
+    @staticmethod
     def test__advance_tasklet_dependency_raises_with_try_except(in_context):
         def generator_function(dependency, error_handler):
             try:
@@ -451,8 +482,9 @@ class Test_MultiFuture:
         this, that = (tasklets.Future("this"), tasklets.Future("that"))
         future = tasklets._MultiFuture((this, that))
         assert repr(future) == (
-            "_MultiFuture(Future('this') <{}>,"
-            " Future('that') <{}>) <{}>".format(id(this), id(that), id(future))
+            "_MultiFuture(Future('this') <{}>, Future('that') <{}>) <{}>".format(
+                id(this), id(that), id(future)
+            )
         )
 
     @staticmethod

@@ -57,24 +57,21 @@ a ``retry`` parameter that allows you to configure the behavior:
 from __future__ import annotations
 
 import functools
-import sys
-import time
 import inspect
+import time
 import warnings
-from typing import Any, Callable, Iterable, TypeVar, TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, Callable, Iterable, TypeVar
 
-from google.api_core.retry.retry_base import _BaseRetry
-from google.api_core.retry.retry_base import _retry_error_helper
-from google.api_core.retry.retry_base import exponential_sleep_generator
-from google.api_core.retry.retry_base import build_retry_error
-from google.api_core.retry.retry_base import RetryFailureReason
-
+from google.api_core.retry.retry_base import (
+    RetryFailureReason,
+    _BaseRetry,
+    _retry_error_helper,
+    build_retry_error,
+    exponential_sleep_generator,
+)
 
 if TYPE_CHECKING:
-    if sys.version_info >= (3, 10):
-        from typing import ParamSpec
-    else:
-        from typing_extensions import ParamSpec
+    from typing import ParamSpec
 
     _P = ParamSpec("_P")  # target function call parameters
     _R = TypeVar("_R")  # target function returned value

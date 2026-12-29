@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -524,7 +524,7 @@ class BigQueryWriteAsyncClient:
                 within the same connection for the default stream.
 
                 The size of a single AppendRowsRequest must be less than
-                10 MB in size. Requests larger than this return an
+                20 MB in size. Requests larger than this return an
                 error, typically ``INVALID_ARGUMENT``.
             retry (google.api_core.retry_async.AsyncRetry): Designation of what errors, if any,
                 should be retried.
@@ -544,10 +544,6 @@ class BigQueryWriteAsyncClient:
         rpc = self._client._transport._wrapped_methods[
             self._client._transport.append_rows
         ]
-
-        # Certain fields should be provided within the metadata header;
-        # add these here.
-        metadata = tuple(metadata) + (gapic_v1.routing_header.to_grpc_metadata(()),)
 
         # Validate the universe domain.
         self._client._validate_universe_domain()
@@ -1027,9 +1023,7 @@ class BigQueryWriteAsyncClient:
 DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(
     gapic_version=package_version.__version__
 )
-
-if hasattr(DEFAULT_CLIENT_INFO, "protobuf_runtime_version"):  # pragma: NO COVER
-    DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
+DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
 
 
 __all__ = ("BigQueryWriteAsyncClient",)

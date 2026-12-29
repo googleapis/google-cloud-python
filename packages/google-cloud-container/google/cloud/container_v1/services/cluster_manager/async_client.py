@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -425,7 +425,13 @@ class ClusterManagerAsyncClient:
         # Certain fields should be provided within the metadata header;
         # add these here.
         metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((("parent", request.parent),)),
+            gapic_v1.routing_header.to_grpc_metadata(
+                (
+                    ("parent", request.parent),
+                    ("project_id", request.project_id),
+                    ("zone", request.zone),
+                )
+            ),
         )
 
         # Validate the universe domain.
@@ -571,7 +577,14 @@ class ClusterManagerAsyncClient:
         # Certain fields should be provided within the metadata header;
         # add these here.
         metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+            gapic_v1.routing_header.to_grpc_metadata(
+                (
+                    ("name", request.name),
+                    ("project_id", request.project_id),
+                    ("zone", request.zone),
+                    ("cluster_id", request.cluster_id),
+                )
+            ),
         )
 
         # Validate the universe domain.
@@ -731,7 +744,13 @@ class ClusterManagerAsyncClient:
         # Certain fields should be provided within the metadata header;
         # add these here.
         metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((("parent", request.parent),)),
+            gapic_v1.routing_header.to_grpc_metadata(
+                (
+                    ("parent", request.parent),
+                    ("project_id", request.project_id),
+                    ("zone", request.zone),
+                )
+            ),
         )
 
         # Validate the universe domain.
@@ -891,7 +910,14 @@ class ClusterManagerAsyncClient:
         # Certain fields should be provided within the metadata header;
         # add these here.
         metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+            gapic_v1.routing_header.to_grpc_metadata(
+                (
+                    ("name", request.name),
+                    ("project_id", request.project_id),
+                    ("zone", request.zone),
+                    ("cluster_id", request.cluster_id),
+                )
+            ),
         )
 
         # Validate the universe domain.
@@ -981,7 +1007,15 @@ class ClusterManagerAsyncClient:
         # Certain fields should be provided within the metadata header;
         # add these here.
         metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+            gapic_v1.routing_header.to_grpc_metadata(
+                (
+                    ("name", request.name),
+                    ("project_id", request.project_id),
+                    ("zone", request.zone),
+                    ("cluster_id", request.cluster_id),
+                    ("node_pool_id", request.node_pool_id),
+                )
+            ),
         )
 
         # Validate the universe domain.
@@ -1071,7 +1105,15 @@ class ClusterManagerAsyncClient:
         # Certain fields should be provided within the metadata header;
         # add these here.
         metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+            gapic_v1.routing_header.to_grpc_metadata(
+                (
+                    ("name", request.name),
+                    ("project_id", request.project_id),
+                    ("zone", request.zone),
+                    ("cluster_id", request.cluster_id),
+                    ("node_pool_id", request.node_pool_id),
+                )
+            ),
         )
 
         # Validate the universe domain.
@@ -1244,7 +1286,14 @@ class ClusterManagerAsyncClient:
         # Certain fields should be provided within the metadata header;
         # add these here.
         metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+            gapic_v1.routing_header.to_grpc_metadata(
+                (
+                    ("name", request.name),
+                    ("project_id", request.project_id),
+                    ("zone", request.zone),
+                    ("cluster_id", request.cluster_id),
+                )
+            ),
         )
 
         # Validate the universe domain.
@@ -1421,7 +1470,14 @@ class ClusterManagerAsyncClient:
         # Certain fields should be provided within the metadata header;
         # add these here.
         metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+            gapic_v1.routing_header.to_grpc_metadata(
+                (
+                    ("name", request.name),
+                    ("project_id", request.project_id),
+                    ("zone", request.zone),
+                    ("cluster_id", request.cluster_id),
+                )
+            ),
         )
 
         # Validate the universe domain.
@@ -1582,7 +1638,14 @@ class ClusterManagerAsyncClient:
         # Certain fields should be provided within the metadata header;
         # add these here.
         metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+            gapic_v1.routing_header.to_grpc_metadata(
+                (
+                    ("name", request.name),
+                    ("project_id", request.project_id),
+                    ("zone", request.zone),
+                    ("cluster_id", request.cluster_id),
+                )
+            ),
         )
 
         # Validate the universe domain.
@@ -1756,7 +1819,14 @@ class ClusterManagerAsyncClient:
         # Certain fields should be provided within the metadata header;
         # add these here.
         metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+            gapic_v1.routing_header.to_grpc_metadata(
+                (
+                    ("name", request.name),
+                    ("project_id", request.project_id),
+                    ("zone", request.zone),
+                    ("cluster_id", request.cluster_id),
+                )
+            ),
         )
 
         # Validate the universe domain.
@@ -1932,7 +2002,14 @@ class ClusterManagerAsyncClient:
         # Certain fields should be provided within the metadata header;
         # add these here.
         metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+            gapic_v1.routing_header.to_grpc_metadata(
+                (
+                    ("name", request.name),
+                    ("project_id", request.project_id),
+                    ("zone", request.zone),
+                    ("cluster_id", request.cluster_id),
+                )
+            ),
         )
 
         # Validate the universe domain.
@@ -2023,7 +2100,14 @@ class ClusterManagerAsyncClient:
         # Certain fields should be provided within the metadata header;
         # add these here.
         metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+            gapic_v1.routing_header.to_grpc_metadata(
+                (
+                    ("name", request.name),
+                    ("project_id", request.project_id),
+                    ("zone", request.zone),
+                    ("cluster_id", request.cluster_id),
+                )
+            ),
         )
 
         # Validate the universe domain.
@@ -2182,7 +2266,14 @@ class ClusterManagerAsyncClient:
         # Certain fields should be provided within the metadata header;
         # add these here.
         metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+            gapic_v1.routing_header.to_grpc_metadata(
+                (
+                    ("name", request.name),
+                    ("project_id", request.project_id),
+                    ("zone", request.zone),
+                    ("cluster_id", request.cluster_id),
+                )
+            ),
         )
 
         # Validate the universe domain.
@@ -2321,7 +2412,13 @@ class ClusterManagerAsyncClient:
         # Certain fields should be provided within the metadata header;
         # add these here.
         metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((("parent", request.parent),)),
+            gapic_v1.routing_header.to_grpc_metadata(
+                (
+                    ("parent", request.parent),
+                    ("project_id", request.project_id),
+                    ("zone", request.zone),
+                )
+            ),
         )
 
         # Validate the universe domain.
@@ -2470,7 +2567,14 @@ class ClusterManagerAsyncClient:
         # Certain fields should be provided within the metadata header;
         # add these here.
         metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+            gapic_v1.routing_header.to_grpc_metadata(
+                (
+                    ("name", request.name),
+                    ("project_id", request.project_id),
+                    ("zone", request.zone),
+                    ("operation_id", request.operation_id),
+                )
+            ),
         )
 
         # Validate the universe domain.
@@ -2608,7 +2712,14 @@ class ClusterManagerAsyncClient:
         # Certain fields should be provided within the metadata header;
         # add these here.
         metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+            gapic_v1.routing_header.to_grpc_metadata(
+                (
+                    ("name", request.name),
+                    ("project_id", request.project_id),
+                    ("zone", request.zone),
+                    ("operation_id", request.operation_id),
+                )
+            ),
         )
 
         # Validate the universe domain.
@@ -2741,7 +2852,13 @@ class ClusterManagerAsyncClient:
         # Certain fields should be provided within the metadata header;
         # add these here.
         metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+            gapic_v1.routing_header.to_grpc_metadata(
+                (
+                    ("name", request.name),
+                    ("project_id", request.project_id),
+                    ("zone", request.zone),
+                )
+            ),
         )
 
         # Validate the universe domain.
@@ -2978,7 +3095,14 @@ class ClusterManagerAsyncClient:
         # Certain fields should be provided within the metadata header;
         # add these here.
         metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((("parent", request.parent),)),
+            gapic_v1.routing_header.to_grpc_metadata(
+                (
+                    ("parent", request.parent),
+                    ("project_id", request.project_id),
+                    ("zone", request.zone),
+                    ("cluster_id", request.cluster_id),
+                )
+            ),
         )
 
         # Validate the universe domain.
@@ -3144,7 +3268,15 @@ class ClusterManagerAsyncClient:
         # Certain fields should be provided within the metadata header;
         # add these here.
         metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+            gapic_v1.routing_header.to_grpc_metadata(
+                (
+                    ("name", request.name),
+                    ("project_id", request.project_id),
+                    ("zone", request.zone),
+                    ("cluster_id", request.cluster_id),
+                    ("node_pool_id", request.node_pool_id),
+                )
+            ),
         )
 
         # Validate the universe domain.
@@ -3301,7 +3433,14 @@ class ClusterManagerAsyncClient:
         # Certain fields should be provided within the metadata header;
         # add these here.
         metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((("parent", request.parent),)),
+            gapic_v1.routing_header.to_grpc_metadata(
+                (
+                    ("parent", request.parent),
+                    ("project_id", request.project_id),
+                    ("zone", request.zone),
+                    ("cluster_id", request.cluster_id),
+                )
+            ),
         )
 
         # Validate the universe domain.
@@ -3462,7 +3601,15 @@ class ClusterManagerAsyncClient:
         # Certain fields should be provided within the metadata header;
         # add these here.
         metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+            gapic_v1.routing_header.to_grpc_metadata(
+                (
+                    ("name", request.name),
+                    ("project_id", request.project_id),
+                    ("zone", request.zone),
+                    ("cluster_id", request.cluster_id),
+                    ("node_pool_id", request.node_pool_id),
+                )
+            ),
         )
 
         # Validate the universe domain.
@@ -3709,7 +3856,15 @@ class ClusterManagerAsyncClient:
         # Certain fields should be provided within the metadata header;
         # add these here.
         metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+            gapic_v1.routing_header.to_grpc_metadata(
+                (
+                    ("name", request.name),
+                    ("project_id", request.project_id),
+                    ("zone", request.zone),
+                    ("cluster_id", request.cluster_id),
+                    ("node_pool_id", request.node_pool_id),
+                )
+            ),
         )
 
         # Validate the universe domain.
@@ -3799,7 +3954,15 @@ class ClusterManagerAsyncClient:
         # Certain fields should be provided within the metadata header;
         # add these here.
         metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+            gapic_v1.routing_header.to_grpc_metadata(
+                (
+                    ("name", request.name),
+                    ("project_id", request.project_id),
+                    ("zone", request.zone),
+                    ("cluster_id", request.cluster_id),
+                    ("node_pool_id", request.node_pool_id),
+                )
+            ),
         )
 
         # Validate the universe domain.
@@ -3890,7 +4053,14 @@ class ClusterManagerAsyncClient:
         # Certain fields should be provided within the metadata header;
         # add these here.
         metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+            gapic_v1.routing_header.to_grpc_metadata(
+                (
+                    ("name", request.name),
+                    ("project_id", request.project_id),
+                    ("zone", request.zone),
+                    ("cluster_id", request.cluster_id),
+                )
+            ),
         )
 
         # Validate the universe domain.
@@ -4053,7 +4223,14 @@ class ClusterManagerAsyncClient:
         # Certain fields should be provided within the metadata header;
         # add these here.
         metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+            gapic_v1.routing_header.to_grpc_metadata(
+                (
+                    ("name", request.name),
+                    ("project_id", request.project_id),
+                    ("zone", request.zone),
+                    ("cluster_id", request.cluster_id),
+                )
+            ),
         )
 
         # Validate the universe domain.
@@ -4204,7 +4381,14 @@ class ClusterManagerAsyncClient:
         # Certain fields should be provided within the metadata header;
         # add these here.
         metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+            gapic_v1.routing_header.to_grpc_metadata(
+                (
+                    ("name", request.name),
+                    ("project_id", request.project_id),
+                    ("zone", request.zone),
+                    ("cluster_id", request.cluster_id),
+                )
+            ),
         )
 
         # Validate the universe domain.
@@ -4355,7 +4539,14 @@ class ClusterManagerAsyncClient:
         # Certain fields should be provided within the metadata header;
         # add these here.
         metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+            gapic_v1.routing_header.to_grpc_metadata(
+                (
+                    ("name", request.name),
+                    ("project_id", request.project_id),
+                    ("zone", request.zone),
+                    ("cluster_id", request.cluster_id),
+                )
+            ),
         )
 
         # Validate the universe domain.
@@ -4446,7 +4637,15 @@ class ClusterManagerAsyncClient:
         # Certain fields should be provided within the metadata header;
         # add these here.
         metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+            gapic_v1.routing_header.to_grpc_metadata(
+                (
+                    ("name", request.name),
+                    ("project_id", request.project_id),
+                    ("zone", request.zone),
+                    ("cluster_id", request.cluster_id),
+                    ("node_pool_id", request.node_pool_id),
+                )
+            ),
         )
 
         # Validate the universe domain.
@@ -4606,7 +4805,14 @@ class ClusterManagerAsyncClient:
         # Certain fields should be provided within the metadata header;
         # add these here.
         metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+            gapic_v1.routing_header.to_grpc_metadata(
+                (
+                    ("name", request.name),
+                    ("project_id", request.project_id),
+                    ("zone", request.zone),
+                    ("cluster_id", request.cluster_id),
+                )
+            ),
         )
 
         # Validate the universe domain.
@@ -4767,7 +4973,14 @@ class ClusterManagerAsyncClient:
         # Certain fields should be provided within the metadata header;
         # add these here.
         metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+            gapic_v1.routing_header.to_grpc_metadata(
+                (
+                    ("name", request.name),
+                    ("project_id", request.project_id),
+                    ("zone", request.zone),
+                    ("cluster_id", request.cluster_id),
+                )
+            ),
         )
 
         # Validate the universe domain.
@@ -5106,7 +5319,7 @@ class ClusterManagerAsyncClient:
         timeout: Union[float, object] = gapic_v1.method.DEFAULT,
         metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
     ) -> cluster_service.NodePoolUpgradeInfo:
-        r"""Fetch upgrade information of a specific nodepool.
+        r"""Fetch upgrade information of a specific node pool.
 
         .. code-block:: python
 
@@ -5138,12 +5351,12 @@ class ClusterManagerAsyncClient:
             request (Optional[Union[google.cloud.container_v1.types.FetchNodePoolUpgradeInfoRequest, dict]]):
                 The request object. FetchNodePoolUpgradeInfoRequest
                 fetches the upgrade information of a
-                nodepool.
+                node pool.
             name (:class:`str`):
-                Required. The name (project, location, cluster,
-                nodepool) of the nodepool to get. Specified in the
-                format ``projects/*/locations/*/clusters/*/nodePools/*``
-                or ``projects/*/zones/*/clusters/*/nodePools/*``.
+                Required. The name (project, location, cluster, node
+                pool) of the node pool to get. Specified in the format
+                ``projects/*/locations/*/clusters/*/nodePools/*`` or
+                ``projects/*/zones/*/clusters/*/nodePools/*``.
 
                 This corresponds to the ``name`` field
                 on the ``request`` instance; if ``request`` is provided, this
@@ -5159,7 +5372,7 @@ class ClusterManagerAsyncClient:
         Returns:
             google.cloud.container_v1.types.NodePoolUpgradeInfo:
                 NodePoolUpgradeInfo contains the
-                upgrade information of a nodepool.
+                upgrade information of a node pool.
 
         """
         # Create or coerce a protobuf request object.
@@ -5211,6 +5424,99 @@ class ClusterManagerAsyncClient:
         # Done; return the response.
         return response
 
+    async def complete_control_plane_upgrade(
+        self,
+        request: Optional[
+            Union[cluster_service.CompleteControlPlaneUpgradeRequest, dict]
+        ] = None,
+        *,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> cluster_service.Operation:
+        r"""CompleteControlPlaneUpgrade completes the
+        rollback-safe upgrade by performing the step two upgrade
+        for a specific cluster.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import container_v1
+
+            async def sample_complete_control_plane_upgrade():
+                # Create a client
+                client = container_v1.ClusterManagerAsyncClient()
+
+                # Initialize request argument(s)
+                request = container_v1.CompleteControlPlaneUpgradeRequest(
+                    name="name_value",
+                )
+
+                # Make the request
+                response = await client.complete_control_plane_upgrade(request=request)
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Optional[Union[google.cloud.container_v1.types.CompleteControlPlaneUpgradeRequest, dict]]):
+                The request object. CompleteControlPlaneUpgradeRequest
+                sets the name of target cluster to
+                complete upgrade.
+            retry (google.api_core.retry_async.AsyncRetry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.container_v1.types.Operation:
+                This operation resource represents
+                operations that may have happened or are
+                happening on the cluster. All fields are
+                output only.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, cluster_service.CompleteControlPlaneUpgradeRequest):
+            request = cluster_service.CompleteControlPlaneUpgradeRequest(request)
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._client._transport._wrapped_methods[
+            self._client._transport.complete_control_plane_upgrade
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._client._validate_universe_domain()
+
+        # Send the request.
+        response = await rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
     async def __aenter__(self) -> "ClusterManagerAsyncClient":
         return self
 
@@ -5221,9 +5527,7 @@ class ClusterManagerAsyncClient:
 DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(
     gapic_version=package_version.__version__
 )
-
-if hasattr(DEFAULT_CLIENT_INFO, "protobuf_runtime_version"):  # pragma: NO COVER
-    DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
+DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
 
 
 __all__ = ("ClusterManagerAsyncClient",)

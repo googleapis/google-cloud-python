@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -17,24 +17,35 @@ import abc
 from typing import Awaitable, Callable, Dict, Optional, Sequence, Union
 
 from google.cloud.bigtable_v2 import gapic_version as package_version
+from google.cloud.bigtable_v2._compat import (
+    ASYNC_WRAP_METHOD_SUPPORTS_KIND as _ASYNC_WRAP_METHOD_SUPPORTS_KIND,
+)
+from google.cloud.bigtable_v2._compat import (
+    SUPPORTS_DEFAULT_HOST as _SUPPORTS_DEFAULT_HOST,
+)
+from google.cloud.bigtable_v2._compat import (
+    WRAP_METHOD_SUPPORTS_TRACING as _WRAP_METHOD_SUPPORTS_TRACING,
+)
 
-import google.auth  # type: ignore
+_ASYNC_WRAP_METHOD_SUPPORTS_TRACING = _WRAP_METHOD_SUPPORTS_TRACING
+_WRAP_METHOD_SUPPORTS_KIND = _WRAP_METHOD_SUPPORTS_TRACING
+
 import google.api_core
+import google.auth  # type: ignore
+import google.protobuf
+from google.api_core import client_options as client_options_lib
 from google.api_core import exceptions as core_exceptions
 from google.api_core import gapic_v1
 from google.api_core import retry as retries
 from google.auth import credentials as ga_credentials  # type: ignore
 from google.oauth2 import service_account  # type: ignore
-import google.protobuf
 
 from google.cloud.bigtable_v2.types import bigtable
 
 DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(
     gapic_version=package_version.__version__
 )
-
-if hasattr(DEFAULT_CLIENT_INFO, "protobuf_runtime_version"):  # pragma: NO COVER
-    DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
+DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
 
 
 class BigtableTransport(abc.ABC):
@@ -62,6 +73,7 @@ class BigtableTransport(abc.ABC):
         client_info: gapic_v1.client_info.ClientInfo = DEFAULT_CLIENT_INFO,
         always_use_jwt_access: Optional[bool] = False,
         api_audience: Optional[str] = None,
+        client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None,
         **kwargs,
     ) -> None:
         """Instantiate the transport.
@@ -88,14 +100,21 @@ class BigtableTransport(abc.ABC):
                 your own client library.
             always_use_jwt_access (Optional[bool]): Whether self signed JWT should
                 be used for service account credentials.
+            api_audience (Optional[str]): The intended audience for the API calls
+                to the service that will be set when using certain 3rd party
+                authentication flows. Audience is typically a resource identifier.
+                If not set, the host value will be used as a default.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
         """
-
-        scopes_kwargs = {"scopes": scopes, "default_scopes": self.AUTH_SCOPES}
 
         # Save the scopes.
         self._scopes = scopes
         if not hasattr(self, "_ignore_credentials"):
             self._ignore_credentials: bool = False
+        if not hasattr(self, "_user_provided_channel"):
+            self._user_provided_channel: bool = False
 
         # If no credentials are provided, then determine the appropriate
         # defaults.
@@ -106,11 +125,16 @@ class BigtableTransport(abc.ABC):
 
         if credentials_file is not None:
             credentials, _ = google.auth.load_credentials_from_file(
-                credentials_file, **scopes_kwargs, quota_project_id=quota_project_id
+                credentials_file,
+                scopes=scopes,
+                quota_project_id=quota_project_id,
+                default_scopes=self.AUTH_SCOPES,
             )
         elif credentials is None and not self._ignore_credentials:
             credentials, _ = google.auth.default(
-                **scopes_kwargs, quota_project_id=quota_project_id
+                scopes=scopes,
+                quota_project_id=quota_project_id,
+                default_scopes=self.AUTH_SCOPES,
             )
             # Don't apply audience if the credentials file passed from user.
             if hasattr(credentials, "with_gdch_audience"):
@@ -134,24 +158,119 @@ class BigtableTransport(abc.ABC):
             host += ":443"
         self._host = host
 
+        self._client_options = client_options
+        # If a pre-constructed gRPC channel was provided to the subclass before
+        # super().__init__, self._host is not used to create the channel and
+        # cannot be trusted as the default span endpoint.
+        self._default_host: Optional[str] = (
+            None if self._user_provided_channel else self._host
+        )
+        self._wrapped_methods: Dict[Callable, Callable] = {}
+
     @property
     def host(self):
         return self._host
 
+    def _wrap_method(self, func, *args, **kwargs):
+        """Wrap an RPC method with common client-level features.
+
+        Applies retry, timeout, metadata, and tracing wrappers to the
+        underlying RPC method callable. If the runtime `google-api-core`
+        version supports tracing, transport attributes (`client_options` and
+        `kind`) are injected. Otherwise, tracing-specific arguments are
+        stripped for backward compatibility with older `google-api-core`
+        versions.
+        """
+        if _WRAP_METHOD_SUPPORTS_TRACING:
+            kwargs["client_options"] = self._client_options
+            if _SUPPORTS_DEFAULT_HOST:
+                kwargs["default_host"] = self._default_host
+            try:
+                kind = self.kind
+            except NotImplementedError:
+                kind = None
+            if kind:
+                kwargs["kind"] = kind
+            return gapic_v1.method.wrap_method(func, *args, **kwargs)
+        # Fallback for older runtime versions of google-api-core:
+        # - Era 1 (< 2.29.0): Neither tracing args nor `kind` are supported.
+        # - Era 2 (>= 2.29.0, < 2.36.0): `kind` is supported (prevents REST from
+        #   falling back to gRPC wrapping), but tracing args are not.
+        # (These fallbacks can be removed once google-api-core < 2.36.0 is no longer supported.)
+        for k in ["client_options", "method_name", "is_streaming", "default_host"]:
+            kwargs.pop(k, None)
+
+        try:
+            kind = self.kind
+        except NotImplementedError:
+            kind = None
+
+        if _WRAP_METHOD_SUPPORTS_KIND and kind:
+            kwargs["kind"] = kind
+        else:
+            kwargs.pop("kind", None)
+
+        return gapic_v1.method.wrap_method(func, *args, **kwargs)
+
+    def _wrap_async_method(self, func, *args, **kwargs):
+        """Wrap an async RPC method with common client-level features.
+
+        Applies asynchronous retry, timeout, metadata, and tracing wrappers
+        to the underlying RPC method callable. If the runtime `google-api-core`
+        version supports tracing, transport attributes (`client_options` and
+        `kind`) are injected. Otherwise, tracing-specific arguments are
+        stripped for backward compatibility with older `google-api-core`
+        versions.
+        """
+        if _ASYNC_WRAP_METHOD_SUPPORTS_TRACING:
+            kwargs["client_options"] = self._client_options
+            if _SUPPORTS_DEFAULT_HOST:
+                kwargs["default_host"] = self._default_host
+            try:
+                kind = self.kind
+            except NotImplementedError:
+                kind = None
+            if kind:
+                kwargs["kind"] = kind
+            return gapic_v1.method_async.wrap_method(func, *args, **kwargs)
+        # Fallback for older runtime versions of google-api-core:
+        # - Era 1 (< 2.29.0): Neither tracing args nor `kind` are supported.
+        # - Era 2 (>= 2.29.0, < 2.36.0): `kind` is supported (prevents REST from
+        #   falling back to gRPC wrapping), but tracing args are not.
+        # (These fallbacks can be removed once google-api-core < 2.36.0 is no longer supported.)
+        for k in ["client_options", "method_name", "is_streaming", "default_host"]:
+            kwargs.pop(k, None)
+
+        try:
+            kind = self.kind
+        except NotImplementedError:
+            kind = None
+
+        if _ASYNC_WRAP_METHOD_SUPPORTS_KIND and kind:
+            kwargs["kind"] = kind
+        else:
+            kwargs.pop("kind", None)
+
+        return gapic_v1.method_async.wrap_method(func, *args, **kwargs)
+
     def _prep_wrapped_messages(self, client_info):
-        # Precompute the wrapped methods.
+        """Precompute and cache wrapped methods for RPC dispatch."""
         self._wrapped_methods = {
-            self.read_rows: gapic_v1.method.wrap_method(
+            self.read_rows: self._wrap_method(
                 self.read_rows,
                 default_timeout=43200.0,
                 client_info=client_info,
+                method_name="google.bigtable.v2.Bigtable/ReadRows",
+                is_streaming=True,
             ),
-            self.sample_row_keys: gapic_v1.method.wrap_method(
+            self.sample_row_keys: self._wrap_method(
                 self.sample_row_keys,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.bigtable.v2.Bigtable/SampleRowKeys",
+                is_streaming=True,
             ),
-            self.mutate_row: gapic_v1.method.wrap_method(
+            self.mutate_row: self._wrap_method(
                 self.mutate_row,
                 default_retry=retries.Retry(
                     initial=0.01,
@@ -165,43 +284,54 @@ class BigtableTransport(abc.ABC):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.bigtable.v2.Bigtable/MutateRow",
             ),
-            self.mutate_rows: gapic_v1.method.wrap_method(
+            self.mutate_rows: self._wrap_method(
                 self.mutate_rows,
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.bigtable.v2.Bigtable/MutateRows",
+                is_streaming=True,
             ),
-            self.check_and_mutate_row: gapic_v1.method.wrap_method(
+            self.check_and_mutate_row: self._wrap_method(
                 self.check_and_mutate_row,
                 default_timeout=20.0,
                 client_info=client_info,
+                method_name="google.bigtable.v2.Bigtable/CheckAndMutateRow",
             ),
-            self.ping_and_warm: gapic_v1.method.wrap_method(
+            self.ping_and_warm: self._wrap_method(
                 self.ping_and_warm,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.bigtable.v2.Bigtable/PingAndWarm",
             ),
-            self.read_modify_write_row: gapic_v1.method.wrap_method(
+            self.read_modify_write_row: self._wrap_method(
                 self.read_modify_write_row,
                 default_timeout=20.0,
                 client_info=client_info,
+                method_name="google.bigtable.v2.Bigtable/ReadModifyWriteRow",
             ),
-            self.generate_initial_change_stream_partitions: gapic_v1.method.wrap_method(
+            self.generate_initial_change_stream_partitions: self._wrap_method(
                 self.generate_initial_change_stream_partitions,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.bigtable.v2.Bigtable/GenerateInitialChangeStreamPartitions",
+                is_streaming=True,
             ),
-            self.read_change_stream: gapic_v1.method.wrap_method(
+            self.read_change_stream: self._wrap_method(
                 self.read_change_stream,
                 default_timeout=43200.0,
                 client_info=client_info,
+                method_name="google.bigtable.v2.Bigtable/ReadChangeStream",
+                is_streaming=True,
             ),
-            self.prepare_query: gapic_v1.method.wrap_method(
+            self.prepare_query: self._wrap_method(
                 self.prepare_query,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.bigtable.v2.Bigtable/PrepareQuery",
             ),
-            self.execute_query: gapic_v1.method.wrap_method(
+            self.execute_query: self._wrap_method(
                 self.execute_query,
                 default_retry=retries.Retry(
                     initial=0.01,
@@ -215,6 +345,8 @@ class BigtableTransport(abc.ABC):
                 ),
                 default_timeout=43200.0,
                 client_info=client_info,
+                method_name="google.bigtable.v2.Bigtable/ExecuteQuery",
+                is_streaming=True,
             ),
         }
 

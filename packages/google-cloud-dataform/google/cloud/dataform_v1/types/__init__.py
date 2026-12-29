@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -29,6 +29,7 @@ from .dataform import (
     ComputeRepositoryAccessTokenStatusRequest,
     ComputeRepositoryAccessTokenStatusResponse,
     Config,
+    CreateCompilationResultMetadata,
     CreateCompilationResultRequest,
     CreateFolderRequest,
     CreateReleaseConfigRequest,
@@ -36,6 +37,7 @@ from .dataform import (
     CreateTeamFolderRequest,
     CreateWorkflowConfigRequest,
     CreateWorkflowInvocationRequest,
+    CreateWorkspaceMetadata,
     CreateWorkspaceRequest,
     DataEncryptionState,
     DeleteFolderRequest,
@@ -64,6 +66,8 @@ from .dataform import (
     FileSearchResult,
     FilesystemEntryMetadata,
     Folder,
+    GcsRepositorySnapshotDestination,
+    GcsRepositorySnapshotMetadata,
     GetCompilationResultRequest,
     GetConfigRequest,
     GetFolderRequest,
@@ -99,6 +103,8 @@ from .dataform import (
     MoveRepositoryMetadata,
     MoveRepositoryRequest,
     NotebookRuntimeOptions,
+    OAuthConfig,
+    PipelineConfig,
     PrivateResourceMetadata,
     PullGitCommitsRequest,
     PullGitCommitsResponse,
@@ -168,6 +174,7 @@ __all__ = (
     "ComputeRepositoryAccessTokenStatusRequest",
     "ComputeRepositoryAccessTokenStatusResponse",
     "Config",
+    "CreateCompilationResultMetadata",
     "CreateCompilationResultRequest",
     "CreateFolderRequest",
     "CreateReleaseConfigRequest",
@@ -175,6 +182,7 @@ __all__ = (
     "CreateTeamFolderRequest",
     "CreateWorkflowConfigRequest",
     "CreateWorkflowInvocationRequest",
+    "CreateWorkspaceMetadata",
     "CreateWorkspaceRequest",
     "DataEncryptionState",
     "DeleteFolderRequest",
@@ -202,6 +210,8 @@ __all__ = (
     "FileSearchResult",
     "FilesystemEntryMetadata",
     "Folder",
+    "GcsRepositorySnapshotDestination",
+    "GcsRepositorySnapshotMetadata",
     "GetCompilationResultRequest",
     "GetConfigRequest",
     "GetFolderRequest",
@@ -237,6 +247,8 @@ __all__ = (
     "MoveRepositoryMetadata",
     "MoveRepositoryRequest",
     "NotebookRuntimeOptions",
+    "OAuthConfig",
+    "PipelineConfig",
     "PrivateResourceMetadata",
     "PullGitCommitsRequest",
     "PullGitCommitsResponse",

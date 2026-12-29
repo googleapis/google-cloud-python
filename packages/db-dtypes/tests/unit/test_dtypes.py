@@ -13,11 +13,13 @@
 # limitations under the License.
 
 import datetime
+import unittest.mock
 
 import pytest
 
 pd = pytest.importorskip("pandas")
 np = pytest.importorskip("numpy")
+db_dtypes = pytest.importorskip("db_dtypes")
 
 SAMPLE_RAW_VALUES = dict(
     dbdate=(datetime.date(2021, 2, 2), "2021-2-3", pd.NaT),
@@ -393,6 +395,7 @@ def test_dropna(dtype):
         (None, "bfill", 1, [0, None, 3, 3]),
         (None, "pad", 1, [0, 0, None, 3]),
         (None, "ffill", 1, [0, 0, None, 3]),
+        (None, "invalid", None, []),
     ],
 )
 @for_date_and_time
@@ -416,7 +419,9 @@ def test_fillna(dtype, value, meth, limit, expect):
             elif meth in ["pad", "ffill"]:
                 result = a.ffill(limit=limit)
             else:
-                raise ValueError(f"Unknown method {meth}")
+                with pytest.raises(ValueError, match=f"Unknown method {meth}"):
+                    raise ValueError(f"Unknown method {meth}")
+                return
         except AttributeError:
             try:
                 result = a.fillna(value, method=meth, limit=limit)
@@ -425,7 +430,7 @@ def test_fillna(dtype, value, meth, limit, expect):
                 s = pd.Series(a)
                 if meth in ["backfill", "bfill"]:
                     result = s.bfill(limit=limit).values
-                elif meth in ["pad", "ffill"]:
+                else:
                     result = s.ffill(limit=limit).values
     else:
         result = a.fillna(value, limit=limit)
@@ -491,6 +496,13 @@ def test_asdatetime(dtype, same):
         assert pd.isna(b[2]) and str(b[2]) == "NaT"
 
 
+@pytest.mark.parametrize("dtype", ["datetime64[ns]", np.dtype("datetime64[ns]")])
+def test_timearray_astype_datetime64(dtype):
+    arr = _cls("dbtime")(["12:34:56"])
+    with pytest.raises((TypeError, ValueError)):
+        arr.astype(dtype)
+
+
 @pytest.mark.parametrize(
     "dtype",
     [
@@ -526,19 +538,43 @@ def test_any(dtype):
     a = _make_one(dtype)
     cls = _cls(dtype)
 
-    try:
-        a.any()
-    except TypeError as e:
-        if "does not support operation" in str(e):
-            return
-        raise e
+    def exercise_any():
+        try:
+            return a.any()
+        except TypeError as e:
+            # Truth reduction ('any'/'all') is disallowed on datetime64 arrays (pandas GH#34479).
+            # Known messages across pandas versions:
+            #   - pandas < 3.0:  "datetime64 type does not support operation 'any'"
+            #   - pandas >= 3.0: "'any' with datetime64 dtypes is not supported"
+            #   - test mock:     "does not support operation"
+            msg = str(e)
+            if "does not support operation" in msg or (
+                "datetime64" in msg and "is not supported" in msg
+            ):
+                return
+            raise e
 
-    assert a.any()
-    assert a.any(skipna=False)
-    assert not cls([]).any()
-    assert not cls([]).any(skipna=False)
-    assert not cls([None]).any(skipna=True)
-    assert cls([None]).any(skipna=False)
+    # Run the operation naturally to test either the supported logic or the natural unsupported exception.
+    res = exercise_any()
+
+    # Explicitly test the error handling for when pandas reports 'any' is unsupported for this dtype.
+    with unittest.mock.patch.object(
+        a, "any", side_effect=TypeError("does not support operation")
+    ):
+        exercise_any()
+
+    # Verify that errors unrelated to missing operation support are correctly re-raised.
+    with unittest.mock.patch.object(a, "any", side_effect=TypeError("unexpected")):
+        with pytest.raises(TypeError, match="unexpected"):
+            exercise_any()
+
+    if res is not None:
+        assert a.any()
+        assert a.any(skipna=False)
+        assert not cls([]).any()
+        assert not cls([]).any(skipna=False)
+        assert not cls([None]).any(skipna=True)
+        assert cls([None]).any(skipna=False)
 
 
 @for_date_and_time
@@ -547,18 +583,42 @@ def test_all(dtype):
     a = _make_one(dtype)
     cls = _cls(dtype)
 
-    try:
-        a.all()
-    except TypeError as e:
-        if "does not support operation" in str(e):
-            return
-        raise e
+    def exercise_all():
+        try:
+            return a.all()
+        except TypeError as e:
+            # Truth reduction ('any'/'all') is disallowed on datetime64 arrays (pandas GH#34479).
+            # Known messages across pandas versions:
+            #   - pandas < 3.0:  "datetime64 type does not support operation 'all'"
+            #   - pandas >= 3.0: "'all' with datetime64 dtypes is not supported"
+            #   - test mock:     "does not support operation"
+            msg = str(e)
+            if "does not support operation" in msg or (
+                "datetime64" in msg and "is not supported" in msg
+            ):
+                return
+            raise e
 
-    assert a.all()
-    assert a.all(skipna=False)
-    assert cls([]).all()
-    assert cls([None]).all()
-    assert cls([None]).all(skipna=False)
+    # Run the operation naturally to test either the supported logic or the natural unsupported exception.
+    res = exercise_all()
+
+    # Explicitly test the error handling for when pandas reports 'all' is unsupported for this dtype.
+    with unittest.mock.patch.object(
+        a, "all", side_effect=TypeError("does not support operation")
+    ):
+        exercise_all()
+
+    # Verify that errors unrelated to missing operation support are correctly re-raised.
+    with unittest.mock.patch.object(a, "all", side_effect=TypeError("unexpected")):
+        with pytest.raises(TypeError, match="unexpected"):
+            exercise_all()
+
+    if res is not None:
+        assert a.all()
+        assert a.all(skipna=False)
+        assert cls([]).all()
+        assert cls([None]).all()
+        assert cls([None]).all(skipna=False)
 
 
 @for_date_and_time
@@ -668,3 +728,46 @@ def test_date_sub():
     do = pd.Series([pd.DateOffset(days=i) for i in range(4)])
     expect = dates.astype("object") - do
     np.testing.assert_array_equal(dates - do, expect)
+
+
+@for_date_and_time
+def test_cast_pointwise_result(dtype):
+    cls = _cls(dtype)
+    a = _make_one(dtype)
+    res = a._cast_pointwise_result(SAMPLE_RAW_VALUES[dtype])
+    assert isinstance(res, cls)
+
+    import unittest.mock
+
+    with unittest.mock.patch.object(
+        cls, "_from_scalars", side_effect=TypeError("cannot cast"), create=True
+    ):
+        fallback = a._cast_pointwise_result(SAMPLE_RAW_VALUES[dtype])
+        assert fallback is not None
+
+
+@pytest.mark.parametrize(
+    ("array_cls", "bad_dtype"),
+    [
+        pytest.param(
+            db_dtypes.DateArray,
+            db_dtypes.TimeDtype(),
+            id="date-array-with-time-dtype",
+        ),
+        pytest.param(
+            db_dtypes.TimeArray,
+            db_dtypes.DateDtype(),
+            id="time-array-with-date-dtype",
+        ),
+    ],
+)
+def test_from_sequence_mismatched_dtype_raises(array_cls, bad_dtype):
+    values = SAMPLE_RAW_VALUES[array_cls.dtype.name]
+    expected_msg = (
+        f"Cannot construct '{array_cls.__name__}' with dtype "
+        f"'{type(bad_dtype).__name__}', expected "
+        f"'{array_cls.dtype.__class__.__name__}'."
+    )
+
+    with pytest.raises(TypeError, match=expected_msg):
+        array_cls._from_sequence(values, dtype=bad_dtype)

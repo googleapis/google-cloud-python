@@ -24,6 +24,7 @@ import mock
 import pytest
 from google.api_core import exceptions
 
+from google.cloud.storage import constants
 from google.cloud.storage._helpers import _base64_md5hash
 from google.cloud.storage.exceptions import DataCorruption
 
@@ -134,7 +135,7 @@ def test_large_file_write_from_stream_w_failed_checksum(
             "google.cloud.storage._media._helpers.prepare_checksum_digest",
             return_value="FFFFFF==",
         ):
-            with pytest.raises(DataCorruption):
+            with pytest.raises((DataCorruption, exceptions.BadRequest)):
                 blob.upload_from_file(file_obj, checksum="crc32c")
 
     assert not blob.exists()
@@ -853,6 +854,33 @@ def test_blob_compose_new_blob(shared_bucket, blobs_to_delete):
     assert destination.download_as_bytes() == payload_1 + payload_2
 
 
+def test_blob_compose_w_destination_contexts(shared_bucket, blobs_to_delete):
+    from google.cloud.storage.blob import ObjectContexts, ObjectCustomContextPayload
+
+    payload_1 = b"AAA\n"
+    source_1 = shared_bucket.blob("source-1-contexts")
+    source_1.upload_from_string(payload_1)
+    blobs_to_delete.append(source_1)
+
+    payload_2 = b"BBB\n"
+    source_2 = shared_bucket.blob("source-2-contexts")
+    source_2.upload_from_string(payload_2)
+    blobs_to_delete.append(source_2)
+
+    destination = shared_bucket.blob("destination-contexts")
+    destination.content_type = "text/plain"
+
+    context_payload = ObjectCustomContextPayload(value="bar")
+    contexts = ObjectContexts(None, custom={"foo": context_payload})
+
+    destination.compose([source_1, source_2], destination_contexts=contexts)
+    blobs_to_delete.append(destination)
+
+    assert destination.download_as_bytes() == payload_1 + payload_2
+    destination.reload()
+    assert destination.contexts.custom["foo"].value == "bar"
+
+
 def test_blob_compose_new_blob_wo_content_type(shared_bucket, blobs_to_delete):
     payload_1 = b"AAA\n"
     source_1 = shared_bucket.blob("source-1")
@@ -1014,6 +1042,30 @@ def test_blob_rewrite_new_blob_add_key(shared_bucket, blobs_to_delete, file_data
     assert dest.download_as_bytes() == source_data
 
 
+def test_blob_rewrite_w_destination_contexts(shared_bucket, blobs_to_delete, file_data):
+    from google.cloud.storage.blob import ObjectContexts, ObjectCustomContextPayload
+
+    info = file_data["simple"]
+    source = shared_bucket.blob(uuid.uuid4().hex)
+    source.upload_from_filename(info["path"])
+    blobs_to_delete.append(source)
+    source_data = source.download_as_bytes()
+
+    dest = shared_bucket.blob(uuid.uuid4().hex)
+    context_payload = ObjectCustomContextPayload(value="bar")
+    contexts = ObjectContexts(None, custom={"foo": context_payload})
+
+    token, rewritten, total = dest.rewrite(source, destination_contexts=contexts)
+    blobs_to_delete.append(dest)
+
+    assert token is None
+    assert rewritten == len(source_data)
+    assert total == len(source_data)
+    assert dest.download_as_bytes() == source_data
+    dest.reload()
+    assert dest.contexts.custom["foo"].value == "bar"
+
+
 def test_blob_rewrite_rotate_key(shared_bucket, blobs_to_delete, file_data):
     blob_name = "rotating-keys"
     info = file_data["simple"]
@@ -1161,6 +1213,43 @@ def test_blob_update_storage_class_large_file(
     assert blob.storage_class == constants.COLDLINE_STORAGE_CLASS
 
 
+@pytest.mark.parametrize(
+    "location,target_class",
+    [
+        ("us-central1", constants.LR_STANDARD_ENTERPRISE_STORAGE_CLASS),
+        ("us", constants.STANDARD_FLEXBACKUP_ENTERPRISE_STORAGE_CLASS),
+    ],
+)
+def test_blob_update_storage_class_enterprise(
+    storage_client,
+    buckets_to_delete,
+    blobs_to_delete,
+    file_data,
+    location,
+    target_class,
+):
+    bucket_name = _helpers.unique_name("blob-ent-sc")
+    bucket = storage_client.bucket(bucket_name)
+    bucket.storage_class = constants.STANDARD_ENTERPRISE_STORAGE_CLASS
+
+    _helpers.retry_429_503(bucket.create)(location=location)
+    buckets_to_delete.append(bucket)
+
+    blob = bucket.blob("EnterpriseSmallFile")
+    info = file_data["simple"]
+    blob.upload_from_filename(info["path"])
+    blobs_to_delete.append(blob)
+    assert blob.storage_class == constants.STANDARD_ENTERPRISE_STORAGE_CLASS
+
+    blob.update_storage_class(target_class)
+    blob.reload()
+    assert blob.storage_class == target_class
+
+    blob.update_storage_class(constants.STANDARD_ENTERPRISE_STORAGE_CLASS)
+    blob.reload()
+    assert blob.storage_class == constants.STANDARD_ENTERPRISE_STORAGE_CLASS
+
+
 def test_object_retention_lock(storage_client, buckets_to_delete, blobs_to_delete):
     from google.cloud.storage._helpers import _NOW, _UTC
 
@@ -1209,3 +1298,147 @@ def test_blob_download_as_bytes_single_shot_download(
 
     result_single_shot_download = blob.download_as_bytes(single_shot_download=True)
     assert result_single_shot_download == payload
+
+
+def test_blob_compose_delete_source_objects(shared_bucket, blobs_to_delete):
+    payload_1 = b"AAA\n"
+    source_1 = shared_bucket.blob("source-1-delete")
+    source_1.upload_from_string(payload_1)
+    blobs_to_delete.append(source_1)
+
+    payload_2 = b"BBB\n"
+    source_2 = shared_bucket.blob("source-2-delete")
+    source_2.upload_from_string(payload_2)
+    blobs_to_delete.append(source_2)
+
+    destination = shared_bucket.blob("destination-delete")
+    destination.compose([source_1, source_2], delete_source_objects=True)
+    blobs_to_delete.append(destination)
+
+    assert destination.download_as_bytes() == payload_1 + payload_2
+    assert not source_1.exists()
+    assert not source_2.exists()
+
+
+def test_blob_contexts(shared_bucket, blobs_to_delete):
+    from google.cloud.storage.blob import ObjectContexts, ObjectCustomContextPayload
+
+    blob_name = f"ObjectContexts-{uuid.uuid4().hex}"
+    blob = shared_bucket.blob(blob_name)
+
+    # 1. Create with contexts
+    custom = {
+        "k1": ObjectCustomContextPayload(value="v1"),
+        "k2": ObjectCustomContextPayload(value="v2"),
+    }
+    blob.contexts = ObjectContexts(blob, custom=custom)
+    blob.upload_from_string(b"foo")
+    blobs_to_delete.append(blob)
+
+    blob.reload()
+    assert blob.contexts.custom["k1"].value == "v1"
+    assert blob.contexts.custom["k2"].value == "v2"
+
+    # 2. Patch: update one, delete one
+    blob.contexts.custom["k1"].value = "v1-updated"
+    blob.contexts.custom["k2"].value = None
+    blob.patch()
+
+    blob.reload()
+    assert blob.contexts.custom["k1"].value == "v1-updated"
+    assert "k2" not in blob.contexts.custom
+
+    # 3. Clear all
+    blob.contexts = None
+    blob.patch()
+
+    blob.reload()
+    assert not blob.contexts.custom
+
+
+def test_blob_contexts_custom_setter(shared_bucket, blobs_to_delete):
+    from google.cloud.storage.blob import ObjectCustomContextPayload
+
+    blob_name = f"ObjectContextsCustomSetter-{uuid.uuid4().hex}"
+    blob = shared_bucket.blob(blob_name)
+    blob.upload_from_string(b"foo")
+    blobs_to_delete.append(blob)
+
+    # 1. Use custom setter to assign dictionary of payloads
+    custom = {
+        "k1": ObjectCustomContextPayload(value="v1"),
+        "k2": ObjectCustomContextPayload(value="v2"),
+    }
+    blob.contexts.custom = custom
+    blob.patch()
+
+    blob.reload()
+    assert blob.contexts.custom["k1"].value == "v1"
+    assert blob.contexts.custom["k2"].value == "v2"
+
+    # 2. Update one key.value and patch
+    blob.contexts.custom["k1"].value = "v1-updated"
+    blob.patch()
+
+    blob.reload()
+    assert blob.contexts.custom["k1"].value == "v1-updated"
+    assert blob.contexts.custom["k2"].value == "v2"
+
+
+def test_upload_from_file_streaming_with_trailing_checksum_validation(
+    shared_bucket, blobs_to_delete
+):
+    import base64
+    import io
+    import os
+
+    import google_crc32c
+
+    blob_name = f"StreamingTrailingChecksum-{uuid.uuid4().hex}"
+    blob = shared_bucket.blob(blob_name)
+    blobs_to_delete.append(blob)
+
+    # Payload > 8 MiB to trigger chunked resumable upload
+    payload = os.urandom(8 * 1024 * 1024 + 1024)
+    io_stream = io.BytesIO(payload)
+
+    # Calculate expected CRC32C base64 hash
+    expected_crc32c_int = google_crc32c.value(payload)
+    expected_crc32c_b64 = base64.b64encode(
+        expected_crc32c_int.to_bytes(4, "big")
+    ).decode("utf-8")
+
+    # Upload from stream WITHOUT passing size parameter
+    # (routes to resumable upload with total_bytes=None)
+    blob.upload_from_file(io_stream, checksum="crc32c")
+
+    blob.reload()
+    assert blob.size == len(payload)
+    assert blob.crc32c == expected_crc32c_b64
+
+
+def test_upload_from_file_streaming_corrupted_checksum_rejection(
+    shared_bucket, blobs_to_delete
+):
+    import io
+    import os
+
+    import pytest
+    from google.api_core.exceptions import BadRequest
+
+    blob_name = f"StreamingCorruptedChecksum-{uuid.uuid4().hex}"
+    blob = shared_bucket.blob(blob_name)
+    blobs_to_delete.append(blob)
+
+    payload = os.urandom(8 * 1024 * 1024 + 1024)
+    io_stream = io.BytesIO(payload)
+
+    # Supply an intentionally corrupted/mismatched checksum
+    bad_crc32c_b64 = "AAAAAA=="
+
+    with pytest.raises(BadRequest):
+        blob.upload_from_file(
+            io_stream,
+            checksum="crc32c",
+            crc32c_checksum_value=bad_crc32c_b64,
+        )

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -40,6 +40,8 @@ async def sample_commit_schema():
 
     # Initialize request argument(s)
     schema = pubsub_v1.Schema()
+    schema.compiled_proto_schema.root_message = "root_message_value"
+    schema.compiled_proto_schema.compiled_bytes = b"compiled_bytes_blob"
     schema.name = "name_value"
 
     request = pubsub_v1.CommitSchemaRequest(

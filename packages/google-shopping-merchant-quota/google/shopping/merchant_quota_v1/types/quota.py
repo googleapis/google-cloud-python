@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -46,7 +46,7 @@ class QuotaGroup(proto.Message):
             Output only. The current quota usage, meaning
             the number of calls already made on a given day
             to the methods in the group. The daily quota
-            limits reset at at 12:00 PM midday UTC.
+            limits reset at 12:00 PM midday UTC.
         quota_limit (int):
             Output only. The maximum number of calls
             allowed per day for the group.

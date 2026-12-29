@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -13,18 +13,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-import os
-
-# try/except added for compatibility with python < 3.8
-try:
-    from unittest import mock
-    from unittest.mock import AsyncMock  # pragma: NO COVER
-except ImportError:  # pragma: NO COVER
-    import mock
-
+import asyncio
 import json
 import math
+import os
 from collections.abc import AsyncIterable, Iterable, Mapping, Sequence
+from unittest import mock
+from unittest.mock import AsyncMock
 
 import grpc
 import pytest
@@ -72,6 +67,9 @@ from google.cloud.configdelivery_v1alpha.services.config_delivery import (
     pagers,
     transports,
 )
+from google.cloud.configdelivery_v1alpha.services.config_delivery.client import (
+    _observability,
+)
 from google.cloud.configdelivery_v1alpha.types import config_delivery
 
 CRED_INFO_JSON = {
@@ -80,6 +78,18 @@ CRED_INFO_JSON = {
     "principal": "service-account@example.com",
 }
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
+
+
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
 
 
 async def mock_async_gen(data, chunk_size=1):
@@ -122,208 +132,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-    custom_endpoint = ".custom"
-
-    assert ConfigDeliveryClient._get_default_mtls_endpoint(None) is None
-    assert (
-        ConfigDeliveryClient._get_default_mtls_endpoint(api_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        ConfigDeliveryClient._get_default_mtls_endpoint(api_mtls_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        ConfigDeliveryClient._get_default_mtls_endpoint(sandbox_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        ConfigDeliveryClient._get_default_mtls_endpoint(sandbox_mtls_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        ConfigDeliveryClient._get_default_mtls_endpoint(non_googleapi) == non_googleapi
-    )
-    assert (
-        ConfigDeliveryClient._get_default_mtls_endpoint(custom_endpoint)
-        == custom_endpoint
-    )
-
-
-def test__read_environment_variables():
-    assert ConfigDeliveryClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert ConfigDeliveryClient._read_environment_variables() == (
-            True,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert ConfigDeliveryClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                ConfigDeliveryClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert ConfigDeliveryClient._read_environment_variables() == (
-                False,
-                "auto",
-                None,
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert ConfigDeliveryClient._read_environment_variables() == (
-            False,
-            "never",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert ConfigDeliveryClient._read_environment_variables() == (
-            False,
-            "always",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert ConfigDeliveryClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            ConfigDeliveryClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert ConfigDeliveryClient._read_environment_variables() == (
-            False,
-            "auto",
-            "foo.com",
-        )
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert ConfigDeliveryClient._use_client_cert_effective() is True
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert ConfigDeliveryClient._use_client_cert_effective() is False
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert ConfigDeliveryClient._use_client_cert_effective() is True
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert ConfigDeliveryClient._use_client_cert_effective() is False
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert ConfigDeliveryClient._use_client_cert_effective() is True
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert ConfigDeliveryClient._use_client_cert_effective() is False
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert ConfigDeliveryClient._use_client_cert_effective() is True
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert ConfigDeliveryClient._use_client_cert_effective() is False
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert ConfigDeliveryClient._use_client_cert_effective() is False
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                ConfigDeliveryClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert ConfigDeliveryClient._use_client_cert_effective() is False
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert ConfigDeliveryClient._use_client_cert_effective() is False
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -357,97 +178,6 @@ def test__get_client_cert_source():
                 )
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    ConfigDeliveryClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(ConfigDeliveryClient),
-)
-@mock.patch.object(
-    ConfigDeliveryAsyncClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(ConfigDeliveryAsyncClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = ConfigDeliveryClient._DEFAULT_UNIVERSE
-    default_endpoint = ConfigDeliveryClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=default_universe
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = ConfigDeliveryClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=mock_universe
-    )
-
-    assert (
-        ConfigDeliveryClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        ConfigDeliveryClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == ConfigDeliveryClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        ConfigDeliveryClient._get_api_endpoint(None, None, default_universe, "auto")
-        == default_endpoint
-    )
-    assert (
-        ConfigDeliveryClient._get_api_endpoint(None, None, default_universe, "always")
-        == ConfigDeliveryClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        ConfigDeliveryClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == ConfigDeliveryClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        ConfigDeliveryClient._get_api_endpoint(None, None, mock_universe, "never")
-        == mock_endpoint
-    )
-    assert (
-        ConfigDeliveryClient._get_api_endpoint(None, None, default_universe, "never")
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        ConfigDeliveryClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        ConfigDeliveryClient._get_universe_domain(
-            client_universe_domain, universe_domain_env
-        )
-        == client_universe_domain
-    )
-    assert (
-        ConfigDeliveryClient._get_universe_domain(None, universe_domain_env)
-        == universe_domain_env
-    )
-    assert (
-        ConfigDeliveryClient._get_universe_domain(None, None)
-        == ConfigDeliveryClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        ConfigDeliveryClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -951,11 +681,19 @@ def test_config_delivery_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -998,11 +736,19 @@ def test_config_delivery_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1253,6 +999,210 @@ def test_config_delivery_client_client_options_from_dict():
         )
 
 
+@pytest.mark.skipif(
+    _observability is None,
+    reason="Requires google-api-core with OpenTelemetry support (>= 2.36.0)",
+)
+@pytest.mark.parametrize(
+    "capabilities_enabled, expected_options_injected",
+    [
+        pytest.param(True, True, id="otel_injection_enabled"),
+        pytest.param(False, False, id="otel_injection_disabled"),
+    ],
+)
+def test_config_delivery_client_otel_channel_injection(
+    capabilities_enabled, expected_options_injected
+):
+    with (
+        mock.patch.object(
+            _observability,
+            "is_otel_capabilities_enabled",
+            return_value=capabilities_enabled,
+            autospec=True,
+        ) as mock_is_otel_enabled,
+        mock.patch.object(
+            transports.ConfigDeliveryGrpcTransport, "__init__", return_value=None
+        ) as patched_transport_init,
+    ):
+        client = ConfigDeliveryClient(transport="grpc")
+
+        mock_is_otel_enabled.assert_called_once_with(client._client_options)
+        called_kwargs = patched_transport_init.call_args.kwargs
+        if expected_options_injected:
+            assert called_kwargs.get("client_options") == client._client_options
+        else:
+            assert not called_kwargs.get("client_options")
+
+
+def test_config_delivery_grpc_transport_channel_interceptors():
+    mock_interceptor = mock.Mock()
+    mock_channel = mock.Mock()
+
+    with (
+        mock.patch.object(
+            transports.ConfigDeliveryGrpcTransport,
+            "create_channel",
+            return_value=mock_channel,
+        ),
+        mock.patch.object(
+            grpc_helpers,
+            "apply_channel_interceptors",
+            return_value=mock_channel,
+            create=True,
+        ) as mock_apply_interceptors,
+    ):
+        transport = transports.ConfigDeliveryGrpcTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            interceptors=[mock_interceptor],
+        )
+
+        mock_apply_interceptors.assert_called_once_with(
+            mock_channel, [mock_interceptor]
+        )
+        assert transport.grpc_channel == mock_channel
+
+
+@pytest.mark.skipif(
+    _observability is None,
+    reason="Requires google-api-core with OpenTelemetry support (>= 2.36.0)",
+)
+def test_config_delivery_grpc_transport_otel_channel_interceptor():
+    mock_otel_interceptor = mock.Mock()
+    mock_channel = mock.Mock()
+
+    with (
+        mock.patch.object(
+            _observability,
+            "get_otel_interceptor",
+            return_value=mock_otel_interceptor,
+        ) as mock_get_interceptor,
+        mock.patch.object(
+            transports.ConfigDeliveryGrpcTransport,
+            "create_channel",
+            return_value=mock_channel,
+        ),
+        mock.patch.object(
+            grpc_helpers,
+            "apply_channel_interceptors",
+            return_value=mock_channel,
+            create=True,
+        ) as mock_apply_interceptors,
+    ):
+        options = client_options.ClientOptions()
+        transport = transports.ConfigDeliveryGrpcTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            client_options=options,
+        )
+
+        expected_kwargs = (
+            {"default_host": transport._default_host}
+            if transports.grpc._SUPPORTS_DEFAULT_HOST
+            else {}
+        )
+        mock_get_interceptor.assert_called_once_with(
+            transport._client_options, **expected_kwargs
+        )
+        mock_apply_interceptors.assert_called_once_with(
+            mock_channel, [mock_otel_interceptor]
+        )
+        assert transport.grpc_channel == mock_channel
+
+
+def test_config_delivery_grpc_transport_custom_channel_interceptors():
+    mock_interceptor = mock.Mock()
+    mock_custom_channel = mock.Mock(spec=grpc.Channel)
+
+    with mock.patch.object(
+        grpc_helpers,
+        "apply_channel_interceptors",
+        return_value=mock_custom_channel,
+        create=True,
+    ) as mock_apply_interceptors:
+        transport = transports.ConfigDeliveryGrpcTransport(
+            channel=mock_custom_channel,
+            interceptors=[mock_interceptor],
+        )
+
+        mock_apply_interceptors.assert_called_once_with(
+            mock_custom_channel, [mock_interceptor]
+        )
+        assert transport.grpc_channel == mock_custom_channel
+
+
+def test_config_delivery_grpc_asyncio_transport_channel_interceptors():
+    mock_interceptor = mock.Mock()
+    mock_channel = mock.Mock()
+    mock_channel._unary_unary_interceptors = []
+
+    with mock.patch.object(
+        transports.ConfigDeliveryGrpcAsyncIOTransport,
+        "create_channel",
+        return_value=mock_channel,
+    ) as mock_create_channel:
+        transport = transports.ConfigDeliveryGrpcAsyncIOTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            interceptors=[mock_interceptor],
+        )
+
+        assert mock_create_channel.call_count == 1
+        assert mock_interceptor in transport.grpc_channel._unary_unary_interceptors
+        assert transport.grpc_channel == mock_channel
+
+
+@pytest.mark.skipif(
+    _observability is None
+    or not hasattr(_observability, "apply_otel_async_channel_interceptors"),
+    reason="Requires google-api-core with OpenTelemetry async channel interceptors support (>= v2.43.0)",
+)
+def test_config_delivery_grpc_asyncio_transport_otel_channel_interceptor():
+    mock_channel = mock.Mock()
+    mock_channel._unary_unary_interceptors = []
+
+    with (
+        mock.patch.object(
+            _observability,
+            "apply_otel_async_channel_interceptors",
+            return_value=mock_channel,
+        ) as mock_apply_async_interceptors,
+        mock.patch.object(
+            transports.ConfigDeliveryGrpcAsyncIOTransport,
+            "create_channel",
+            return_value=mock_channel,
+        ) as mock_create_channel,
+    ):
+        options = client_options.ClientOptions()
+        transport = transports.ConfigDeliveryGrpcAsyncIOTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            client_options=options,
+        )
+
+        expected_kwargs = (
+            {"default_host": transport._default_host}
+            if transports.grpc_asyncio._SUPPORTS_DEFAULT_HOST
+            else {}
+        )
+        mock_apply_async_interceptors.assert_called_once_with(
+            mock_channel, transport._client_options, **expected_kwargs
+        )
+        assert mock_create_channel.call_count == 1
+        assert transport.grpc_channel == mock_channel
+
+
+def test_config_delivery_grpc_asyncio_transport_custom_channel():
+    mock_custom_channel = mock.Mock(spec=aio.Channel)
+
+    with mock.patch.object(
+        transports.ConfigDeliveryGrpcAsyncIOTransport,
+        "create_channel",
+    ) as mock_create_channel:
+        transport = transports.ConfigDeliveryGrpcAsyncIOTransport(
+            channel=mock_custom_channel,
+        )
+
+        assert mock_create_channel.call_count == 0
+        assert transport.grpc_channel == mock_custom_channel
+
+
 @pytest.mark.parametrize(
     "client_class,transport_class,transport_name,grpc_helpers",
     [
@@ -1325,8 +1275,8 @@ def test_config_delivery_client_create_channel_credentials_file(
 @pytest.mark.parametrize(
     "request_type",
     [
-        config_delivery.ListResourceBundlesRequest,
-        dict,
+        config_delivery.ListResourceBundlesRequest(),
+        {},
     ],
 )
 def test_list_resource_bundles(request_type, transport: str = "grpc"):
@@ -1337,7 +1287,7 @@ def test_list_resource_bundles(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1390,12 +1340,13 @@ def test_list_resource_bundles_non_empty_request_with_auto_populated_field():
         client.list_resource_bundles(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == config_delivery.ListResourceBundlesRequest(
+        request_msg = config_delivery.ListResourceBundlesRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_resource_bundles_use_cached_wrapped_rpc():
@@ -1481,9 +1432,15 @@ async def test_list_resource_bundles_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        config_delivery.ListResourceBundlesRequest(),
+        {},
+    ],
+)
 async def test_list_resource_bundles_async(
-    transport: str = "grpc_asyncio",
-    request_type=config_delivery.ListResourceBundlesRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = ConfigDeliveryAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -1492,7 +1449,7 @@ async def test_list_resource_bundles_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1517,11 +1474,6 @@ async def test_list_resource_bundles_async(
     assert isinstance(response, pagers.ListResourceBundlesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_resource_bundles_async_from_dict():
-    await test_list_resource_bundles_async(request_type=dict)
 
 
 def test_list_resource_bundles_field_headers():
@@ -1726,6 +1678,9 @@ def test_list_resource_bundles_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, config_delivery.ResourceBundle) for i in results)
@@ -1818,6 +1773,8 @@ async def test_list_resource_bundles_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -1867,11 +1824,7 @@ async def test_list_resource_bundles_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_resource_bundles(request={})
-        ).pages:
+        async for page_ in (await client.list_resource_bundles(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -1880,8 +1833,8 @@ async def test_list_resource_bundles_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        config_delivery.GetResourceBundleRequest,
-        dict,
+        config_delivery.GetResourceBundleRequest(),
+        {},
     ],
 )
 def test_get_resource_bundle(request_type, transport: str = "grpc"):
@@ -1892,7 +1845,7 @@ def test_get_resource_bundle(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1942,9 +1895,10 @@ def test_get_resource_bundle_non_empty_request_with_auto_populated_field():
         client.get_resource_bundle(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == config_delivery.GetResourceBundleRequest(
+        request_msg = config_delivery.GetResourceBundleRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_resource_bundle_use_cached_wrapped_rpc():
@@ -2029,10 +1983,14 @@ async def test_get_resource_bundle_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_resource_bundle_async(
-    transport: str = "grpc_asyncio",
-    request_type=config_delivery.GetResourceBundleRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        config_delivery.GetResourceBundleRequest(),
+        {},
+    ],
+)
+async def test_get_resource_bundle_async(request_type, transport: str = "grpc_asyncio"):
     client = ConfigDeliveryAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2040,7 +1998,7 @@ async def test_get_resource_bundle_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2065,11 +2023,6 @@ async def test_get_resource_bundle_async(
     assert isinstance(response, config_delivery.ResourceBundle)
     assert response.name == "name_value"
     assert response.description == "description_value"
-
-
-@pytest.mark.asyncio
-async def test_get_resource_bundle_async_from_dict():
-    await test_get_resource_bundle_async(request_type=dict)
 
 
 def test_get_resource_bundle_field_headers():
@@ -2226,8 +2179,8 @@ async def test_get_resource_bundle_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        config_delivery.CreateResourceBundleRequest,
-        dict,
+        config_delivery.CreateResourceBundleRequest(),
+        {},
     ],
 )
 def test_create_resource_bundle(request_type, transport: str = "grpc"):
@@ -2238,7 +2191,7 @@ def test_create_resource_bundle(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2284,10 +2237,11 @@ def test_create_resource_bundle_non_empty_request_with_auto_populated_field():
         client.create_resource_bundle(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == config_delivery.CreateResourceBundleRequest(
+        request_msg = config_delivery.CreateResourceBundleRequest(
             parent="parent_value",
             resource_bundle_id="resource_bundle_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_resource_bundle_use_cached_wrapped_rpc():
@@ -2383,9 +2337,15 @@ async def test_create_resource_bundle_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        config_delivery.CreateResourceBundleRequest(),
+        {},
+    ],
+)
 async def test_create_resource_bundle_async(
-    transport: str = "grpc_asyncio",
-    request_type=config_delivery.CreateResourceBundleRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = ConfigDeliveryAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -2394,7 +2354,7 @@ async def test_create_resource_bundle_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2414,11 +2374,6 @@ async def test_create_resource_bundle_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_resource_bundle_async_from_dict():
-    await test_create_resource_bundle_async(request_type=dict)
 
 
 def test_create_resource_bundle_field_headers():
@@ -2595,8 +2550,8 @@ async def test_create_resource_bundle_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        config_delivery.UpdateResourceBundleRequest,
-        dict,
+        config_delivery.UpdateResourceBundleRequest(),
+        {},
     ],
 )
 def test_update_resource_bundle(request_type, transport: str = "grpc"):
@@ -2607,7 +2562,7 @@ def test_update_resource_bundle(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2650,7 +2605,8 @@ def test_update_resource_bundle_non_empty_request_with_auto_populated_field():
         client.update_resource_bundle(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == config_delivery.UpdateResourceBundleRequest()
+        request_msg = config_delivery.UpdateResourceBundleRequest()
+        assert args[0] == request_msg
 
 
 def test_update_resource_bundle_use_cached_wrapped_rpc():
@@ -2746,9 +2702,15 @@ async def test_update_resource_bundle_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        config_delivery.UpdateResourceBundleRequest(),
+        {},
+    ],
+)
 async def test_update_resource_bundle_async(
-    transport: str = "grpc_asyncio",
-    request_type=config_delivery.UpdateResourceBundleRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = ConfigDeliveryAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -2757,7 +2719,7 @@ async def test_update_resource_bundle_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2777,11 +2739,6 @@ async def test_update_resource_bundle_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_resource_bundle_async_from_dict():
-    await test_update_resource_bundle_async(request_type=dict)
 
 
 def test_update_resource_bundle_field_headers():
@@ -2948,8 +2905,8 @@ async def test_update_resource_bundle_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        config_delivery.DeleteResourceBundleRequest,
-        dict,
+        config_delivery.DeleteResourceBundleRequest(),
+        {},
     ],
 )
 def test_delete_resource_bundle(request_type, transport: str = "grpc"):
@@ -2960,7 +2917,7 @@ def test_delete_resource_bundle(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3005,9 +2962,10 @@ def test_delete_resource_bundle_non_empty_request_with_auto_populated_field():
         client.delete_resource_bundle(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == config_delivery.DeleteResourceBundleRequest(
+        request_msg = config_delivery.DeleteResourceBundleRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_resource_bundle_use_cached_wrapped_rpc():
@@ -3103,9 +3061,15 @@ async def test_delete_resource_bundle_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        config_delivery.DeleteResourceBundleRequest(),
+        {},
+    ],
+)
 async def test_delete_resource_bundle_async(
-    transport: str = "grpc_asyncio",
-    request_type=config_delivery.DeleteResourceBundleRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = ConfigDeliveryAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -3114,7 +3078,7 @@ async def test_delete_resource_bundle_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3134,11 +3098,6 @@ async def test_delete_resource_bundle_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_resource_bundle_async_from_dict():
-    await test_delete_resource_bundle_async(request_type=dict)
 
 
 def test_delete_resource_bundle_field_headers():
@@ -3295,8 +3254,8 @@ async def test_delete_resource_bundle_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        config_delivery.ListFleetPackagesRequest,
-        dict,
+        config_delivery.ListFleetPackagesRequest(),
+        {},
     ],
 )
 def test_list_fleet_packages(request_type, transport: str = "grpc"):
@@ -3307,7 +3266,7 @@ def test_list_fleet_packages(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3360,12 +3319,13 @@ def test_list_fleet_packages_non_empty_request_with_auto_populated_field():
         client.list_fleet_packages(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == config_delivery.ListFleetPackagesRequest(
+        request_msg = config_delivery.ListFleetPackagesRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_fleet_packages_use_cached_wrapped_rpc():
@@ -3450,10 +3410,14 @@ async def test_list_fleet_packages_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_fleet_packages_async(
-    transport: str = "grpc_asyncio",
-    request_type=config_delivery.ListFleetPackagesRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        config_delivery.ListFleetPackagesRequest(),
+        {},
+    ],
+)
+async def test_list_fleet_packages_async(request_type, transport: str = "grpc_asyncio"):
     client = ConfigDeliveryAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3461,7 +3425,7 @@ async def test_list_fleet_packages_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3486,11 +3450,6 @@ async def test_list_fleet_packages_async(
     assert isinstance(response, pagers.ListFleetPackagesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_fleet_packages_async_from_dict():
-    await test_list_fleet_packages_async(request_type=dict)
 
 
 def test_list_fleet_packages_field_headers():
@@ -3695,6 +3654,9 @@ def test_list_fleet_packages_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, config_delivery.FleetPackage) for i in results)
@@ -3787,6 +3749,8 @@ async def test_list_fleet_packages_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -3836,11 +3800,7 @@ async def test_list_fleet_packages_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_fleet_packages(request={})
-        ).pages:
+        async for page_ in (await client.list_fleet_packages(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -3849,8 +3809,8 @@ async def test_list_fleet_packages_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        config_delivery.GetFleetPackageRequest,
-        dict,
+        config_delivery.GetFleetPackageRequest(),
+        {},
     ],
 )
 def test_get_fleet_package(request_type, transport: str = "grpc"):
@@ -3861,7 +3821,7 @@ def test_get_fleet_package(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3916,9 +3876,10 @@ def test_get_fleet_package_non_empty_request_with_auto_populated_field():
         client.get_fleet_package(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == config_delivery.GetFleetPackageRequest(
+        request_msg = config_delivery.GetFleetPackageRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_fleet_package_use_cached_wrapped_rpc():
@@ -4001,9 +3962,14 @@ async def test_get_fleet_package_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_fleet_package_async(
-    transport: str = "grpc_asyncio", request_type=config_delivery.GetFleetPackageRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        config_delivery.GetFleetPackageRequest(),
+        {},
+    ],
+)
+async def test_get_fleet_package_async(request_type, transport: str = "grpc_asyncio"):
     client = ConfigDeliveryAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4011,7 +3977,7 @@ async def test_get_fleet_package_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4041,11 +4007,6 @@ async def test_get_fleet_package_async(
         == config_delivery.DeletionPropagationPolicy.FOREGROUND
     )
     assert response.state == config_delivery.FleetPackage.State.ACTIVE
-
-
-@pytest.mark.asyncio
-async def test_get_fleet_package_async_from_dict():
-    await test_get_fleet_package_async(request_type=dict)
 
 
 def test_get_fleet_package_field_headers():
@@ -4202,8 +4163,8 @@ async def test_get_fleet_package_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        config_delivery.CreateFleetPackageRequest,
-        dict,
+        config_delivery.CreateFleetPackageRequest(),
+        {},
     ],
 )
 def test_create_fleet_package(request_type, transport: str = "grpc"):
@@ -4214,7 +4175,7 @@ def test_create_fleet_package(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4260,10 +4221,11 @@ def test_create_fleet_package_non_empty_request_with_auto_populated_field():
         client.create_fleet_package(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == config_delivery.CreateFleetPackageRequest(
+        request_msg = config_delivery.CreateFleetPackageRequest(
             parent="parent_value",
             fleet_package_id="fleet_package_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_fleet_package_use_cached_wrapped_rpc():
@@ -4358,9 +4320,15 @@ async def test_create_fleet_package_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        config_delivery.CreateFleetPackageRequest(),
+        {},
+    ],
+)
 async def test_create_fleet_package_async(
-    transport: str = "grpc_asyncio",
-    request_type=config_delivery.CreateFleetPackageRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = ConfigDeliveryAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -4369,7 +4337,7 @@ async def test_create_fleet_package_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4389,11 +4357,6 @@ async def test_create_fleet_package_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_fleet_package_async_from_dict():
-    await test_create_fleet_package_async(request_type=dict)
 
 
 def test_create_fleet_package_field_headers():
@@ -4570,8 +4533,8 @@ async def test_create_fleet_package_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        config_delivery.UpdateFleetPackageRequest,
-        dict,
+        config_delivery.UpdateFleetPackageRequest(),
+        {},
     ],
 )
 def test_update_fleet_package(request_type, transport: str = "grpc"):
@@ -4582,7 +4545,7 @@ def test_update_fleet_package(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4625,7 +4588,8 @@ def test_update_fleet_package_non_empty_request_with_auto_populated_field():
         client.update_fleet_package(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == config_delivery.UpdateFleetPackageRequest()
+        request_msg = config_delivery.UpdateFleetPackageRequest()
+        assert args[0] == request_msg
 
 
 def test_update_fleet_package_use_cached_wrapped_rpc():
@@ -4720,9 +4684,15 @@ async def test_update_fleet_package_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        config_delivery.UpdateFleetPackageRequest(),
+        {},
+    ],
+)
 async def test_update_fleet_package_async(
-    transport: str = "grpc_asyncio",
-    request_type=config_delivery.UpdateFleetPackageRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = ConfigDeliveryAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -4731,7 +4701,7 @@ async def test_update_fleet_package_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4751,11 +4721,6 @@ async def test_update_fleet_package_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_fleet_package_async_from_dict():
-    await test_update_fleet_package_async(request_type=dict)
 
 
 def test_update_fleet_package_field_headers():
@@ -4922,8 +4887,8 @@ async def test_update_fleet_package_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        config_delivery.DeleteFleetPackageRequest,
-        dict,
+        config_delivery.DeleteFleetPackageRequest(),
+        {},
     ],
 )
 def test_delete_fleet_package(request_type, transport: str = "grpc"):
@@ -4934,7 +4899,7 @@ def test_delete_fleet_package(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4979,9 +4944,10 @@ def test_delete_fleet_package_non_empty_request_with_auto_populated_field():
         client.delete_fleet_package(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == config_delivery.DeleteFleetPackageRequest(
+        request_msg = config_delivery.DeleteFleetPackageRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_fleet_package_use_cached_wrapped_rpc():
@@ -5076,9 +5042,15 @@ async def test_delete_fleet_package_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        config_delivery.DeleteFleetPackageRequest(),
+        {},
+    ],
+)
 async def test_delete_fleet_package_async(
-    transport: str = "grpc_asyncio",
-    request_type=config_delivery.DeleteFleetPackageRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = ConfigDeliveryAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -5087,7 +5059,7 @@ async def test_delete_fleet_package_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5107,11 +5079,6 @@ async def test_delete_fleet_package_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_fleet_package_async_from_dict():
-    await test_delete_fleet_package_async(request_type=dict)
 
 
 def test_delete_fleet_package_field_headers():
@@ -5268,8 +5235,8 @@ async def test_delete_fleet_package_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        config_delivery.ListReleasesRequest,
-        dict,
+        config_delivery.ListReleasesRequest(),
+        {},
     ],
 )
 def test_list_releases(request_type, transport: str = "grpc"):
@@ -5280,7 +5247,7 @@ def test_list_releases(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_releases), "__call__") as call:
@@ -5329,12 +5296,13 @@ def test_list_releases_non_empty_request_with_auto_populated_field():
         client.list_releases(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == config_delivery.ListReleasesRequest(
+        request_msg = config_delivery.ListReleasesRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_releases_use_cached_wrapped_rpc():
@@ -5415,9 +5383,14 @@ async def test_list_releases_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_releases_async(
-    transport: str = "grpc_asyncio", request_type=config_delivery.ListReleasesRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        config_delivery.ListReleasesRequest(),
+        {},
+    ],
+)
+async def test_list_releases_async(request_type, transport: str = "grpc_asyncio"):
     client = ConfigDeliveryAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -5425,7 +5398,7 @@ async def test_list_releases_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_releases), "__call__") as call:
@@ -5448,11 +5421,6 @@ async def test_list_releases_async(
     assert isinstance(response, pagers.ListReleasesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_releases_async_from_dict():
-    await test_list_releases_async(request_type=dict)
 
 
 def test_list_releases_field_headers():
@@ -5647,6 +5615,9 @@ def test_list_releases_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, config_delivery.Release) for i in results)
@@ -5735,6 +5706,8 @@ async def test_list_releases_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -5782,11 +5755,7 @@ async def test_list_releases_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_releases(request={})
-        ).pages:
+        async for page_ in (await client.list_releases(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -5795,8 +5764,8 @@ async def test_list_releases_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        config_delivery.GetReleaseRequest,
-        dict,
+        config_delivery.GetReleaseRequest(),
+        {},
     ],
 )
 def test_get_release(request_type, transport: str = "grpc"):
@@ -5807,7 +5776,7 @@ def test_get_release(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_release), "__call__") as call:
@@ -5855,9 +5824,10 @@ def test_get_release_non_empty_request_with_auto_populated_field():
         client.get_release(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == config_delivery.GetReleaseRequest(
+        request_msg = config_delivery.GetReleaseRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_release_use_cached_wrapped_rpc():
@@ -5938,9 +5908,14 @@ async def test_get_release_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_release_async(
-    transport: str = "grpc_asyncio", request_type=config_delivery.GetReleaseRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        config_delivery.GetReleaseRequest(),
+        {},
+    ],
+)
+async def test_get_release_async(request_type, transport: str = "grpc_asyncio"):
     client = ConfigDeliveryAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -5948,7 +5923,7 @@ async def test_get_release_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_release), "__call__") as call:
@@ -5973,11 +5948,6 @@ async def test_get_release_async(
     assert response.name == "name_value"
     assert response.lifecycle == config_delivery.Release.Lifecycle.DRAFT
     assert response.version == "version_value"
-
-
-@pytest.mark.asyncio
-async def test_get_release_async_from_dict():
-    await test_get_release_async(request_type=dict)
 
 
 def test_get_release_field_headers():
@@ -6126,8 +6096,8 @@ async def test_get_release_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        config_delivery.CreateReleaseRequest,
-        dict,
+        config_delivery.CreateReleaseRequest(),
+        {},
     ],
 )
 def test_create_release(request_type, transport: str = "grpc"):
@@ -6138,7 +6108,7 @@ def test_create_release(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_release), "__call__") as call:
@@ -6180,10 +6150,11 @@ def test_create_release_non_empty_request_with_auto_populated_field():
         client.create_release(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == config_delivery.CreateReleaseRequest(
+        request_msg = config_delivery.CreateReleaseRequest(
             parent="parent_value",
             release_id="release_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_release_use_cached_wrapped_rpc():
@@ -6274,9 +6245,14 @@ async def test_create_release_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_release_async(
-    transport: str = "grpc_asyncio", request_type=config_delivery.CreateReleaseRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        config_delivery.CreateReleaseRequest(),
+        {},
+    ],
+)
+async def test_create_release_async(request_type, transport: str = "grpc_asyncio"):
     client = ConfigDeliveryAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -6284,7 +6260,7 @@ async def test_create_release_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_release), "__call__") as call:
@@ -6302,11 +6278,6 @@ async def test_create_release_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_release_async_from_dict():
-    await test_create_release_async(request_type=dict)
 
 
 def test_create_release_field_headers():
@@ -6475,8 +6446,8 @@ async def test_create_release_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        config_delivery.UpdateReleaseRequest,
-        dict,
+        config_delivery.UpdateReleaseRequest(),
+        {},
     ],
 )
 def test_update_release(request_type, transport: str = "grpc"):
@@ -6487,7 +6458,7 @@ def test_update_release(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_release), "__call__") as call:
@@ -6526,7 +6497,8 @@ def test_update_release_non_empty_request_with_auto_populated_field():
         client.update_release(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == config_delivery.UpdateReleaseRequest()
+        request_msg = config_delivery.UpdateReleaseRequest()
+        assert args[0] == request_msg
 
 
 def test_update_release_use_cached_wrapped_rpc():
@@ -6617,9 +6589,14 @@ async def test_update_release_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_release_async(
-    transport: str = "grpc_asyncio", request_type=config_delivery.UpdateReleaseRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        config_delivery.UpdateReleaseRequest(),
+        {},
+    ],
+)
+async def test_update_release_async(request_type, transport: str = "grpc_asyncio"):
     client = ConfigDeliveryAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -6627,7 +6604,7 @@ async def test_update_release_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_release), "__call__") as call:
@@ -6645,11 +6622,6 @@ async def test_update_release_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_release_async_from_dict():
-    await test_update_release_async(request_type=dict)
 
 
 def test_update_release_field_headers():
@@ -6808,8 +6780,8 @@ async def test_update_release_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        config_delivery.DeleteReleaseRequest,
-        dict,
+        config_delivery.DeleteReleaseRequest(),
+        {},
     ],
 )
 def test_delete_release(request_type, transport: str = "grpc"):
@@ -6820,7 +6792,7 @@ def test_delete_release(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_release), "__call__") as call:
@@ -6861,9 +6833,10 @@ def test_delete_release_non_empty_request_with_auto_populated_field():
         client.delete_release(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == config_delivery.DeleteReleaseRequest(
+        request_msg = config_delivery.DeleteReleaseRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_release_use_cached_wrapped_rpc():
@@ -6954,9 +6927,14 @@ async def test_delete_release_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_release_async(
-    transport: str = "grpc_asyncio", request_type=config_delivery.DeleteReleaseRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        config_delivery.DeleteReleaseRequest(),
+        {},
+    ],
+)
+async def test_delete_release_async(request_type, transport: str = "grpc_asyncio"):
     client = ConfigDeliveryAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -6964,7 +6942,7 @@ async def test_delete_release_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_release), "__call__") as call:
@@ -6982,11 +6960,6 @@ async def test_delete_release_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_release_async_from_dict():
-    await test_delete_release_async(request_type=dict)
 
 
 def test_delete_release_field_headers():
@@ -7135,8 +7108,8 @@ async def test_delete_release_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        config_delivery.ListVariantsRequest,
-        dict,
+        config_delivery.ListVariantsRequest(),
+        {},
     ],
 )
 def test_list_variants(request_type, transport: str = "grpc"):
@@ -7147,7 +7120,7 @@ def test_list_variants(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_variants), "__call__") as call:
@@ -7196,12 +7169,13 @@ def test_list_variants_non_empty_request_with_auto_populated_field():
         client.list_variants(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == config_delivery.ListVariantsRequest(
+        request_msg = config_delivery.ListVariantsRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_variants_use_cached_wrapped_rpc():
@@ -7282,9 +7256,14 @@ async def test_list_variants_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_variants_async(
-    transport: str = "grpc_asyncio", request_type=config_delivery.ListVariantsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        config_delivery.ListVariantsRequest(),
+        {},
+    ],
+)
+async def test_list_variants_async(request_type, transport: str = "grpc_asyncio"):
     client = ConfigDeliveryAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -7292,7 +7271,7 @@ async def test_list_variants_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_variants), "__call__") as call:
@@ -7315,11 +7294,6 @@ async def test_list_variants_async(
     assert isinstance(response, pagers.ListVariantsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_variants_async_from_dict():
-    await test_list_variants_async(request_type=dict)
 
 
 def test_list_variants_field_headers():
@@ -7514,6 +7488,9 @@ def test_list_variants_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, config_delivery.Variant) for i in results)
@@ -7602,6 +7579,8 @@ async def test_list_variants_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -7649,11 +7628,7 @@ async def test_list_variants_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_variants(request={})
-        ).pages:
+        async for page_ in (await client.list_variants(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -7662,8 +7637,8 @@ async def test_list_variants_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        config_delivery.GetVariantRequest,
-        dict,
+        config_delivery.GetVariantRequest(),
+        {},
     ],
 )
 def test_get_variant(request_type, transport: str = "grpc"):
@@ -7674,7 +7649,7 @@ def test_get_variant(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_variant), "__call__") as call:
@@ -7720,9 +7695,10 @@ def test_get_variant_non_empty_request_with_auto_populated_field():
         client.get_variant(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == config_delivery.GetVariantRequest(
+        request_msg = config_delivery.GetVariantRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_variant_use_cached_wrapped_rpc():
@@ -7803,9 +7779,14 @@ async def test_get_variant_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_variant_async(
-    transport: str = "grpc_asyncio", request_type=config_delivery.GetVariantRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        config_delivery.GetVariantRequest(),
+        {},
+    ],
+)
+async def test_get_variant_async(request_type, transport: str = "grpc_asyncio"):
     client = ConfigDeliveryAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -7813,7 +7794,7 @@ async def test_get_variant_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_variant), "__call__") as call:
@@ -7836,11 +7817,6 @@ async def test_get_variant_async(
     assert isinstance(response, config_delivery.Variant)
     assert response.resources == ["resources_value"]
     assert response.name == "name_value"
-
-
-@pytest.mark.asyncio
-async def test_get_variant_async_from_dict():
-    await test_get_variant_async(request_type=dict)
 
 
 def test_get_variant_field_headers():
@@ -7989,8 +7965,8 @@ async def test_get_variant_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        config_delivery.CreateVariantRequest,
-        dict,
+        config_delivery.CreateVariantRequest(),
+        {},
     ],
 )
 def test_create_variant(request_type, transport: str = "grpc"):
@@ -8001,7 +7977,7 @@ def test_create_variant(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_variant), "__call__") as call:
@@ -8043,10 +8019,11 @@ def test_create_variant_non_empty_request_with_auto_populated_field():
         client.create_variant(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == config_delivery.CreateVariantRequest(
+        request_msg = config_delivery.CreateVariantRequest(
             parent="parent_value",
             variant_id="variant_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_variant_use_cached_wrapped_rpc():
@@ -8137,9 +8114,14 @@ async def test_create_variant_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_variant_async(
-    transport: str = "grpc_asyncio", request_type=config_delivery.CreateVariantRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        config_delivery.CreateVariantRequest(),
+        {},
+    ],
+)
+async def test_create_variant_async(request_type, transport: str = "grpc_asyncio"):
     client = ConfigDeliveryAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -8147,7 +8129,7 @@ async def test_create_variant_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_variant), "__call__") as call:
@@ -8165,11 +8147,6 @@ async def test_create_variant_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_variant_async_from_dict():
-    await test_create_variant_async(request_type=dict)
 
 
 def test_create_variant_field_headers():
@@ -8338,8 +8315,8 @@ async def test_create_variant_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        config_delivery.UpdateVariantRequest,
-        dict,
+        config_delivery.UpdateVariantRequest(),
+        {},
     ],
 )
 def test_update_variant(request_type, transport: str = "grpc"):
@@ -8350,7 +8327,7 @@ def test_update_variant(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_variant), "__call__") as call:
@@ -8389,7 +8366,8 @@ def test_update_variant_non_empty_request_with_auto_populated_field():
         client.update_variant(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == config_delivery.UpdateVariantRequest()
+        request_msg = config_delivery.UpdateVariantRequest()
+        assert args[0] == request_msg
 
 
 def test_update_variant_use_cached_wrapped_rpc():
@@ -8480,9 +8458,14 @@ async def test_update_variant_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_variant_async(
-    transport: str = "grpc_asyncio", request_type=config_delivery.UpdateVariantRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        config_delivery.UpdateVariantRequest(),
+        {},
+    ],
+)
+async def test_update_variant_async(request_type, transport: str = "grpc_asyncio"):
     client = ConfigDeliveryAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -8490,7 +8473,7 @@ async def test_update_variant_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_variant), "__call__") as call:
@@ -8508,11 +8491,6 @@ async def test_update_variant_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_variant_async_from_dict():
-    await test_update_variant_async(request_type=dict)
 
 
 def test_update_variant_field_headers():
@@ -8671,8 +8649,8 @@ async def test_update_variant_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        config_delivery.DeleteVariantRequest,
-        dict,
+        config_delivery.DeleteVariantRequest(),
+        {},
     ],
 )
 def test_delete_variant(request_type, transport: str = "grpc"):
@@ -8683,7 +8661,7 @@ def test_delete_variant(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_variant), "__call__") as call:
@@ -8724,9 +8702,10 @@ def test_delete_variant_non_empty_request_with_auto_populated_field():
         client.delete_variant(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == config_delivery.DeleteVariantRequest(
+        request_msg = config_delivery.DeleteVariantRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_variant_use_cached_wrapped_rpc():
@@ -8817,9 +8796,14 @@ async def test_delete_variant_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_variant_async(
-    transport: str = "grpc_asyncio", request_type=config_delivery.DeleteVariantRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        config_delivery.DeleteVariantRequest(),
+        {},
+    ],
+)
+async def test_delete_variant_async(request_type, transport: str = "grpc_asyncio"):
     client = ConfigDeliveryAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -8827,7 +8811,7 @@ async def test_delete_variant_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_variant), "__call__") as call:
@@ -8845,11 +8829,6 @@ async def test_delete_variant_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_variant_async_from_dict():
-    await test_delete_variant_async(request_type=dict)
 
 
 def test_delete_variant_field_headers():
@@ -8998,8 +8977,8 @@ async def test_delete_variant_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        config_delivery.ListRolloutsRequest,
-        dict,
+        config_delivery.ListRolloutsRequest(),
+        {},
     ],
 )
 def test_list_rollouts(request_type, transport: str = "grpc"):
@@ -9010,7 +8989,7 @@ def test_list_rollouts(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_rollouts), "__call__") as call:
@@ -9059,12 +9038,13 @@ def test_list_rollouts_non_empty_request_with_auto_populated_field():
         client.list_rollouts(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == config_delivery.ListRolloutsRequest(
+        request_msg = config_delivery.ListRolloutsRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_rollouts_use_cached_wrapped_rpc():
@@ -9145,9 +9125,14 @@ async def test_list_rollouts_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_rollouts_async(
-    transport: str = "grpc_asyncio", request_type=config_delivery.ListRolloutsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        config_delivery.ListRolloutsRequest(),
+        {},
+    ],
+)
+async def test_list_rollouts_async(request_type, transport: str = "grpc_asyncio"):
     client = ConfigDeliveryAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -9155,7 +9140,7 @@ async def test_list_rollouts_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_rollouts), "__call__") as call:
@@ -9178,11 +9163,6 @@ async def test_list_rollouts_async(
     assert isinstance(response, pagers.ListRolloutsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_rollouts_async_from_dict():
-    await test_list_rollouts_async(request_type=dict)
 
 
 def test_list_rollouts_field_headers():
@@ -9377,6 +9357,9 @@ def test_list_rollouts_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, config_delivery.Rollout) for i in results)
@@ -9465,6 +9448,8 @@ async def test_list_rollouts_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -9512,11 +9497,7 @@ async def test_list_rollouts_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_rollouts(request={})
-        ).pages:
+        async for page_ in (await client.list_rollouts(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -9525,8 +9506,8 @@ async def test_list_rollouts_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        config_delivery.GetRolloutRequest,
-        dict,
+        config_delivery.GetRolloutRequest(),
+        {},
     ],
 )
 def test_get_rollout(request_type, transport: str = "grpc"):
@@ -9537,7 +9518,7 @@ def test_get_rollout(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_rollout), "__call__") as call:
@@ -9588,9 +9569,10 @@ def test_get_rollout_non_empty_request_with_auto_populated_field():
         client.get_rollout(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == config_delivery.GetRolloutRequest(
+        request_msg = config_delivery.GetRolloutRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_rollout_use_cached_wrapped_rpc():
@@ -9671,9 +9653,14 @@ async def test_get_rollout_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_rollout_async(
-    transport: str = "grpc_asyncio", request_type=config_delivery.GetRolloutRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        config_delivery.GetRolloutRequest(),
+        {},
+    ],
+)
+async def test_get_rollout_async(request_type, transport: str = "grpc_asyncio"):
     client = ConfigDeliveryAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -9681,7 +9668,7 @@ async def test_get_rollout_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_rollout), "__call__") as call:
@@ -9709,11 +9696,6 @@ async def test_get_rollout_async(
         response.deletion_propagation_policy
         == config_delivery.DeletionPropagationPolicy.FOREGROUND
     )
-
-
-@pytest.mark.asyncio
-async def test_get_rollout_async_from_dict():
-    await test_get_rollout_async(request_type=dict)
 
 
 def test_get_rollout_field_headers():
@@ -9862,8 +9844,8 @@ async def test_get_rollout_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        config_delivery.SuspendRolloutRequest,
-        dict,
+        config_delivery.SuspendRolloutRequest(),
+        {},
     ],
 )
 def test_suspend_rollout(request_type, transport: str = "grpc"):
@@ -9874,7 +9856,7 @@ def test_suspend_rollout(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.suspend_rollout), "__call__") as call:
@@ -9916,10 +9898,11 @@ def test_suspend_rollout_non_empty_request_with_auto_populated_field():
         client.suspend_rollout(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == config_delivery.SuspendRolloutRequest(
+        request_msg = config_delivery.SuspendRolloutRequest(
             name="name_value",
             reason="reason_value",
         )
+        assert args[0] == request_msg
 
 
 def test_suspend_rollout_use_cached_wrapped_rpc():
@@ -10010,9 +9993,14 @@ async def test_suspend_rollout_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_suspend_rollout_async(
-    transport: str = "grpc_asyncio", request_type=config_delivery.SuspendRolloutRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        config_delivery.SuspendRolloutRequest(),
+        {},
+    ],
+)
+async def test_suspend_rollout_async(request_type, transport: str = "grpc_asyncio"):
     client = ConfigDeliveryAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -10020,7 +10008,7 @@ async def test_suspend_rollout_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.suspend_rollout), "__call__") as call:
@@ -10038,11 +10026,6 @@ async def test_suspend_rollout_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_suspend_rollout_async_from_dict():
-    await test_suspend_rollout_async(request_type=dict)
 
 
 def test_suspend_rollout_field_headers():
@@ -10191,8 +10174,8 @@ async def test_suspend_rollout_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        config_delivery.ResumeRolloutRequest,
-        dict,
+        config_delivery.ResumeRolloutRequest(),
+        {},
     ],
 )
 def test_resume_rollout(request_type, transport: str = "grpc"):
@@ -10203,7 +10186,7 @@ def test_resume_rollout(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.resume_rollout), "__call__") as call:
@@ -10245,10 +10228,11 @@ def test_resume_rollout_non_empty_request_with_auto_populated_field():
         client.resume_rollout(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == config_delivery.ResumeRolloutRequest(
+        request_msg = config_delivery.ResumeRolloutRequest(
             name="name_value",
             reason="reason_value",
         )
+        assert args[0] == request_msg
 
 
 def test_resume_rollout_use_cached_wrapped_rpc():
@@ -10339,9 +10323,14 @@ async def test_resume_rollout_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_resume_rollout_async(
-    transport: str = "grpc_asyncio", request_type=config_delivery.ResumeRolloutRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        config_delivery.ResumeRolloutRequest(),
+        {},
+    ],
+)
+async def test_resume_rollout_async(request_type, transport: str = "grpc_asyncio"):
     client = ConfigDeliveryAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -10349,7 +10338,7 @@ async def test_resume_rollout_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.resume_rollout), "__call__") as call:
@@ -10367,11 +10356,6 @@ async def test_resume_rollout_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_resume_rollout_async_from_dict():
-    await test_resume_rollout_async(request_type=dict)
 
 
 def test_resume_rollout_field_headers():
@@ -10520,8 +10504,8 @@ async def test_resume_rollout_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        config_delivery.AbortRolloutRequest,
-        dict,
+        config_delivery.AbortRolloutRequest(),
+        {},
     ],
 )
 def test_abort_rollout(request_type, transport: str = "grpc"):
@@ -10532,7 +10516,7 @@ def test_abort_rollout(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.abort_rollout), "__call__") as call:
@@ -10574,10 +10558,11 @@ def test_abort_rollout_non_empty_request_with_auto_populated_field():
         client.abort_rollout(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == config_delivery.AbortRolloutRequest(
+        request_msg = config_delivery.AbortRolloutRequest(
             name="name_value",
             reason="reason_value",
         )
+        assert args[0] == request_msg
 
 
 def test_abort_rollout_use_cached_wrapped_rpc():
@@ -10668,9 +10653,14 @@ async def test_abort_rollout_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_abort_rollout_async(
-    transport: str = "grpc_asyncio", request_type=config_delivery.AbortRolloutRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        config_delivery.AbortRolloutRequest(),
+        {},
+    ],
+)
+async def test_abort_rollout_async(request_type, transport: str = "grpc_asyncio"):
     client = ConfigDeliveryAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -10678,7 +10668,7 @@ async def test_abort_rollout_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.abort_rollout), "__call__") as call:
@@ -10696,11 +10686,6 @@ async def test_abort_rollout_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_abort_rollout_async_from_dict():
-    await test_abort_rollout_async(request_type=dict)
 
 
 def test_abort_rollout_field_headers():
@@ -10902,28 +10887,29 @@ def test_list_resource_bundles_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_resource_bundles._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListResourceBundles,
+        "_BaseListResourceBundles__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_resource_bundles._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -10968,26 +10954,7 @@ def test_list_resource_bundles_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_resource_bundles_rest_unset_required_fields():
-    transport = transports.ConfigDeliveryRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_resource_bundles._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_resource_bundles_rest_flattened():
@@ -11102,6 +11069,9 @@ def test_list_resource_bundles_rest_pager(transport: str = "rest"):
 
         pager = client.list_resource_bundles(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, config_delivery.ResourceBundle) for i in results)
@@ -11166,19 +11136,19 @@ def test_get_resource_bundle_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_resource_bundle._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetResourceBundle,
+        "_BaseGetResourceBundle__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_resource_bundle._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -11223,16 +11193,7 @@ def test_get_resource_bundle_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_resource_bundle_rest_unset_required_fields():
-    transport = transports.ConfigDeliveryRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_resource_bundle._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_resource_bundle_rest_flattened():
@@ -11357,9 +11318,14 @@ def test_create_resource_bundle_rest_required_fields(
     # verify fields with default values are dropped
     assert "resourceBundleId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_resource_bundle._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateResourceBundle,
+        "_BaseCreateResourceBundle__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -11369,17 +11335,13 @@ def test_create_resource_bundle_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["resourceBundleId"] = "resource_bundle_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_resource_bundle._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "request_id",
-            "resource_bundle_id",
+            "requestId",
+            "resourceBundleId",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -11430,30 +11392,7 @@ def test_create_resource_bundle_rest_required_fields(
                 ("$alt", "json;enum-encoding=int"),
             ]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_create_resource_bundle_rest_unset_required_fields():
-    transport = transports.ConfigDeliveryRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_resource_bundle._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "requestId",
-                "resourceBundleId",
-            )
-        )
-        & set(
-            (
-                "parent",
-                "resourceBundleId",
-                "resourceBundle",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_create_resource_bundle_rest_flattened():
@@ -11575,24 +11514,25 @@ def test_update_resource_bundle_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_resource_bundle._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateResourceBundle,
+        "_BaseUpdateResourceBundle__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_resource_bundle._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "request_id",
-            "update_mask",
+            "requestId",
+            "updateMask",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
 
@@ -11633,29 +11573,7 @@ def test_update_resource_bundle_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_update_resource_bundle_rest_unset_required_fields():
-    transport = transports.ConfigDeliveryRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_resource_bundle._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "requestId",
-                "updateMask",
-            )
-        )
-        & set(
-            (
-                "updateMask",
-                "resourceBundle",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_update_resource_bundle_rest_flattened():
@@ -11780,26 +11698,27 @@ def test_delete_resource_bundle_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_resource_bundle._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteResourceBundle,
+        "_BaseDeleteResourceBundle__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_resource_bundle._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "force",
-            "request_id",
+            "requestId",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -11841,24 +11760,7 @@ def test_delete_resource_bundle_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_delete_resource_bundle_rest_unset_required_fields():
-    transport = transports.ConfigDeliveryRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_resource_bundle._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "force",
-                "requestId",
-            )
-        )
-        & set(("name",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_delete_resource_bundle_rest_flattened():
@@ -11974,28 +11876,29 @@ def test_list_fleet_packages_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_fleet_packages._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListFleetPackages,
+        "_BaseListFleetPackages__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_fleet_packages._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -12040,26 +11943,7 @@ def test_list_fleet_packages_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_fleet_packages_rest_unset_required_fields():
-    transport = transports.ConfigDeliveryRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_fleet_packages._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_fleet_packages_rest_flattened():
@@ -12174,6 +12058,9 @@ def test_list_fleet_packages_rest_pager(transport: str = "rest"):
 
         pager = client.list_fleet_packages(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, config_delivery.FleetPackage) for i in results)
@@ -12236,19 +12123,19 @@ def test_get_fleet_package_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_fleet_package._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetFleetPackage,
+        "_BaseGetFleetPackage__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_fleet_package._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -12293,16 +12180,7 @@ def test_get_fleet_package_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_fleet_package_rest_unset_required_fields():
-    transport = transports.ConfigDeliveryRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_fleet_package._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_fleet_package_rest_flattened():
@@ -12426,9 +12304,14 @@ def test_create_fleet_package_rest_required_fields(
     # verify fields with default values are dropped
     assert "fleetPackageId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_fleet_package._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateFleetPackage,
+        "_BaseCreateFleetPackage__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -12438,17 +12321,13 @@ def test_create_fleet_package_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["fleetPackageId"] = "fleet_package_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_fleet_package._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "fleet_package_id",
-            "request_id",
+            "fleetPackageId",
+            "requestId",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -12499,30 +12378,7 @@ def test_create_fleet_package_rest_required_fields(
                 ("$alt", "json;enum-encoding=int"),
             ]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_create_fleet_package_rest_unset_required_fields():
-    transport = transports.ConfigDeliveryRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_fleet_package._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "fleetPackageId",
-                "requestId",
-            )
-        )
-        & set(
-            (
-                "parent",
-                "fleetPackageId",
-                "fleetPackage",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_create_fleet_package_rest_flattened():
@@ -12643,24 +12499,25 @@ def test_update_fleet_package_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_fleet_package._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateFleetPackage,
+        "_BaseUpdateFleetPackage__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_fleet_package._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "request_id",
-            "update_mask",
+            "requestId",
+            "updateMask",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
 
@@ -12701,29 +12558,7 @@ def test_update_fleet_package_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_update_fleet_package_rest_unset_required_fields():
-    transport = transports.ConfigDeliveryRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_fleet_package._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "requestId",
-                "updateMask",
-            )
-        )
-        & set(
-            (
-                "updateMask",
-                "fleetPackage",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_update_fleet_package_rest_flattened():
@@ -12847,27 +12682,28 @@ def test_delete_fleet_package_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_fleet_package._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteFleetPackage,
+        "_BaseDeleteFleetPackage__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_fleet_package._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "allow_missing",
+            "allowMissing",
             "force",
-            "request_id",
+            "requestId",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -12909,25 +12745,7 @@ def test_delete_fleet_package_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_delete_fleet_package_rest_unset_required_fields():
-    transport = transports.ConfigDeliveryRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_fleet_package._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "allowMissing",
-                "force",
-                "requestId",
-            )
-        )
-        & set(("name",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_delete_fleet_package_rest_flattened():
@@ -13039,28 +12857,29 @@ def test_list_releases_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_releases._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListReleases,
+        "_BaseListReleases__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_releases._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -13105,26 +12924,7 @@ def test_list_releases_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_releases_rest_unset_required_fields():
-    transport = transports.ConfigDeliveryRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_releases._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_releases_rest_flattened():
@@ -13243,6 +13043,9 @@ def test_list_releases_rest_pager(transport: str = "rest"):
 
         pager = client.list_releases(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, config_delivery.Release) for i in results)
@@ -13303,19 +13106,19 @@ def test_get_release_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_release._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetRelease,
+        "_BaseGetRelease__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_release._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -13360,16 +13163,7 @@ def test_get_release_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_release_rest_unset_required_fields():
-    transport = transports.ConfigDeliveryRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_release._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_release_rest_flattened():
@@ -13489,9 +13283,14 @@ def test_create_release_rest_required_fields(
     # verify fields with default values are dropped
     assert "releaseId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_release._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateRelease,
+        "_BaseCreateRelease__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -13501,17 +13300,13 @@ def test_create_release_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["releaseId"] = "release_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_release._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "release_id",
-            "request_id",
+            "releaseId",
+            "requestId",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -13562,30 +13357,7 @@ def test_create_release_rest_required_fields(
                 ("$alt", "json;enum-encoding=int"),
             ]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_create_release_rest_unset_required_fields():
-    transport = transports.ConfigDeliveryRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_release._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "releaseId",
-                "requestId",
-            )
-        )
-        & set(
-            (
-                "parent",
-                "releaseId",
-                "release",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_create_release_rest_flattened():
@@ -13704,24 +13476,25 @@ def test_update_release_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_release._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateRelease,
+        "_BaseUpdateRelease__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_release._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "request_id",
-            "update_mask",
+            "requestId",
+            "updateMask",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
 
@@ -13762,29 +13535,7 @@ def test_update_release_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_update_release_rest_unset_required_fields():
-    transport = transports.ConfigDeliveryRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_release._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "requestId",
-                "updateMask",
-            )
-        )
-        & set(
-            (
-                "updateMask",
-                "release",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_update_release_rest_flattened():
@@ -13904,26 +13655,27 @@ def test_delete_release_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_release._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteRelease,
+        "_BaseDeleteRelease__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_release._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "force",
-            "request_id",
+            "requestId",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -13965,24 +13717,7 @@ def test_delete_release_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_delete_release_rest_unset_required_fields():
-    transport = transports.ConfigDeliveryRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_release._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "force",
-                "requestId",
-            )
-        )
-        & set(("name",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_delete_release_rest_flattened():
@@ -14094,28 +13829,29 @@ def test_list_variants_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_variants._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListVariants,
+        "_BaseListVariants__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_variants._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -14160,26 +13896,7 @@ def test_list_variants_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_variants_rest_unset_required_fields():
-    transport = transports.ConfigDeliveryRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_variants._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_variants_rest_flattened():
@@ -14298,6 +14015,9 @@ def test_list_variants_rest_pager(transport: str = "rest"):
 
         pager = client.list_variants(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, config_delivery.Variant) for i in results)
@@ -14358,19 +14078,19 @@ def test_get_variant_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_variant._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetVariant,
+        "_BaseGetVariant__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_variant._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -14415,16 +14135,7 @@ def test_get_variant_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_variant_rest_unset_required_fields():
-    transport = transports.ConfigDeliveryRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_variant._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_variant_rest_flattened():
@@ -14544,9 +14255,14 @@ def test_create_variant_rest_required_fields(
     # verify fields with default values are dropped
     assert "variantId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_variant._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateVariant,
+        "_BaseCreateVariant__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -14556,17 +14272,13 @@ def test_create_variant_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["variantId"] = "variant_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_variant._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "request_id",
-            "variant_id",
+            "requestId",
+            "variantId",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -14617,30 +14329,7 @@ def test_create_variant_rest_required_fields(
                 ("$alt", "json;enum-encoding=int"),
             ]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_create_variant_rest_unset_required_fields():
-    transport = transports.ConfigDeliveryRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_variant._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "requestId",
-                "variantId",
-            )
-        )
-        & set(
-            (
-                "parent",
-                "variantId",
-                "variant",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_create_variant_rest_flattened():
@@ -14759,24 +14448,25 @@ def test_update_variant_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_variant._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateVariant,
+        "_BaseUpdateVariant__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_variant._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "request_id",
-            "update_mask",
+            "requestId",
+            "updateMask",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
 
@@ -14817,24 +14507,7 @@ def test_update_variant_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_update_variant_rest_unset_required_fields():
-    transport = transports.ConfigDeliveryRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_variant._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "requestId",
-                "updateMask",
-            )
-        )
-        & set(("variant",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_update_variant_rest_flattened():
@@ -14954,21 +14627,22 @@ def test_delete_variant_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_variant._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteVariant,
+        "_BaseDeleteVariant__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_variant._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("request_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("requestId",))
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -15010,16 +14684,7 @@ def test_delete_variant_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_delete_variant_rest_unset_required_fields():
-    transport = transports.ConfigDeliveryRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_variant._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("requestId",)) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_delete_variant_rest_flattened():
@@ -15131,28 +14796,29 @@ def test_list_rollouts_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_rollouts._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListRollouts,
+        "_BaseListRollouts__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_rollouts._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -15197,26 +14863,7 @@ def test_list_rollouts_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_rollouts_rest_unset_required_fields():
-    transport = transports.ConfigDeliveryRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_rollouts._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_rollouts_rest_flattened():
@@ -15335,6 +14982,9 @@ def test_list_rollouts_rest_pager(transport: str = "rest"):
 
         pager = client.list_rollouts(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, config_delivery.Rollout) for i in results)
@@ -15395,19 +15045,19 @@ def test_get_rollout_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_rollout._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetRollout,
+        "_BaseGetRollout__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_rollout._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -15452,16 +15102,7 @@ def test_get_rollout_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_rollout_rest_unset_required_fields():
-    transport = transports.ConfigDeliveryRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_rollout._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_rollout_rest_flattened():
@@ -15579,19 +15220,19 @@ def test_suspend_rollout_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).suspend_rollout._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseSuspendRollout,
+        "_BaseSuspendRollout__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).suspend_rollout._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -15634,16 +15275,7 @@ def test_suspend_rollout_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_suspend_rollout_rest_unset_required_fields():
-    transport = transports.ConfigDeliveryRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.suspend_rollout._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_suspend_rollout_rest_flattened():
@@ -15759,19 +15391,19 @@ def test_resume_rollout_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).resume_rollout._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseResumeRollout,
+        "_BaseResumeRollout__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).resume_rollout._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -15814,16 +15446,7 @@ def test_resume_rollout_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_resume_rollout_rest_unset_required_fields():
-    transport = transports.ConfigDeliveryRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.resume_rollout._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_resume_rollout_rest_flattened():
@@ -15939,19 +15562,19 @@ def test_abort_rollout_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).abort_rollout._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseAbortRollout,
+        "_BaseAbortRollout__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).abort_rollout._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -15994,16 +15617,7 @@ def test_abort_rollout_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_abort_rollout_rest_unset_required_fields():
-    transport = transports.ConfigDeliveryRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.abort_rollout._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_abort_rollout_rest_flattened():
@@ -16189,7 +15803,6 @@ def test_list_resource_bundles_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.ListResourceBundlesRequest()
-
         assert args[0] == request_msg
 
 
@@ -16212,7 +15825,6 @@ def test_get_resource_bundle_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.GetResourceBundleRequest()
-
         assert args[0] == request_msg
 
 
@@ -16235,7 +15847,6 @@ def test_create_resource_bundle_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.CreateResourceBundleRequest()
-
         assert args[0] == request_msg
 
 
@@ -16258,7 +15869,6 @@ def test_update_resource_bundle_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.UpdateResourceBundleRequest()
-
         assert args[0] == request_msg
 
 
@@ -16281,7 +15891,6 @@ def test_delete_resource_bundle_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.DeleteResourceBundleRequest()
-
         assert args[0] == request_msg
 
 
@@ -16304,7 +15913,6 @@ def test_list_fleet_packages_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.ListFleetPackagesRequest()
-
         assert args[0] == request_msg
 
 
@@ -16327,7 +15935,6 @@ def test_get_fleet_package_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.GetFleetPackageRequest()
-
         assert args[0] == request_msg
 
 
@@ -16350,7 +15957,6 @@ def test_create_fleet_package_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.CreateFleetPackageRequest()
-
         assert args[0] == request_msg
 
 
@@ -16373,7 +15979,6 @@ def test_update_fleet_package_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.UpdateFleetPackageRequest()
-
         assert args[0] == request_msg
 
 
@@ -16396,7 +16001,6 @@ def test_delete_fleet_package_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.DeleteFleetPackageRequest()
-
         assert args[0] == request_msg
 
 
@@ -16417,7 +16021,6 @@ def test_list_releases_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.ListReleasesRequest()
-
         assert args[0] == request_msg
 
 
@@ -16438,7 +16041,6 @@ def test_get_release_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.GetReleaseRequest()
-
         assert args[0] == request_msg
 
 
@@ -16459,7 +16061,6 @@ def test_create_release_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.CreateReleaseRequest()
-
         assert args[0] == request_msg
 
 
@@ -16480,7 +16081,6 @@ def test_update_release_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.UpdateReleaseRequest()
-
         assert args[0] == request_msg
 
 
@@ -16501,7 +16101,6 @@ def test_delete_release_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.DeleteReleaseRequest()
-
         assert args[0] == request_msg
 
 
@@ -16522,7 +16121,6 @@ def test_list_variants_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.ListVariantsRequest()
-
         assert args[0] == request_msg
 
 
@@ -16543,7 +16141,6 @@ def test_get_variant_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.GetVariantRequest()
-
         assert args[0] == request_msg
 
 
@@ -16564,7 +16161,6 @@ def test_create_variant_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.CreateVariantRequest()
-
         assert args[0] == request_msg
 
 
@@ -16585,7 +16181,6 @@ def test_update_variant_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.UpdateVariantRequest()
-
         assert args[0] == request_msg
 
 
@@ -16606,7 +16201,6 @@ def test_delete_variant_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.DeleteVariantRequest()
-
         assert args[0] == request_msg
 
 
@@ -16627,7 +16221,6 @@ def test_list_rollouts_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.ListRolloutsRequest()
-
         assert args[0] == request_msg
 
 
@@ -16648,7 +16241,6 @@ def test_get_rollout_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.GetRolloutRequest()
-
         assert args[0] == request_msg
 
 
@@ -16669,7 +16261,6 @@ def test_suspend_rollout_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.SuspendRolloutRequest()
-
         assert args[0] == request_msg
 
 
@@ -16690,7 +16281,6 @@ def test_resume_rollout_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.ResumeRolloutRequest()
-
         assert args[0] == request_msg
 
 
@@ -16711,7 +16301,6 @@ def test_abort_rollout_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.AbortRolloutRequest()
-
         assert args[0] == request_msg
 
 
@@ -16755,7 +16344,6 @@ async def test_list_resource_bundles_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.ListResourceBundlesRequest()
-
         assert args[0] == request_msg
 
 
@@ -16785,7 +16373,6 @@ async def test_get_resource_bundle_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.GetResourceBundleRequest()
-
         assert args[0] == request_msg
 
 
@@ -16812,7 +16399,6 @@ async def test_create_resource_bundle_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.CreateResourceBundleRequest()
-
         assert args[0] == request_msg
 
 
@@ -16839,7 +16425,6 @@ async def test_update_resource_bundle_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.UpdateResourceBundleRequest()
-
         assert args[0] == request_msg
 
 
@@ -16866,7 +16451,6 @@ async def test_delete_resource_bundle_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.DeleteResourceBundleRequest()
-
         assert args[0] == request_msg
 
 
@@ -16896,7 +16480,6 @@ async def test_list_fleet_packages_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.ListFleetPackagesRequest()
-
         assert args[0] == request_msg
 
 
@@ -16927,7 +16510,6 @@ async def test_get_fleet_package_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.GetFleetPackageRequest()
-
         assert args[0] == request_msg
 
 
@@ -16954,7 +16536,6 @@ async def test_create_fleet_package_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.CreateFleetPackageRequest()
-
         assert args[0] == request_msg
 
 
@@ -16981,7 +16562,6 @@ async def test_update_fleet_package_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.UpdateFleetPackageRequest()
-
         assert args[0] == request_msg
 
 
@@ -17008,7 +16588,6 @@ async def test_delete_fleet_package_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.DeleteFleetPackageRequest()
-
         assert args[0] == request_msg
 
 
@@ -17036,7 +16615,6 @@ async def test_list_releases_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.ListReleasesRequest()
-
         assert args[0] == request_msg
 
 
@@ -17065,7 +16643,6 @@ async def test_get_release_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.GetReleaseRequest()
-
         assert args[0] == request_msg
 
 
@@ -17090,7 +16667,6 @@ async def test_create_release_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.CreateReleaseRequest()
-
         assert args[0] == request_msg
 
 
@@ -17115,7 +16691,6 @@ async def test_update_release_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.UpdateReleaseRequest()
-
         assert args[0] == request_msg
 
 
@@ -17140,7 +16715,6 @@ async def test_delete_release_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.DeleteReleaseRequest()
-
         assert args[0] == request_msg
 
 
@@ -17168,7 +16742,6 @@ async def test_list_variants_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.ListVariantsRequest()
-
         assert args[0] == request_msg
 
 
@@ -17196,7 +16769,6 @@ async def test_get_variant_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.GetVariantRequest()
-
         assert args[0] == request_msg
 
 
@@ -17221,7 +16793,6 @@ async def test_create_variant_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.CreateVariantRequest()
-
         assert args[0] == request_msg
 
 
@@ -17246,7 +16817,6 @@ async def test_update_variant_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.UpdateVariantRequest()
-
         assert args[0] == request_msg
 
 
@@ -17271,7 +16841,6 @@ async def test_delete_variant_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.DeleteVariantRequest()
-
         assert args[0] == request_msg
 
 
@@ -17299,7 +16868,6 @@ async def test_list_rollouts_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.ListRolloutsRequest()
-
         assert args[0] == request_msg
 
 
@@ -17328,7 +16896,6 @@ async def test_get_rollout_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.GetRolloutRequest()
-
         assert args[0] == request_msg
 
 
@@ -17353,7 +16920,6 @@ async def test_suspend_rollout_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.SuspendRolloutRequest()
-
         assert args[0] == request_msg
 
 
@@ -17378,7 +16944,6 @@ async def test_resume_rollout_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.ResumeRolloutRequest()
-
         assert args[0] == request_msg
 
 
@@ -17403,7 +16968,6 @@ async def test_abort_rollout_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.AbortRolloutRequest()
-
         assert args[0] == request_msg
 
 
@@ -21467,6 +21031,34 @@ def test_get_location_rest(request_type):
     assert isinstance(response, locations_pb2.Location)
 
 
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_get_location_empty_call_rest(request_val):
+    client = ConfigDeliveryClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_location),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.get_location(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == locations_pb2.GetLocationRequest()
+
+
 def test_list_locations_rest_bad_request(
     request_type=locations_pb2.ListLocationsRequest,
 ):
@@ -21526,6 +21118,34 @@ def test_list_locations_rest(request_type):
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, locations_pb2.ListLocationsResponse)
+
+
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_list_locations_empty_call_rest(request_val):
+    client = ConfigDeliveryClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_locations),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.list_locations(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == locations_pb2.ListLocationsRequest()
 
 
 def test_cancel_operation_rest_bad_request(
@@ -21591,6 +21211,34 @@ def test_cancel_operation_rest(request_type):
     assert response is None
 
 
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_cancel_operation_empty_call_rest(request_val):
+    client = ConfigDeliveryClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.cancel_operation),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.cancel_operation(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == operations_pb2.CancelOperationRequest()
+
+
 def test_delete_operation_rest_bad_request(
     request_type=operations_pb2.DeleteOperationRequest,
 ):
@@ -21652,6 +21300,34 @@ def test_delete_operation_rest(request_type):
 
     # Establish that the response is the type that we expect.
     assert response is None
+
+
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_delete_operation_empty_call_rest(request_val):
+    client = ConfigDeliveryClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_operation),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.delete_operation(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == operations_pb2.DeleteOperationRequest()
 
 
 def test_get_operation_rest_bad_request(
@@ -21717,6 +21393,34 @@ def test_get_operation_rest(request_type):
     assert isinstance(response, operations_pb2.Operation)
 
 
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_get_operation_empty_call_rest(request_val):
+    client = ConfigDeliveryClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_operation),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.get_operation(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == operations_pb2.GetOperationRequest()
+
+
 def test_list_operations_rest_bad_request(
     request_type=operations_pb2.ListOperationsRequest,
 ):
@@ -21780,6 +21484,34 @@ def test_list_operations_rest(request_type):
     assert isinstance(response, operations_pb2.ListOperationsResponse)
 
 
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_list_operations_empty_call_rest(request_val):
+    client = ConfigDeliveryClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_operations),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.list_operations(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == operations_pb2.ListOperationsRequest()
+
+
 def test_initialize_client_w_rest():
     client = ConfigDeliveryClient(
         credentials=ga_credentials.AnonymousCredentials(), transport="rest"
@@ -21805,7 +21537,6 @@ def test_list_resource_bundles_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.ListResourceBundlesRequest()
-
         assert args[0] == request_msg
 
 
@@ -21827,7 +21558,6 @@ def test_get_resource_bundle_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.GetResourceBundleRequest()
-
         assert args[0] == request_msg
 
 
@@ -21849,7 +21579,6 @@ def test_create_resource_bundle_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.CreateResourceBundleRequest()
-
         assert args[0] == request_msg
 
 
@@ -21871,7 +21600,6 @@ def test_update_resource_bundle_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.UpdateResourceBundleRequest()
-
         assert args[0] == request_msg
 
 
@@ -21893,7 +21621,6 @@ def test_delete_resource_bundle_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.DeleteResourceBundleRequest()
-
         assert args[0] == request_msg
 
 
@@ -21915,7 +21642,6 @@ def test_list_fleet_packages_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.ListFleetPackagesRequest()
-
         assert args[0] == request_msg
 
 
@@ -21937,7 +21663,6 @@ def test_get_fleet_package_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.GetFleetPackageRequest()
-
         assert args[0] == request_msg
 
 
@@ -21959,7 +21684,6 @@ def test_create_fleet_package_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.CreateFleetPackageRequest()
-
         assert args[0] == request_msg
 
 
@@ -21981,7 +21705,6 @@ def test_update_fleet_package_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.UpdateFleetPackageRequest()
-
         assert args[0] == request_msg
 
 
@@ -22003,7 +21726,6 @@ def test_delete_fleet_package_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.DeleteFleetPackageRequest()
-
         assert args[0] == request_msg
 
 
@@ -22023,7 +21745,6 @@ def test_list_releases_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.ListReleasesRequest()
-
         assert args[0] == request_msg
 
 
@@ -22043,7 +21764,6 @@ def test_get_release_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.GetReleaseRequest()
-
         assert args[0] == request_msg
 
 
@@ -22063,7 +21783,6 @@ def test_create_release_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.CreateReleaseRequest()
-
         assert args[0] == request_msg
 
 
@@ -22083,7 +21802,6 @@ def test_update_release_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.UpdateReleaseRequest()
-
         assert args[0] == request_msg
 
 
@@ -22103,7 +21821,6 @@ def test_delete_release_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.DeleteReleaseRequest()
-
         assert args[0] == request_msg
 
 
@@ -22123,7 +21840,6 @@ def test_list_variants_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.ListVariantsRequest()
-
         assert args[0] == request_msg
 
 
@@ -22143,7 +21859,6 @@ def test_get_variant_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.GetVariantRequest()
-
         assert args[0] == request_msg
 
 
@@ -22163,7 +21878,6 @@ def test_create_variant_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.CreateVariantRequest()
-
         assert args[0] == request_msg
 
 
@@ -22183,7 +21897,6 @@ def test_update_variant_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.UpdateVariantRequest()
-
         assert args[0] == request_msg
 
 
@@ -22203,7 +21916,6 @@ def test_delete_variant_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.DeleteVariantRequest()
-
         assert args[0] == request_msg
 
 
@@ -22223,7 +21935,6 @@ def test_list_rollouts_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.ListRolloutsRequest()
-
         assert args[0] == request_msg
 
 
@@ -22243,7 +21954,6 @@ def test_get_rollout_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.GetRolloutRequest()
-
         assert args[0] == request_msg
 
 
@@ -22263,7 +21973,6 @@ def test_suspend_rollout_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.SuspendRolloutRequest()
-
         assert args[0] == request_msg
 
 
@@ -22283,7 +21992,6 @@ def test_resume_rollout_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.ResumeRolloutRequest()
-
         assert args[0] == request_msg
 
 
@@ -22303,7 +22011,6 @@ def test_abort_rollout_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config_delivery.AbortRolloutRequest()
-
         assert args[0] == request_msg
 
 
@@ -22446,6 +22153,36 @@ def test_config_delivery_base_transport_with_adc():
         adc.return_value = (ga_credentials.AnonymousCredentials(), None)
         transport = transports.ConfigDeliveryTransport()
         adc.assert_called_once()
+
+
+# Test _ignore_credentials=True skips Application Default Credentials (ADC)
+# and a host without a port defaults to :443.
+
+
+@pytest.mark.parametrize(
+    "host,expected_host",
+    [
+        pytest.param(
+            "squid.clam.whelk",
+            "squid.clam.whelk:443",
+            id="host_without_port_defaults_to_443",
+        ),
+        pytest.param(
+            "squid.clam.whelk:8080",
+            "squid.clam.whelk:8080",
+            id="host_with_port_preserved",
+        ),
+    ],
+)
+def test_config_delivery_base_transport_ignore_credentials(host, expected_host):
+    class IgnoreCredsTransport(transports.ConfigDeliveryTransport):
+        _ignore_credentials = True
+
+    with mock.patch.object(google.auth, "default", autospec=True, spec_set=True) as adc:
+        transport = IgnoreCredsTransport(host=host)
+        adc.assert_not_called()
+        assert transport._credentials is None
+        assert transport.host == expected_host
 
 
 def test_config_delivery_auth_adc():
@@ -22746,6 +22483,8 @@ def test_config_delivery_grpc_transport_channel():
     assert transport.grpc_channel == channel
     assert transport._host == "squid.clam.whelk:443"
     assert transport._ssl_channel_credentials == None
+    assert transport._user_provided_channel is True
+    assert transport._default_host is None
 
 
 def test_config_delivery_grpc_asyncio_transport_channel():
@@ -22759,6 +22498,8 @@ def test_config_delivery_grpc_asyncio_transport_channel():
     assert transport.grpc_channel == channel
     assert transport._host == "squid.clam.whelk:443"
     assert transport._ssl_channel_credentials == None
+    assert transport._user_provided_channel is True
+    assert transport._default_host is None
 
 
 # Remove this test when deprecated arguments (api_mtls_endpoint, client_cert_source) are
@@ -24372,3 +24113,346 @@ def test_api_key_credentials(client_class, transport_class):
                 always_use_jwt_access=True,
                 api_audience=None,
             )
+
+
+@pytest.mark.parametrize(
+    "supports_default_host,is_concrete,expected_kind,expected_has_default_host",
+    [
+        pytest.param(
+            True,
+            True,
+            "grpc",
+            True,
+            id="concrete_transport_supports_default_host",
+        ),
+        pytest.param(
+            False,
+            False,
+            None,
+            False,
+            id="base_transport_no_default_host",
+        ),
+    ],
+)
+def test_config_delivery_base_transport_wrap_method_modern_api_core(
+    monkeypatch,
+    supports_default_host,
+    is_concrete,
+    expected_kind,
+    expected_has_default_host,
+):
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_TRACING", True)
+    monkeypatch.setattr(
+        transports.base, "_SUPPORTS_DEFAULT_HOST", supports_default_host
+    )
+    transport_cls = (
+        transports.ConfigDeliveryGrpcTransport
+        if is_concrete
+        else transports.ConfigDeliveryTransport
+    )
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        transport = transport_cls(credentials=ga_credentials.AnonymousCredentials())
+        func = mock.MagicMock()
+        transport._wrap_method(func)
+        if expected_kind:
+            assert mock_wrap.call_args.kwargs["kind"] == expected_kind
+        else:
+            assert "kind" not in mock_wrap.call_args.kwargs
+        assert "client_options" in mock_wrap.call_args.kwargs
+        if expected_has_default_host:
+            assert mock_wrap.call_args.kwargs["default_host"] == transport._default_host
+        else:
+            assert "default_host" not in mock_wrap.call_args.kwargs
+
+
+def test_config_delivery_base_transport_client_options_none():
+    transport = transports.ConfigDeliveryTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=None,
+    )
+    assert transport._client_options is None
+    assert transport._default_host == "default.example.com:443"
+
+
+@pytest.mark.parametrize(
+    "initial_endpoint",
+    [
+        pytest.param(None, id="unset_api_endpoint"),
+        pytest.param("custom.example.com:443", id="explicit_api_endpoint"),
+    ],
+)
+def test_config_delivery_base_transport_client_options_object(
+    initial_endpoint,
+):
+    options = client_options.ClientOptions(api_endpoint=initial_endpoint)
+    transport = transports.ConfigDeliveryTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.api_endpoint == initial_endpoint
+    assert transport._user_provided_channel is False
+    assert transport._default_host == "default.example.com:443"
+
+
+@pytest.mark.parametrize(
+    "initial_options,expected_endpoint",
+    [
+        pytest.param(
+            {},
+            None,
+            id="unset_api_endpoint",
+        ),
+        pytest.param(
+            {"api_endpoint": "custom.example.com:443"},
+            "custom.example.com:443",
+            id="explicit_api_endpoint",
+        ),
+    ],
+)
+def test_config_delivery_base_transport_client_options_dict(
+    initial_options, expected_endpoint
+):
+    options = dict(initial_options)
+    transport = transports.ConfigDeliveryTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.get("api_endpoint") == expected_endpoint
+    assert transport._user_provided_channel is False
+    assert transport._default_host == "default.example.com:443"
+    assert options == initial_options
+
+
+def test_config_delivery_base_transport_default_host_ignored_when_custom_grpc_channel():
+    class _CustomChannelTransport(transports.ConfigDeliveryTransport):
+        def __init__(self, **kwargs):
+            self._ignore_credentials = True
+            self._user_provided_channel = True
+            super().__init__(**kwargs)
+
+    options = client_options.ClientOptions()
+    transport = _CustomChannelTransport(
+        host="default.example.com:443",
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.api_endpoint is None
+    assert transport._user_provided_channel is True
+    assert transport._default_host is None
+
+
+def test_config_delivery_base_transport_wrap_method_older_api_core_fallbacks(
+    monkeypatch,
+):
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_TRACING", False)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method"):
+        transport = transports.ConfigDeliveryGrpcTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+
+    # Era 1: Ancient google-api-core (< 2.29.0: can be removed once google-api-core < 2.29.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_KIND", False)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        base_transport = transports.ConfigDeliveryTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    # Era 2: Intermediate google-api-core (>= 2.29.0, < 2.36.0: can be removed once google-api-core < 2.36.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_KIND", True)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert kwargs.get("kind") == "grpc"
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        base_transport = transports.ConfigDeliveryTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+
+@pytest.mark.parametrize(
+    "supports_default_host,is_concrete,expected_kind,expected_has_default_host",
+    [
+        pytest.param(
+            True,
+            True,
+            "grpc_asyncio",
+            True,
+            id="concrete_transport_supports_default_host",
+        ),
+        pytest.param(
+            False,
+            False,
+            None,
+            False,
+            id="base_transport_no_default_host",
+        ),
+    ],
+)
+def test_config_delivery_base_transport_wrap_async_method_modern_api_core(
+    monkeypatch,
+    supports_default_host,
+    is_concrete,
+    expected_kind,
+    expected_has_default_host,
+):
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_TRACING", True)
+    monkeypatch.setattr(
+        transports.base, "_SUPPORTS_DEFAULT_HOST", supports_default_host
+    )
+    transport_cls = (
+        transports.ConfigDeliveryGrpcAsyncIOTransport
+        if is_concrete
+        else transports.ConfigDeliveryTransport
+    )
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        transport = transport_cls(credentials=ga_credentials.AnonymousCredentials())
+        func = mock.MagicMock()
+        transport._wrap_async_method(func)
+        if expected_kind:
+            assert mock_wrap.call_args.kwargs["kind"] == expected_kind
+        else:
+            assert "kind" not in mock_wrap.call_args.kwargs
+        assert "client_options" in mock_wrap.call_args.kwargs
+        if expected_has_default_host:
+            assert mock_wrap.call_args.kwargs["default_host"] == transport._default_host
+        else:
+            assert "default_host" not in mock_wrap.call_args.kwargs
+
+
+def test_config_delivery_base_transport_wrap_async_method_older_api_core_fallbacks(
+    monkeypatch,
+):
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_TRACING", False)
+    with mock.patch.object(transports.base.gapic_v1.method_async, "wrap_method"):
+        transport = transports.ConfigDeliveryGrpcAsyncIOTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+
+    # Era 1: Ancient google-api-core (< 2.29.0: can be removed once google-api-core < 2.29.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_KIND", False)
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        base_transport = transports.ConfigDeliveryTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    # Era 2: Intermediate google-api-core (>= 2.29.0, < 2.36.0: can be removed once google-api-core < 2.36.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_KIND", True)
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert kwargs.get("kind") == "grpc_asyncio"
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        base_transport = transports.ConfigDeliveryTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs

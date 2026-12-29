@@ -17,6 +17,7 @@ import pytest
 
 from google.cloud.firestore_v1 import pipeline_stages as stages
 from google.cloud.firestore_v1.pipeline_expressions import Field
+from google.cloud.firestore_v1.pipeline_types import WindowSpec
 from tests.unit.v1._test_helpers import make_client
 
 
@@ -403,6 +404,8 @@ def test_pipeline_execute_stream_equivalence():
         ("replace_with", (Field.of("n"),), stages.ReplaceWith),
         ("sort", (Field.of("n").descending(),), stages.Sort),
         ("sort", (Field.of("n").descending(), Field.of("m").ascending()), stages.Sort),
+        ("search", ("my query",), stages.Search),
+        ("search", (stages.SearchOptions(query="my query"),), stages.Search),
         ("sample", (10,), stages.Sample),
         ("sample", (stages.SampleOptions.doc_limit(10),), stages.Sample),
         ("union", (_make_pipeline(),), stages.Union),
@@ -415,6 +418,7 @@ def test_pipeline_execute_stream_equivalence():
         ("offset", (1,), stages.Offset),
         ("limit", (1,), stages.Limit),
         ("aggregate", (Field.of("n").as_("alias"),), stages.Aggregate),
+        ("add_window_fields", (Field.of("n").as_("alias"),), stages.AddWindowFields),
         ("distinct", ("field_name",), stages.Distinct),
         ("distinct", (Field.of("n"), "second"), stages.Distinct),
     ],
@@ -437,6 +441,31 @@ def test_pipeline_aggregate_with_groups():
     assert isinstance(result_ppl.stages[0], stages.Aggregate)
     assert list(result_ppl.stages[0].groups) == [Field.of("author")]
     assert list(result_ppl.stages[0].accumulators) == [Field.of("title")]
+
+
+def test_pipeline_add_window_fields_with_window():
+    start_ppl = _make_pipeline()
+    window = WindowSpec(partition="genre", sort=Field.of("rating").descending())
+    expr = Field.of("rating").sum().as_("sum_rating")
+    result_ppl = start_ppl.add_window_fields(expr, window=window)
+    assert len(start_ppl.stages) == 0
+    assert len(result_ppl.stages) == 1
+    assert isinstance(result_ppl.stages[0], stages.AddWindowFields)
+    assert result_ppl.stages[0].fields == [expr]
+    assert result_ppl.stages[0].window == window
+
+
+def test_pipeline_raw_stage_with_options():
+    from google.cloud.firestore_v1.pipeline_stages import RawStage
+
+    start_ppl = _make_pipeline()
+    result_ppl = start_ppl.raw_stage(
+        "stage_name", Field.of("n"), options={"key": "val"}
+    )
+    assert len(start_ppl.stages) == 0
+    assert len(result_ppl.stages) == 1
+    assert isinstance(result_ppl.stages[0], RawStage)
+    assert result_ppl.stages[0].options == {"key": "val"}
 
 
 def test_pipeline_union_relative_error():

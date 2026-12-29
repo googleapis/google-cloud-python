@@ -22,8 +22,18 @@ from google.cloud.firestore_v1.base_pipeline import _BasePipeline
 from google.cloud.firestore_v1.base_vector_query import DistanceMeasure
 from google.cloud.firestore_v1.pipeline_expressions import (
     Constant,
+    DocumentMatches,
     Field,
     Ordering,
+    Rank,
+)
+from google.cloud.firestore_v1.pipeline_types import (
+    DocumentWindowFrame,
+    RangeWindowFrame,
+    TimeGranularity,
+    TimeUnit,
+    WindowBound,
+    WindowSpec,
 )
 from google.cloud.firestore_v1.types.document import Value
 from google.cloud.firestore_v1.vector import Vector
@@ -530,6 +540,7 @@ class TestLiterals:
 
     def test_ctor_extended_types(self):
         import datetime
+
         from google.cloud.firestore_v1._helpers import GeoPoint
         from google.cloud.firestore_v1.vector import Vector
 
@@ -567,6 +578,7 @@ class TestLiterals:
 
     def test_to_pb_constant_types(self):
         import datetime
+
         from google.cloud.firestore_v1._helpers import GeoPoint
         from google.cloud.firestore_v1.vector import Vector
 
@@ -776,6 +788,71 @@ class TestSample:
         assert result_percent.args[0].double_value == 0.25
         assert result_percent.args[1].string_value == "percent"
         assert len(result_percent.options) == 0
+
+
+class TestSearch:
+    def test_search_defaults(self):
+        options = stages.SearchOptions(query="technology")
+        assert options.query.name == "document_matches"
+        assert options.limit is None
+        assert options.retrieval_depth is None
+        assert options.sort is None
+        assert options.add_fields is None
+        assert options.offset is None
+        assert options.language_code is None
+
+        stage = stages.Search(options)
+        pb_opts = stage._pb_options()
+        assert "query" in pb_opts
+        assert "limit" not in pb_opts
+        assert "retrieval_depth" not in pb_opts
+
+    def test_search_full_options(self):
+        options = stages.SearchOptions(
+            query=DocumentMatches("tech"),
+            limit=10,
+            retrieval_depth=2,
+            sort=Ordering("score", Ordering.Direction.DESCENDING),
+            add_fields=[Field("extra")],
+            offset=5,
+            language_code="en",
+        )
+        assert options.limit == 10
+        assert options.retrieval_depth == 2
+        assert len(options.sort) == 1
+        assert options.offset == 5
+        assert options.language_code == "en"
+
+        stage = stages.Search(options)
+        pb_opts = stage._pb_options()
+
+        assert pb_opts["limit"].integer_value == 10
+        assert pb_opts["retrieval_depth"].integer_value == 2
+        assert len(pb_opts["sort"].array_value.values) == 1
+        assert pb_opts["offset"].integer_value == 5
+        assert pb_opts["language_code"].string_value == "en"
+        assert "query" in pb_opts
+
+    def test_search_string_query_wrapping(self):
+        options = stages.SearchOptions(query="science")
+        assert options.query.name == "document_matches"
+        assert options.query.params[0].value == "science"
+
+    def test_search_with_string(self):
+        stage = stages.Search("technology")
+        assert isinstance(stage.options, stages.SearchOptions)
+        assert stage.options.query.name == "document_matches"
+        assert stage.options.query.params[0].value == "technology"
+        pb_opts = stage._pb_options()
+        assert "query" in pb_opts
+
+    def test_search_with_boolean_expression(self):
+        expr = DocumentMatches("tech")
+        stage = stages.Search(expr)
+        assert isinstance(stage.options, stages.SearchOptions)
+        assert stage.options.query is expr
+        pb_opts = stage._pb_options()
+        assert "query" in pb_opts
 
 
 class TestSelect:
@@ -996,3 +1073,183 @@ class TestUpdate:
         assert "score" in result.args[0].map_value.fields
         assert "status" in result.args[0].map_value.fields
         assert len(result.options) == 0
+
+
+class TestWindowTypes:
+    def test_document_window_frame_to_pb(self):
+        frame = DocumentWindowFrame(1, WindowBound.CURRENT)
+        pb = frame._to_pb()
+        assert pb.map_value.fields == {
+            "preceding": Value(integer_value=1),
+            "following": Value(string_value="current"),
+        }
+        assert frame._to_dict() == {"documents": pb}
+        assert frame == DocumentWindowFrame(1, "current")
+        assert frame != DocumentWindowFrame(2, WindowBound.CURRENT)
+        assert frame != RangeWindowFrame(1, WindowBound.CURRENT)
+
+        expr_pb = DocumentWindowFrame(Field.of("offset"), "unbounded")._to_pb()
+        assert expr_pb.map_value.fields == {
+            "preceding": Value(field_reference_value="offset"),
+            "following": Value(string_value="unbounded"),
+        }
+
+    def test_range_window_frame_to_pb_without_unit(self):
+        no_unit_pb = RangeWindowFrame(10, 20.5)._to_pb()
+        assert no_unit_pb.map_value.fields == {
+            "preceding": Value(integer_value=10),
+            "following": Value(double_value=20.5),
+        }
+        expr_pb = RangeWindowFrame(Constant.of(5), Field.of("offset"))._to_pb()
+        assert expr_pb.map_value.fields == {
+            "preceding": Value(integer_value=5),
+            "following": Value(field_reference_value="offset"),
+        }
+
+    @pytest.mark.parametrize(
+        "unit,expected_unit",
+        [
+            (TimeUnit.DAY, "day"),
+            (TimeGranularity.MONTH, "month"),
+            ("hour", "hour"),
+        ],
+    )
+    def test_range_window_frame_to_pb(self, unit, expected_unit):
+        frame = RangeWindowFrame(12, WindowBound.UNBOUNDED, unit)
+        pb = frame._to_pb()
+        assert pb.map_value.fields == {
+            "preceding": Value(integer_value=12),
+            "following": Value(string_value="unbounded"),
+            "unit": Value(string_value=expected_unit),
+        }
+        assert frame._to_dict() == {"range": pb}
+
+    def test_window_spec_coercions(self):
+        order = Field.of("rating").descending()
+        assert WindowSpec().partition == []
+        assert WindowSpec().sort == []
+        assert WindowSpec(partition="genre").partition == [Field.of("genre")]
+        assert WindowSpec(partition=Field.of("genre")).partition == [Field.of("genre")]
+        assert WindowSpec(partition=["genre", Field.of("author")]).partition == [
+            Field.of("genre"),
+            Field.of("author"),
+        ]
+        assert WindowSpec(sort=order).sort == [order]
+        assert WindowSpec(sort=[order]).sort == [order]
+
+    @pytest.mark.parametrize(
+        "bad_sort", ["rating", "", b"", ["rating"], Field.of("rating")]
+    )
+    def test_window_spec_invalid_sort(self, bad_sort):
+        with pytest.raises(TypeError, match="sort must be an Ordering"):
+            WindowSpec(sort=bad_sort)
+
+    def test_window_spec_repr_and_equality(self):
+        empty = WindowSpec()
+        assert repr(empty) == "WindowSpec()"
+        spec = WindowSpec(
+            partition="genre",
+            sort=Field.of("rating").descending(),
+            frame=DocumentWindowFrame(1, WindowBound.CURRENT),
+        )
+        assert repr(spec) == (
+            "WindowSpec("
+            "partition=[Field.of('genre')], "
+            "sort=[Field.of('rating').descending()], "
+            "frame=DocumentWindowFrame(preceding=1, following=WindowBound.CURRENT)"
+            ")"
+        )
+        assert spec == WindowSpec(
+            partition=[Field.of("genre")],
+            sort=[Field.of("rating").descending()],
+            frame=DocumentWindowFrame(1, "current"),
+        )
+        assert spec != WindowSpec(
+            partition="genre",
+            sort=Field.of("rating").descending(),
+            frame=DocumentWindowFrame(0, WindowBound.CURRENT),
+        )
+        range_spec = WindowSpec(
+            sort=Field.of("published").ascending(),
+            frame=RangeWindowFrame(5, 2, "day"),
+        )
+        assert repr(range_spec) == (
+            "WindowSpec("
+            "sort=[Field.of('published').ascending()], "
+            "frame=RangeWindowFrame(preceding=5, following=2, unit='day')"
+            ")"
+        )
+        assert spec != range_spec
+        assert spec != empty
+        assert spec != object()
+
+    def test_window_spec_to_pb(self):
+        assert WindowSpec()._to_pb().map_value.fields == {}
+        order = Field.of("rating").descending()
+        doc_frame = DocumentWindowFrame(1, WindowBound.CURRENT)
+        spec = WindowSpec(partition="genre", sort=order, frame=doc_frame)
+        assert spec._to_pb().map_value.fields == {
+            "partition": Value(
+                array_value={"values": [Value(field_reference_value="genre")]}
+            ),
+            "sort": Value(array_value={"values": [order._to_pb()]}),
+            "documents": doc_frame._to_pb(),
+        }
+        range_frame = RangeWindowFrame(5, 2, "day")
+        range_spec = WindowSpec(sort=order, frame=range_frame)
+        assert range_spec._to_pb().map_value.fields == {
+            "sort": Value(array_value={"values": [order._to_pb()]}),
+            "range": range_frame._to_pb(),
+        }
+
+
+class TestAddWindowFields:
+    def _make_one(self, *args, **kwargs):
+        return stages.AddWindowFields(*args, **kwargs)
+
+    def test_ctor_positional(self):
+        expr1 = Field.of("rating").sum().as_("sum_rating")
+        expr2 = Rank().as_("rank_val")
+        stage = self._make_one(expr1, expr2)
+        assert stage.fields == [expr1, expr2]
+        assert stage.window == WindowSpec()
+        assert stage.name == "add_window_fields"
+
+    def test_ctor_keyword(self):
+        expr1 = Field.of("rating").sum().as_("sum_rating")
+        window = WindowSpec(partition=["genre"], sort=[Field.of("rating").descending()])
+        stage = self._make_one(fields=[expr1], window=window)
+        assert stage.fields == [expr1]
+        assert stage.window == window
+
+    def test_ctor_combined_raises(self):
+        expr1 = Field.of("rating").sum().as_("sum_rating")
+        with pytest.raises(
+            ValueError,
+            match="AddWindowFields stage contains both positional and keyword fields",
+        ):
+            self._make_one(expr1, fields=[expr1])
+
+    def test_repr(self):
+        stage = self._make_one(
+            Rank().as_("pub_rank"), window=WindowSpec(partition="genre")
+        )
+        assert repr(stage) == (
+            "AddWindowFields("
+            "fields=[Rank().as_('pub_rank')], "
+            "window=WindowSpec(partition=[Field.of('genre')])"
+            ")"
+        )
+
+    def test_to_pb(self):
+        expr1 = Field.of("rating").sum().as_("sum_rating")
+        expr2 = Rank().as_("pub_rank")
+        window = WindowSpec(partition="genre")
+        pb = self._make_one(expr1, expr2, window=window)._to_pb()
+        assert pb.name == "add_window_fields"
+        assert len(pb.options) == 0
+        assert pb.args[0] == window._to_pb()
+        assert pb.args[1].map_value.fields == {
+            "sum_rating": expr1.expr._to_pb(),
+            "pub_rank": expr2.expr._to_pb(),
+        }

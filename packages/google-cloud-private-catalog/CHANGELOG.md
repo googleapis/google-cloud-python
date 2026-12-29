@@ -4,6 +4,20 @@
 
 [1]: https://pypi.org/project/google-cloud-private-catalog/#history
 
+## [0.12.2](https://github.com/googleapis/google-cloud-python/compare/google-cloud-private-catalog-v0.12.1...google-cloud-private-catalog-v0.12.2) (2026-10-01)
+
+
+### Features
+
+* declare Python3.15 support ([8775794](https://github.com/googleapis/google-cloud-python/commit/8775794508e17150023c8e7152543410014458bf))
+
+## [0.12.1](https://github.com/googleapis/google-cloud-python/compare/google-cloud-private-catalog-v0.12.0...google-cloud-private-catalog-v0.12.1) (2026-06-22)
+
+
+### Features
+
+* regenerate google-cloud-[o-r] packages ([#17075](https://github.com/googleapis/google-cloud-python/issues/17075)) ([f4bd018](https://github.com/googleapis/google-cloud-python/commit/f4bd0182d808ae73c3c6981e6ce3d565f78a6051))
+
 ## [0.12.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-private-catalog-v0.11.0...google-cloud-private-catalog-v0.12.0) (2026-03-26)
 
 

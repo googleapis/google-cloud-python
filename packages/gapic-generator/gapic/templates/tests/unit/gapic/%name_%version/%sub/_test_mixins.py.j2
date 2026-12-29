@@ -1,3 +1,12 @@
+{% macro assert_api_version_header(service_version) -%}
+{% if service_version %}
+
+    assert (
+        version_header.API_VERSION_METADATA_KEY,
+        "{{ service_version }}",
+    ) in kw["metadata"]
+{%- endif -%}
+{% endmacro -%}
 {% if api.has_operations_mixin and ('grpc' in opts.transport or 'grpc_asyncio' in opts.transport) %}
 
 {% if "DeleteOperation" in api.mixin_api_methods %}
@@ -86,6 +95,7 @@ def test_delete_operation_field_headers():
     # Establish that the field header was sent.
     _, _, kw = call.mock_calls[0]
     assert ("x-goog-request-params", "name=locations",) in kw["metadata"]
+{{- assert_api_version_header(service.version) }}
 
 {% endfor %}
 
@@ -254,6 +264,7 @@ def test_cancel_operation_field_headers():
     # Establish that the field header was sent.
     _, _, kw = call.mock_calls[0]
     assert ("x-goog-request-params", "name=locations",) in kw["metadata"]
+{{- assert_api_version_header(service.version) }}
 
 {% endfor %}
 
@@ -421,6 +432,7 @@ def test_wait_operation_field_headers():
     # Establish that the field header was sent.
     _, _, kw = call.mock_calls[0]
     assert ("x-goog-request-params", "name=locations",) in kw["metadata"]
+{{- assert_api_version_header(service.version) }}
 
 {% endfor %}
 
@@ -589,6 +601,7 @@ def test_get_operation_field_headers():
     # Establish that the field header was sent.
     _, _, kw = call.mock_calls[0]
     assert ("x-goog-request-params", "name=locations",) in kw["metadata"]
+{{- assert_api_version_header(service.version) }}
 
 {% endfor %}
 
@@ -757,6 +770,7 @@ def test_list_operations_field_headers():
     # Establish that the field header was sent.
     _, _, kw = call.mock_calls[0]
     assert ("x-goog-request-params", "name=locations",) in kw["metadata"]
+{{- assert_api_version_header(service.version) }}
 
 {% endfor %}
 
@@ -931,6 +945,7 @@ def test_list_locations_field_headers():
     # Establish that the field header was sent.
     _, _, kw = call.mock_calls[0]
     assert ("x-goog-request-params", "name=locations",) in kw["metadata"]
+{{- assert_api_version_header(service.version) }}
 
 {% endfor %}
 
@@ -1100,6 +1115,7 @@ def test_get_location_field_headers():
     # Establish that the field header was sent.
     _, _, kw = call.mock_calls[0]
     assert ("x-goog-request-params", "name=locations/abc",) in kw["metadata"]
+{{- assert_api_version_header(service.version) }}
 
 {% endfor %}
 
@@ -1277,6 +1293,7 @@ def test_set_iam_policy_field_headers():
     # Establish that the field header was sent.
     _, _, kw = call.mock_calls[0]
     assert ("x-goog-request-params", "resource=resource/value",) in kw["metadata"]
+{{- assert_api_version_header(service.version) }}
 
 {% endfor %}
 
@@ -1445,6 +1462,7 @@ def test_get_iam_policy_field_headers():
     # Establish that the field header was sent.
     _, _, kw = call.mock_calls[0]
     assert ("x-goog-request-params", "resource=resource/value",) in kw["metadata"]
+{{- assert_api_version_header(service.version) }}
 
 
 @pytest.mark.asyncio
@@ -1474,6 +1492,7 @@ async def test_get_iam_policy_field_headers_async():
     # Establish that the field header was sent.
     _, _, kw = call.mock_calls[0]
     assert ("x-goog-request-params", "resource=resource/value",) in kw["metadata"]
+{{- assert_api_version_header(service.version) }}
 
 
 def test_get_iam_policy_from_dict():
@@ -1642,6 +1661,7 @@ def test_test_iam_permissions_field_headers():
     # Establish that the field header was sent.
     _, _, kw = call.mock_calls[0]
     assert ("x-goog-request-params", "resource=resource/value",) in kw["metadata"]
+{{- assert_api_version_header(service.version) }}
 
 
 @pytest.mark.asyncio
@@ -1673,6 +1693,7 @@ async def test_test_iam_permissions_field_headers_async():
     # Establish that the field header was sent.
     _, _, kw = call.mock_calls[0]
     assert ("x-goog-request-params", "resource=resource/value",) in kw["metadata"]
+{{- assert_api_version_header(service.version) }}
 
 
 def test_test_iam_permissions_from_dict():
@@ -1849,6 +1870,7 @@ def test_set_iam_policy_field_headers():
     # Establish that the field header was sent.
     _, _, kw = call.mock_calls[0]
     assert ("x-goog-request-params", "resource=resource/value",) in kw["metadata"]
+{{- assert_api_version_header(service.version) }}
 
 {% endfor %}
 
@@ -2018,6 +2040,7 @@ def test_get_iam_policy_field_headers():
     # Establish that the field header was sent.
     _, _, kw = call.mock_calls[0]
     assert ("x-goog-request-params", "resource=resource/value",) in kw["metadata"]
+{{- assert_api_version_header(service.version) }}
 
 
 @pytest.mark.asyncio
@@ -2047,6 +2070,7 @@ async def test_get_iam_policy_field_headers_async():
     # Establish that the field header was sent.
     _, _, kw = call.mock_calls[0]
     assert ("x-goog-request-params", "resource=resource/value",) in kw["metadata"]
+{{- assert_api_version_header(service.version) }}
 
 
 def test_get_iam_policy_from_dict():
@@ -2216,6 +2240,7 @@ def test_test_iam_permissions_field_headers():
     # Establish that the field header was sent.
     _, _, kw = call.mock_calls[0]
     assert ("x-goog-request-params", "resource=resource/value",) in kw["metadata"]
+{{- assert_api_version_header(service.version) }}
 
 
 @pytest.mark.asyncio
@@ -2247,6 +2272,7 @@ async def test_test_iam_permissions_field_headers_async():
     # Establish that the field header was sent.
     _, _, kw = call.mock_calls[0]
     assert ("x-goog-request-params", "resource=resource/value",) in kw["metadata"]
+{{- assert_api_version_header(service.version) }}
 
 
 def test_test_iam_permissions_from_dict():

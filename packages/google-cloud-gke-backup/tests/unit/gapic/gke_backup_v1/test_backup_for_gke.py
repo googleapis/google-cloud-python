@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -13,18 +13,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-import os
-
-# try/except added for compatibility with python < 3.8
-try:
-    from unittest import mock
-    from unittest.mock import AsyncMock  # pragma: NO COVER
-except ImportError:  # pragma: NO COVER
-    import mock
-
+import asyncio
 import json
 import math
+import os
 from collections.abc import AsyncIterable, Iterable, Mapping, Sequence
+from unittest import mock
+from unittest.mock import AsyncMock
 
 import grpc
 import pytest
@@ -81,6 +76,7 @@ from google.cloud.gke_backup_v1.services.backup_for_gke import (
     pagers,
     transports,
 )
+from google.cloud.gke_backup_v1.services.backup_for_gke.client import _observability
 from google.cloud.gke_backup_v1.types import (
     backup,
     backup_channel,
@@ -107,6 +103,18 @@ CRED_INFO_JSON = {
     "principal": "service-account@example.com",
 }
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
+
+
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
 
 
 async def mock_async_gen(data, chunk_size=1):
@@ -149,193 +157,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-    custom_endpoint = ".custom"
-
-    assert BackupForGKEClient._get_default_mtls_endpoint(None) is None
-    assert (
-        BackupForGKEClient._get_default_mtls_endpoint(api_endpoint) == api_mtls_endpoint
-    )
-    assert (
-        BackupForGKEClient._get_default_mtls_endpoint(api_mtls_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        BackupForGKEClient._get_default_mtls_endpoint(sandbox_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        BackupForGKEClient._get_default_mtls_endpoint(sandbox_mtls_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert BackupForGKEClient._get_default_mtls_endpoint(non_googleapi) == non_googleapi
-    assert (
-        BackupForGKEClient._get_default_mtls_endpoint(custom_endpoint)
-        == custom_endpoint
-    )
-
-
-def test__read_environment_variables():
-    assert BackupForGKEClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert BackupForGKEClient._read_environment_variables() == (True, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert BackupForGKEClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                BackupForGKEClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert BackupForGKEClient._read_environment_variables() == (
-                False,
-                "auto",
-                None,
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert BackupForGKEClient._read_environment_variables() == (
-            False,
-            "never",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert BackupForGKEClient._read_environment_variables() == (
-            False,
-            "always",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert BackupForGKEClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            BackupForGKEClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert BackupForGKEClient._read_environment_variables() == (
-            False,
-            "auto",
-            "foo.com",
-        )
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert BackupForGKEClient._use_client_cert_effective() is True
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert BackupForGKEClient._use_client_cert_effective() is False
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert BackupForGKEClient._use_client_cert_effective() is True
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert BackupForGKEClient._use_client_cert_effective() is False
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert BackupForGKEClient._use_client_cert_effective() is True
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert BackupForGKEClient._use_client_cert_effective() is False
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert BackupForGKEClient._use_client_cert_effective() is True
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert BackupForGKEClient._use_client_cert_effective() is False
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert BackupForGKEClient._use_client_cert_effective() is False
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                BackupForGKEClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert BackupForGKEClient._use_client_cert_effective() is False
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert BackupForGKEClient._use_client_cert_effective() is False
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -369,97 +203,6 @@ def test__get_client_cert_source():
                 )
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    BackupForGKEClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(BackupForGKEClient),
-)
-@mock.patch.object(
-    BackupForGKEAsyncClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(BackupForGKEAsyncClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = BackupForGKEClient._DEFAULT_UNIVERSE
-    default_endpoint = BackupForGKEClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=default_universe
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = BackupForGKEClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=mock_universe
-    )
-
-    assert (
-        BackupForGKEClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        BackupForGKEClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == BackupForGKEClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        BackupForGKEClient._get_api_endpoint(None, None, default_universe, "auto")
-        == default_endpoint
-    )
-    assert (
-        BackupForGKEClient._get_api_endpoint(None, None, default_universe, "always")
-        == BackupForGKEClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        BackupForGKEClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == BackupForGKEClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        BackupForGKEClient._get_api_endpoint(None, None, mock_universe, "never")
-        == mock_endpoint
-    )
-    assert (
-        BackupForGKEClient._get_api_endpoint(None, None, default_universe, "never")
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        BackupForGKEClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        BackupForGKEClient._get_universe_domain(
-            client_universe_domain, universe_domain_env
-        )
-        == client_universe_domain
-    )
-    assert (
-        BackupForGKEClient._get_universe_domain(None, universe_domain_env)
-        == universe_domain_env
-    )
-    assert (
-        BackupForGKEClient._get_universe_domain(None, None)
-        == BackupForGKEClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        BackupForGKEClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -959,11 +702,19 @@ def test_backup_for_gke_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1006,11 +757,19 @@ def test_backup_for_gke_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1257,6 +1016,210 @@ def test_backup_for_gke_client_client_options_from_dict():
         )
 
 
+@pytest.mark.skipif(
+    _observability is None,
+    reason="Requires google-api-core with OpenTelemetry support (>= 2.36.0)",
+)
+@pytest.mark.parametrize(
+    "capabilities_enabled, expected_options_injected",
+    [
+        pytest.param(True, True, id="otel_injection_enabled"),
+        pytest.param(False, False, id="otel_injection_disabled"),
+    ],
+)
+def test_backup_for_gke_client_otel_channel_injection(
+    capabilities_enabled, expected_options_injected
+):
+    with (
+        mock.patch.object(
+            _observability,
+            "is_otel_capabilities_enabled",
+            return_value=capabilities_enabled,
+            autospec=True,
+        ) as mock_is_otel_enabled,
+        mock.patch.object(
+            transports.BackupForGKEGrpcTransport, "__init__", return_value=None
+        ) as patched_transport_init,
+    ):
+        client = BackupForGKEClient(transport="grpc")
+
+        mock_is_otel_enabled.assert_called_once_with(client._client_options)
+        called_kwargs = patched_transport_init.call_args.kwargs
+        if expected_options_injected:
+            assert called_kwargs.get("client_options") == client._client_options
+        else:
+            assert not called_kwargs.get("client_options")
+
+
+def test_backup_for_gke_grpc_transport_channel_interceptors():
+    mock_interceptor = mock.Mock()
+    mock_channel = mock.Mock()
+
+    with (
+        mock.patch.object(
+            transports.BackupForGKEGrpcTransport,
+            "create_channel",
+            return_value=mock_channel,
+        ),
+        mock.patch.object(
+            grpc_helpers,
+            "apply_channel_interceptors",
+            return_value=mock_channel,
+            create=True,
+        ) as mock_apply_interceptors,
+    ):
+        transport = transports.BackupForGKEGrpcTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            interceptors=[mock_interceptor],
+        )
+
+        mock_apply_interceptors.assert_called_once_with(
+            mock_channel, [mock_interceptor]
+        )
+        assert transport.grpc_channel == mock_channel
+
+
+@pytest.mark.skipif(
+    _observability is None,
+    reason="Requires google-api-core with OpenTelemetry support (>= 2.36.0)",
+)
+def test_backup_for_gke_grpc_transport_otel_channel_interceptor():
+    mock_otel_interceptor = mock.Mock()
+    mock_channel = mock.Mock()
+
+    with (
+        mock.patch.object(
+            _observability,
+            "get_otel_interceptor",
+            return_value=mock_otel_interceptor,
+        ) as mock_get_interceptor,
+        mock.patch.object(
+            transports.BackupForGKEGrpcTransport,
+            "create_channel",
+            return_value=mock_channel,
+        ),
+        mock.patch.object(
+            grpc_helpers,
+            "apply_channel_interceptors",
+            return_value=mock_channel,
+            create=True,
+        ) as mock_apply_interceptors,
+    ):
+        options = client_options.ClientOptions()
+        transport = transports.BackupForGKEGrpcTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            client_options=options,
+        )
+
+        expected_kwargs = (
+            {"default_host": transport._default_host}
+            if transports.grpc._SUPPORTS_DEFAULT_HOST
+            else {}
+        )
+        mock_get_interceptor.assert_called_once_with(
+            transport._client_options, **expected_kwargs
+        )
+        mock_apply_interceptors.assert_called_once_with(
+            mock_channel, [mock_otel_interceptor]
+        )
+        assert transport.grpc_channel == mock_channel
+
+
+def test_backup_for_gke_grpc_transport_custom_channel_interceptors():
+    mock_interceptor = mock.Mock()
+    mock_custom_channel = mock.Mock(spec=grpc.Channel)
+
+    with mock.patch.object(
+        grpc_helpers,
+        "apply_channel_interceptors",
+        return_value=mock_custom_channel,
+        create=True,
+    ) as mock_apply_interceptors:
+        transport = transports.BackupForGKEGrpcTransport(
+            channel=mock_custom_channel,
+            interceptors=[mock_interceptor],
+        )
+
+        mock_apply_interceptors.assert_called_once_with(
+            mock_custom_channel, [mock_interceptor]
+        )
+        assert transport.grpc_channel == mock_custom_channel
+
+
+def test_backup_for_gke_grpc_asyncio_transport_channel_interceptors():
+    mock_interceptor = mock.Mock()
+    mock_channel = mock.Mock()
+    mock_channel._unary_unary_interceptors = []
+
+    with mock.patch.object(
+        transports.BackupForGKEGrpcAsyncIOTransport,
+        "create_channel",
+        return_value=mock_channel,
+    ) as mock_create_channel:
+        transport = transports.BackupForGKEGrpcAsyncIOTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            interceptors=[mock_interceptor],
+        )
+
+        assert mock_create_channel.call_count == 1
+        assert mock_interceptor in transport.grpc_channel._unary_unary_interceptors
+        assert transport.grpc_channel == mock_channel
+
+
+@pytest.mark.skipif(
+    _observability is None
+    or not hasattr(_observability, "apply_otel_async_channel_interceptors"),
+    reason="Requires google-api-core with OpenTelemetry async channel interceptors support (>= v2.43.0)",
+)
+def test_backup_for_gke_grpc_asyncio_transport_otel_channel_interceptor():
+    mock_channel = mock.Mock()
+    mock_channel._unary_unary_interceptors = []
+
+    with (
+        mock.patch.object(
+            _observability,
+            "apply_otel_async_channel_interceptors",
+            return_value=mock_channel,
+        ) as mock_apply_async_interceptors,
+        mock.patch.object(
+            transports.BackupForGKEGrpcAsyncIOTransport,
+            "create_channel",
+            return_value=mock_channel,
+        ) as mock_create_channel,
+    ):
+        options = client_options.ClientOptions()
+        transport = transports.BackupForGKEGrpcAsyncIOTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            client_options=options,
+        )
+
+        expected_kwargs = (
+            {"default_host": transport._default_host}
+            if transports.grpc_asyncio._SUPPORTS_DEFAULT_HOST
+            else {}
+        )
+        mock_apply_async_interceptors.assert_called_once_with(
+            mock_channel, transport._client_options, **expected_kwargs
+        )
+        assert mock_create_channel.call_count == 1
+        assert transport.grpc_channel == mock_channel
+
+
+def test_backup_for_gke_grpc_asyncio_transport_custom_channel():
+    mock_custom_channel = mock.Mock(spec=aio.Channel)
+
+    with mock.patch.object(
+        transports.BackupForGKEGrpcAsyncIOTransport,
+        "create_channel",
+    ) as mock_create_channel:
+        transport = transports.BackupForGKEGrpcAsyncIOTransport(
+            channel=mock_custom_channel,
+        )
+
+        assert mock_create_channel.call_count == 0
+        assert transport.grpc_channel == mock_custom_channel
+
+
 @pytest.mark.parametrize(
     "client_class,transport_class,transport_name,grpc_helpers",
     [
@@ -1329,8 +1292,8 @@ def test_backup_for_gke_client_create_channel_credentials_file(
 @pytest.mark.parametrize(
     "request_type",
     [
-        gkebackup.CreateBackupPlanRequest,
-        dict,
+        gkebackup.CreateBackupPlanRequest(),
+        {},
     ],
 )
 def test_create_backup_plan(request_type, transport: str = "grpc"):
@@ -1341,7 +1304,7 @@ def test_create_backup_plan(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1387,10 +1350,11 @@ def test_create_backup_plan_non_empty_request_with_auto_populated_field():
         client.create_backup_plan(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gkebackup.CreateBackupPlanRequest(
+        request_msg = gkebackup.CreateBackupPlanRequest(
             parent="parent_value",
             backup_plan_id="backup_plan_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_backup_plan_use_cached_wrapped_rpc():
@@ -1485,9 +1449,14 @@ async def test_create_backup_plan_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_backup_plan_async(
-    transport: str = "grpc_asyncio", request_type=gkebackup.CreateBackupPlanRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gkebackup.CreateBackupPlanRequest(),
+        {},
+    ],
+)
+async def test_create_backup_plan_async(request_type, transport: str = "grpc_asyncio"):
     client = BackupForGKEAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1495,7 +1464,7 @@ async def test_create_backup_plan_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1515,11 +1484,6 @@ async def test_create_backup_plan_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_backup_plan_async_from_dict():
-    await test_create_backup_plan_async(request_type=dict)
 
 
 def test_create_backup_plan_field_headers():
@@ -1696,8 +1660,8 @@ async def test_create_backup_plan_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gkebackup.ListBackupPlansRequest,
-        dict,
+        gkebackup.ListBackupPlansRequest(),
+        {},
     ],
 )
 def test_list_backup_plans(request_type, transport: str = "grpc"):
@@ -1708,7 +1672,7 @@ def test_list_backup_plans(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1761,12 +1725,13 @@ def test_list_backup_plans_non_empty_request_with_auto_populated_field():
         client.list_backup_plans(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gkebackup.ListBackupPlansRequest(
+        request_msg = gkebackup.ListBackupPlansRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_backup_plans_use_cached_wrapped_rpc():
@@ -1849,9 +1814,14 @@ async def test_list_backup_plans_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_backup_plans_async(
-    transport: str = "grpc_asyncio", request_type=gkebackup.ListBackupPlansRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gkebackup.ListBackupPlansRequest(),
+        {},
+    ],
+)
+async def test_list_backup_plans_async(request_type, transport: str = "grpc_asyncio"):
     client = BackupForGKEAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1859,7 +1829,7 @@ async def test_list_backup_plans_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1884,11 +1854,6 @@ async def test_list_backup_plans_async(
     assert isinstance(response, pagers.ListBackupPlansAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_backup_plans_async_from_dict():
-    await test_list_backup_plans_async(request_type=dict)
 
 
 def test_list_backup_plans_field_headers():
@@ -2093,6 +2058,9 @@ def test_list_backup_plans_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, backup_plan.BackupPlan) for i in results)
@@ -2185,6 +2153,8 @@ async def test_list_backup_plans_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -2234,11 +2204,7 @@ async def test_list_backup_plans_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_backup_plans(request={})
-        ).pages:
+        async for page_ in (await client.list_backup_plans(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -2247,8 +2213,8 @@ async def test_list_backup_plans_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gkebackup.GetBackupPlanRequest,
-        dict,
+        gkebackup.GetBackupPlanRequest(),
+        {},
     ],
 )
 def test_get_backup_plan(request_type, transport: str = "grpc"):
@@ -2259,7 +2225,7 @@ def test_get_backup_plan(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_backup_plan), "__call__") as call:
@@ -2325,9 +2291,10 @@ def test_get_backup_plan_non_empty_request_with_auto_populated_field():
         client.get_backup_plan(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gkebackup.GetBackupPlanRequest(
+        request_msg = gkebackup.GetBackupPlanRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_backup_plan_use_cached_wrapped_rpc():
@@ -2408,9 +2375,14 @@ async def test_get_backup_plan_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_backup_plan_async(
-    transport: str = "grpc_asyncio", request_type=gkebackup.GetBackupPlanRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gkebackup.GetBackupPlanRequest(),
+        {},
+    ],
+)
+async def test_get_backup_plan_async(request_type, transport: str = "grpc_asyncio"):
     client = BackupForGKEAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2418,7 +2390,7 @@ async def test_get_backup_plan_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_backup_plan), "__call__") as call:
@@ -2461,11 +2433,6 @@ async def test_get_backup_plan_async(
     assert response.rpo_risk_level == 1504
     assert response.rpo_risk_reason == "rpo_risk_reason_value"
     assert response.backup_channel == "backup_channel_value"
-
-
-@pytest.mark.asyncio
-async def test_get_backup_plan_async_from_dict():
-    await test_get_backup_plan_async(request_type=dict)
 
 
 def test_get_backup_plan_field_headers():
@@ -2614,8 +2581,8 @@ async def test_get_backup_plan_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gkebackup.UpdateBackupPlanRequest,
-        dict,
+        gkebackup.UpdateBackupPlanRequest(),
+        {},
     ],
 )
 def test_update_backup_plan(request_type, transport: str = "grpc"):
@@ -2626,7 +2593,7 @@ def test_update_backup_plan(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2669,7 +2636,8 @@ def test_update_backup_plan_non_empty_request_with_auto_populated_field():
         client.update_backup_plan(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gkebackup.UpdateBackupPlanRequest()
+        request_msg = gkebackup.UpdateBackupPlanRequest()
+        assert args[0] == request_msg
 
 
 def test_update_backup_plan_use_cached_wrapped_rpc():
@@ -2764,9 +2732,14 @@ async def test_update_backup_plan_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_backup_plan_async(
-    transport: str = "grpc_asyncio", request_type=gkebackup.UpdateBackupPlanRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gkebackup.UpdateBackupPlanRequest(),
+        {},
+    ],
+)
+async def test_update_backup_plan_async(request_type, transport: str = "grpc_asyncio"):
     client = BackupForGKEAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2774,7 +2747,7 @@ async def test_update_backup_plan_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2794,11 +2767,6 @@ async def test_update_backup_plan_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_backup_plan_async_from_dict():
-    await test_update_backup_plan_async(request_type=dict)
 
 
 def test_update_backup_plan_field_headers():
@@ -2965,8 +2933,8 @@ async def test_update_backup_plan_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gkebackup.DeleteBackupPlanRequest,
-        dict,
+        gkebackup.DeleteBackupPlanRequest(),
+        {},
     ],
 )
 def test_delete_backup_plan(request_type, transport: str = "grpc"):
@@ -2977,7 +2945,7 @@ def test_delete_backup_plan(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3023,10 +2991,11 @@ def test_delete_backup_plan_non_empty_request_with_auto_populated_field():
         client.delete_backup_plan(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gkebackup.DeleteBackupPlanRequest(
+        request_msg = gkebackup.DeleteBackupPlanRequest(
             name="name_value",
             etag="etag_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_backup_plan_use_cached_wrapped_rpc():
@@ -3121,9 +3090,14 @@ async def test_delete_backup_plan_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_backup_plan_async(
-    transport: str = "grpc_asyncio", request_type=gkebackup.DeleteBackupPlanRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gkebackup.DeleteBackupPlanRequest(),
+        {},
+    ],
+)
+async def test_delete_backup_plan_async(request_type, transport: str = "grpc_asyncio"):
     client = BackupForGKEAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3131,7 +3105,7 @@ async def test_delete_backup_plan_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3151,11 +3125,6 @@ async def test_delete_backup_plan_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_backup_plan_async_from_dict():
-    await test_delete_backup_plan_async(request_type=dict)
 
 
 def test_delete_backup_plan_field_headers():
@@ -3312,8 +3281,8 @@ async def test_delete_backup_plan_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gkebackup.CreateBackupChannelRequest,
-        dict,
+        gkebackup.CreateBackupChannelRequest(),
+        {},
     ],
 )
 def test_create_backup_channel(request_type, transport: str = "grpc"):
@@ -3324,7 +3293,7 @@ def test_create_backup_channel(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3370,10 +3339,11 @@ def test_create_backup_channel_non_empty_request_with_auto_populated_field():
         client.create_backup_channel(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gkebackup.CreateBackupChannelRequest(
+        request_msg = gkebackup.CreateBackupChannelRequest(
             parent="parent_value",
             backup_channel_id="backup_channel_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_backup_channel_use_cached_wrapped_rpc():
@@ -3469,8 +3439,15 @@ async def test_create_backup_channel_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gkebackup.CreateBackupChannelRequest(),
+        {},
+    ],
+)
 async def test_create_backup_channel_async(
-    transport: str = "grpc_asyncio", request_type=gkebackup.CreateBackupChannelRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = BackupForGKEAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -3479,7 +3456,7 @@ async def test_create_backup_channel_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3499,11 +3476,6 @@ async def test_create_backup_channel_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_backup_channel_async_from_dict():
-    await test_create_backup_channel_async(request_type=dict)
 
 
 def test_create_backup_channel_field_headers():
@@ -3680,8 +3652,8 @@ async def test_create_backup_channel_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gkebackup.ListBackupChannelsRequest,
-        dict,
+        gkebackup.ListBackupChannelsRequest(),
+        {},
     ],
 )
 def test_list_backup_channels(request_type, transport: str = "grpc"):
@@ -3692,7 +3664,7 @@ def test_list_backup_channels(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3745,12 +3717,13 @@ def test_list_backup_channels_non_empty_request_with_auto_populated_field():
         client.list_backup_channels(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gkebackup.ListBackupChannelsRequest(
+        request_msg = gkebackup.ListBackupChannelsRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_backup_channels_use_cached_wrapped_rpc():
@@ -3835,8 +3808,15 @@ async def test_list_backup_channels_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gkebackup.ListBackupChannelsRequest(),
+        {},
+    ],
+)
 async def test_list_backup_channels_async(
-    transport: str = "grpc_asyncio", request_type=gkebackup.ListBackupChannelsRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = BackupForGKEAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -3845,7 +3825,7 @@ async def test_list_backup_channels_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3870,11 +3850,6 @@ async def test_list_backup_channels_async(
     assert isinstance(response, pagers.ListBackupChannelsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_backup_channels_async_from_dict():
-    await test_list_backup_channels_async(request_type=dict)
 
 
 def test_list_backup_channels_field_headers():
@@ -4079,6 +4054,9 @@ def test_list_backup_channels_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, backup_channel.BackupChannel) for i in results)
@@ -4171,6 +4149,8 @@ async def test_list_backup_channels_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -4220,11 +4200,7 @@ async def test_list_backup_channels_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_backup_channels(request={})
-        ).pages:
+        async for page_ in (await client.list_backup_channels(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -4233,8 +4209,8 @@ async def test_list_backup_channels_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gkebackup.GetBackupChannelRequest,
-        dict,
+        gkebackup.GetBackupChannelRequest(),
+        {},
     ],
 )
 def test_get_backup_channel(request_type, transport: str = "grpc"):
@@ -4245,7 +4221,7 @@ def test_get_backup_channel(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4303,9 +4279,10 @@ def test_get_backup_channel_non_empty_request_with_auto_populated_field():
         client.get_backup_channel(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gkebackup.GetBackupChannelRequest(
+        request_msg = gkebackup.GetBackupChannelRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_backup_channel_use_cached_wrapped_rpc():
@@ -4390,9 +4367,14 @@ async def test_get_backup_channel_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_backup_channel_async(
-    transport: str = "grpc_asyncio", request_type=gkebackup.GetBackupChannelRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gkebackup.GetBackupChannelRequest(),
+        {},
+    ],
+)
+async def test_get_backup_channel_async(request_type, transport: str = "grpc_asyncio"):
     client = BackupForGKEAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4400,7 +4382,7 @@ async def test_get_backup_channel_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4433,11 +4415,6 @@ async def test_get_backup_channel_async(
     assert response.description == "description_value"
     assert response.etag == "etag_value"
     assert response.destination_project_id == "destination_project_id_value"
-
-
-@pytest.mark.asyncio
-async def test_get_backup_channel_async_from_dict():
-    await test_get_backup_channel_async(request_type=dict)
 
 
 def test_get_backup_channel_field_headers():
@@ -4594,8 +4571,8 @@ async def test_get_backup_channel_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gkebackup.UpdateBackupChannelRequest,
-        dict,
+        gkebackup.UpdateBackupChannelRequest(),
+        {},
     ],
 )
 def test_update_backup_channel(request_type, transport: str = "grpc"):
@@ -4606,7 +4583,7 @@ def test_update_backup_channel(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4649,7 +4626,8 @@ def test_update_backup_channel_non_empty_request_with_auto_populated_field():
         client.update_backup_channel(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gkebackup.UpdateBackupChannelRequest()
+        request_msg = gkebackup.UpdateBackupChannelRequest()
+        assert args[0] == request_msg
 
 
 def test_update_backup_channel_use_cached_wrapped_rpc():
@@ -4745,8 +4723,15 @@ async def test_update_backup_channel_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gkebackup.UpdateBackupChannelRequest(),
+        {},
+    ],
+)
 async def test_update_backup_channel_async(
-    transport: str = "grpc_asyncio", request_type=gkebackup.UpdateBackupChannelRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = BackupForGKEAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -4755,7 +4740,7 @@ async def test_update_backup_channel_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4775,11 +4760,6 @@ async def test_update_backup_channel_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_backup_channel_async_from_dict():
-    await test_update_backup_channel_async(request_type=dict)
 
 
 def test_update_backup_channel_field_headers():
@@ -4946,8 +4926,8 @@ async def test_update_backup_channel_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gkebackup.DeleteBackupChannelRequest,
-        dict,
+        gkebackup.DeleteBackupChannelRequest(),
+        {},
     ],
 )
 def test_delete_backup_channel(request_type, transport: str = "grpc"):
@@ -4958,7 +4938,7 @@ def test_delete_backup_channel(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5004,10 +4984,11 @@ def test_delete_backup_channel_non_empty_request_with_auto_populated_field():
         client.delete_backup_channel(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gkebackup.DeleteBackupChannelRequest(
+        request_msg = gkebackup.DeleteBackupChannelRequest(
             name="name_value",
             etag="etag_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_backup_channel_use_cached_wrapped_rpc():
@@ -5103,8 +5084,15 @@ async def test_delete_backup_channel_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gkebackup.DeleteBackupChannelRequest(),
+        {},
+    ],
+)
 async def test_delete_backup_channel_async(
-    transport: str = "grpc_asyncio", request_type=gkebackup.DeleteBackupChannelRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = BackupForGKEAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -5113,7 +5101,7 @@ async def test_delete_backup_channel_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5133,11 +5121,6 @@ async def test_delete_backup_channel_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_backup_channel_async_from_dict():
-    await test_delete_backup_channel_async(request_type=dict)
 
 
 def test_delete_backup_channel_field_headers():
@@ -5294,8 +5277,8 @@ async def test_delete_backup_channel_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gkebackup.ListBackupPlanBindingsRequest,
-        dict,
+        gkebackup.ListBackupPlanBindingsRequest(),
+        {},
     ],
 )
 def test_list_backup_plan_bindings(request_type, transport: str = "grpc"):
@@ -5306,7 +5289,7 @@ def test_list_backup_plan_bindings(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5359,12 +5342,13 @@ def test_list_backup_plan_bindings_non_empty_request_with_auto_populated_field()
         client.list_backup_plan_bindings(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gkebackup.ListBackupPlanBindingsRequest(
+        request_msg = gkebackup.ListBackupPlanBindingsRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_backup_plan_bindings_use_cached_wrapped_rpc():
@@ -5450,9 +5434,15 @@ async def test_list_backup_plan_bindings_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gkebackup.ListBackupPlanBindingsRequest(),
+        {},
+    ],
+)
 async def test_list_backup_plan_bindings_async(
-    transport: str = "grpc_asyncio",
-    request_type=gkebackup.ListBackupPlanBindingsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = BackupForGKEAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -5461,7 +5451,7 @@ async def test_list_backup_plan_bindings_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5486,11 +5476,6 @@ async def test_list_backup_plan_bindings_async(
     assert isinstance(response, pagers.ListBackupPlanBindingsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_backup_plan_bindings_async_from_dict():
-    await test_list_backup_plan_bindings_async(request_type=dict)
 
 
 def test_list_backup_plan_bindings_field_headers():
@@ -5697,6 +5682,9 @@ def test_list_backup_plan_bindings_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(
@@ -5791,6 +5779,8 @@ async def test_list_backup_plan_bindings_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -5842,11 +5832,7 @@ async def test_list_backup_plan_bindings_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_backup_plan_bindings(request={})
-        ).pages:
+        async for page_ in (await client.list_backup_plan_bindings(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -5855,8 +5841,8 @@ async def test_list_backup_plan_bindings_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gkebackup.GetBackupPlanBindingRequest,
-        dict,
+        gkebackup.GetBackupPlanBindingRequest(),
+        {},
     ],
 )
 def test_get_backup_plan_binding(request_type, transport: str = "grpc"):
@@ -5867,7 +5853,7 @@ def test_get_backup_plan_binding(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5923,9 +5909,10 @@ def test_get_backup_plan_binding_non_empty_request_with_auto_populated_field():
         client.get_backup_plan_binding(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gkebackup.GetBackupPlanBindingRequest(
+        request_msg = gkebackup.GetBackupPlanBindingRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_backup_plan_binding_use_cached_wrapped_rpc():
@@ -6011,8 +5998,15 @@ async def test_get_backup_plan_binding_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gkebackup.GetBackupPlanBindingRequest(),
+        {},
+    ],
+)
 async def test_get_backup_plan_binding_async(
-    transport: str = "grpc_asyncio", request_type=gkebackup.GetBackupPlanBindingRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = BackupForGKEAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -6021,7 +6015,7 @@ async def test_get_backup_plan_binding_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6052,11 +6046,6 @@ async def test_get_backup_plan_binding_async(
     assert response.backup_plan == "backup_plan_value"
     assert response.cluster == "cluster_value"
     assert response.etag == "etag_value"
-
-
-@pytest.mark.asyncio
-async def test_get_backup_plan_binding_async_from_dict():
-    await test_get_backup_plan_binding_async(request_type=dict)
 
 
 def test_get_backup_plan_binding_field_headers():
@@ -6213,8 +6202,8 @@ async def test_get_backup_plan_binding_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gkebackup.CreateBackupRequest,
-        dict,
+        gkebackup.CreateBackupRequest(),
+        {},
     ],
 )
 def test_create_backup(request_type, transport: str = "grpc"):
@@ -6225,7 +6214,7 @@ def test_create_backup(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_backup), "__call__") as call:
@@ -6267,10 +6256,11 @@ def test_create_backup_non_empty_request_with_auto_populated_field():
         client.create_backup(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gkebackup.CreateBackupRequest(
+        request_msg = gkebackup.CreateBackupRequest(
             parent="parent_value",
             backup_id="backup_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_backup_use_cached_wrapped_rpc():
@@ -6361,9 +6351,14 @@ async def test_create_backup_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_backup_async(
-    transport: str = "grpc_asyncio", request_type=gkebackup.CreateBackupRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gkebackup.CreateBackupRequest(),
+        {},
+    ],
+)
+async def test_create_backup_async(request_type, transport: str = "grpc_asyncio"):
     client = BackupForGKEAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -6371,7 +6366,7 @@ async def test_create_backup_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_backup), "__call__") as call:
@@ -6389,11 +6384,6 @@ async def test_create_backup_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_backup_async_from_dict():
-    await test_create_backup_async(request_type=dict)
 
 
 def test_create_backup_field_headers():
@@ -6562,8 +6552,8 @@ async def test_create_backup_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gkebackup.ListBackupsRequest,
-        dict,
+        gkebackup.ListBackupsRequest(),
+        {},
     ],
 )
 def test_list_backups(request_type, transport: str = "grpc"):
@@ -6574,7 +6564,7 @@ def test_list_backups(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_backups), "__call__") as call:
@@ -6623,12 +6613,13 @@ def test_list_backups_non_empty_request_with_auto_populated_field():
         client.list_backups(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gkebackup.ListBackupsRequest(
+        request_msg = gkebackup.ListBackupsRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_backups_use_cached_wrapped_rpc():
@@ -6709,9 +6700,14 @@ async def test_list_backups_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_backups_async(
-    transport: str = "grpc_asyncio", request_type=gkebackup.ListBackupsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gkebackup.ListBackupsRequest(),
+        {},
+    ],
+)
+async def test_list_backups_async(request_type, transport: str = "grpc_asyncio"):
     client = BackupForGKEAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -6719,7 +6715,7 @@ async def test_list_backups_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_backups), "__call__") as call:
@@ -6742,11 +6738,6 @@ async def test_list_backups_async(
     assert isinstance(response, pagers.ListBackupsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_backups_async_from_dict():
-    await test_list_backups_async(request_type=dict)
 
 
 def test_list_backups_field_headers():
@@ -6941,6 +6932,9 @@ def test_list_backups_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, backup.Backup) for i in results)
@@ -7029,6 +7023,8 @@ async def test_list_backups_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -7076,11 +7072,7 @@ async def test_list_backups_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_backups(request={})
-        ).pages:
+        async for page_ in (await client.list_backups(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -7089,8 +7081,8 @@ async def test_list_backups_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gkebackup.GetBackupRequest,
-        dict,
+        gkebackup.GetBackupRequest(),
+        {},
     ],
 )
 def test_get_backup(request_type, transport: str = "grpc"):
@@ -7101,7 +7093,7 @@ def test_get_backup(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_backup), "__call__") as call:
@@ -7182,9 +7174,10 @@ def test_get_backup_non_empty_request_with_auto_populated_field():
         client.get_backup(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gkebackup.GetBackupRequest(
+        request_msg = gkebackup.GetBackupRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_backup_use_cached_wrapped_rpc():
@@ -7263,9 +7256,14 @@ async def test_get_backup_async_use_cached_wrapped_rpc(transport: str = "grpc_as
 
 
 @pytest.mark.asyncio
-async def test_get_backup_async(
-    transport: str = "grpc_asyncio", request_type=gkebackup.GetBackupRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gkebackup.GetBackupRequest(),
+        {},
+    ],
+)
+async def test_get_backup_async(request_type, transport: str = "grpc_asyncio"):
     client = BackupForGKEAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -7273,7 +7271,7 @@ async def test_get_backup_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_backup), "__call__") as call:
@@ -7330,11 +7328,6 @@ async def test_get_backup_async(
     assert response.permissive_mode is True
     assert response.satisfies_pzs is True
     assert response.satisfies_pzi is True
-
-
-@pytest.mark.asyncio
-async def test_get_backup_async_from_dict():
-    await test_get_backup_async(request_type=dict)
 
 
 def test_get_backup_field_headers():
@@ -7479,8 +7472,8 @@ async def test_get_backup_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gkebackup.UpdateBackupRequest,
-        dict,
+        gkebackup.UpdateBackupRequest(),
+        {},
     ],
 )
 def test_update_backup(request_type, transport: str = "grpc"):
@@ -7491,7 +7484,7 @@ def test_update_backup(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_backup), "__call__") as call:
@@ -7530,7 +7523,8 @@ def test_update_backup_non_empty_request_with_auto_populated_field():
         client.update_backup(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gkebackup.UpdateBackupRequest()
+        request_msg = gkebackup.UpdateBackupRequest()
+        assert args[0] == request_msg
 
 
 def test_update_backup_use_cached_wrapped_rpc():
@@ -7621,9 +7615,14 @@ async def test_update_backup_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_backup_async(
-    transport: str = "grpc_asyncio", request_type=gkebackup.UpdateBackupRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gkebackup.UpdateBackupRequest(),
+        {},
+    ],
+)
+async def test_update_backup_async(request_type, transport: str = "grpc_asyncio"):
     client = BackupForGKEAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -7631,7 +7630,7 @@ async def test_update_backup_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_backup), "__call__") as call:
@@ -7649,11 +7648,6 @@ async def test_update_backup_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_backup_async_from_dict():
-    await test_update_backup_async(request_type=dict)
 
 
 def test_update_backup_field_headers():
@@ -7812,8 +7806,8 @@ async def test_update_backup_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gkebackup.DeleteBackupRequest,
-        dict,
+        gkebackup.DeleteBackupRequest(),
+        {},
     ],
 )
 def test_delete_backup(request_type, transport: str = "grpc"):
@@ -7824,7 +7818,7 @@ def test_delete_backup(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_backup), "__call__") as call:
@@ -7866,10 +7860,11 @@ def test_delete_backup_non_empty_request_with_auto_populated_field():
         client.delete_backup(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gkebackup.DeleteBackupRequest(
+        request_msg = gkebackup.DeleteBackupRequest(
             name="name_value",
             etag="etag_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_backup_use_cached_wrapped_rpc():
@@ -7960,9 +7955,14 @@ async def test_delete_backup_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_backup_async(
-    transport: str = "grpc_asyncio", request_type=gkebackup.DeleteBackupRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gkebackup.DeleteBackupRequest(),
+        {},
+    ],
+)
+async def test_delete_backup_async(request_type, transport: str = "grpc_asyncio"):
     client = BackupForGKEAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -7970,7 +7970,7 @@ async def test_delete_backup_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_backup), "__call__") as call:
@@ -7988,11 +7988,6 @@ async def test_delete_backup_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_backup_async_from_dict():
-    await test_delete_backup_async(request_type=dict)
 
 
 def test_delete_backup_field_headers():
@@ -8141,8 +8136,8 @@ async def test_delete_backup_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gkebackup.ListVolumeBackupsRequest,
-        dict,
+        gkebackup.ListVolumeBackupsRequest(),
+        {},
     ],
 )
 def test_list_volume_backups(request_type, transport: str = "grpc"):
@@ -8153,7 +8148,7 @@ def test_list_volume_backups(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -8204,12 +8199,13 @@ def test_list_volume_backups_non_empty_request_with_auto_populated_field():
         client.list_volume_backups(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gkebackup.ListVolumeBackupsRequest(
+        request_msg = gkebackup.ListVolumeBackupsRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_volume_backups_use_cached_wrapped_rpc():
@@ -8294,9 +8290,14 @@ async def test_list_volume_backups_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_volume_backups_async(
-    transport: str = "grpc_asyncio", request_type=gkebackup.ListVolumeBackupsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gkebackup.ListVolumeBackupsRequest(),
+        {},
+    ],
+)
+async def test_list_volume_backups_async(request_type, transport: str = "grpc_asyncio"):
     client = BackupForGKEAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -8304,7 +8305,7 @@ async def test_list_volume_backups_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -8327,11 +8328,6 @@ async def test_list_volume_backups_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListVolumeBackupsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_volume_backups_async_from_dict():
-    await test_list_volume_backups_async(request_type=dict)
 
 
 def test_list_volume_backups_field_headers():
@@ -8536,6 +8532,9 @@ def test_list_volume_backups_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, volume.VolumeBackup) for i in results)
@@ -8628,6 +8627,8 @@ async def test_list_volume_backups_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -8677,11 +8678,7 @@ async def test_list_volume_backups_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_volume_backups(request={})
-        ).pages:
+        async for page_ in (await client.list_volume_backups(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -8690,8 +8687,8 @@ async def test_list_volume_backups_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gkebackup.GetVolumeBackupRequest,
-        dict,
+        gkebackup.GetVolumeBackupRequest(),
+        {},
     ],
 )
 def test_get_volume_backup(request_type, transport: str = "grpc"):
@@ -8702,7 +8699,7 @@ def test_get_volume_backup(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -8772,9 +8769,10 @@ def test_get_volume_backup_non_empty_request_with_auto_populated_field():
         client.get_volume_backup(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gkebackup.GetVolumeBackupRequest(
+        request_msg = gkebackup.GetVolumeBackupRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_volume_backup_use_cached_wrapped_rpc():
@@ -8857,9 +8855,14 @@ async def test_get_volume_backup_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_volume_backup_async(
-    transport: str = "grpc_asyncio", request_type=gkebackup.GetVolumeBackupRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gkebackup.GetVolumeBackupRequest(),
+        {},
+    ],
+)
+async def test_get_volume_backup_async(request_type, transport: str = "grpc_asyncio"):
     client = BackupForGKEAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -8867,7 +8870,7 @@ async def test_get_volume_backup_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -8912,11 +8915,6 @@ async def test_get_volume_backup_async(
     assert response.etag == "etag_value"
     assert response.satisfies_pzs is True
     assert response.satisfies_pzi is True
-
-
-@pytest.mark.asyncio
-async def test_get_volume_backup_async_from_dict():
-    await test_get_volume_backup_async(request_type=dict)
 
 
 def test_get_volume_backup_field_headers():
@@ -9069,8 +9067,8 @@ async def test_get_volume_backup_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gkebackup.CreateRestorePlanRequest,
-        dict,
+        gkebackup.CreateRestorePlanRequest(),
+        {},
     ],
 )
 def test_create_restore_plan(request_type, transport: str = "grpc"):
@@ -9081,7 +9079,7 @@ def test_create_restore_plan(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9127,10 +9125,11 @@ def test_create_restore_plan_non_empty_request_with_auto_populated_field():
         client.create_restore_plan(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gkebackup.CreateRestorePlanRequest(
+        request_msg = gkebackup.CreateRestorePlanRequest(
             parent="parent_value",
             restore_plan_id="restore_plan_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_restore_plan_use_cached_wrapped_rpc():
@@ -9225,9 +9224,14 @@ async def test_create_restore_plan_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_restore_plan_async(
-    transport: str = "grpc_asyncio", request_type=gkebackup.CreateRestorePlanRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gkebackup.CreateRestorePlanRequest(),
+        {},
+    ],
+)
+async def test_create_restore_plan_async(request_type, transport: str = "grpc_asyncio"):
     client = BackupForGKEAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -9235,7 +9239,7 @@ async def test_create_restore_plan_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9255,11 +9259,6 @@ async def test_create_restore_plan_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_restore_plan_async_from_dict():
-    await test_create_restore_plan_async(request_type=dict)
 
 
 def test_create_restore_plan_field_headers():
@@ -9436,8 +9435,8 @@ async def test_create_restore_plan_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gkebackup.ListRestorePlansRequest,
-        dict,
+        gkebackup.ListRestorePlansRequest(),
+        {},
     ],
 )
 def test_list_restore_plans(request_type, transport: str = "grpc"):
@@ -9448,7 +9447,7 @@ def test_list_restore_plans(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9501,12 +9500,13 @@ def test_list_restore_plans_non_empty_request_with_auto_populated_field():
         client.list_restore_plans(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gkebackup.ListRestorePlansRequest(
+        request_msg = gkebackup.ListRestorePlansRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_restore_plans_use_cached_wrapped_rpc():
@@ -9591,9 +9591,14 @@ async def test_list_restore_plans_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_restore_plans_async(
-    transport: str = "grpc_asyncio", request_type=gkebackup.ListRestorePlansRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gkebackup.ListRestorePlansRequest(),
+        {},
+    ],
+)
+async def test_list_restore_plans_async(request_type, transport: str = "grpc_asyncio"):
     client = BackupForGKEAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -9601,7 +9606,7 @@ async def test_list_restore_plans_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9626,11 +9631,6 @@ async def test_list_restore_plans_async(
     assert isinstance(response, pagers.ListRestorePlansAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_restore_plans_async_from_dict():
-    await test_list_restore_plans_async(request_type=dict)
 
 
 def test_list_restore_plans_field_headers():
@@ -9835,6 +9835,9 @@ def test_list_restore_plans_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, restore_plan.RestorePlan) for i in results)
@@ -9927,6 +9930,8 @@ async def test_list_restore_plans_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -9976,11 +9981,7 @@ async def test_list_restore_plans_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_restore_plans(request={})
-        ).pages:
+        async for page_ in (await client.list_restore_plans(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -9989,8 +9990,8 @@ async def test_list_restore_plans_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gkebackup.GetRestorePlanRequest,
-        dict,
+        gkebackup.GetRestorePlanRequest(),
+        {},
     ],
 )
 def test_get_restore_plan(request_type, transport: str = "grpc"):
@@ -10001,7 +10002,7 @@ def test_get_restore_plan(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_restore_plan), "__call__") as call:
@@ -10061,9 +10062,10 @@ def test_get_restore_plan_non_empty_request_with_auto_populated_field():
         client.get_restore_plan(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gkebackup.GetRestorePlanRequest(
+        request_msg = gkebackup.GetRestorePlanRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_restore_plan_use_cached_wrapped_rpc():
@@ -10146,9 +10148,14 @@ async def test_get_restore_plan_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_restore_plan_async(
-    transport: str = "grpc_asyncio", request_type=gkebackup.GetRestorePlanRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gkebackup.GetRestorePlanRequest(),
+        {},
+    ],
+)
+async def test_get_restore_plan_async(request_type, transport: str = "grpc_asyncio"):
     client = BackupForGKEAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -10156,7 +10163,7 @@ async def test_get_restore_plan_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_restore_plan), "__call__") as call:
@@ -10193,11 +10200,6 @@ async def test_get_restore_plan_async(
     assert response.state == restore_plan.RestorePlan.State.CLUSTER_PENDING
     assert response.state_reason == "state_reason_value"
     assert response.restore_channel == "restore_channel_value"
-
-
-@pytest.mark.asyncio
-async def test_get_restore_plan_async_from_dict():
-    await test_get_restore_plan_async(request_type=dict)
 
 
 def test_get_restore_plan_field_headers():
@@ -10346,8 +10348,8 @@ async def test_get_restore_plan_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gkebackup.UpdateRestorePlanRequest,
-        dict,
+        gkebackup.UpdateRestorePlanRequest(),
+        {},
     ],
 )
 def test_update_restore_plan(request_type, transport: str = "grpc"):
@@ -10358,7 +10360,7 @@ def test_update_restore_plan(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -10401,7 +10403,8 @@ def test_update_restore_plan_non_empty_request_with_auto_populated_field():
         client.update_restore_plan(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gkebackup.UpdateRestorePlanRequest()
+        request_msg = gkebackup.UpdateRestorePlanRequest()
+        assert args[0] == request_msg
 
 
 def test_update_restore_plan_use_cached_wrapped_rpc():
@@ -10496,9 +10499,14 @@ async def test_update_restore_plan_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_restore_plan_async(
-    transport: str = "grpc_asyncio", request_type=gkebackup.UpdateRestorePlanRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gkebackup.UpdateRestorePlanRequest(),
+        {},
+    ],
+)
+async def test_update_restore_plan_async(request_type, transport: str = "grpc_asyncio"):
     client = BackupForGKEAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -10506,7 +10514,7 @@ async def test_update_restore_plan_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -10526,11 +10534,6 @@ async def test_update_restore_plan_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_restore_plan_async_from_dict():
-    await test_update_restore_plan_async(request_type=dict)
 
 
 def test_update_restore_plan_field_headers():
@@ -10697,8 +10700,8 @@ async def test_update_restore_plan_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gkebackup.DeleteRestorePlanRequest,
-        dict,
+        gkebackup.DeleteRestorePlanRequest(),
+        {},
     ],
 )
 def test_delete_restore_plan(request_type, transport: str = "grpc"):
@@ -10709,7 +10712,7 @@ def test_delete_restore_plan(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -10755,10 +10758,11 @@ def test_delete_restore_plan_non_empty_request_with_auto_populated_field():
         client.delete_restore_plan(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gkebackup.DeleteRestorePlanRequest(
+        request_msg = gkebackup.DeleteRestorePlanRequest(
             name="name_value",
             etag="etag_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_restore_plan_use_cached_wrapped_rpc():
@@ -10853,9 +10857,14 @@ async def test_delete_restore_plan_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_restore_plan_async(
-    transport: str = "grpc_asyncio", request_type=gkebackup.DeleteRestorePlanRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gkebackup.DeleteRestorePlanRequest(),
+        {},
+    ],
+)
+async def test_delete_restore_plan_async(request_type, transport: str = "grpc_asyncio"):
     client = BackupForGKEAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -10863,7 +10872,7 @@ async def test_delete_restore_plan_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -10883,11 +10892,6 @@ async def test_delete_restore_plan_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_restore_plan_async_from_dict():
-    await test_delete_restore_plan_async(request_type=dict)
 
 
 def test_delete_restore_plan_field_headers():
@@ -11044,8 +11048,8 @@ async def test_delete_restore_plan_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gkebackup.CreateRestoreChannelRequest,
-        dict,
+        gkebackup.CreateRestoreChannelRequest(),
+        {},
     ],
 )
 def test_create_restore_channel(request_type, transport: str = "grpc"):
@@ -11056,7 +11060,7 @@ def test_create_restore_channel(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -11102,10 +11106,11 @@ def test_create_restore_channel_non_empty_request_with_auto_populated_field():
         client.create_restore_channel(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gkebackup.CreateRestoreChannelRequest(
+        request_msg = gkebackup.CreateRestoreChannelRequest(
             parent="parent_value",
             restore_channel_id="restore_channel_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_restore_channel_use_cached_wrapped_rpc():
@@ -11201,8 +11206,15 @@ async def test_create_restore_channel_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gkebackup.CreateRestoreChannelRequest(),
+        {},
+    ],
+)
 async def test_create_restore_channel_async(
-    transport: str = "grpc_asyncio", request_type=gkebackup.CreateRestoreChannelRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = BackupForGKEAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -11211,7 +11223,7 @@ async def test_create_restore_channel_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -11231,11 +11243,6 @@ async def test_create_restore_channel_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_restore_channel_async_from_dict():
-    await test_create_restore_channel_async(request_type=dict)
 
 
 def test_create_restore_channel_field_headers():
@@ -11412,8 +11419,8 @@ async def test_create_restore_channel_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gkebackup.ListRestoreChannelsRequest,
-        dict,
+        gkebackup.ListRestoreChannelsRequest(),
+        {},
     ],
 )
 def test_list_restore_channels(request_type, transport: str = "grpc"):
@@ -11424,7 +11431,7 @@ def test_list_restore_channels(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -11477,12 +11484,13 @@ def test_list_restore_channels_non_empty_request_with_auto_populated_field():
         client.list_restore_channels(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gkebackup.ListRestoreChannelsRequest(
+        request_msg = gkebackup.ListRestoreChannelsRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_restore_channels_use_cached_wrapped_rpc():
@@ -11568,8 +11576,15 @@ async def test_list_restore_channels_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gkebackup.ListRestoreChannelsRequest(),
+        {},
+    ],
+)
 async def test_list_restore_channels_async(
-    transport: str = "grpc_asyncio", request_type=gkebackup.ListRestoreChannelsRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = BackupForGKEAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -11578,7 +11593,7 @@ async def test_list_restore_channels_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -11603,11 +11618,6 @@ async def test_list_restore_channels_async(
     assert isinstance(response, pagers.ListRestoreChannelsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_restore_channels_async_from_dict():
-    await test_list_restore_channels_async(request_type=dict)
 
 
 def test_list_restore_channels_field_headers():
@@ -11812,6 +11822,9 @@ def test_list_restore_channels_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, restore_channel.RestoreChannel) for i in results)
@@ -11904,6 +11917,8 @@ async def test_list_restore_channels_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -11953,11 +11968,7 @@ async def test_list_restore_channels_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_restore_channels(request={})
-        ).pages:
+        async for page_ in (await client.list_restore_channels(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -11966,8 +11977,8 @@ async def test_list_restore_channels_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gkebackup.GetRestoreChannelRequest,
-        dict,
+        gkebackup.GetRestoreChannelRequest(),
+        {},
     ],
 )
 def test_get_restore_channel(request_type, transport: str = "grpc"):
@@ -11978,7 +11989,7 @@ def test_get_restore_channel(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -12036,9 +12047,10 @@ def test_get_restore_channel_non_empty_request_with_auto_populated_field():
         client.get_restore_channel(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gkebackup.GetRestoreChannelRequest(
+        request_msg = gkebackup.GetRestoreChannelRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_restore_channel_use_cached_wrapped_rpc():
@@ -12123,9 +12135,14 @@ async def test_get_restore_channel_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_restore_channel_async(
-    transport: str = "grpc_asyncio", request_type=gkebackup.GetRestoreChannelRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gkebackup.GetRestoreChannelRequest(),
+        {},
+    ],
+)
+async def test_get_restore_channel_async(request_type, transport: str = "grpc_asyncio"):
     client = BackupForGKEAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -12133,7 +12150,7 @@ async def test_get_restore_channel_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -12166,11 +12183,6 @@ async def test_get_restore_channel_async(
     assert response.description == "description_value"
     assert response.etag == "etag_value"
     assert response.destination_project_id == "destination_project_id_value"
-
-
-@pytest.mark.asyncio
-async def test_get_restore_channel_async_from_dict():
-    await test_get_restore_channel_async(request_type=dict)
 
 
 def test_get_restore_channel_field_headers():
@@ -12327,8 +12339,8 @@ async def test_get_restore_channel_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gkebackup.UpdateRestoreChannelRequest,
-        dict,
+        gkebackup.UpdateRestoreChannelRequest(),
+        {},
     ],
 )
 def test_update_restore_channel(request_type, transport: str = "grpc"):
@@ -12339,7 +12351,7 @@ def test_update_restore_channel(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -12382,7 +12394,8 @@ def test_update_restore_channel_non_empty_request_with_auto_populated_field():
         client.update_restore_channel(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gkebackup.UpdateRestoreChannelRequest()
+        request_msg = gkebackup.UpdateRestoreChannelRequest()
+        assert args[0] == request_msg
 
 
 def test_update_restore_channel_use_cached_wrapped_rpc():
@@ -12478,8 +12491,15 @@ async def test_update_restore_channel_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gkebackup.UpdateRestoreChannelRequest(),
+        {},
+    ],
+)
 async def test_update_restore_channel_async(
-    transport: str = "grpc_asyncio", request_type=gkebackup.UpdateRestoreChannelRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = BackupForGKEAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -12488,7 +12508,7 @@ async def test_update_restore_channel_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -12508,11 +12528,6 @@ async def test_update_restore_channel_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_restore_channel_async_from_dict():
-    await test_update_restore_channel_async(request_type=dict)
 
 
 def test_update_restore_channel_field_headers():
@@ -12679,8 +12694,8 @@ async def test_update_restore_channel_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gkebackup.DeleteRestoreChannelRequest,
-        dict,
+        gkebackup.DeleteRestoreChannelRequest(),
+        {},
     ],
 )
 def test_delete_restore_channel(request_type, transport: str = "grpc"):
@@ -12691,7 +12706,7 @@ def test_delete_restore_channel(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -12737,10 +12752,11 @@ def test_delete_restore_channel_non_empty_request_with_auto_populated_field():
         client.delete_restore_channel(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gkebackup.DeleteRestoreChannelRequest(
+        request_msg = gkebackup.DeleteRestoreChannelRequest(
             name="name_value",
             etag="etag_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_restore_channel_use_cached_wrapped_rpc():
@@ -12836,8 +12852,15 @@ async def test_delete_restore_channel_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gkebackup.DeleteRestoreChannelRequest(),
+        {},
+    ],
+)
 async def test_delete_restore_channel_async(
-    transport: str = "grpc_asyncio", request_type=gkebackup.DeleteRestoreChannelRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = BackupForGKEAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -12846,7 +12869,7 @@ async def test_delete_restore_channel_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -12866,11 +12889,6 @@ async def test_delete_restore_channel_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_restore_channel_async_from_dict():
-    await test_delete_restore_channel_async(request_type=dict)
 
 
 def test_delete_restore_channel_field_headers():
@@ -13027,8 +13045,8 @@ async def test_delete_restore_channel_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gkebackup.ListRestorePlanBindingsRequest,
-        dict,
+        gkebackup.ListRestorePlanBindingsRequest(),
+        {},
     ],
 )
 def test_list_restore_plan_bindings(request_type, transport: str = "grpc"):
@@ -13039,7 +13057,7 @@ def test_list_restore_plan_bindings(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -13092,12 +13110,13 @@ def test_list_restore_plan_bindings_non_empty_request_with_auto_populated_field(
         client.list_restore_plan_bindings(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gkebackup.ListRestorePlanBindingsRequest(
+        request_msg = gkebackup.ListRestorePlanBindingsRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_restore_plan_bindings_use_cached_wrapped_rpc():
@@ -13183,9 +13202,15 @@ async def test_list_restore_plan_bindings_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gkebackup.ListRestorePlanBindingsRequest(),
+        {},
+    ],
+)
 async def test_list_restore_plan_bindings_async(
-    transport: str = "grpc_asyncio",
-    request_type=gkebackup.ListRestorePlanBindingsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = BackupForGKEAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -13194,7 +13219,7 @@ async def test_list_restore_plan_bindings_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -13219,11 +13244,6 @@ async def test_list_restore_plan_bindings_async(
     assert isinstance(response, pagers.ListRestorePlanBindingsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_restore_plan_bindings_async_from_dict():
-    await test_list_restore_plan_bindings_async(request_type=dict)
 
 
 def test_list_restore_plan_bindings_field_headers():
@@ -13430,6 +13450,9 @@ def test_list_restore_plan_bindings_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(
@@ -13524,6 +13547,8 @@ async def test_list_restore_plan_bindings_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -13575,11 +13600,7 @@ async def test_list_restore_plan_bindings_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_restore_plan_bindings(request={})
-        ).pages:
+        async for page_ in (await client.list_restore_plan_bindings(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -13588,8 +13609,8 @@ async def test_list_restore_plan_bindings_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gkebackup.GetRestorePlanBindingRequest,
-        dict,
+        gkebackup.GetRestorePlanBindingRequest(),
+        {},
     ],
 )
 def test_get_restore_plan_binding(request_type, transport: str = "grpc"):
@@ -13600,7 +13621,7 @@ def test_get_restore_plan_binding(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -13656,9 +13677,10 @@ def test_get_restore_plan_binding_non_empty_request_with_auto_populated_field():
         client.get_restore_plan_binding(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gkebackup.GetRestorePlanBindingRequest(
+        request_msg = gkebackup.GetRestorePlanBindingRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_restore_plan_binding_use_cached_wrapped_rpc():
@@ -13744,8 +13766,15 @@ async def test_get_restore_plan_binding_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gkebackup.GetRestorePlanBindingRequest(),
+        {},
+    ],
+)
 async def test_get_restore_plan_binding_async(
-    transport: str = "grpc_asyncio", request_type=gkebackup.GetRestorePlanBindingRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = BackupForGKEAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -13754,7 +13783,7 @@ async def test_get_restore_plan_binding_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -13785,11 +13814,6 @@ async def test_get_restore_plan_binding_async(
     assert response.restore_plan == "restore_plan_value"
     assert response.etag == "etag_value"
     assert response.backup_plan == "backup_plan_value"
-
-
-@pytest.mark.asyncio
-async def test_get_restore_plan_binding_async_from_dict():
-    await test_get_restore_plan_binding_async(request_type=dict)
 
 
 def test_get_restore_plan_binding_field_headers():
@@ -13946,8 +13970,8 @@ async def test_get_restore_plan_binding_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gkebackup.CreateRestoreRequest,
-        dict,
+        gkebackup.CreateRestoreRequest(),
+        {},
     ],
 )
 def test_create_restore(request_type, transport: str = "grpc"):
@@ -13958,7 +13982,7 @@ def test_create_restore(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_restore), "__call__") as call:
@@ -14000,10 +14024,11 @@ def test_create_restore_non_empty_request_with_auto_populated_field():
         client.create_restore(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gkebackup.CreateRestoreRequest(
+        request_msg = gkebackup.CreateRestoreRequest(
             parent="parent_value",
             restore_id="restore_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_restore_use_cached_wrapped_rpc():
@@ -14094,9 +14119,14 @@ async def test_create_restore_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_restore_async(
-    transport: str = "grpc_asyncio", request_type=gkebackup.CreateRestoreRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gkebackup.CreateRestoreRequest(),
+        {},
+    ],
+)
+async def test_create_restore_async(request_type, transport: str = "grpc_asyncio"):
     client = BackupForGKEAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -14104,7 +14134,7 @@ async def test_create_restore_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_restore), "__call__") as call:
@@ -14122,11 +14152,6 @@ async def test_create_restore_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_restore_async_from_dict():
-    await test_create_restore_async(request_type=dict)
 
 
 def test_create_restore_field_headers():
@@ -14295,8 +14320,8 @@ async def test_create_restore_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gkebackup.ListRestoresRequest,
-        dict,
+        gkebackup.ListRestoresRequest(),
+        {},
     ],
 )
 def test_list_restores(request_type, transport: str = "grpc"):
@@ -14307,7 +14332,7 @@ def test_list_restores(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_restores), "__call__") as call:
@@ -14356,12 +14381,13 @@ def test_list_restores_non_empty_request_with_auto_populated_field():
         client.list_restores(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gkebackup.ListRestoresRequest(
+        request_msg = gkebackup.ListRestoresRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_restores_use_cached_wrapped_rpc():
@@ -14442,9 +14468,14 @@ async def test_list_restores_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_restores_async(
-    transport: str = "grpc_asyncio", request_type=gkebackup.ListRestoresRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gkebackup.ListRestoresRequest(),
+        {},
+    ],
+)
+async def test_list_restores_async(request_type, transport: str = "grpc_asyncio"):
     client = BackupForGKEAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -14452,7 +14483,7 @@ async def test_list_restores_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_restores), "__call__") as call:
@@ -14475,11 +14506,6 @@ async def test_list_restores_async(
     assert isinstance(response, pagers.ListRestoresAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_restores_async_from_dict():
-    await test_list_restores_async(request_type=dict)
 
 
 def test_list_restores_field_headers():
@@ -14674,6 +14700,9 @@ def test_list_restores_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, restore.Restore) for i in results)
@@ -14762,6 +14791,8 @@ async def test_list_restores_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -14809,11 +14840,7 @@ async def test_list_restores_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_restores(request={})
-        ).pages:
+        async for page_ in (await client.list_restores(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -14822,8 +14849,8 @@ async def test_list_restores_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gkebackup.GetRestoreRequest,
-        dict,
+        gkebackup.GetRestoreRequest(),
+        {},
     ],
 )
 def test_get_restore(request_type, transport: str = "grpc"):
@@ -14834,7 +14861,7 @@ def test_get_restore(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_restore), "__call__") as call:
@@ -14900,9 +14927,10 @@ def test_get_restore_non_empty_request_with_auto_populated_field():
         client.get_restore(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gkebackup.GetRestoreRequest(
+        request_msg = gkebackup.GetRestoreRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_restore_use_cached_wrapped_rpc():
@@ -14983,9 +15011,14 @@ async def test_get_restore_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_restore_async(
-    transport: str = "grpc_asyncio", request_type=gkebackup.GetRestoreRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gkebackup.GetRestoreRequest(),
+        {},
+    ],
+)
+async def test_get_restore_async(request_type, transport: str = "grpc_asyncio"):
     client = BackupForGKEAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -14993,7 +15026,7 @@ async def test_get_restore_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_restore), "__call__") as call:
@@ -15036,11 +15069,6 @@ async def test_get_restore_async(
     assert response.resources_failed_count == 2343
     assert response.volumes_restored_count == 2394
     assert response.etag == "etag_value"
-
-
-@pytest.mark.asyncio
-async def test_get_restore_async_from_dict():
-    await test_get_restore_async(request_type=dict)
 
 
 def test_get_restore_field_headers():
@@ -15185,8 +15213,8 @@ async def test_get_restore_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gkebackup.UpdateRestoreRequest,
-        dict,
+        gkebackup.UpdateRestoreRequest(),
+        {},
     ],
 )
 def test_update_restore(request_type, transport: str = "grpc"):
@@ -15197,7 +15225,7 @@ def test_update_restore(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_restore), "__call__") as call:
@@ -15236,7 +15264,8 @@ def test_update_restore_non_empty_request_with_auto_populated_field():
         client.update_restore(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gkebackup.UpdateRestoreRequest()
+        request_msg = gkebackup.UpdateRestoreRequest()
+        assert args[0] == request_msg
 
 
 def test_update_restore_use_cached_wrapped_rpc():
@@ -15327,9 +15356,14 @@ async def test_update_restore_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_restore_async(
-    transport: str = "grpc_asyncio", request_type=gkebackup.UpdateRestoreRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gkebackup.UpdateRestoreRequest(),
+        {},
+    ],
+)
+async def test_update_restore_async(request_type, transport: str = "grpc_asyncio"):
     client = BackupForGKEAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -15337,7 +15371,7 @@ async def test_update_restore_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_restore), "__call__") as call:
@@ -15355,11 +15389,6 @@ async def test_update_restore_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_restore_async_from_dict():
-    await test_update_restore_async(request_type=dict)
 
 
 def test_update_restore_field_headers():
@@ -15518,8 +15547,8 @@ async def test_update_restore_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gkebackup.DeleteRestoreRequest,
-        dict,
+        gkebackup.DeleteRestoreRequest(),
+        {},
     ],
 )
 def test_delete_restore(request_type, transport: str = "grpc"):
@@ -15530,7 +15559,7 @@ def test_delete_restore(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_restore), "__call__") as call:
@@ -15572,10 +15601,11 @@ def test_delete_restore_non_empty_request_with_auto_populated_field():
         client.delete_restore(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gkebackup.DeleteRestoreRequest(
+        request_msg = gkebackup.DeleteRestoreRequest(
             name="name_value",
             etag="etag_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_restore_use_cached_wrapped_rpc():
@@ -15666,9 +15696,14 @@ async def test_delete_restore_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_restore_async(
-    transport: str = "grpc_asyncio", request_type=gkebackup.DeleteRestoreRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gkebackup.DeleteRestoreRequest(),
+        {},
+    ],
+)
+async def test_delete_restore_async(request_type, transport: str = "grpc_asyncio"):
     client = BackupForGKEAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -15676,7 +15711,7 @@ async def test_delete_restore_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_restore), "__call__") as call:
@@ -15694,11 +15729,6 @@ async def test_delete_restore_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_restore_async_from_dict():
-    await test_delete_restore_async(request_type=dict)
 
 
 def test_delete_restore_field_headers():
@@ -15847,8 +15877,8 @@ async def test_delete_restore_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gkebackup.ListVolumeRestoresRequest,
-        dict,
+        gkebackup.ListVolumeRestoresRequest(),
+        {},
     ],
 )
 def test_list_volume_restores(request_type, transport: str = "grpc"):
@@ -15859,7 +15889,7 @@ def test_list_volume_restores(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -15910,12 +15940,13 @@ def test_list_volume_restores_non_empty_request_with_auto_populated_field():
         client.list_volume_restores(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gkebackup.ListVolumeRestoresRequest(
+        request_msg = gkebackup.ListVolumeRestoresRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_volume_restores_use_cached_wrapped_rpc():
@@ -16000,8 +16031,15 @@ async def test_list_volume_restores_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gkebackup.ListVolumeRestoresRequest(),
+        {},
+    ],
+)
 async def test_list_volume_restores_async(
-    transport: str = "grpc_asyncio", request_type=gkebackup.ListVolumeRestoresRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = BackupForGKEAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -16010,7 +16048,7 @@ async def test_list_volume_restores_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -16033,11 +16071,6 @@ async def test_list_volume_restores_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListVolumeRestoresAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_volume_restores_async_from_dict():
-    await test_list_volume_restores_async(request_type=dict)
 
 
 def test_list_volume_restores_field_headers():
@@ -16242,6 +16275,9 @@ def test_list_volume_restores_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, volume.VolumeRestore) for i in results)
@@ -16334,6 +16370,8 @@ async def test_list_volume_restores_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -16383,11 +16421,7 @@ async def test_list_volume_restores_async_pages():
             RuntimeError,
         )
         pages = []
-        # Workaround issue in python 3.9 related to code coverage by adding `# pragma: no branch`
-        # See https://github.com/googleapis/gapic-generator-python/pull/1174#issuecomment-1025132372
-        async for page_ in (  # pragma: no branch
-            await client.list_volume_restores(request={})
-        ).pages:
+        async for page_ in (await client.list_volume_restores(request={})).pages:
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
@@ -16396,8 +16430,8 @@ async def test_list_volume_restores_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gkebackup.GetVolumeRestoreRequest,
-        dict,
+        gkebackup.GetVolumeRestoreRequest(),
+        {},
     ],
 )
 def test_get_volume_restore(request_type, transport: str = "grpc"):
@@ -16408,7 +16442,7 @@ def test_get_volume_restore(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -16470,9 +16504,10 @@ def test_get_volume_restore_non_empty_request_with_auto_populated_field():
         client.get_volume_restore(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gkebackup.GetVolumeRestoreRequest(
+        request_msg = gkebackup.GetVolumeRestoreRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_volume_restore_use_cached_wrapped_rpc():
@@ -16557,9 +16592,14 @@ async def test_get_volume_restore_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_volume_restore_async(
-    transport: str = "grpc_asyncio", request_type=gkebackup.GetVolumeRestoreRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gkebackup.GetVolumeRestoreRequest(),
+        {},
+    ],
+)
+async def test_get_volume_restore_async(request_type, transport: str = "grpc_asyncio"):
     client = BackupForGKEAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -16567,7 +16607,7 @@ async def test_get_volume_restore_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -16604,11 +16644,6 @@ async def test_get_volume_restore_async(
     assert response.state == volume.VolumeRestore.State.CREATING
     assert response.state_message == "state_message_value"
     assert response.etag == "etag_value"
-
-
-@pytest.mark.asyncio
-async def test_get_volume_restore_async_from_dict():
-    await test_get_volume_restore_async(request_type=dict)
 
 
 def test_get_volume_restore_field_headers():
@@ -16765,8 +16800,8 @@ async def test_get_volume_restore_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gkebackup.GetBackupIndexDownloadUrlRequest,
-        dict,
+        gkebackup.GetBackupIndexDownloadUrlRequest(),
+        {},
     ],
 )
 def test_get_backup_index_download_url(request_type, transport: str = "grpc"):
@@ -16777,7 +16812,7 @@ def test_get_backup_index_download_url(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -16825,9 +16860,10 @@ def test_get_backup_index_download_url_non_empty_request_with_auto_populated_fie
         client.get_backup_index_download_url(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gkebackup.GetBackupIndexDownloadUrlRequest(
+        request_msg = gkebackup.GetBackupIndexDownloadUrlRequest(
             backup="backup_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_backup_index_download_url_use_cached_wrapped_rpc():
@@ -16913,9 +16949,15 @@ async def test_get_backup_index_download_url_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gkebackup.GetBackupIndexDownloadUrlRequest(),
+        {},
+    ],
+)
 async def test_get_backup_index_download_url_async(
-    transport: str = "grpc_asyncio",
-    request_type=gkebackup.GetBackupIndexDownloadUrlRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = BackupForGKEAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -16924,7 +16966,7 @@ async def test_get_backup_index_download_url_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -16947,11 +16989,6 @@ async def test_get_backup_index_download_url_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, gkebackup.GetBackupIndexDownloadUrlResponse)
     assert response.signed_url == "signed_url_value"
-
-
-@pytest.mark.asyncio
-async def test_get_backup_index_download_url_async_from_dict():
-    await test_get_backup_index_download_url_async(request_type=dict)
 
 
 def test_get_backup_index_download_url_field_headers():
@@ -17166,9 +17203,14 @@ def test_create_backup_plan_rest_required_fields(
     # verify fields with default values are dropped
     assert "backupPlanId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_backup_plan._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateBackupPlan,
+        "_BaseCreateBackupPlan__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -17178,12 +17220,8 @@ def test_create_backup_plan_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["backupPlanId"] = "backup_plan_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_backup_plan._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("backup_plan_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("backupPlanId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -17234,25 +17272,7 @@ def test_create_backup_plan_rest_required_fields(
                 ("$alt", "json;enum-encoding=int"),
             ]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_create_backup_plan_rest_unset_required_fields():
-    transport = transports.BackupForGKERestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_backup_plan._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("backupPlanId",))
-        & set(
-            (
-                "parent",
-                "backupPlan",
-                "backupPlanId",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_create_backup_plan_rest_flattened():
@@ -17368,28 +17388,29 @@ def test_list_backup_plans_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_backup_plans._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListBackupPlans,
+        "_BaseListBackupPlans__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_backup_plans._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -17434,26 +17455,7 @@ def test_list_backup_plans_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_backup_plans_rest_unset_required_fields():
-    transport = transports.BackupForGKERestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_backup_plans._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_backup_plans_rest_flattened():
@@ -17566,6 +17568,9 @@ def test_list_backup_plans_rest_pager(transport: str = "rest"):
 
         pager = client.list_backup_plans(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, backup_plan.BackupPlan) for i in results)
@@ -17626,19 +17631,19 @@ def test_get_backup_plan_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_backup_plan._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetBackupPlan,
+        "_BaseGetBackupPlan__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_backup_plan._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -17683,16 +17688,7 @@ def test_get_backup_plan_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_backup_plan_rest_unset_required_fields():
-    transport = transports.BackupForGKERestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_backup_plan._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_backup_plan_rest_flattened():
@@ -17813,19 +17809,20 @@ def test_update_backup_plan_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_backup_plan._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateBackupPlan,
+        "_BaseUpdateBackupPlan__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_backup_plan._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -17866,16 +17863,7 @@ def test_update_backup_plan_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_update_backup_plan_rest_unset_required_fields():
-    transport = transports.BackupForGKERestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_backup_plan._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("updateMask",)) & set(("backupPlan",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_update_backup_plan_rest_flattened():
@@ -17999,21 +17987,22 @@ def test_delete_backup_plan_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_backup_plan._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteBackupPlan,
+        "_BaseDeleteBackupPlan__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_backup_plan._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(("etag",))
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -18055,16 +18044,7 @@ def test_delete_backup_plan_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_delete_backup_plan_rest_unset_required_fields():
-    transport = transports.BackupForGKERestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_backup_plan._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("etag",)) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_delete_backup_plan_rest_flattened():
@@ -18185,21 +18165,22 @@ def test_create_backup_channel_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_backup_channel._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateBackupChannel,
+        "_BaseCreateBackupChannel__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_backup_channel._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("backup_channel_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("backupChannelId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -18242,24 +18223,7 @@ def test_create_backup_channel_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_create_backup_channel_rest_unset_required_fields():
-    transport = transports.BackupForGKERestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_backup_channel._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("backupChannelId",))
-        & set(
-            (
-                "parent",
-                "backupChannel",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_create_backup_channel_rest_flattened():
@@ -18377,28 +18341,29 @@ def test_list_backup_channels_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_backup_channels._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListBackupChannels,
+        "_BaseListBackupChannels__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_backup_channels._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -18443,26 +18408,7 @@ def test_list_backup_channels_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_backup_channels_rest_unset_required_fields():
-    transport = transports.BackupForGKERestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_backup_channels._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_backup_channels_rest_flattened():
@@ -18577,6 +18523,9 @@ def test_list_backup_channels_rest_pager(transport: str = "rest"):
 
         pager = client.list_backup_channels(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, backup_channel.BackupChannel) for i in results)
@@ -18641,19 +18590,19 @@ def test_get_backup_channel_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_backup_channel._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetBackupChannel,
+        "_BaseGetBackupChannel__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_backup_channel._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -18698,16 +18647,7 @@ def test_get_backup_channel_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_backup_channel_rest_unset_required_fields():
-    transport = transports.BackupForGKERestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_backup_channel._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_backup_channel_rest_flattened():
@@ -18829,19 +18769,20 @@ def test_update_backup_channel_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_backup_channel._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateBackupChannel,
+        "_BaseUpdateBackupChannel__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_backup_channel._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -18882,16 +18823,7 @@ def test_update_backup_channel_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_update_backup_channel_rest_unset_required_fields():
-    transport = transports.BackupForGKERestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_backup_channel._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("updateMask",)) & set(("backupChannel",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_update_backup_channel_rest_flattened():
@@ -19016,18 +18948,20 @@ def test_delete_backup_channel_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_backup_channel._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteBackupChannel,
+        "_BaseDeleteBackupChannel__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_backup_channel._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
@@ -19035,7 +18969,6 @@ def test_delete_backup_channel_rest_required_fields(
             "force",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -19077,24 +19010,7 @@ def test_delete_backup_channel_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_delete_backup_channel_rest_unset_required_fields():
-    transport = transports.BackupForGKERestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_backup_channel._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "etag",
-                "force",
-            )
-        )
-        & set(("name",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_delete_backup_channel_rest_flattened():
@@ -19211,28 +19127,29 @@ def test_list_backup_plan_bindings_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_backup_plan_bindings._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListBackupPlanBindings,
+        "_BaseListBackupPlanBindings__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_backup_plan_bindings._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -19277,26 +19194,7 @@ def test_list_backup_plan_bindings_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_backup_plan_bindings_rest_unset_required_fields():
-    transport = transports.BackupForGKERestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_backup_plan_bindings._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_backup_plan_bindings_rest_flattened():
@@ -19415,6 +19313,9 @@ def test_list_backup_plan_bindings_rest_pager(transport: str = "rest"):
 
         pager = client.list_backup_plan_bindings(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(
@@ -19482,19 +19383,19 @@ def test_get_backup_plan_binding_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_backup_plan_binding._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetBackupPlanBinding,
+        "_BaseGetBackupPlanBinding__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_backup_plan_binding._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -19539,16 +19440,7 @@ def test_get_backup_plan_binding_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_backup_plan_binding_rest_unset_required_fields():
-    transport = transports.BackupForGKERestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_backup_plan_binding._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_backup_plan_binding_rest_flattened():
@@ -19664,21 +19556,22 @@ def test_create_backup_rest_required_fields(request_type=gkebackup.CreateBackupR
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_backup._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateBackup,
+        "_BaseCreateBackup__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_backup._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("backup_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("backupId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -19721,16 +19614,7 @@ def test_create_backup_rest_required_fields(request_type=gkebackup.CreateBackupR
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_create_backup_rest_unset_required_fields():
-    transport = transports.BackupForGKERestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_backup._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("backupId",)) & set(("parent",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_create_backup_rest_flattened():
@@ -19844,29 +19728,30 @@ def test_list_backups_rest_required_fields(request_type=gkebackup.ListBackupsReq
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_backups._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListBackups,
+        "_BaseListBackups__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_backups._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
-            "return_partial_success",
+            "orderBy",
+            "pageSize",
+            "pageToken",
+            "returnPartialSuccess",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -19911,27 +19796,7 @@ def test_list_backups_rest_required_fields(request_type=gkebackup.ListBackupsReq
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_backups_rest_unset_required_fields():
-    transport = transports.BackupForGKERestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_backups._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-                "returnPartialSuccess",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_backups_rest_flattened():
@@ -20048,6 +19913,9 @@ def test_list_backups_rest_pager(transport: str = "rest"):
 
         pager = client.list_backups(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, backup.Backup) for i in results)
@@ -20106,19 +19974,19 @@ def test_get_backup_rest_required_fields(request_type=gkebackup.GetBackupRequest
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_backup._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetBackup,
+        "_BaseGetBackup__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_backup._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -20163,16 +20031,7 @@ def test_get_backup_rest_required_fields(request_type=gkebackup.GetBackupRequest
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_backup_rest_unset_required_fields():
-    transport = transports.BackupForGKERestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_backup._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_backup_rest_flattened():
@@ -20287,19 +20146,20 @@ def test_update_backup_rest_required_fields(request_type=gkebackup.UpdateBackupR
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_backup._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateBackup,
+        "_BaseUpdateBackup__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_backup._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -20340,16 +20200,7 @@ def test_update_backup_rest_required_fields(request_type=gkebackup.UpdateBackupR
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_update_backup_rest_unset_required_fields():
-    transport = transports.BackupForGKERestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_backup._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("updateMask",)) & set(("backup",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_update_backup_rest_flattened():
@@ -20467,18 +20318,20 @@ def test_delete_backup_rest_required_fields(request_type=gkebackup.DeleteBackupR
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_backup._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteBackup,
+        "_BaseDeleteBackup__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_backup._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
@@ -20486,7 +20339,6 @@ def test_delete_backup_rest_required_fields(request_type=gkebackup.DeleteBackupR
             "force",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -20528,24 +20380,7 @@ def test_delete_backup_rest_required_fields(request_type=gkebackup.DeleteBackupR
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_delete_backup_rest_unset_required_fields():
-    transport = transports.BackupForGKERestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_backup._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "etag",
-                "force",
-            )
-        )
-        & set(("name",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_delete_backup_rest_flattened():
@@ -20661,28 +20496,29 @@ def test_list_volume_backups_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_volume_backups._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListVolumeBackups,
+        "_BaseListVolumeBackups__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_volume_backups._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -20727,26 +20563,7 @@ def test_list_volume_backups_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_volume_backups_rest_unset_required_fields():
-    transport = transports.BackupForGKERestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_volume_backups._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_volume_backups_rest_flattened():
@@ -20865,6 +20682,9 @@ def test_list_volume_backups_rest_pager(transport: str = "rest"):
 
         pager = client.list_volume_backups(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, volume.VolumeBackup) for i in results)
@@ -20927,19 +20747,19 @@ def test_get_volume_backup_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_volume_backup._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetVolumeBackup,
+        "_BaseGetVolumeBackup__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_volume_backup._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -20984,16 +20804,7 @@ def test_get_volume_backup_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_volume_backup_rest_unset_required_fields():
-    transport = transports.BackupForGKERestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_volume_backup._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_volume_backup_rest_flattened():
@@ -21117,9 +20928,14 @@ def test_create_restore_plan_rest_required_fields(
     # verify fields with default values are dropped
     assert "restorePlanId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_restore_plan._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateRestorePlan,
+        "_BaseCreateRestorePlan__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -21129,12 +20945,8 @@ def test_create_restore_plan_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["restorePlanId"] = "restore_plan_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_restore_plan._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("restore_plan_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("restorePlanId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -21185,25 +20997,7 @@ def test_create_restore_plan_rest_required_fields(
                 ("$alt", "json;enum-encoding=int"),
             ]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_create_restore_plan_rest_unset_required_fields():
-    transport = transports.BackupForGKERestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_restore_plan._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("restorePlanId",))
-        & set(
-            (
-                "parent",
-                "restorePlan",
-                "restorePlanId",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_create_restore_plan_rest_flattened():
@@ -21321,28 +21115,29 @@ def test_list_restore_plans_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_restore_plans._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListRestorePlans,
+        "_BaseListRestorePlans__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_restore_plans._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -21387,26 +21182,7 @@ def test_list_restore_plans_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_restore_plans_rest_unset_required_fields():
-    transport = transports.BackupForGKERestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_restore_plans._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_restore_plans_rest_flattened():
@@ -21521,6 +21297,9 @@ def test_list_restore_plans_rest_pager(transport: str = "rest"):
 
         pager = client.list_restore_plans(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, restore_plan.RestorePlan) for i in results)
@@ -21583,19 +21362,19 @@ def test_get_restore_plan_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_restore_plan._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetRestorePlan,
+        "_BaseGetRestorePlan__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_restore_plan._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -21640,16 +21419,7 @@ def test_get_restore_plan_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_restore_plan_rest_unset_required_fields():
-    transport = transports.BackupForGKERestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_restore_plan._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_restore_plan_rest_flattened():
@@ -21770,19 +21540,20 @@ def test_update_restore_plan_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_restore_plan._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateRestorePlan,
+        "_BaseUpdateRestorePlan__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_restore_plan._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -21823,16 +21594,7 @@ def test_update_restore_plan_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_update_restore_plan_rest_unset_required_fields():
-    transport = transports.BackupForGKERestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_restore_plan._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("updateMask",)) & set(("restorePlan",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_update_restore_plan_rest_flattened():
@@ -21956,18 +21718,20 @@ def test_delete_restore_plan_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_restore_plan._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteRestorePlan,
+        "_BaseDeleteRestorePlan__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_restore_plan._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
@@ -21975,7 +21739,6 @@ def test_delete_restore_plan_rest_required_fields(
             "force",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -22017,24 +21780,7 @@ def test_delete_restore_plan_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_delete_restore_plan_rest_unset_required_fields():
-    transport = transports.BackupForGKERestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_restore_plan._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "etag",
-                "force",
-            )
-        )
-        & set(("name",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_delete_restore_plan_rest_flattened():
@@ -22155,21 +21901,22 @@ def test_create_restore_channel_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_restore_channel._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateRestoreChannel,
+        "_BaseCreateRestoreChannel__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_restore_channel._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("restore_channel_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("restoreChannelId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -22212,24 +21959,7 @@ def test_create_restore_channel_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_create_restore_channel_rest_unset_required_fields():
-    transport = transports.BackupForGKERestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_restore_channel._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("restoreChannelId",))
-        & set(
-            (
-                "parent",
-                "restoreChannel",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_create_restore_channel_rest_flattened():
@@ -22348,28 +22078,29 @@ def test_list_restore_channels_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_restore_channels._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListRestoreChannels,
+        "_BaseListRestoreChannels__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_restore_channels._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -22414,26 +22145,7 @@ def test_list_restore_channels_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_restore_channels_rest_unset_required_fields():
-    transport = transports.BackupForGKERestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_restore_channels._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_restore_channels_rest_flattened():
@@ -22548,6 +22260,9 @@ def test_list_restore_channels_rest_pager(transport: str = "rest"):
 
         pager = client.list_restore_channels(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, restore_channel.RestoreChannel) for i in results)
@@ -22612,19 +22327,19 @@ def test_get_restore_channel_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_restore_channel._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetRestoreChannel,
+        "_BaseGetRestoreChannel__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_restore_channel._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -22669,16 +22384,7 @@ def test_get_restore_channel_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_restore_channel_rest_unset_required_fields():
-    transport = transports.BackupForGKERestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_restore_channel._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_restore_channel_rest_flattened():
@@ -22800,19 +22506,20 @@ def test_update_restore_channel_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_restore_channel._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateRestoreChannel,
+        "_BaseUpdateRestoreChannel__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_restore_channel._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -22853,16 +22560,7 @@ def test_update_restore_channel_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_update_restore_channel_rest_unset_required_fields():
-    transport = transports.BackupForGKERestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_restore_channel._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("updateMask",)) & set(("restoreChannel",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_update_restore_channel_rest_flattened():
@@ -22987,21 +22685,22 @@ def test_delete_restore_channel_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_restore_channel._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteRestoreChannel,
+        "_BaseDeleteRestoreChannel__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_restore_channel._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(("etag",))
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -23043,16 +22742,7 @@ def test_delete_restore_channel_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_delete_restore_channel_rest_unset_required_fields():
-    transport = transports.BackupForGKERestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_restore_channel._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("etag",)) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_delete_restore_channel_rest_flattened():
@@ -23169,28 +22859,29 @@ def test_list_restore_plan_bindings_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_restore_plan_bindings._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListRestorePlanBindings,
+        "_BaseListRestorePlanBindings__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_restore_plan_bindings._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -23235,26 +22926,7 @@ def test_list_restore_plan_bindings_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_restore_plan_bindings_rest_unset_required_fields():
-    transport = transports.BackupForGKERestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_restore_plan_bindings._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_restore_plan_bindings_rest_flattened():
@@ -23373,6 +23045,9 @@ def test_list_restore_plan_bindings_rest_pager(transport: str = "rest"):
 
         pager = client.list_restore_plan_bindings(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(
@@ -23440,19 +23115,19 @@ def test_get_restore_plan_binding_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_restore_plan_binding._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetRestorePlanBinding,
+        "_BaseGetRestorePlanBinding__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_restore_plan_binding._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -23497,16 +23172,7 @@ def test_get_restore_plan_binding_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_restore_plan_binding_rest_unset_required_fields():
-    transport = transports.BackupForGKERestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_restore_plan_binding._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_restore_plan_binding_rest_flattened():
@@ -23626,9 +23292,14 @@ def test_create_restore_rest_required_fields(
     # verify fields with default values are dropped
     assert "restoreId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_restore._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateRestore,
+        "_BaseCreateRestore__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -23638,12 +23309,8 @@ def test_create_restore_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["restoreId"] = "restore_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_restore._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("restore_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("restoreId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -23694,25 +23361,7 @@ def test_create_restore_rest_required_fields(
                 ("$alt", "json;enum-encoding=int"),
             ]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_create_restore_rest_unset_required_fields():
-    transport = transports.BackupForGKERestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_restore._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("restoreId",))
-        & set(
-            (
-                "parent",
-                "restore",
-                "restoreId",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_create_restore_rest_flattened():
@@ -23826,28 +23475,29 @@ def test_list_restores_rest_required_fields(request_type=gkebackup.ListRestoresR
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_restores._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListRestores,
+        "_BaseListRestores__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_restores._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -23892,26 +23542,7 @@ def test_list_restores_rest_required_fields(request_type=gkebackup.ListRestoresR
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_restores_rest_unset_required_fields():
-    transport = transports.BackupForGKERestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_restores._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_restores_rest_flattened():
@@ -24028,6 +23659,9 @@ def test_list_restores_rest_pager(transport: str = "rest"):
 
         pager = client.list_restores(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, restore.Restore) for i in results)
@@ -24086,19 +23720,19 @@ def test_get_restore_rest_required_fields(request_type=gkebackup.GetRestoreReque
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_restore._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetRestore,
+        "_BaseGetRestore__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_restore._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -24143,16 +23777,7 @@ def test_get_restore_rest_required_fields(request_type=gkebackup.GetRestoreReque
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_restore_rest_unset_required_fields():
-    transport = transports.BackupForGKERestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_restore._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_restore_rest_flattened():
@@ -24269,19 +23894,20 @@ def test_update_restore_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_restore._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateRestore,
+        "_BaseUpdateRestore__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_restore._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -24322,16 +23948,7 @@ def test_update_restore_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_update_restore_rest_unset_required_fields():
-    transport = transports.BackupForGKERestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_restore._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("updateMask",)) & set(("restore",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_update_restore_rest_flattened():
@@ -24451,18 +24068,20 @@ def test_delete_restore_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_restore._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteRestore,
+        "_BaseDeleteRestore__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_restore._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
@@ -24470,7 +24089,6 @@ def test_delete_restore_rest_required_fields(
             "force",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -24512,24 +24130,7 @@ def test_delete_restore_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_delete_restore_rest_unset_required_fields():
-    transport = transports.BackupForGKERestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_restore._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "etag",
-                "force",
-            )
-        )
-        & set(("name",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_delete_restore_rest_flattened():
@@ -24645,28 +24246,29 @@ def test_list_volume_restores_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_volume_restores._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListVolumeRestores,
+        "_BaseListVolumeRestores__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_volume_restores._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -24711,26 +24313,7 @@ def test_list_volume_restores_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_list_volume_restores_rest_unset_required_fields():
-    transport = transports.BackupForGKERestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_volume_restores._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_list_volume_restores_rest_flattened():
@@ -24849,6 +24432,9 @@ def test_list_volume_restores_rest_pager(transport: str = "rest"):
 
         pager = client.list_volume_restores(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, volume.VolumeRestore) for i in results)
@@ -24913,19 +24499,19 @@ def test_get_volume_restore_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_volume_restore._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetVolumeRestore,
+        "_BaseGetVolumeRestore__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_volume_restore._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -24970,16 +24556,7 @@ def test_get_volume_restore_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_volume_restore_rest_unset_required_fields():
-    transport = transports.BackupForGKERestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_volume_restore._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_volume_restore_rest_flattened():
@@ -25098,19 +24675,19 @@ def test_get_backup_index_download_url_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_backup_index_download_url._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetBackupIndexDownloadUrl,
+        "_BaseGetBackupIndexDownloadUrl__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["backup"] = "backup_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_backup_index_download_url._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "backup" in jsonified_request
@@ -25155,18 +24732,7 @@ def test_get_backup_index_download_url_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_get_backup_index_download_url_rest_unset_required_fields():
-    transport = transports.BackupForGKERestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_backup_index_download_url._get_unset_required_fields(
-        {}
-    )
-    assert set(unset_fields) == (set(()) & set(("backup",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_get_backup_index_download_url_rest_flattened():
@@ -25354,7 +24920,6 @@ def test_create_backup_plan_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.CreateBackupPlanRequest()
-
         assert args[0] == request_msg
 
 
@@ -25377,7 +24942,6 @@ def test_list_backup_plans_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.ListBackupPlansRequest()
-
         assert args[0] == request_msg
 
 
@@ -25398,7 +24962,6 @@ def test_get_backup_plan_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.GetBackupPlanRequest()
-
         assert args[0] == request_msg
 
 
@@ -25421,7 +24984,6 @@ def test_update_backup_plan_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.UpdateBackupPlanRequest()
-
         assert args[0] == request_msg
 
 
@@ -25444,7 +25006,6 @@ def test_delete_backup_plan_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.DeleteBackupPlanRequest()
-
         assert args[0] == request_msg
 
 
@@ -25467,7 +25028,6 @@ def test_create_backup_channel_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.CreateBackupChannelRequest()
-
         assert args[0] == request_msg
 
 
@@ -25490,7 +25050,6 @@ def test_list_backup_channels_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.ListBackupChannelsRequest()
-
         assert args[0] == request_msg
 
 
@@ -25513,7 +25072,6 @@ def test_get_backup_channel_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.GetBackupChannelRequest()
-
         assert args[0] == request_msg
 
 
@@ -25536,7 +25094,6 @@ def test_update_backup_channel_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.UpdateBackupChannelRequest()
-
         assert args[0] == request_msg
 
 
@@ -25559,7 +25116,6 @@ def test_delete_backup_channel_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.DeleteBackupChannelRequest()
-
         assert args[0] == request_msg
 
 
@@ -25582,7 +25138,6 @@ def test_list_backup_plan_bindings_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.ListBackupPlanBindingsRequest()
-
         assert args[0] == request_msg
 
 
@@ -25605,7 +25160,6 @@ def test_get_backup_plan_binding_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.GetBackupPlanBindingRequest()
-
         assert args[0] == request_msg
 
 
@@ -25626,7 +25180,6 @@ def test_create_backup_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.CreateBackupRequest()
-
         assert args[0] == request_msg
 
 
@@ -25647,7 +25200,6 @@ def test_list_backups_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.ListBackupsRequest()
-
         assert args[0] == request_msg
 
 
@@ -25668,7 +25220,6 @@ def test_get_backup_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.GetBackupRequest()
-
         assert args[0] == request_msg
 
 
@@ -25689,7 +25240,6 @@ def test_update_backup_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.UpdateBackupRequest()
-
         assert args[0] == request_msg
 
 
@@ -25710,7 +25260,6 @@ def test_delete_backup_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.DeleteBackupRequest()
-
         assert args[0] == request_msg
 
 
@@ -25733,7 +25282,6 @@ def test_list_volume_backups_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.ListVolumeBackupsRequest()
-
         assert args[0] == request_msg
 
 
@@ -25756,7 +25304,6 @@ def test_get_volume_backup_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.GetVolumeBackupRequest()
-
         assert args[0] == request_msg
 
 
@@ -25779,7 +25326,6 @@ def test_create_restore_plan_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.CreateRestorePlanRequest()
-
         assert args[0] == request_msg
 
 
@@ -25802,7 +25348,6 @@ def test_list_restore_plans_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.ListRestorePlansRequest()
-
         assert args[0] == request_msg
 
 
@@ -25823,7 +25368,6 @@ def test_get_restore_plan_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.GetRestorePlanRequest()
-
         assert args[0] == request_msg
 
 
@@ -25846,7 +25390,6 @@ def test_update_restore_plan_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.UpdateRestorePlanRequest()
-
         assert args[0] == request_msg
 
 
@@ -25869,7 +25412,6 @@ def test_delete_restore_plan_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.DeleteRestorePlanRequest()
-
         assert args[0] == request_msg
 
 
@@ -25892,7 +25434,6 @@ def test_create_restore_channel_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.CreateRestoreChannelRequest()
-
         assert args[0] == request_msg
 
 
@@ -25915,7 +25456,6 @@ def test_list_restore_channels_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.ListRestoreChannelsRequest()
-
         assert args[0] == request_msg
 
 
@@ -25938,7 +25478,6 @@ def test_get_restore_channel_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.GetRestoreChannelRequest()
-
         assert args[0] == request_msg
 
 
@@ -25961,7 +25500,6 @@ def test_update_restore_channel_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.UpdateRestoreChannelRequest()
-
         assert args[0] == request_msg
 
 
@@ -25984,7 +25522,6 @@ def test_delete_restore_channel_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.DeleteRestoreChannelRequest()
-
         assert args[0] == request_msg
 
 
@@ -26007,7 +25544,6 @@ def test_list_restore_plan_bindings_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.ListRestorePlanBindingsRequest()
-
         assert args[0] == request_msg
 
 
@@ -26030,7 +25566,6 @@ def test_get_restore_plan_binding_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.GetRestorePlanBindingRequest()
-
         assert args[0] == request_msg
 
 
@@ -26051,7 +25586,6 @@ def test_create_restore_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.CreateRestoreRequest()
-
         assert args[0] == request_msg
 
 
@@ -26072,7 +25606,6 @@ def test_list_restores_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.ListRestoresRequest()
-
         assert args[0] == request_msg
 
 
@@ -26093,7 +25626,6 @@ def test_get_restore_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.GetRestoreRequest()
-
         assert args[0] == request_msg
 
 
@@ -26114,7 +25646,6 @@ def test_update_restore_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.UpdateRestoreRequest()
-
         assert args[0] == request_msg
 
 
@@ -26135,7 +25666,6 @@ def test_delete_restore_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.DeleteRestoreRequest()
-
         assert args[0] == request_msg
 
 
@@ -26158,7 +25688,6 @@ def test_list_volume_restores_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.ListVolumeRestoresRequest()
-
         assert args[0] == request_msg
 
 
@@ -26181,7 +25710,6 @@ def test_get_volume_restore_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.GetVolumeRestoreRequest()
-
         assert args[0] == request_msg
 
 
@@ -26204,7 +25732,6 @@ def test_get_backup_index_download_url_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.GetBackupIndexDownloadUrlRequest()
-
         assert args[0] == request_msg
 
 
@@ -26245,7 +25772,6 @@ async def test_create_backup_plan_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.CreateBackupPlanRequest()
-
         assert args[0] == request_msg
 
 
@@ -26275,7 +25801,6 @@ async def test_list_backup_plans_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.ListBackupPlansRequest()
-
         assert args[0] == request_msg
 
 
@@ -26313,7 +25838,6 @@ async def test_get_backup_plan_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.GetBackupPlanRequest()
-
         assert args[0] == request_msg
 
 
@@ -26340,7 +25864,6 @@ async def test_update_backup_plan_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.UpdateBackupPlanRequest()
-
         assert args[0] == request_msg
 
 
@@ -26367,7 +25890,6 @@ async def test_delete_backup_plan_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.DeleteBackupPlanRequest()
-
         assert args[0] == request_msg
 
 
@@ -26394,7 +25916,6 @@ async def test_create_backup_channel_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.CreateBackupChannelRequest()
-
         assert args[0] == request_msg
 
 
@@ -26424,7 +25945,6 @@ async def test_list_backup_channels_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.ListBackupChannelsRequest()
-
         assert args[0] == request_msg
 
 
@@ -26458,7 +25978,6 @@ async def test_get_backup_channel_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.GetBackupChannelRequest()
-
         assert args[0] == request_msg
 
 
@@ -26485,7 +26004,6 @@ async def test_update_backup_channel_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.UpdateBackupChannelRequest()
-
         assert args[0] == request_msg
 
 
@@ -26512,7 +26030,6 @@ async def test_delete_backup_channel_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.DeleteBackupChannelRequest()
-
         assert args[0] == request_msg
 
 
@@ -26542,7 +26059,6 @@ async def test_list_backup_plan_bindings_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.ListBackupPlanBindingsRequest()
-
         assert args[0] == request_msg
 
 
@@ -26575,7 +26091,6 @@ async def test_get_backup_plan_binding_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.GetBackupPlanBindingRequest()
-
         assert args[0] == request_msg
 
 
@@ -26600,7 +26115,6 @@ async def test_create_backup_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.CreateBackupRequest()
-
         assert args[0] == request_msg
 
 
@@ -26628,7 +26142,6 @@ async def test_list_backups_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.ListBackupsRequest()
-
         assert args[0] == request_msg
 
 
@@ -26673,7 +26186,6 @@ async def test_get_backup_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.GetBackupRequest()
-
         assert args[0] == request_msg
 
 
@@ -26698,7 +26210,6 @@ async def test_update_backup_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.UpdateBackupRequest()
-
         assert args[0] == request_msg
 
 
@@ -26723,7 +26234,6 @@ async def test_delete_backup_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.DeleteBackupRequest()
-
         assert args[0] == request_msg
 
 
@@ -26752,7 +26262,6 @@ async def test_list_volume_backups_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.ListVolumeBackupsRequest()
-
         assert args[0] == request_msg
 
 
@@ -26791,7 +26300,6 @@ async def test_get_volume_backup_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.GetVolumeBackupRequest()
-
         assert args[0] == request_msg
 
 
@@ -26818,7 +26326,6 @@ async def test_create_restore_plan_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.CreateRestorePlanRequest()
-
         assert args[0] == request_msg
 
 
@@ -26848,7 +26355,6 @@ async def test_list_restore_plans_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.ListRestorePlansRequest()
-
         assert args[0] == request_msg
 
 
@@ -26883,7 +26389,6 @@ async def test_get_restore_plan_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.GetRestorePlanRequest()
-
         assert args[0] == request_msg
 
 
@@ -26910,7 +26415,6 @@ async def test_update_restore_plan_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.UpdateRestorePlanRequest()
-
         assert args[0] == request_msg
 
 
@@ -26937,7 +26441,6 @@ async def test_delete_restore_plan_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.DeleteRestorePlanRequest()
-
         assert args[0] == request_msg
 
 
@@ -26964,7 +26467,6 @@ async def test_create_restore_channel_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.CreateRestoreChannelRequest()
-
         assert args[0] == request_msg
 
 
@@ -26994,7 +26496,6 @@ async def test_list_restore_channels_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.ListRestoreChannelsRequest()
-
         assert args[0] == request_msg
 
 
@@ -27028,7 +26529,6 @@ async def test_get_restore_channel_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.GetRestoreChannelRequest()
-
         assert args[0] == request_msg
 
 
@@ -27055,7 +26555,6 @@ async def test_update_restore_channel_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.UpdateRestoreChannelRequest()
-
         assert args[0] == request_msg
 
 
@@ -27082,7 +26581,6 @@ async def test_delete_restore_channel_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.DeleteRestoreChannelRequest()
-
         assert args[0] == request_msg
 
 
@@ -27112,7 +26610,6 @@ async def test_list_restore_plan_bindings_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.ListRestorePlanBindingsRequest()
-
         assert args[0] == request_msg
 
 
@@ -27145,7 +26642,6 @@ async def test_get_restore_plan_binding_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.GetRestorePlanBindingRequest()
-
         assert args[0] == request_msg
 
 
@@ -27170,7 +26666,6 @@ async def test_create_restore_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.CreateRestoreRequest()
-
         assert args[0] == request_msg
 
 
@@ -27198,7 +26693,6 @@ async def test_list_restores_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.ListRestoresRequest()
-
         assert args[0] == request_msg
 
 
@@ -27236,7 +26730,6 @@ async def test_get_restore_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.GetRestoreRequest()
-
         assert args[0] == request_msg
 
 
@@ -27261,7 +26754,6 @@ async def test_update_restore_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.UpdateRestoreRequest()
-
         assert args[0] == request_msg
 
 
@@ -27286,7 +26778,6 @@ async def test_delete_restore_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.DeleteRestoreRequest()
-
         assert args[0] == request_msg
 
 
@@ -27315,7 +26806,6 @@ async def test_list_volume_restores_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.ListVolumeRestoresRequest()
-
         assert args[0] == request_msg
 
 
@@ -27351,7 +26841,6 @@ async def test_get_volume_restore_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.GetVolumeRestoreRequest()
-
         assert args[0] == request_msg
 
 
@@ -27380,7 +26869,6 @@ async def test_get_backup_index_download_url_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.GetBackupIndexDownloadUrlRequest()
-
         assert args[0] == request_msg
 
 
@@ -34162,6 +33650,34 @@ def test_get_location_rest(request_type):
     assert isinstance(response, locations_pb2.Location)
 
 
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_get_location_empty_call_rest(request_val):
+    client = BackupForGKEClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_location),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.get_location(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == locations_pb2.GetLocationRequest()
+
+
 def test_list_locations_rest_bad_request(
     request_type=locations_pb2.ListLocationsRequest,
 ):
@@ -34221,6 +33737,34 @@ def test_list_locations_rest(request_type):
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, locations_pb2.ListLocationsResponse)
+
+
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_list_locations_empty_call_rest(request_val):
+    client = BackupForGKEClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_locations),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.list_locations(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == locations_pb2.ListLocationsRequest()
 
 
 def test_get_iam_policy_rest_bad_request(
@@ -34288,6 +33832,34 @@ def test_get_iam_policy_rest(request_type):
     assert isinstance(response, policy_pb2.Policy)
 
 
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_get_iam_policy_empty_call_rest(request_val):
+    client = BackupForGKEClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_iam_policy),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.get_iam_policy(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == iam_policy_pb2.GetIamPolicyRequest()
+
+
 def test_set_iam_policy_rest_bad_request(
     request_type=iam_policy_pb2.SetIamPolicyRequest,
 ):
@@ -34351,6 +33923,34 @@ def test_set_iam_policy_rest(request_type):
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, policy_pb2.Policy)
+
+
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_set_iam_policy_empty_call_rest(request_val):
+    client = BackupForGKEClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.set_iam_policy),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.set_iam_policy(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == iam_policy_pb2.SetIamPolicyRequest()
 
 
 def test_test_iam_permissions_rest_bad_request(
@@ -34418,6 +34018,34 @@ def test_test_iam_permissions_rest(request_type):
     assert isinstance(response, iam_policy_pb2.TestIamPermissionsResponse)
 
 
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_test_iam_permissions_empty_call_rest(request_val):
+    client = BackupForGKEClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.test_iam_permissions),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.test_iam_permissions(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == iam_policy_pb2.TestIamPermissionsRequest()
+
+
 def test_cancel_operation_rest_bad_request(
     request_type=operations_pb2.CancelOperationRequest,
 ):
@@ -34479,6 +34107,34 @@ def test_cancel_operation_rest(request_type):
 
     # Establish that the response is the type that we expect.
     assert response is None
+
+
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_cancel_operation_empty_call_rest(request_val):
+    client = BackupForGKEClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.cancel_operation),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.cancel_operation(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == operations_pb2.CancelOperationRequest()
 
 
 def test_delete_operation_rest_bad_request(
@@ -34544,6 +34200,34 @@ def test_delete_operation_rest(request_type):
     assert response is None
 
 
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_delete_operation_empty_call_rest(request_val):
+    client = BackupForGKEClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_operation),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.delete_operation(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == operations_pb2.DeleteOperationRequest()
+
+
 def test_get_operation_rest_bad_request(
     request_type=operations_pb2.GetOperationRequest,
 ):
@@ -34605,6 +34289,34 @@ def test_get_operation_rest(request_type):
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, operations_pb2.Operation)
+
+
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_get_operation_empty_call_rest(request_val):
+    client = BackupForGKEClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_operation),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.get_operation(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == operations_pb2.GetOperationRequest()
 
 
 def test_list_operations_rest_bad_request(
@@ -34670,6 +34382,34 @@ def test_list_operations_rest(request_type):
     assert isinstance(response, operations_pb2.ListOperationsResponse)
 
 
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_list_operations_empty_call_rest(request_val):
+    client = BackupForGKEClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_operations),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.list_operations(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == operations_pb2.ListOperationsRequest()
+
+
 def test_initialize_client_w_rest():
     client = BackupForGKEClient(
         credentials=ga_credentials.AnonymousCredentials(), transport="rest"
@@ -34695,7 +34435,6 @@ def test_create_backup_plan_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.CreateBackupPlanRequest()
-
         assert args[0] == request_msg
 
 
@@ -34717,7 +34456,6 @@ def test_list_backup_plans_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.ListBackupPlansRequest()
-
         assert args[0] == request_msg
 
 
@@ -34737,7 +34475,6 @@ def test_get_backup_plan_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.GetBackupPlanRequest()
-
         assert args[0] == request_msg
 
 
@@ -34759,7 +34496,6 @@ def test_update_backup_plan_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.UpdateBackupPlanRequest()
-
         assert args[0] == request_msg
 
 
@@ -34781,7 +34517,6 @@ def test_delete_backup_plan_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.DeleteBackupPlanRequest()
-
         assert args[0] == request_msg
 
 
@@ -34803,7 +34538,6 @@ def test_create_backup_channel_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.CreateBackupChannelRequest()
-
         assert args[0] == request_msg
 
 
@@ -34825,7 +34559,6 @@ def test_list_backup_channels_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.ListBackupChannelsRequest()
-
         assert args[0] == request_msg
 
 
@@ -34847,7 +34580,6 @@ def test_get_backup_channel_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.GetBackupChannelRequest()
-
         assert args[0] == request_msg
 
 
@@ -34869,7 +34601,6 @@ def test_update_backup_channel_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.UpdateBackupChannelRequest()
-
         assert args[0] == request_msg
 
 
@@ -34891,7 +34622,6 @@ def test_delete_backup_channel_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.DeleteBackupChannelRequest()
-
         assert args[0] == request_msg
 
 
@@ -34913,7 +34643,6 @@ def test_list_backup_plan_bindings_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.ListBackupPlanBindingsRequest()
-
         assert args[0] == request_msg
 
 
@@ -34935,7 +34664,6 @@ def test_get_backup_plan_binding_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.GetBackupPlanBindingRequest()
-
         assert args[0] == request_msg
 
 
@@ -34955,7 +34683,6 @@ def test_create_backup_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.CreateBackupRequest()
-
         assert args[0] == request_msg
 
 
@@ -34975,7 +34702,6 @@ def test_list_backups_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.ListBackupsRequest()
-
         assert args[0] == request_msg
 
 
@@ -34995,7 +34721,6 @@ def test_get_backup_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.GetBackupRequest()
-
         assert args[0] == request_msg
 
 
@@ -35015,7 +34740,6 @@ def test_update_backup_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.UpdateBackupRequest()
-
         assert args[0] == request_msg
 
 
@@ -35035,7 +34759,6 @@ def test_delete_backup_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.DeleteBackupRequest()
-
         assert args[0] == request_msg
 
 
@@ -35057,7 +34780,6 @@ def test_list_volume_backups_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.ListVolumeBackupsRequest()
-
         assert args[0] == request_msg
 
 
@@ -35079,7 +34801,6 @@ def test_get_volume_backup_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.GetVolumeBackupRequest()
-
         assert args[0] == request_msg
 
 
@@ -35101,7 +34822,6 @@ def test_create_restore_plan_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.CreateRestorePlanRequest()
-
         assert args[0] == request_msg
 
 
@@ -35123,7 +34843,6 @@ def test_list_restore_plans_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.ListRestorePlansRequest()
-
         assert args[0] == request_msg
 
 
@@ -35143,7 +34862,6 @@ def test_get_restore_plan_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.GetRestorePlanRequest()
-
         assert args[0] == request_msg
 
 
@@ -35165,7 +34883,6 @@ def test_update_restore_plan_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.UpdateRestorePlanRequest()
-
         assert args[0] == request_msg
 
 
@@ -35187,7 +34904,6 @@ def test_delete_restore_plan_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.DeleteRestorePlanRequest()
-
         assert args[0] == request_msg
 
 
@@ -35209,7 +34925,6 @@ def test_create_restore_channel_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.CreateRestoreChannelRequest()
-
         assert args[0] == request_msg
 
 
@@ -35231,7 +34946,6 @@ def test_list_restore_channels_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.ListRestoreChannelsRequest()
-
         assert args[0] == request_msg
 
 
@@ -35253,7 +34967,6 @@ def test_get_restore_channel_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.GetRestoreChannelRequest()
-
         assert args[0] == request_msg
 
 
@@ -35275,7 +34988,6 @@ def test_update_restore_channel_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.UpdateRestoreChannelRequest()
-
         assert args[0] == request_msg
 
 
@@ -35297,7 +35009,6 @@ def test_delete_restore_channel_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.DeleteRestoreChannelRequest()
-
         assert args[0] == request_msg
 
 
@@ -35319,7 +35030,6 @@ def test_list_restore_plan_bindings_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.ListRestorePlanBindingsRequest()
-
         assert args[0] == request_msg
 
 
@@ -35341,7 +35051,6 @@ def test_get_restore_plan_binding_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.GetRestorePlanBindingRequest()
-
         assert args[0] == request_msg
 
 
@@ -35361,7 +35070,6 @@ def test_create_restore_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.CreateRestoreRequest()
-
         assert args[0] == request_msg
 
 
@@ -35381,7 +35089,6 @@ def test_list_restores_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.ListRestoresRequest()
-
         assert args[0] == request_msg
 
 
@@ -35401,7 +35108,6 @@ def test_get_restore_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.GetRestoreRequest()
-
         assert args[0] == request_msg
 
 
@@ -35421,7 +35127,6 @@ def test_update_restore_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.UpdateRestoreRequest()
-
         assert args[0] == request_msg
 
 
@@ -35441,7 +35146,6 @@ def test_delete_restore_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.DeleteRestoreRequest()
-
         assert args[0] == request_msg
 
 
@@ -35463,7 +35167,6 @@ def test_list_volume_restores_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.ListVolumeRestoresRequest()
-
         assert args[0] == request_msg
 
 
@@ -35485,7 +35188,6 @@ def test_get_volume_restore_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.GetVolumeRestoreRequest()
-
         assert args[0] == request_msg
 
 
@@ -35507,7 +35209,6 @@ def test_get_backup_index_download_url_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkebackup.GetBackupIndexDownloadUrlRequest()
-
         assert args[0] == request_msg
 
 
@@ -35667,6 +35368,36 @@ def test_backup_for_gke_base_transport_with_adc():
         adc.return_value = (ga_credentials.AnonymousCredentials(), None)
         transport = transports.BackupForGKETransport()
         adc.assert_called_once()
+
+
+# Test _ignore_credentials=True skips Application Default Credentials (ADC)
+# and a host without a port defaults to :443.
+
+
+@pytest.mark.parametrize(
+    "host,expected_host",
+    [
+        pytest.param(
+            "squid.clam.whelk",
+            "squid.clam.whelk:443",
+            id="host_without_port_defaults_to_443",
+        ),
+        pytest.param(
+            "squid.clam.whelk:8080",
+            "squid.clam.whelk:8080",
+            id="host_with_port_preserved",
+        ),
+    ],
+)
+def test_backup_for_gke_base_transport_ignore_credentials(host, expected_host):
+    class IgnoreCredsTransport(transports.BackupForGKETransport):
+        _ignore_credentials = True
+
+    with mock.patch.object(google.auth, "default", autospec=True, spec_set=True) as adc:
+        transport = IgnoreCredsTransport(host=host)
+        adc.assert_not_called()
+        assert transport._credentials is None
+        assert transport.host == expected_host
 
 
 def test_backup_for_gke_auth_adc():
@@ -36006,6 +35737,8 @@ def test_backup_for_gke_grpc_transport_channel():
     assert transport.grpc_channel == channel
     assert transport._host == "squid.clam.whelk:443"
     assert transport._ssl_channel_credentials == None
+    assert transport._user_provided_channel is True
+    assert transport._default_host is None
 
 
 def test_backup_for_gke_grpc_asyncio_transport_channel():
@@ -36019,6 +35752,8 @@ def test_backup_for_gke_grpc_asyncio_transport_channel():
     assert transport.grpc_channel == channel
     assert transport._host == "squid.clam.whelk:443"
     assert transport._ssl_channel_credentials == None
+    assert transport._user_provided_channel is True
+    assert transport._default_host is None
 
 
 # Remove this test when deprecated arguments (api_mtls_endpoint, client_cert_source) are
@@ -38383,3 +38118,346 @@ def test_api_key_credentials(client_class, transport_class):
                 always_use_jwt_access=True,
                 api_audience=None,
             )
+
+
+@pytest.mark.parametrize(
+    "supports_default_host,is_concrete,expected_kind,expected_has_default_host",
+    [
+        pytest.param(
+            True,
+            True,
+            "grpc",
+            True,
+            id="concrete_transport_supports_default_host",
+        ),
+        pytest.param(
+            False,
+            False,
+            None,
+            False,
+            id="base_transport_no_default_host",
+        ),
+    ],
+)
+def test_backup_for_gke_base_transport_wrap_method_modern_api_core(
+    monkeypatch,
+    supports_default_host,
+    is_concrete,
+    expected_kind,
+    expected_has_default_host,
+):
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_TRACING", True)
+    monkeypatch.setattr(
+        transports.base, "_SUPPORTS_DEFAULT_HOST", supports_default_host
+    )
+    transport_cls = (
+        transports.BackupForGKEGrpcTransport
+        if is_concrete
+        else transports.BackupForGKETransport
+    )
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        transport = transport_cls(credentials=ga_credentials.AnonymousCredentials())
+        func = mock.MagicMock()
+        transport._wrap_method(func)
+        if expected_kind:
+            assert mock_wrap.call_args.kwargs["kind"] == expected_kind
+        else:
+            assert "kind" not in mock_wrap.call_args.kwargs
+        assert "client_options" in mock_wrap.call_args.kwargs
+        if expected_has_default_host:
+            assert mock_wrap.call_args.kwargs["default_host"] == transport._default_host
+        else:
+            assert "default_host" not in mock_wrap.call_args.kwargs
+
+
+def test_backup_for_gke_base_transport_client_options_none():
+    transport = transports.BackupForGKETransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=None,
+    )
+    assert transport._client_options is None
+    assert transport._default_host == "default.example.com:443"
+
+
+@pytest.mark.parametrize(
+    "initial_endpoint",
+    [
+        pytest.param(None, id="unset_api_endpoint"),
+        pytest.param("custom.example.com:443", id="explicit_api_endpoint"),
+    ],
+)
+def test_backup_for_gke_base_transport_client_options_object(
+    initial_endpoint,
+):
+    options = client_options.ClientOptions(api_endpoint=initial_endpoint)
+    transport = transports.BackupForGKETransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.api_endpoint == initial_endpoint
+    assert transport._user_provided_channel is False
+    assert transport._default_host == "default.example.com:443"
+
+
+@pytest.mark.parametrize(
+    "initial_options,expected_endpoint",
+    [
+        pytest.param(
+            {},
+            None,
+            id="unset_api_endpoint",
+        ),
+        pytest.param(
+            {"api_endpoint": "custom.example.com:443"},
+            "custom.example.com:443",
+            id="explicit_api_endpoint",
+        ),
+    ],
+)
+def test_backup_for_gke_base_transport_client_options_dict(
+    initial_options, expected_endpoint
+):
+    options = dict(initial_options)
+    transport = transports.BackupForGKETransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.get("api_endpoint") == expected_endpoint
+    assert transport._user_provided_channel is False
+    assert transport._default_host == "default.example.com:443"
+    assert options == initial_options
+
+
+def test_backup_for_gke_base_transport_default_host_ignored_when_custom_grpc_channel():
+    class _CustomChannelTransport(transports.BackupForGKETransport):
+        def __init__(self, **kwargs):
+            self._ignore_credentials = True
+            self._user_provided_channel = True
+            super().__init__(**kwargs)
+
+    options = client_options.ClientOptions()
+    transport = _CustomChannelTransport(
+        host="default.example.com:443",
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.api_endpoint is None
+    assert transport._user_provided_channel is True
+    assert transport._default_host is None
+
+
+def test_backup_for_gke_base_transport_wrap_method_older_api_core_fallbacks(
+    monkeypatch,
+):
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_TRACING", False)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method"):
+        transport = transports.BackupForGKEGrpcTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+
+    # Era 1: Ancient google-api-core (< 2.29.0: can be removed once google-api-core < 2.29.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_KIND", False)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        base_transport = transports.BackupForGKETransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    # Era 2: Intermediate google-api-core (>= 2.29.0, < 2.36.0: can be removed once google-api-core < 2.36.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_KIND", True)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert kwargs.get("kind") == "grpc"
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        base_transport = transports.BackupForGKETransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+
+@pytest.mark.parametrize(
+    "supports_default_host,is_concrete,expected_kind,expected_has_default_host",
+    [
+        pytest.param(
+            True,
+            True,
+            "grpc_asyncio",
+            True,
+            id="concrete_transport_supports_default_host",
+        ),
+        pytest.param(
+            False,
+            False,
+            None,
+            False,
+            id="base_transport_no_default_host",
+        ),
+    ],
+)
+def test_backup_for_gke_base_transport_wrap_async_method_modern_api_core(
+    monkeypatch,
+    supports_default_host,
+    is_concrete,
+    expected_kind,
+    expected_has_default_host,
+):
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_TRACING", True)
+    monkeypatch.setattr(
+        transports.base, "_SUPPORTS_DEFAULT_HOST", supports_default_host
+    )
+    transport_cls = (
+        transports.BackupForGKEGrpcAsyncIOTransport
+        if is_concrete
+        else transports.BackupForGKETransport
+    )
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        transport = transport_cls(credentials=ga_credentials.AnonymousCredentials())
+        func = mock.MagicMock()
+        transport._wrap_async_method(func)
+        if expected_kind:
+            assert mock_wrap.call_args.kwargs["kind"] == expected_kind
+        else:
+            assert "kind" not in mock_wrap.call_args.kwargs
+        assert "client_options" in mock_wrap.call_args.kwargs
+        if expected_has_default_host:
+            assert mock_wrap.call_args.kwargs["default_host"] == transport._default_host
+        else:
+            assert "default_host" not in mock_wrap.call_args.kwargs
+
+
+def test_backup_for_gke_base_transport_wrap_async_method_older_api_core_fallbacks(
+    monkeypatch,
+):
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_TRACING", False)
+    with mock.patch.object(transports.base.gapic_v1.method_async, "wrap_method"):
+        transport = transports.BackupForGKEGrpcAsyncIOTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+
+    # Era 1: Ancient google-api-core (< 2.29.0: can be removed once google-api-core < 2.29.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_KIND", False)
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        base_transport = transports.BackupForGKETransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    # Era 2: Intermediate google-api-core (>= 2.29.0, < 2.36.0: can be removed once google-api-core < 2.36.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_KIND", True)
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert kwargs.get("kind") == "grpc_asyncio"
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        base_transport = transports.BackupForGKETransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs

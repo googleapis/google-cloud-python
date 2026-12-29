@@ -13,6 +13,8 @@
 # limitations under the License.
 """py.test fixtures to be shared across multiple system test modules."""
 
+import os
+
 import google.auth  # type: ignore
 import google.auth.transport.requests as tr_requests  # type: ignore
 import pytest  # type: ignore
@@ -20,11 +22,15 @@ import pytest  # type: ignore
 from .. import utils
 
 
-def ensure_bucket(transport):
+def ensure_bucket(transport, project_id=None):
     get_response = transport.get(utils.BUCKET_URL)
     if get_response.status_code == 404:
-        credentials = transport.credentials
-        query_params = {"project": credentials.project_id}
+        project_id = (
+            project_id
+            or os.environ.get("GOOGLE_CLOUD_PROJECT")
+            or os.environ.get("PROJECT_ID")
+        )
+        query_params = {"project": project_id}
         payload = {"name": utils.BUCKET_NAME}
         post_response = transport.post(
             utils.BUCKET_POST_URL, params=query_params, json=payload
@@ -44,14 +50,20 @@ def cleanup_bucket(transport):
 
 
 @pytest.fixture(scope="session")
-def authorized_transport():
-    credentials, _ = google.auth.default(scopes=(utils.GCS_RW_SCOPE,))
+def _default_credentials():
+    return google.auth.default(scopes=(utils.GCS_RW_SCOPE,))
+
+
+@pytest.fixture(scope="session")
+def authorized_transport(_default_credentials):
+    credentials, _ = _default_credentials
     yield tr_requests.AuthorizedSession(credentials)
 
 
 @pytest.fixture(scope="session")
-def bucket(authorized_transport):
-    ensure_bucket(authorized_transport)
+def bucket(authorized_transport, _default_credentials):
+    _, project_id = _default_credentials
+    ensure_bucket(authorized_transport, project_id=project_id)
 
     yield utils.BUCKET_NAME
 

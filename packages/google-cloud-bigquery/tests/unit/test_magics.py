@@ -14,22 +14,19 @@
 
 import copy
 import re
+import warnings
 from concurrent import futures
 from unittest import mock
-import warnings
 
-from google.api_core import exceptions
-import google.auth.credentials
 import pytest
-from tests.unit.helpers import make_connection
-from test_utils.imports import maybe_fail_import
-
+from google.api_core import exceptions
 from google.cloud import bigquery
 from google.cloud.bigquery import exceptions as bq_exceptions
-from google.cloud.bigquery import job
-from google.cloud.bigquery import table
+from google.cloud.bigquery import job, table
 from google.cloud.bigquery.retry import DEFAULT_TIMEOUT
+from test_utils.imports import maybe_fail_import
 
+from tests.unit.helpers import make_connection, make_credentials
 
 try:
     from google.cloud.bigquery.magics import magics
@@ -39,17 +36,26 @@ except ImportError:
 
 bigquery_storage = pytest.importorskip("google.cloud.bigquery_storage")
 IPython = pytest.importorskip("IPython")
-interactiveshell = pytest.importorskip("IPython.terminal.interactiveshell")
+interactiveshell = pytest.importorskip("IPython.core.interactiveshell")
 tools = pytest.importorskip("IPython.testing.tools")
 io = pytest.importorskip("IPython.utils.io")
 pandas = pytest.importorskip("pandas")
 
 
+@pytest.fixture(autouse=True)
+def use_local_magics_context(monkeypatch):
+    if magics is not None:  # pragma: NO COVER
+        local_context = magics.Context()
+        local_context._project = "unit-test-project"
+        mock_credentials = make_credentials()
+        local_context._credentials = mock_credentials
+        monkeypatch.setattr(magics, "context", local_context)
+
+
 @pytest.fixture(scope="session")
 def ipython():
     config = tools.default_config()
-    config.TerminalInteractiveShell.simple_prompt = True
-    shell = interactiveshell.TerminalInteractiveShell.instance(config=config)
+    shell = interactiveshell.InteractiveShell.instance(config=config)
     return shell
 
 
@@ -133,17 +139,17 @@ QUERY_RESULTS_RESOURCE = {
 }
 
 
-def test_context_with_default_credentials():
-    """When Application Default Credentials are set, the context credentials
-    will be created the first time it is called
+def test_context_resolves_unset_credentials_and_project():
+    """When context credentials and project are unset (None), accessing them
+    resolves them from Application Default Credentials.
     """
+    magics.context._credentials = None
+    magics.context._project = None
     assert magics.context._credentials is None
     assert magics.context._project is None
 
     project = "prahj-ekt"
-    credentials_mock = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    credentials_mock = make_credentials()
     default_patch = mock.patch(
         "google.auth.default", return_value=(credentials_mock, project)
     )
@@ -164,9 +170,7 @@ def test_context_with_default_connection(monkeypatch):
     magics.context._project = None
     magics.context._connection = None
 
-    default_credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    default_credentials = make_credentials()
     credentials_patch = mock.patch(
         "google.auth.default", return_value=(default_credentials, "project-from-env")
     )
@@ -174,7 +178,7 @@ def test_context_with_default_connection(monkeypatch):
     conn_patch = mock.patch("google.cloud.bigquery.client.Connection", autospec=True)
     list_rows_patch = mock.patch(
         "google.cloud.bigquery.client.Client._list_rows_from_query_results",
-        return_value=google.cloud.bigquery.table._EmptyRowIterator(),
+        return_value=table._EmptyRowIterator(),
     )
 
     with conn_patch as conn, credentials_patch, list_rows_patch as list_rows:
@@ -202,9 +206,7 @@ def test_context_with_default_connection(monkeypatch):
 def test_context_credentials_and_project_can_be_set_explicitly():
     project1 = "one-project-55564"
     project2 = "other-project-52569"
-    credentials_mock = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    credentials_mock = make_credentials()
     default_patch = mock.patch(
         "google.auth.default", return_value=(credentials_mock, project1)
     )
@@ -230,9 +232,7 @@ def test_context_with_custom_connection(monkeypatch):
         QUERY_RESOURCE, QUERY_RESULTS_RESOURCE
     )
 
-    default_credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    default_credentials = make_credentials()
     credentials_patch = mock.patch(
         "google.auth.default", return_value=(default_credentials, "project-from-env")
     )
@@ -240,7 +240,7 @@ def test_context_with_custom_connection(monkeypatch):
     conn_patch = mock.patch("google.cloud.bigquery.client.Connection", autospec=True)
     list_rows_patch = mock.patch(
         "google.cloud.bigquery.client.Client._list_rows_from_query_results",
-        return_value=google.cloud.bigquery.table._EmptyRowIterator(),
+        return_value=table._EmptyRowIterator(),
     )
 
     with conn_patch as conn, credentials_patch, list_rows_patch as list_rows:
@@ -317,9 +317,7 @@ def test__run_query_dry_run_without_errors_is_silent():
 
 
 def test__make_bqstorage_client_false():
-    credentials_mock = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    credentials_mock = make_credentials()
     test_client = bigquery.Client(
         project="test_project", credentials=credentials_mock, location="test_location"
     )
@@ -331,9 +329,7 @@ def test__make_bqstorage_client_false():
     bigquery_storage is None, reason="Requires `google-cloud-bigquery-storage`"
 )
 def test__make_bqstorage_client_true():
-    credentials_mock = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    credentials_mock = make_credentials()
     test_client = bigquery.Client(
         project="test_project", credentials=credentials_mock, location="test_location"
     )
@@ -345,9 +341,7 @@ def test__make_bqstorage_client_true_raises_import_error(missing_bq_storage):
     """When package `google-cloud-bigquery-storage` is not installed, reports
     ImportError.
     """
-    credentials_mock = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    credentials_mock = make_credentials()
     test_client = bigquery.Client(
         project="test_project", credentials=credentials_mock, location="test_location"
     )
@@ -367,9 +361,7 @@ def test__make_bqstorage_client_true_obsolete_dependency():
     """When package `google-cloud-bigquery-storage` is installed but has outdated
     version, returns None, and raises a warning.
     """
-    credentials_mock = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    credentials_mock = make_credentials()
     test_client = bigquery.Client(
         project="test_project", credentials=credentials_mock, location="test_location"
     )
@@ -398,9 +390,7 @@ def test__make_bqstorage_client_true_obsolete_dependency():
 )
 @pytest.mark.skipif(pandas is None, reason="Requires `pandas`")
 def test__make_bqstorage_client_true_missing_gapic(missing_grpcio_lib):
-    credentials_mock = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    credentials_mock = make_credentials()
 
     with pytest.raises(ImportError) as exc_context, missing_grpcio_lib:
         magics._make_bqstorage_client(True, credentials_mock, {})
@@ -456,9 +446,7 @@ def test_bigquery_magic_without_optional_arguments(monkeypatch):
     ip = IPython.get_ipython()
     monkeypatch.setattr(bigquery, "bigquery_magics", None)
     bigquery.load_ipython_extension(ip)
-    mock_credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    mock_credentials = make_credentials()
 
     # Set up the context with monkeypatch so that it's reset for subsequent
     # tests.
@@ -481,9 +469,7 @@ def test_bigquery_magic_without_optional_arguments(monkeypatch):
         "google.cloud.bigquery.magics.magics._run_query", autospec=True
     )
     magics.context.project = "unit-test-project"
-    query_job_mock = mock.create_autospec(
-        google.cloud.bigquery.job.QueryJob, instance=True
-    )
+    query_job_mock = mock.create_autospec(job.QueryJob, instance=True)
     query_job_mock.to_dataframe.return_value = result
 
     with run_query_patch as run_query_mock, bqstorage_client_patch:
@@ -503,9 +489,7 @@ def test_bigquery_magic_default_connection_user_agent(monkeypatch):
     bigquery.load_ipython_extension(ip)
     magics.context._connection = None
 
-    credentials_mock = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    credentials_mock = make_credentials()
     default_patch = mock.patch(
         "google.auth.default", return_value=(credentials_mock, "general-project")
     )
@@ -523,13 +507,11 @@ def test_bigquery_magic_default_connection_user_agent(monkeypatch):
 
 
 @pytest.mark.usefixtures("ipython_interactive")
-def test_bigquery_magic_with_legacy_sql(monkeypatch):
+def test_bigquery_magic_with_legacy_sql(monkeypatch, use_local_magics_context):
     ip = IPython.get_ipython()
     monkeypatch.setattr(bigquery, "bigquery_magics", None)
     bigquery.load_ipython_extension(ip)
-    magics.context.credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    magics.context.credentials = make_credentials()
 
     run_query_patch = mock.patch(
         "google.cloud.bigquery.magics.magics._run_query", autospec=True
@@ -543,13 +525,13 @@ def test_bigquery_magic_with_legacy_sql(monkeypatch):
 
 @pytest.mark.usefixtures("ipython_interactive")
 @pytest.mark.skipif(pandas is None, reason="Requires `pandas`")
-def test_bigquery_magic_with_result_saved_to_variable(ipython_ns_cleanup, monkeypatch):
+def test_bigquery_magic_with_result_saved_to_variable(
+    ipython_ns_cleanup, monkeypatch, use_local_magics_context
+):
     ip = IPython.get_ipython()
     monkeypatch.setattr(bigquery, "bigquery_magics", None)
     bigquery.load_ipython_extension(ip)
-    magics.context.credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    magics.context.credentials = make_credentials()
 
     ipython_ns_cleanup.append((ip, "df"))
 
@@ -560,9 +542,7 @@ def test_bigquery_magic_with_result_saved_to_variable(ipython_ns_cleanup, monkey
     run_query_patch = mock.patch(
         "google.cloud.bigquery.magics.magics._run_query", autospec=True
     )
-    query_job_mock = mock.create_autospec(
-        google.cloud.bigquery.job.QueryJob, instance=True
-    )
+    query_job_mock = mock.create_autospec(job.QueryJob, instance=True)
     query_job_mock.to_dataframe.return_value = result
     with run_query_patch as run_query_mock:
         run_query_mock.return_value = query_job_mock
@@ -577,13 +557,13 @@ def test_bigquery_magic_with_result_saved_to_variable(ipython_ns_cleanup, monkey
 
 
 @pytest.mark.usefixtures("ipython_interactive")
-def test_bigquery_magic_does_not_clear_display_in_verbose_mode(monkeypatch):
+def test_bigquery_magic_does_not_clear_display_in_verbose_mode(
+    monkeypatch, use_local_magics_context
+):
     ip = IPython.get_ipython()
     monkeypatch.setattr(bigquery, "bigquery_magics", None)
     bigquery.load_ipython_extension(ip)
-    magics.context.credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    magics.context.credentials = make_credentials()
 
     clear_patch = mock.patch(
         "google.cloud.bigquery.magics.magics.display.clear_output",
@@ -599,13 +579,13 @@ def test_bigquery_magic_does_not_clear_display_in_verbose_mode(monkeypatch):
 
 
 @pytest.mark.usefixtures("ipython_interactive")
-def test_bigquery_magic_clears_display_in_non_verbose_mode(monkeypatch):
+def test_bigquery_magic_clears_display_in_non_verbose_mode(
+    monkeypatch, use_local_magics_context
+):
     ip = IPython.get_ipython()
     monkeypatch.setattr(bigquery, "bigquery_magics", None)
     bigquery.load_ipython_extension(ip)
-    magics.context.credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    magics.context.credentials = make_credentials()
 
     clear_patch = mock.patch(
         "google.cloud.bigquery.magics.magics.display.clear_output",
@@ -624,13 +604,13 @@ def test_bigquery_magic_clears_display_in_non_verbose_mode(monkeypatch):
 @pytest.mark.skipif(
     bigquery_storage is None, reason="Requires `google-cloud-bigquery-storage`"
 )
-def test_bigquery_magic_with_bqstorage_from_argument(monkeypatch):
+def test_bigquery_magic_with_bqstorage_from_argument(
+    monkeypatch, use_local_magics_context
+):
     ip = IPython.get_ipython()
     monkeypatch.setattr(bigquery, "bigquery_magics", None)
     bigquery.load_ipython_extension(ip)
-    mock_credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    mock_credentials = make_credentials()
 
     # Set up the context with monkeypatch so that it's reset for subsequent
     # tests.
@@ -652,9 +632,7 @@ def test_bigquery_magic_with_bqstorage_from_argument(monkeypatch):
     run_query_patch = mock.patch(
         "google.cloud.bigquery.magics.magics._run_query", autospec=True
     )
-    query_job_mock = mock.create_autospec(
-        google.cloud.bigquery.job.QueryJob, instance=True
-    )
+    query_job_mock = mock.create_autospec(job.QueryJob, instance=True)
     query_job_mock.to_dataframe.return_value = result
     with run_query_patch as run_query_mock, (
         bqstorage_client_patch
@@ -676,7 +654,8 @@ def test_bigquery_magic_with_bqstorage_from_argument(monkeypatch):
     assert kwargs.get("credentials") is mock_credentials
     client_info = kwargs.get("client_info")
     assert client_info is not None
-    assert client_info.user_agent == "ipython-" + IPython.__version__
+    assert client_info.user_agent.startswith("ipython-" + IPython.__version__)
+    assert "pandas-gbq" in client_info.user_agent
 
     query_job_mock.to_dataframe.assert_called_once_with(
         bqstorage_client=bqstorage_instance_mock,
@@ -691,15 +670,15 @@ def test_bigquery_magic_with_bqstorage_from_argument(monkeypatch):
 @pytest.mark.skipif(
     bigquery_storage is None, reason="Requires `google-cloud-bigquery-storage`"
 )
-def test_bigquery_magic_with_rest_client_requested(monkeypatch):
+def test_bigquery_magic_with_rest_client_requested(
+    monkeypatch, use_local_magics_context
+):
     pandas = pytest.importorskip("pandas")
 
     ip = IPython.get_ipython()
     monkeypatch.setattr(bigquery, "bigquery_magics", None)
     bigquery.load_ipython_extension(ip)
-    mock_credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    mock_credentials = make_credentials()
 
     # Set up the context with monkeypatch so that it's reset for subsequent
     # tests.
@@ -716,9 +695,7 @@ def test_bigquery_magic_with_rest_client_requested(monkeypatch):
     run_query_patch = mock.patch(
         "google.cloud.bigquery.magics.magics._run_query", autospec=True
     )
-    query_job_mock = mock.create_autospec(
-        google.cloud.bigquery.job.QueryJob, instance=True
-    )
+    query_job_mock = mock.create_autospec(job.QueryJob, instance=True)
     query_job_mock.to_dataframe.return_value = result
     with run_query_patch as run_query_mock, bqstorage_client_patch:
         run_query_mock.return_value = query_job_mock
@@ -742,9 +719,7 @@ def test_bigquery_magic_w_max_results_invalid(monkeypatch):
     bigquery.load_ipython_extension(ip)
     magics.context._project = None
 
-    credentials_mock = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    credentials_mock = make_credentials()
     default_patch = mock.patch(
         "google.auth.default", return_value=(credentials_mock, "general-project")
     )
@@ -765,9 +740,7 @@ def test_bigquery_magic_w_max_results_valid_calls_queryjob_result(monkeypatch):
     bigquery.load_ipython_extension(ip)
     magics.context._project = None
 
-    credentials_mock = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    credentials_mock = make_credentials()
     default_patch = mock.patch(
         "google.auth.default", return_value=(credentials_mock, "general-project")
     )
@@ -777,9 +750,7 @@ def test_bigquery_magic_w_max_results_valid_calls_queryjob_result(monkeypatch):
 
     sql = "SELECT 17 AS num"
 
-    query_job_mock = mock.create_autospec(
-        google.cloud.bigquery.job.QueryJob, instance=True
-    )
+    query_job_mock = mock.create_autospec(job.QueryJob, instance=True)
 
     with client_query_patch as client_query_mock, default_patch:
         client_query_mock.return_value = query_job_mock
@@ -800,9 +771,7 @@ def test_bigquery_magic_w_max_results_query_job_results_fails(monkeypatch):
     bigquery.load_ipython_extension(ip)
     magics.context._project = None
 
-    credentials_mock = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    credentials_mock = make_credentials()
     default_patch = mock.patch(
         "google.auth.default", return_value=(credentials_mock, "general-project")
     )
@@ -816,9 +785,7 @@ def test_bigquery_magic_w_max_results_query_job_results_fails(monkeypatch):
 
     sql = "SELECT 17 AS num"
 
-    query_job_mock = mock.create_autospec(
-        google.cloud.bigquery.job.QueryJob, instance=True
-    )
+    query_job_mock = mock.create_autospec(job.QueryJob, instance=True)
     query_job_mock.result.side_effect = [[], OSError]
 
     with pytest.raises(
@@ -839,9 +806,7 @@ def test_bigquery_magic_w_table_id_invalid(monkeypatch):
     bigquery.load_ipython_extension(ip)
     magics.context._project = None
 
-    credentials_mock = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    credentials_mock = make_credentials()
     default_patch = mock.patch(
         "google.auth.default", return_value=(credentials_mock, "general-project")
     )
@@ -870,9 +835,7 @@ def test_bigquery_magic_w_missing_query(monkeypatch):
     bigquery.load_ipython_extension(ip)
     magics.context._project = None
 
-    credentials_mock = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    credentials_mock = make_credentials()
     default_patch = mock.patch(
         "google.auth.default", return_value=(credentials_mock, "general-project")
     )
@@ -898,16 +861,12 @@ def test_bigquery_magic_w_table_id_and_destination_var(ipython_ns_cleanup, monke
 
     ipython_ns_cleanup.append((ip, "df"))
 
-    credentials_mock = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    credentials_mock = make_credentials()
     default_patch = mock.patch(
         "google.auth.default", return_value=(credentials_mock, "general-project")
     )
 
-    row_iterator_mock = mock.create_autospec(
-        google.cloud.bigquery.table.RowIterator, instance=True
-    )
+    row_iterator_mock = mock.create_autospec(table.RowIterator, instance=True)
 
     client_patch = mock.patch(
         "google.cloud.bigquery.magics.magics.bigquery.Client", autospec=True
@@ -939,16 +898,12 @@ def test_bigquery_magic_w_table_id_and_bqstorage_client(monkeypatch):
     bigquery.load_ipython_extension(ip)
     magics.context._project = None
 
-    credentials_mock = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    credentials_mock = make_credentials()
     default_patch = mock.patch(
         "google.auth.default", return_value=(credentials_mock, "general-project")
     )
 
-    row_iterator_mock = mock.create_autospec(
-        google.cloud.bigquery.table.RowIterator, instance=True
-    )
+    row_iterator_mock = mock.create_autospec(table.RowIterator, instance=True)
 
     client_patch = mock.patch(
         "google.cloud.bigquery.magics.magics.bigquery.Client", autospec=True
@@ -982,9 +937,7 @@ def test_bigquery_magic_dryrun_option_sets_job_config(monkeypatch):
     ip = IPython.get_ipython()
     monkeypatch.setattr(bigquery, "bigquery_magics", None)
     bigquery.load_ipython_extension(ip)
-    magics.context.credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    magics.context.credentials = make_credentials()
 
     magics.context.project = "project-from-context"
     run_query_patch = mock.patch(
@@ -1005,13 +958,9 @@ def test_bigquery_magic_dryrun_option_returns_query_job(monkeypatch):
     ip = IPython.get_ipython()
     monkeypatch.setattr(bigquery, "bigquery_magics", None)
     bigquery.load_ipython_extension(ip)
-    magics.context.credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    magics.context.credentials = make_credentials()
     magics.context.project = "project-from-context"
-    query_job_mock = mock.create_autospec(
-        google.cloud.bigquery.job.QueryJob, instance=True
-    )
+    query_job_mock = mock.create_autospec(job.QueryJob, instance=True)
     run_query_patch = mock.patch(
         "google.cloud.bigquery.magics.magics._run_query", autospec=True
     )
@@ -1033,9 +982,7 @@ def test_bigquery_magic_dryrun_option_variable_error_message(
     ip = IPython.get_ipython()
     monkeypatch.setattr(bigquery, "bigquery_magics", None)
     bigquery.load_ipython_extension(ip)
-    magics.context.credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    magics.context.credentials = make_credentials()
 
     magics.context.project = "project-from-context"
     ipython_ns_cleanup.append((ip, "q_job"))
@@ -1064,13 +1011,9 @@ def test_bigquery_magic_dryrun_option_saves_query_job_to_variable(
     ip = IPython.get_ipython()
     monkeypatch.setattr(bigquery, "bigquery_magics", None)
     bigquery.load_ipython_extension(ip)
-    magics.context.credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    magics.context.credentials = make_credentials()
     magics.context.project = "project-from-context"
-    query_job_mock = mock.create_autospec(
-        google.cloud.bigquery.job.QueryJob, instance=True
-    )
+    query_job_mock = mock.create_autospec(job.QueryJob, instance=True)
     run_query_patch = mock.patch(
         "google.cloud.bigquery.magics.magics._run_query", autospec=True
     )
@@ -1098,9 +1041,7 @@ def test_bigquery_magic_saves_query_job_to_variable_on_error(
     ip = IPython.get_ipython()
     monkeypatch.setattr(bigquery, "bigquery_magics", None)
     bigquery.load_ipython_extension(ip)
-    magics.context.credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    magics.context.credentials = make_credentials()
 
     magics.context.project = "project-from-context"
     ipython_ns_cleanup.append((ip, "result"))
@@ -1135,9 +1076,7 @@ def test_bigquery_magic_w_maximum_bytes_billed_invalid(monkeypatch):
     bigquery.load_ipython_extension(ip)
     magics.context._project = None
 
-    credentials_mock = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    credentials_mock = make_credentials()
     default_patch = mock.patch(
         "google.auth.default", return_value=(credentials_mock, "general-project")
     )
@@ -1174,16 +1113,14 @@ def test_bigquery_magic_w_maximum_bytes_billed_overrides_context(
     resource["configuration"]["query"]["query"] = query
     query_results = {"jobReference": job_reference, "totalRows": 0, "jobComplete": True}
     data = {"jobReference": job_reference, "totalRows": 0, "rows": []}
-    credentials_mock = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    credentials_mock = make_credentials()
     default_patch = mock.patch(
         "google.auth.default", return_value=(credentials_mock, "general-project")
     )
     conn = magics.context._connection = make_connection(resource, query_results, data)
     list_rows_patch = mock.patch(
         "google.cloud.bigquery.client.Client._list_rows_from_query_results",
-        return_value=google.cloud.bigquery.table._EmptyRowIterator(),
+        return_value=table._EmptyRowIterator(),
     )
     with list_rows_patch, default_patch:
         ip.run_cell_magic(
@@ -1214,16 +1151,14 @@ def test_bigquery_magic_w_maximum_bytes_billed_w_context_inplace(monkeypatch):
     resource["configuration"]["query"]["query"] = query
     query_results = {"jobReference": job_reference, "totalRows": 0, "jobComplete": True}
     data = {"jobReference": job_reference, "totalRows": 0, "rows": []}
-    credentials_mock = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    credentials_mock = make_credentials()
     default_patch = mock.patch(
         "google.auth.default", return_value=(credentials_mock, "general-project")
     )
     conn = magics.context._connection = make_connection(resource, query_results, data)
     list_rows_patch = mock.patch(
         "google.cloud.bigquery.client.Client._list_rows_from_query_results",
-        return_value=google.cloud.bigquery.table._EmptyRowIterator(),
+        return_value=table._EmptyRowIterator(),
     )
     with list_rows_patch, default_patch:
         ip.run_cell_magic("bigquery", "", query)
@@ -1254,16 +1189,14 @@ def test_bigquery_magic_w_maximum_bytes_billed_w_context_setter(monkeypatch):
     resource["configuration"]["query"]["query"] = query
     query_results = {"jobReference": job_reference, "totalRows": 0, "jobComplete": True}
     data = {"jobReference": job_reference, "totalRows": 0, "rows": []}
-    credentials_mock = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    credentials_mock = make_credentials()
     default_patch = mock.patch(
         "google.auth.default", return_value=(credentials_mock, "general-project")
     )
     conn = magics.context._connection = make_connection(resource, query_results, data)
     list_rows_patch = mock.patch(
         "google.cloud.bigquery.client.Client._list_rows_from_query_results",
-        return_value=google.cloud.bigquery.table._EmptyRowIterator(),
+        return_value=table._EmptyRowIterator(),
     )
     with list_rows_patch, default_patch:
         ip.run_cell_magic("bigquery", "", query)
@@ -1281,11 +1214,7 @@ def test_bigquery_magic_with_no_query_cache(monkeypatch):
     bigquery.load_ipython_extension(ip)
     conn = make_connection()
     monkeypatch.setattr(magics.context, "_connection", conn)
-    monkeypatch.setattr(
-        magics.context,
-        "credentials",
-        mock.create_autospec(google.auth.credentials.Credentials, instance=True),
-    )
+    monkeypatch.setattr(magics.context, "credentials", make_credentials())
     monkeypatch.setattr(magics.context, "project", "project-from-context")
 
     # --no_query_cache option should override context.
@@ -1315,12 +1244,13 @@ def test_context_with_no_query_cache_from_context(monkeypatch):
     ip = IPython.get_ipython()
     monkeypatch.setattr(bigquery, "bigquery_magics", None)
     bigquery.load_ipython_extension(ip)
+    context = magics.Context()
     conn = make_connection()
-    monkeypatch.setattr(magics.context, "_connection", conn)
-    monkeypatch.setattr(magics.context, "project", "project-from-context")
-    monkeypatch.setattr(
-        magics.context.default_query_job_config, "use_query_cache", False
-    )
+    context._connection = conn
+    context.credentials = make_credentials()
+    context.default_query_job_config = bigquery.QueryJobConfig(use_query_cache=False)
+    context.project = "project-from-context"
+    monkeypatch.setattr(magics, "context", context)
 
     ip.run_cell_magic("bigquery", "", QUERY_STRING)
 
@@ -1348,9 +1278,7 @@ def test_bigquery_magic_w_progress_bar_type_w_context_setter(monkeypatch):
 
     magics.context.progress_bar_type = "tqdm_gui"
 
-    mock_credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    mock_credentials = make_credentials()
 
     # Set up the context with monkeypatch so that it's reset for subsequent
     # tests.
@@ -1369,9 +1297,7 @@ def test_bigquery_magic_w_progress_bar_type_w_context_setter(monkeypatch):
     )
     magics.context.project = "unit-test-project"
 
-    query_job_mock = mock.create_autospec(
-        google.cloud.bigquery.job.QueryJob, instance=True
-    )
+    query_job_mock = mock.create_autospec(job.QueryJob, instance=True)
     query_job_mock.to_dataframe.return_value = result
     with run_query_patch as run_query_mock, bqstorage_client_patch:
         run_query_mock.return_value = query_job_mock
@@ -1393,12 +1319,17 @@ def test_bigquery_magic_with_progress_bar_type(monkeypatch):
     ip = IPython.get_ipython()
     monkeypatch.setattr(bigquery, "bigquery_magics", None)
     bigquery.load_ipython_extension(ip)
-    magics.context.progress_bar_type = None
+    context = magics.Context()
+    conn = make_connection()
+    context._connection = conn
+    context.credentials = make_credentials()
+    context.progress_bar_type = None
+    context.project = "unit-test-project"
+    monkeypatch.setattr(magics, "context", context)
 
     run_query_patch = mock.patch(
         "google.cloud.bigquery.magics.magics._run_query", autospec=True
     )
-    magics.context.project = "unit-test-project"
 
     with run_query_patch as run_query_mock:
         ip.run_cell_magic(
@@ -1418,9 +1349,7 @@ def test_bigquery_magic_with_project(monkeypatch):
     bigquery.load_ipython_extension(ip)
     magics.context._project = None
 
-    credentials_mock = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    credentials_mock = make_credentials()
     default_patch = mock.patch(
         "google.auth.default", return_value=(credentials_mock, "general-project")
     )
@@ -1437,7 +1366,9 @@ def test_bigquery_magic_with_project(monkeypatch):
 
 
 @pytest.mark.usefixtures("ipython_interactive")
-def test_bigquery_magic_with_bigquery_api_endpoint(ipython_ns_cleanup, monkeypatch):
+def test_bigquery_magic_with_bigquery_api_endpoint(
+    ipython_ns_cleanup, monkeypatch, use_local_magics_context
+):
     ip = IPython.get_ipython()
     monkeypatch.setattr(bigquery, "bigquery_magics", None)
     bigquery.load_ipython_extension(ip)
@@ -1460,7 +1391,9 @@ def test_bigquery_magic_with_bigquery_api_endpoint(ipython_ns_cleanup, monkeypat
 
 
 @pytest.mark.usefixtures("ipython_interactive")
-def test_bigquery_magic_with_bigquery_api_endpoint_context_dict(monkeypatch):
+def test_bigquery_magic_with_bigquery_api_endpoint_context_dict(
+    monkeypatch, use_local_magics_context
+):
     ip = IPython.get_ipython()
     monkeypatch.setattr(bigquery, "bigquery_magics", None)
     bigquery.load_ipython_extension(ip)
@@ -1484,7 +1417,9 @@ def test_bigquery_magic_with_bigquery_api_endpoint_context_dict(monkeypatch):
 
 
 @pytest.mark.usefixtures("ipython_interactive")
-def test_bigquery_magic_with_bqstorage_api_endpoint(ipython_ns_cleanup, monkeypatch):
+def test_bigquery_magic_with_bqstorage_api_endpoint(
+    ipython_ns_cleanup, monkeypatch, use_local_magics_context
+):
     ip = IPython.get_ipython()
     monkeypatch.setattr(bigquery, "bigquery_magics", None)
     bigquery.load_ipython_extension(ip)
@@ -1507,7 +1442,9 @@ def test_bigquery_magic_with_bqstorage_api_endpoint(ipython_ns_cleanup, monkeypa
 
 
 @pytest.mark.usefixtures("ipython_interactive")
-def test_bigquery_magic_with_bqstorage_api_endpoint_context_dict(monkeypatch):
+def test_bigquery_magic_with_bqstorage_api_endpoint_context_dict(
+    monkeypatch, use_local_magics_context
+):
     ip = IPython.get_ipython()
     monkeypatch.setattr(bigquery, "bigquery_magics", None)
     bigquery.load_ipython_extension(ip)
@@ -1537,9 +1474,7 @@ def test_bigquery_magic_with_multiple_options(monkeypatch):
     bigquery.load_ipython_extension(ip)
     magics.context._project = None
 
-    credentials_mock = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    credentials_mock = make_credentials()
     default_patch = mock.patch(
         "google.auth.default", return_value=(credentials_mock, "general-project")
     )
@@ -1568,9 +1503,7 @@ def test_bigquery_magic_with_string_params(ipython_ns_cleanup, monkeypatch):
     ip = IPython.get_ipython()
     monkeypatch.setattr(bigquery, "bigquery_magics", None)
     bigquery.load_ipython_extension(ip)
-    magics.context.credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    magics.context.credentials = make_credentials()
 
     ipython_ns_cleanup.append((ip, "params_dict_df"))
 
@@ -1584,9 +1517,7 @@ def test_bigquery_magic_with_string_params(ipython_ns_cleanup, monkeypatch):
     )
     magics.context.project = "unit-test-project"
 
-    query_job_mock = mock.create_autospec(
-        google.cloud.bigquery.job.QueryJob, instance=True
-    )
+    query_job_mock = mock.create_autospec(job.QueryJob, instance=True)
     query_job_mock.to_dataframe.return_value = result
 
     with run_query_patch as run_query_mock:
@@ -1608,9 +1539,7 @@ def test_bigquery_magic_with_dict_params(ipython_ns_cleanup, monkeypatch):
     ip = IPython.get_ipython()
     monkeypatch.setattr(bigquery, "bigquery_magics", None)
     bigquery.load_ipython_extension(ip)
-    magics.context.credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    magics.context.credentials = make_credentials()
 
     ipython_ns_cleanup.append((ip, "params_dict_df"))
 
@@ -1626,9 +1555,7 @@ def test_bigquery_magic_with_dict_params(ipython_ns_cleanup, monkeypatch):
     )
     magics.context.project = "unit-test-project"
 
-    query_job_mock = mock.create_autospec(
-        google.cloud.bigquery.job.QueryJob, instance=True
-    )
+    query_job_mock = mock.create_autospec(job.QueryJob, instance=True)
     query_job_mock.to_dataframe.return_value = result
     with run_query_patch as run_query_mock:
         run_query_mock.return_value = query_job_mock
@@ -1655,9 +1582,7 @@ def test_bigquery_magic_with_dict_params_nonexisting(monkeypatch):
     ip = IPython.get_ipython()
     monkeypatch.setattr(bigquery, "bigquery_magics", None)
     bigquery.load_ipython_extension(ip)
-    magics.context.credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    magics.context.credentials = make_credentials()
 
     sql = "SELECT @foo AS foo"
 
@@ -1671,9 +1596,7 @@ def test_bigquery_magic_with_dict_params_incorrect_syntax(monkeypatch):
     ip = IPython.get_ipython()
     monkeypatch.setattr(bigquery, "bigquery_magics", None)
     bigquery.load_ipython_extension(ip)
-    magics.context.credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    magics.context.credentials = make_credentials()
 
     sql = "SELECT @foo AS foo"
 
@@ -1688,9 +1611,7 @@ def test_bigquery_magic_with_dict_params_duplicate(monkeypatch):
     ip = IPython.get_ipython()
     monkeypatch.setattr(bigquery, "bigquery_magics", None)
     bigquery.load_ipython_extension(ip)
-    magics.context.credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    magics.context.credentials = make_credentials()
 
     sql = "SELECT @foo AS foo"
 
@@ -1707,9 +1628,7 @@ def test_bigquery_magic_with_option_value_incorrect(monkeypatch):
     ip = IPython.get_ipython()
     monkeypatch.setattr(bigquery, "bigquery_magics", None)
     bigquery.load_ipython_extension(ip)
-    magics.context.credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    magics.context.credentials = make_credentials()
     magics.context.project = "unit-test-project"
 
     sql = "SELECT @foo AS foo"
@@ -1727,9 +1646,7 @@ def test_bigquery_magic_with_dict_params_negative_value(
     ip = IPython.get_ipython()
     monkeypatch.setattr(bigquery, "bigquery_magics", None)
     bigquery.load_ipython_extension(ip)
-    magics.context.credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    magics.context.credentials = make_credentials()
 
     ipython_ns_cleanup.append((ip, "params_dict_df"))
 
@@ -1743,9 +1660,7 @@ def test_bigquery_magic_with_dict_params_negative_value(
     )
     magics.context.project = "unit-test-project"
 
-    query_job_mock = mock.create_autospec(
-        google.cloud.bigquery.job.QueryJob, instance=True
-    )
+    query_job_mock = mock.create_autospec(job.QueryJob, instance=True)
     query_job_mock.to_dataframe.return_value = result
     with run_query_patch as run_query_mock:
         run_query_mock.return_value = query_job_mock
@@ -1770,9 +1685,7 @@ def test_bigquery_magic_with_dict_params_array_value(ipython_ns_cleanup, monkeyp
     ip = IPython.get_ipython()
     monkeypatch.setattr(bigquery, "bigquery_magics", None)
     bigquery.load_ipython_extension(ip)
-    magics.context.credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    magics.context.credentials = make_credentials()
 
     ipython_ns_cleanup.append((ip, "params_dict_df"))
 
@@ -1786,9 +1699,7 @@ def test_bigquery_magic_with_dict_params_array_value(ipython_ns_cleanup, monkeyp
     )
     magics.context.project = "unit-test-project"
 
-    query_job_mock = mock.create_autospec(
-        google.cloud.bigquery.job.QueryJob, instance=True
-    )
+    query_job_mock = mock.create_autospec(job.QueryJob, instance=True)
     query_job_mock.to_dataframe.return_value = result
     with run_query_patch as run_query_mock:
         run_query_mock.return_value = query_job_mock
@@ -1813,9 +1724,7 @@ def test_bigquery_magic_with_dict_params_tuple_value(ipython_ns_cleanup, monkeyp
     ip = IPython.get_ipython()
     monkeypatch.setattr(bigquery, "bigquery_magics", None)
     bigquery.load_ipython_extension(ip)
-    magics.context.credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    magics.context.credentials = make_credentials()
 
     ipython_ns_cleanup.append((ip, "params_dict_df"))
 
@@ -1829,9 +1738,7 @@ def test_bigquery_magic_with_dict_params_tuple_value(ipython_ns_cleanup, monkeyp
     )
     magics.context.project = "unit-test-project"
 
-    query_job_mock = mock.create_autospec(
-        google.cloud.bigquery.job.QueryJob, instance=True
-    )
+    query_job_mock = mock.create_autospec(job.QueryJob, instance=True)
     query_job_mock.to_dataframe.return_value = result
     with run_query_patch as run_query_mock:
         run_query_mock.return_value = query_job_mock
@@ -1856,9 +1763,7 @@ def test_bigquery_magic_with_improperly_formatted_params(monkeypatch):
     ip = IPython.get_ipython()
     monkeypatch.setattr(bigquery, "bigquery_magics", None)
     bigquery.load_ipython_extension(ip)
-    magics.context.credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    magics.context.credentials = make_credentials()
 
     sql = "SELECT @num AS num"
 
@@ -1877,9 +1782,7 @@ def test_bigquery_magic_valid_query_in_existing_variable(
     ip = IPython.get_ipython()
     monkeypatch.setattr(bigquery, "bigquery_magics", None)
     bigquery.load_ipython_extension(ip)
-    magics.context.credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    magics.context.credentials = make_credentials()
     magics.context.project = "unit-test-project"
 
     ipython_ns_cleanup.append((ip, "custom_query"))
@@ -1888,9 +1791,7 @@ def test_bigquery_magic_valid_query_in_existing_variable(
     run_query_patch = mock.patch(
         "google.cloud.bigquery.magics.magics._run_query", autospec=True
     )
-    query_job_mock = mock.create_autospec(
-        google.cloud.bigquery.job.QueryJob, instance=True
-    )
+    query_job_mock = mock.create_autospec(job.QueryJob, instance=True)
     mock_result = pandas.DataFrame([42], columns=["answer"])
     query_job_mock.to_dataframe.return_value = mock_result
 
@@ -1918,9 +1819,7 @@ def test_bigquery_magic_nonexisting_query_variable(monkeypatch):
     ip = IPython.get_ipython()
     monkeypatch.setattr(bigquery, "bigquery_magics", None)
     bigquery.load_ipython_extension(ip)
-    magics.context.credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    magics.context.credentials = make_credentials()
     magics.context.project = "unit-test-project"
 
     run_query_patch = mock.patch(
@@ -1944,9 +1843,7 @@ def test_bigquery_magic_empty_query_variable_name(monkeypatch):
     ip = IPython.get_ipython()
     monkeypatch.setattr(bigquery, "bigquery_magics", None)
     bigquery.load_ipython_extension(ip)
-    magics.context.credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    magics.context.credentials = make_credentials()
     magics.context.project = "unit-test-project"
     run_query_patch = mock.patch(
         "google.cloud.bigquery.magics.magics._run_query", autospec=True
@@ -1967,9 +1864,7 @@ def test_bigquery_magic_query_variable_non_string(ipython_ns_cleanup, monkeypatc
     ip = IPython.get_ipython()
     monkeypatch.setattr(bigquery, "bigquery_magics", None)
     bigquery.load_ipython_extension(ip)
-    magics.context.credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    magics.context.credentials = make_credentials()
     magics.context.project = "unit-test-project"
 
     run_query_patch = mock.patch(
@@ -1995,9 +1890,7 @@ def test_bigquery_magic_query_variable_not_identifier(monkeypatch):
     ip = IPython.get_ipython()
     monkeypatch.setattr(bigquery, "bigquery_magics", None)
     bigquery.load_ipython_extension(ip)
-    magics.context.credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    magics.context.credentials = make_credentials()
 
     magics.context.project = "unit-test-project"
     cell_body = "$123foo"  # 123foo is not valid Python identifier
@@ -2015,7 +1908,7 @@ def test_bigquery_magic_query_variable_not_identifier(monkeypatch):
     # considered a table name, thus we expect an error that the table ID is not valid.
     output = captured_io.stderr
     assert "ERROR:" in output
-    assert "must be a fully-qualified ID" in output
+    assert "Could not parse table_id." in output
 
 
 @pytest.mark.usefixtures("ipython_interactive")
@@ -2024,9 +1917,7 @@ def test_bigquery_magic_with_invalid_multiple_option_values(monkeypatch):
     ip = IPython.get_ipython()
     monkeypatch.setattr(bigquery, "bigquery_magics", None)
     bigquery.load_ipython_extension(ip)
-    magics.context.credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    magics.context.credentials = make_credentials()
 
     sql = "SELECT @foo AS foo"
 
@@ -2043,9 +1934,7 @@ def test_bigquery_magic_omits_tracebacks_from_error_message(monkeypatch):
     monkeypatch.setattr(bigquery, "bigquery_magics", None)
     bigquery.load_ipython_extension(ip)
 
-    credentials_mock = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    credentials_mock = make_credentials()
     default_patch = mock.patch(
         "google.auth.default", return_value=(credentials_mock, "general-project")
     )
@@ -2072,9 +1961,7 @@ def test_bigquery_magic_w_destination_table_invalid_format(monkeypatch):
     bigquery.load_ipython_extension(ip)
     magics.context._project = None
 
-    credentials_mock = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    credentials_mock = make_credentials()
     default_patch = mock.patch(
         "google.auth.default", return_value=(credentials_mock, "general-project")
     )
@@ -2099,9 +1986,8 @@ def test_bigquery_magic_w_destination_table(monkeypatch):
     ip = IPython.get_ipython()
     monkeypatch.setattr(bigquery, "bigquery_magics", None)
     bigquery.load_ipython_extension(ip)
-    magics.context.credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    magics.context.credentials = make_credentials()
+    magics.context._project = "test-project"
 
     create_dataset_if_necessary_patch = mock.patch(
         "google.cloud.bigquery.magics.magics._create_dataset_if_necessary",
@@ -2132,9 +2018,8 @@ def test_bigquery_magic_create_dataset_fails(monkeypatch):
     ip = IPython.get_ipython()
     monkeypatch.setattr(bigquery, "bigquery_magics", None)
     bigquery.load_ipython_extension(ip)
-    magics.context.credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    magics.context.credentials = make_credentials()
+    magics.context._project = "test-project"
 
     create_dataset_if_necessary_patch = mock.patch(
         "google.cloud.bigquery.magics.magics._create_dataset_if_necessary",
@@ -2159,13 +2044,10 @@ def test_bigquery_magic_create_dataset_fails(monkeypatch):
 
 
 @pytest.mark.usefixtures("ipython_interactive")
-def test_bigquery_magic_with_location(monkeypatch):
+def test_bigquery_magic_with_location(monkeypatch, use_local_magics_context):
     ip = IPython.get_ipython()
     monkeypatch.setattr(bigquery, "bigquery_magics", None)
     bigquery.load_ipython_extension(ip)
-    magics.context.credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
 
     run_query_patch = mock.patch(
         "google.cloud.bigquery.magics.magics._run_query", autospec=True

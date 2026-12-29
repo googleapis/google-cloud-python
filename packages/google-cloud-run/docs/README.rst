@@ -1,9 +1,12 @@
-Python Client for Cloud Run
-===========================
+Python Client for Cloud Run Admin
+=================================
 
 |preview| |pypi| |versions|
 
-`Cloud Run`_: is a managed compute platform that enables you to run containers that are invocable via requests or events.
+`Cloud Run Admin`_: Deploy and manage user provided container images that scale automatically
+based on incoming requests. The Cloud Run Admin API v1 follows the Knative
+Serving API specification, while v2 is aligned with Google Cloud AIP-based
+API standards, as described in https://google.aip.dev/.
 
 - `Client Library Documentation`_
 - `Product Documentation`_
@@ -14,7 +17,7 @@ Python Client for Cloud Run
    :target: https://pypi.org/project/google-cloud-run/
 .. |versions| image:: https://img.shields.io/pypi/pyversions/google-cloud-run.svg
    :target: https://pypi.org/project/google-cloud-run/
-.. _Cloud Run: https://cloud.google.com/run/docs
+.. _Cloud Run Admin: https://cloud.google.com/run/docs
 .. _Client Library Documentation: https://cloud.google.com/python/docs/reference/run/latest/summary_overview
 .. _Product Documentation:  https://cloud.google.com/run/docs
 
@@ -25,12 +28,12 @@ In order to use this library, you first need to go through the following steps:
 
 1. `Select or create a Cloud Platform project.`_
 2. `Enable billing for your project.`_
-3. `Enable the Cloud Run.`_
+3. `Enable the Cloud Run Admin.`_
 4. `Set up Authentication.`_
 
 .. _Select or create a Cloud Platform project.: https://console.cloud.google.com/project
 .. _Enable billing for your project.: https://cloud.google.com/billing/docs/how-to/modify-project#enable_billing_for_a_project
-.. _Enable the Cloud Run.:  https://cloud.google.com/run/docs
+.. _Enable the Cloud Run Admin.:  https://cloud.google.com/run/docs
 .. _Set up Authentication.: https://googleapis.dev/python/google-api-core/latest/auth.html
 
 Installation
@@ -55,26 +58,6 @@ Code samples and snippets live in the `samples/`_ folder.
 
 .. _samples/: https://github.com/googleapis/google-cloud-python/tree/main/packages/google-cloud-run/samples
 
-
-Supported Python Versions
-^^^^^^^^^^^^^^^^^^^^^^^^^
-Our client libraries are compatible with all current `active`_ and `maintenance`_ versions of
-Python.
-
-Python >= 3.9, including 3.14
-
-.. _active: https://devguide.python.org/devcycle/#in-development-main-branch
-.. _maintenance: https://devguide.python.org/devcycle/#maintenance-branches
-
-Unsupported Python Versions
-^^^^^^^^^^^^^^^^^^^^^^^^^^^
-Python <= 3.8
-
-If you are using an `end-of-life`_
-version of Python, we recommend that you update as soon as possible to an actively supported version.
-
-.. _end-of-life: https://devguide.python.org/devcycle/#end-of-life-branches
-
 Mac/Linux
 ^^^^^^^^^
 
@@ -97,14 +80,14 @@ Windows
 Next Steps
 ~~~~~~~~~~
 
--  Read the `Client Library Documentation`_ for Cloud Run
+-  Read the `Client Library Documentation`_ for Cloud Run Admin
    to see other available methods on the client.
--  Read the `Cloud Run Product documentation`_ to learn
+-  Read the `Cloud Run Admin Product documentation`_ to learn
    more about the product and see How-to Guides.
 -  View this `README`_ to see the full list of Cloud
    APIs that we cover.
 
-.. _Cloud Run Product documentation:  https://cloud.google.com/run/docs
+.. _Cloud Run Admin Product documentation:  https://cloud.google.com/run/docs
 .. _README: https://github.com/googleapis/google-cloud-python/blob/main/README.rst
 
 Logging

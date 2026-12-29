@@ -16,10 +16,10 @@ import io
 
 from setuptools import setup
 
-version = "0.3.1"
+version = "0.4.4"
 
 DEPENDENCIES = [
-    "google-auth >= 1.32.0,<3.0.0",
+    "google-auth >= 2.14.1, <3.0.0",
     "httplib2 >= 0.19.0,<1.0.0",
 ]
 
@@ -34,20 +34,19 @@ setup(
     author_email="googleapis-packages@google.com",
     description="Google Authentication Library: httplib2 transport",
     long_description=long_description,
-    url="https://github.com/googleapis/google-cloud-python/packages/google-auth-httplib2",
+    url="https://github.com/googleapis/google-cloud-python/tree/main/packages/google-auth-httplib2",
     py_modules=["google_auth_httplib2"],
-    python_requires=">=3.9",
+    python_requires=">=3.11",
     install_requires=DEPENDENCIES,
     license="Apache 2.0",
     keywords="google auth oauth client",
     classifiers=[
         "Programming Language :: Python :: 3",
-        "Programming Language :: Python :: 3.9",
-        "Programming Language :: Python :: 3.10",
         "Programming Language :: Python :: 3.11",
         "Programming Language :: Python :: 3.12",
         "Programming Language :: Python :: 3.13",
         "Programming Language :: Python :: 3.14",
+        "Programming Language :: Python :: 3.15",
         "Development Status :: 3 - Alpha",
         "Intended Audience :: Developers",
         "License :: OSI Approved :: Apache Software License",

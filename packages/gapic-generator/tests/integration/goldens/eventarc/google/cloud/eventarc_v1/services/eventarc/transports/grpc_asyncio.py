@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -13,13 +13,20 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-import inspect
 import json
 import pickle
 import logging as std_logging
 import warnings
 from typing import Awaitable, Callable, Dict, Optional, Sequence, Tuple, Union
+from typing import TYPE_CHECKING
 
+from google.cloud.eventarc_v1._compat import (
+    _observability,
+    SUPPORTS_DEFAULT_HOST as _SUPPORTS_DEFAULT_HOST,
+    apply_async_channel_interceptors,
+)
+
+from google.api_core import client_options as client_options_lib
 from google.api_core import gapic_v1
 from google.api_core import grpc_helpers_async
 from google.api_core import exceptions as core_exceptions
@@ -37,9 +44,13 @@ from grpc.experimental import aio  # type: ignore
 from google.cloud.eventarc_v1.types import channel
 from google.cloud.eventarc_v1.types import channel_connection
 from google.cloud.eventarc_v1.types import discovery
+from google.cloud.eventarc_v1.types import enrollment
 from google.cloud.eventarc_v1.types import eventarc
+from google.cloud.eventarc_v1.types import google_api_source
 from google.cloud.eventarc_v1.types import google_channel_config
 from google.cloud.eventarc_v1.types import google_channel_config as gce_google_channel_config
+from google.cloud.eventarc_v1.types import message_bus
+from google.cloud.eventarc_v1.types import pipeline
 from google.cloud.eventarc_v1.types import trigger
 from google.cloud.location import locations_pb2 # type: ignore
 from google.iam.v1 import iam_policy_pb2  # type: ignore
@@ -47,6 +58,7 @@ from google.iam.v1 import policy_pb2  # type: ignore
 from google.longrunning import operations_pb2 # type: ignore
 from .base import EventarcTransport, DEFAULT_CLIENT_INFO
 from .grpc import EventarcGrpcTransport
+
 
 try:
     from google.api_core import client_logging  # type: ignore
@@ -59,7 +71,7 @@ _LOGGER = std_logging.getLogger(__name__)
 
 class _LoggingClientAIOInterceptor(grpc.aio.UnaryUnaryClientInterceptor):  # pragma: NO COVER
     async def intercept_unary_unary(self, continuation, client_call_details, request):
-        logging_enabled = CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(std_logging.DEBUG)
+        logging_enabled = CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(std_logging.DEBUG) and _LOGGER.hasHandlers()
         if logging_enabled:  # pragma: NO COVER
             request_metadata = client_call_details.metadata
             if isinstance(request, proto.Message):
@@ -189,6 +201,8 @@ class EventarcGrpcAsyncIOTransport(EventarcTransport):
             client_info: gapic_v1.client_info.ClientInfo = DEFAULT_CLIENT_INFO,
             always_use_jwt_access: Optional[bool] = False,
             api_audience: Optional[str] = None,
+            interceptors: Optional[Sequence[Union[aio.ClientInterceptor, Callable[..., aio.ClientInterceptor]]]] = None,
+            client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None,
             ) -> None:
         """Instantiate the transport.
 
@@ -240,6 +254,12 @@ class EventarcGrpcAsyncIOTransport(EventarcTransport):
                 to the service that will be set when using certain 3rd party
                 authentication flows. Audience is typically a resource identifier.
                 If not set, the host value will be used as a default.
+            interceptors (Optional[Sequence[Union[aio.ClientInterceptor, Callable[..., aio.ClientInterceptor]]]]):
+                Additional interceptors (or callables that apply interceptors) to apply to the
+                gRPC channel.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
 
         Raises:
             google.auth.exceptions.MutualTlsChannelError: If mutual TLS transport
@@ -263,6 +283,7 @@ class EventarcGrpcAsyncIOTransport(EventarcTransport):
             self._ignore_credentials = True
             # If a channel was explicitly provided, set it.
             self._grpc_channel = channel
+            self._user_provided_channel = True
             self._ssl_channel_credentials = None
         else:
             if api_mtls_endpoint:
@@ -295,6 +316,7 @@ class EventarcGrpcAsyncIOTransport(EventarcTransport):
             client_info=client_info,
             always_use_jwt_access=always_use_jwt_access,
             api_audience=api_audience,
+            client_options=client_options,
         )
 
         if not self._grpc_channel:
@@ -316,10 +338,30 @@ class EventarcGrpcAsyncIOTransport(EventarcTransport):
                 ],
             )
 
+        # Wrap channel with user-specified and logging interceptors.
+        channel_interceptors = list(interceptors) if interceptors else []
         self._interceptor = _LoggingClientAIOInterceptor()
-        self._grpc_channel._unary_unary_interceptors.append(self._interceptor)
+        channel_interceptors.append(self._interceptor)
+        self._grpc_channel = apply_async_channel_interceptors(
+            self._grpc_channel, channel_interceptors
+        )
+
+        # Configure OpenTelemetry tracing and span suppression on the channel.
+        if (
+            _observability is not None
+            and hasattr(_observability, "apply_otel_async_channel_interceptors")
+        ):
+            # NOTE: Coverage tool ignores async interceptors in environments running
+            # legacy google-api-core (< 2.36.0) where OpenTelemetry is unavailable.
+            # TODO (Issue #18657): Remove once lowest constraints require google-api-core >= v2.43.0.
+            _otel_interceptor_kwargs = (
+                {"default_host": self._default_host} if _SUPPORTS_DEFAULT_HOST else {}
+            )  # pragma: NO COVER
+            self._grpc_channel = _observability.apply_otel_async_channel_interceptors(
+                self._grpc_channel, self._client_options, **_otel_interceptor_kwargs
+            )  # pragma: NO COVER
+
         self._logged_channel = self._grpc_channel
-        self._wrap_with_kind = "kind" in inspect.signature(gapic_v1.method_async.wrap_method).parameters
         # Wrap messages. This must be done after self._logged_channel exists
         self._prep_wrapped_messages(client_info)
 
@@ -774,7 +816,9 @@ class EventarcGrpcAsyncIOTransport(EventarcTransport):
             Awaitable[google_channel_config.GoogleChannelConfig]]:
         r"""Return a callable for the get google channel config method over gRPC.
 
-        Get a GoogleChannelConfig
+        Get a GoogleChannelConfig.
+        The name of the GoogleChannelConfig in the response is
+        ALWAYS coded with projectID.
 
         Returns:
             Callable[[~.GetGoogleChannelConfigRequest],
@@ -820,150 +864,851 @@ class EventarcGrpcAsyncIOTransport(EventarcTransport):
             )
         return self._stubs['update_google_channel_config']
 
+    @property
+    def get_message_bus(self) -> Callable[
+            [eventarc.GetMessageBusRequest],
+            Awaitable[message_bus.MessageBus]]:
+        r"""Return a callable for the get message bus method over gRPC.
+
+        Get a single MessageBus.
+
+        Returns:
+            Callable[[~.GetMessageBusRequest],
+                    Awaitable[~.MessageBus]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if 'get_message_bus' not in self._stubs:
+            self._stubs['get_message_bus'] = self._logged_channel.unary_unary(
+                '/google.cloud.eventarc.v1.Eventarc/GetMessageBus',
+                request_serializer=eventarc.GetMessageBusRequest.serialize,
+                response_deserializer=message_bus.MessageBus.deserialize,
+            )
+        return self._stubs['get_message_bus']
+
+    @property
+    def list_message_buses(self) -> Callable[
+            [eventarc.ListMessageBusesRequest],
+            Awaitable[eventarc.ListMessageBusesResponse]]:
+        r"""Return a callable for the list message buses method over gRPC.
+
+        List message buses.
+
+        Returns:
+            Callable[[~.ListMessageBusesRequest],
+                    Awaitable[~.ListMessageBusesResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if 'list_message_buses' not in self._stubs:
+            self._stubs['list_message_buses'] = self._logged_channel.unary_unary(
+                '/google.cloud.eventarc.v1.Eventarc/ListMessageBuses',
+                request_serializer=eventarc.ListMessageBusesRequest.serialize,
+                response_deserializer=eventarc.ListMessageBusesResponse.deserialize,
+            )
+        return self._stubs['list_message_buses']
+
+    @property
+    def list_message_bus_enrollments(self) -> Callable[
+            [eventarc.ListMessageBusEnrollmentsRequest],
+            Awaitable[eventarc.ListMessageBusEnrollmentsResponse]]:
+        r"""Return a callable for the list message bus enrollments method over gRPC.
+
+        List message bus enrollments.
+
+        Returns:
+            Callable[[~.ListMessageBusEnrollmentsRequest],
+                    Awaitable[~.ListMessageBusEnrollmentsResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if 'list_message_bus_enrollments' not in self._stubs:
+            self._stubs['list_message_bus_enrollments'] = self._logged_channel.unary_unary(
+                '/google.cloud.eventarc.v1.Eventarc/ListMessageBusEnrollments',
+                request_serializer=eventarc.ListMessageBusEnrollmentsRequest.serialize,
+                response_deserializer=eventarc.ListMessageBusEnrollmentsResponse.deserialize,
+            )
+        return self._stubs['list_message_bus_enrollments']
+
+    @property
+    def create_message_bus(self) -> Callable[
+            [eventarc.CreateMessageBusRequest],
+            Awaitable[operations_pb2.Operation]]:
+        r"""Return a callable for the create message bus method over gRPC.
+
+        Create a new MessageBus in a particular project and
+        location.
+
+        Returns:
+            Callable[[~.CreateMessageBusRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if 'create_message_bus' not in self._stubs:
+            self._stubs['create_message_bus'] = self._logged_channel.unary_unary(
+                '/google.cloud.eventarc.v1.Eventarc/CreateMessageBus',
+                request_serializer=eventarc.CreateMessageBusRequest.serialize,
+                response_deserializer=operations_pb2.Operation.FromString,
+            )
+        return self._stubs['create_message_bus']
+
+    @property
+    def update_message_bus(self) -> Callable[
+            [eventarc.UpdateMessageBusRequest],
+            Awaitable[operations_pb2.Operation]]:
+        r"""Return a callable for the update message bus method over gRPC.
+
+        Update a single message bus.
+
+        Returns:
+            Callable[[~.UpdateMessageBusRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if 'update_message_bus' not in self._stubs:
+            self._stubs['update_message_bus'] = self._logged_channel.unary_unary(
+                '/google.cloud.eventarc.v1.Eventarc/UpdateMessageBus',
+                request_serializer=eventarc.UpdateMessageBusRequest.serialize,
+                response_deserializer=operations_pb2.Operation.FromString,
+            )
+        return self._stubs['update_message_bus']
+
+    @property
+    def delete_message_bus(self) -> Callable[
+            [eventarc.DeleteMessageBusRequest],
+            Awaitable[operations_pb2.Operation]]:
+        r"""Return a callable for the delete message bus method over gRPC.
+
+        Delete a single message bus.
+
+        Returns:
+            Callable[[~.DeleteMessageBusRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if 'delete_message_bus' not in self._stubs:
+            self._stubs['delete_message_bus'] = self._logged_channel.unary_unary(
+                '/google.cloud.eventarc.v1.Eventarc/DeleteMessageBus',
+                request_serializer=eventarc.DeleteMessageBusRequest.serialize,
+                response_deserializer=operations_pb2.Operation.FromString,
+            )
+        return self._stubs['delete_message_bus']
+
+    @property
+    def get_enrollment(self) -> Callable[
+            [eventarc.GetEnrollmentRequest],
+            Awaitable[enrollment.Enrollment]]:
+        r"""Return a callable for the get enrollment method over gRPC.
+
+        Get a single Enrollment.
+
+        Returns:
+            Callable[[~.GetEnrollmentRequest],
+                    Awaitable[~.Enrollment]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if 'get_enrollment' not in self._stubs:
+            self._stubs['get_enrollment'] = self._logged_channel.unary_unary(
+                '/google.cloud.eventarc.v1.Eventarc/GetEnrollment',
+                request_serializer=eventarc.GetEnrollmentRequest.serialize,
+                response_deserializer=enrollment.Enrollment.deserialize,
+            )
+        return self._stubs['get_enrollment']
+
+    @property
+    def list_enrollments(self) -> Callable[
+            [eventarc.ListEnrollmentsRequest],
+            Awaitable[eventarc.ListEnrollmentsResponse]]:
+        r"""Return a callable for the list enrollments method over gRPC.
+
+        List Enrollments.
+
+        Returns:
+            Callable[[~.ListEnrollmentsRequest],
+                    Awaitable[~.ListEnrollmentsResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if 'list_enrollments' not in self._stubs:
+            self._stubs['list_enrollments'] = self._logged_channel.unary_unary(
+                '/google.cloud.eventarc.v1.Eventarc/ListEnrollments',
+                request_serializer=eventarc.ListEnrollmentsRequest.serialize,
+                response_deserializer=eventarc.ListEnrollmentsResponse.deserialize,
+            )
+        return self._stubs['list_enrollments']
+
+    @property
+    def create_enrollment(self) -> Callable[
+            [eventarc.CreateEnrollmentRequest],
+            Awaitable[operations_pb2.Operation]]:
+        r"""Return a callable for the create enrollment method over gRPC.
+
+        Create a new Enrollment in a particular project and
+        location.
+
+        Returns:
+            Callable[[~.CreateEnrollmentRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if 'create_enrollment' not in self._stubs:
+            self._stubs['create_enrollment'] = self._logged_channel.unary_unary(
+                '/google.cloud.eventarc.v1.Eventarc/CreateEnrollment',
+                request_serializer=eventarc.CreateEnrollmentRequest.serialize,
+                response_deserializer=operations_pb2.Operation.FromString,
+            )
+        return self._stubs['create_enrollment']
+
+    @property
+    def update_enrollment(self) -> Callable[
+            [eventarc.UpdateEnrollmentRequest],
+            Awaitable[operations_pb2.Operation]]:
+        r"""Return a callable for the update enrollment method over gRPC.
+
+        Update a single Enrollment.
+
+        Returns:
+            Callable[[~.UpdateEnrollmentRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if 'update_enrollment' not in self._stubs:
+            self._stubs['update_enrollment'] = self._logged_channel.unary_unary(
+                '/google.cloud.eventarc.v1.Eventarc/UpdateEnrollment',
+                request_serializer=eventarc.UpdateEnrollmentRequest.serialize,
+                response_deserializer=operations_pb2.Operation.FromString,
+            )
+        return self._stubs['update_enrollment']
+
+    @property
+    def delete_enrollment(self) -> Callable[
+            [eventarc.DeleteEnrollmentRequest],
+            Awaitable[operations_pb2.Operation]]:
+        r"""Return a callable for the delete enrollment method over gRPC.
+
+        Delete a single Enrollment.
+
+        Returns:
+            Callable[[~.DeleteEnrollmentRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if 'delete_enrollment' not in self._stubs:
+            self._stubs['delete_enrollment'] = self._logged_channel.unary_unary(
+                '/google.cloud.eventarc.v1.Eventarc/DeleteEnrollment',
+                request_serializer=eventarc.DeleteEnrollmentRequest.serialize,
+                response_deserializer=operations_pb2.Operation.FromString,
+            )
+        return self._stubs['delete_enrollment']
+
+    @property
+    def get_pipeline(self) -> Callable[
+            [eventarc.GetPipelineRequest],
+            Awaitable[pipeline.Pipeline]]:
+        r"""Return a callable for the get pipeline method over gRPC.
+
+        Get a single Pipeline.
+
+        Returns:
+            Callable[[~.GetPipelineRequest],
+                    Awaitable[~.Pipeline]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if 'get_pipeline' not in self._stubs:
+            self._stubs['get_pipeline'] = self._logged_channel.unary_unary(
+                '/google.cloud.eventarc.v1.Eventarc/GetPipeline',
+                request_serializer=eventarc.GetPipelineRequest.serialize,
+                response_deserializer=pipeline.Pipeline.deserialize,
+            )
+        return self._stubs['get_pipeline']
+
+    @property
+    def list_pipelines(self) -> Callable[
+            [eventarc.ListPipelinesRequest],
+            Awaitable[eventarc.ListPipelinesResponse]]:
+        r"""Return a callable for the list pipelines method over gRPC.
+
+        List pipelines.
+
+        Returns:
+            Callable[[~.ListPipelinesRequest],
+                    Awaitable[~.ListPipelinesResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if 'list_pipelines' not in self._stubs:
+            self._stubs['list_pipelines'] = self._logged_channel.unary_unary(
+                '/google.cloud.eventarc.v1.Eventarc/ListPipelines',
+                request_serializer=eventarc.ListPipelinesRequest.serialize,
+                response_deserializer=eventarc.ListPipelinesResponse.deserialize,
+            )
+        return self._stubs['list_pipelines']
+
+    @property
+    def create_pipeline(self) -> Callable[
+            [eventarc.CreatePipelineRequest],
+            Awaitable[operations_pb2.Operation]]:
+        r"""Return a callable for the create pipeline method over gRPC.
+
+        Create a new Pipeline in a particular project and
+        location.
+
+        Returns:
+            Callable[[~.CreatePipelineRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if 'create_pipeline' not in self._stubs:
+            self._stubs['create_pipeline'] = self._logged_channel.unary_unary(
+                '/google.cloud.eventarc.v1.Eventarc/CreatePipeline',
+                request_serializer=eventarc.CreatePipelineRequest.serialize,
+                response_deserializer=operations_pb2.Operation.FromString,
+            )
+        return self._stubs['create_pipeline']
+
+    @property
+    def update_pipeline(self) -> Callable[
+            [eventarc.UpdatePipelineRequest],
+            Awaitable[operations_pb2.Operation]]:
+        r"""Return a callable for the update pipeline method over gRPC.
+
+        Update a single pipeline.
+
+        Returns:
+            Callable[[~.UpdatePipelineRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if 'update_pipeline' not in self._stubs:
+            self._stubs['update_pipeline'] = self._logged_channel.unary_unary(
+                '/google.cloud.eventarc.v1.Eventarc/UpdatePipeline',
+                request_serializer=eventarc.UpdatePipelineRequest.serialize,
+                response_deserializer=operations_pb2.Operation.FromString,
+            )
+        return self._stubs['update_pipeline']
+
+    @property
+    def delete_pipeline(self) -> Callable[
+            [eventarc.DeletePipelineRequest],
+            Awaitable[operations_pb2.Operation]]:
+        r"""Return a callable for the delete pipeline method over gRPC.
+
+        Delete a single pipeline.
+
+        Returns:
+            Callable[[~.DeletePipelineRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if 'delete_pipeline' not in self._stubs:
+            self._stubs['delete_pipeline'] = self._logged_channel.unary_unary(
+                '/google.cloud.eventarc.v1.Eventarc/DeletePipeline',
+                request_serializer=eventarc.DeletePipelineRequest.serialize,
+                response_deserializer=operations_pb2.Operation.FromString,
+            )
+        return self._stubs['delete_pipeline']
+
+    @property
+    def get_google_api_source(self) -> Callable[
+            [eventarc.GetGoogleApiSourceRequest],
+            Awaitable[google_api_source.GoogleApiSource]]:
+        r"""Return a callable for the get google api source method over gRPC.
+
+        Get a single GoogleApiSource.
+
+        Returns:
+            Callable[[~.GetGoogleApiSourceRequest],
+                    Awaitable[~.GoogleApiSource]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if 'get_google_api_source' not in self._stubs:
+            self._stubs['get_google_api_source'] = self._logged_channel.unary_unary(
+                '/google.cloud.eventarc.v1.Eventarc/GetGoogleApiSource',
+                request_serializer=eventarc.GetGoogleApiSourceRequest.serialize,
+                response_deserializer=google_api_source.GoogleApiSource.deserialize,
+            )
+        return self._stubs['get_google_api_source']
+
+    @property
+    def list_google_api_sources(self) -> Callable[
+            [eventarc.ListGoogleApiSourcesRequest],
+            Awaitable[eventarc.ListGoogleApiSourcesResponse]]:
+        r"""Return a callable for the list google api sources method over gRPC.
+
+        List GoogleApiSources.
+
+        Returns:
+            Callable[[~.ListGoogleApiSourcesRequest],
+                    Awaitable[~.ListGoogleApiSourcesResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if 'list_google_api_sources' not in self._stubs:
+            self._stubs['list_google_api_sources'] = self._logged_channel.unary_unary(
+                '/google.cloud.eventarc.v1.Eventarc/ListGoogleApiSources',
+                request_serializer=eventarc.ListGoogleApiSourcesRequest.serialize,
+                response_deserializer=eventarc.ListGoogleApiSourcesResponse.deserialize,
+            )
+        return self._stubs['list_google_api_sources']
+
+    @property
+    def create_google_api_source(self) -> Callable[
+            [eventarc.CreateGoogleApiSourceRequest],
+            Awaitable[operations_pb2.Operation]]:
+        r"""Return a callable for the create google api source method over gRPC.
+
+        Create a new GoogleApiSource in a particular project
+        and location.
+
+        Returns:
+            Callable[[~.CreateGoogleApiSourceRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if 'create_google_api_source' not in self._stubs:
+            self._stubs['create_google_api_source'] = self._logged_channel.unary_unary(
+                '/google.cloud.eventarc.v1.Eventarc/CreateGoogleApiSource',
+                request_serializer=eventarc.CreateGoogleApiSourceRequest.serialize,
+                response_deserializer=operations_pb2.Operation.FromString,
+            )
+        return self._stubs['create_google_api_source']
+
+    @property
+    def update_google_api_source(self) -> Callable[
+            [eventarc.UpdateGoogleApiSourceRequest],
+            Awaitable[operations_pb2.Operation]]:
+        r"""Return a callable for the update google api source method over gRPC.
+
+        Update a single GoogleApiSource.
+
+        Returns:
+            Callable[[~.UpdateGoogleApiSourceRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if 'update_google_api_source' not in self._stubs:
+            self._stubs['update_google_api_source'] = self._logged_channel.unary_unary(
+                '/google.cloud.eventarc.v1.Eventarc/UpdateGoogleApiSource',
+                request_serializer=eventarc.UpdateGoogleApiSourceRequest.serialize,
+                response_deserializer=operations_pb2.Operation.FromString,
+            )
+        return self._stubs['update_google_api_source']
+
+    @property
+    def delete_google_api_source(self) -> Callable[
+            [eventarc.DeleteGoogleApiSourceRequest],
+            Awaitable[operations_pb2.Operation]]:
+        r"""Return a callable for the delete google api source method over gRPC.
+
+        Delete a single GoogleApiSource.
+
+        Returns:
+            Callable[[~.DeleteGoogleApiSourceRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if 'delete_google_api_source' not in self._stubs:
+            self._stubs['delete_google_api_source'] = self._logged_channel.unary_unary(
+                '/google.cloud.eventarc.v1.Eventarc/DeleteGoogleApiSource',
+                request_serializer=eventarc.DeleteGoogleApiSourceRequest.serialize,
+                response_deserializer=operations_pb2.Operation.FromString,
+            )
+        return self._stubs['delete_google_api_source']
+
     def _prep_wrapped_messages(self, client_info):
-        """ Precompute the wrapped methods, overriding the base class method to use async wrappers."""
+        """Precompute and cache wrapped methods for async RPC dispatch.
+
+        Overrides the base class method to use asynchronous wrappers and retries.
+        """
         self._wrapped_methods = {
-            self.get_trigger: self._wrap_method(
+            self.get_trigger: self._wrap_async_method(
                 self.get_trigger,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/GetTrigger",
             ),
-            self.list_triggers: self._wrap_method(
+            self.list_triggers: self._wrap_async_method(
                 self.list_triggers,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/ListTriggers",
             ),
-            self.create_trigger: self._wrap_method(
+            self.create_trigger: self._wrap_async_method(
                 self.create_trigger,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/CreateTrigger",
             ),
-            self.update_trigger: self._wrap_method(
+            self.update_trigger: self._wrap_async_method(
                 self.update_trigger,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/UpdateTrigger",
             ),
-            self.delete_trigger: self._wrap_method(
+            self.delete_trigger: self._wrap_async_method(
                 self.delete_trigger,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/DeleteTrigger",
             ),
-            self.get_channel: self._wrap_method(
+            self.get_channel: self._wrap_async_method(
                 self.get_channel,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/GetChannel",
             ),
-            self.list_channels: self._wrap_method(
+            self.list_channels: self._wrap_async_method(
                 self.list_channels,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/ListChannels",
             ),
-            self.create_channel_: self._wrap_method(
+            self.create_channel_: self._wrap_async_method(
                 self.create_channel_,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/CreateChannel",
             ),
-            self.update_channel: self._wrap_method(
+            self.update_channel: self._wrap_async_method(
                 self.update_channel,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/UpdateChannel",
             ),
-            self.delete_channel: self._wrap_method(
+            self.delete_channel: self._wrap_async_method(
                 self.delete_channel,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/DeleteChannel",
             ),
-            self.get_provider: self._wrap_method(
+            self.get_provider: self._wrap_async_method(
                 self.get_provider,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/GetProvider",
             ),
-            self.list_providers: self._wrap_method(
+            self.list_providers: self._wrap_async_method(
                 self.list_providers,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/ListProviders",
             ),
-            self.get_channel_connection: self._wrap_method(
+            self.get_channel_connection: self._wrap_async_method(
                 self.get_channel_connection,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/GetChannelConnection",
             ),
-            self.list_channel_connections: self._wrap_method(
+            self.list_channel_connections: self._wrap_async_method(
                 self.list_channel_connections,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/ListChannelConnections",
             ),
-            self.create_channel_connection: self._wrap_method(
+            self.create_channel_connection: self._wrap_async_method(
                 self.create_channel_connection,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/CreateChannelConnection",
             ),
-            self.delete_channel_connection: self._wrap_method(
+            self.delete_channel_connection: self._wrap_async_method(
                 self.delete_channel_connection,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/DeleteChannelConnection",
             ),
-            self.get_google_channel_config: self._wrap_method(
+            self.get_google_channel_config: self._wrap_async_method(
                 self.get_google_channel_config,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/GetGoogleChannelConfig",
             ),
-            self.update_google_channel_config: self._wrap_method(
+            self.update_google_channel_config: self._wrap_async_method(
                 self.update_google_channel_config,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/UpdateGoogleChannelConfig",
             ),
-            self.get_location: self._wrap_method(
+            self.get_message_bus: self._wrap_async_method(
+                self.get_message_bus,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/GetMessageBus",
+            ),
+            self.list_message_buses: self._wrap_async_method(
+                self.list_message_buses,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/ListMessageBuses",
+            ),
+            self.list_message_bus_enrollments: self._wrap_async_method(
+                self.list_message_bus_enrollments,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/ListMessageBusEnrollments",
+            ),
+            self.create_message_bus: self._wrap_async_method(
+                self.create_message_bus,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/CreateMessageBus",
+            ),
+            self.update_message_bus: self._wrap_async_method(
+                self.update_message_bus,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/UpdateMessageBus",
+            ),
+            self.delete_message_bus: self._wrap_async_method(
+                self.delete_message_bus,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/DeleteMessageBus",
+            ),
+            self.get_enrollment: self._wrap_async_method(
+                self.get_enrollment,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/GetEnrollment",
+            ),
+            self.list_enrollments: self._wrap_async_method(
+                self.list_enrollments,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/ListEnrollments",
+            ),
+            self.create_enrollment: self._wrap_async_method(
+                self.create_enrollment,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/CreateEnrollment",
+            ),
+            self.update_enrollment: self._wrap_async_method(
+                self.update_enrollment,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/UpdateEnrollment",
+            ),
+            self.delete_enrollment: self._wrap_async_method(
+                self.delete_enrollment,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/DeleteEnrollment",
+            ),
+            self.get_pipeline: self._wrap_async_method(
+                self.get_pipeline,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/GetPipeline",
+            ),
+            self.list_pipelines: self._wrap_async_method(
+                self.list_pipelines,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/ListPipelines",
+            ),
+            self.create_pipeline: self._wrap_async_method(
+                self.create_pipeline,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/CreatePipeline",
+            ),
+            self.update_pipeline: self._wrap_async_method(
+                self.update_pipeline,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/UpdatePipeline",
+            ),
+            self.delete_pipeline: self._wrap_async_method(
+                self.delete_pipeline,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/DeletePipeline",
+            ),
+            self.get_google_api_source: self._wrap_async_method(
+                self.get_google_api_source,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/GetGoogleApiSource",
+            ),
+            self.list_google_api_sources: self._wrap_async_method(
+                self.list_google_api_sources,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/ListGoogleApiSources",
+            ),
+            self.create_google_api_source: self._wrap_async_method(
+                self.create_google_api_source,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/CreateGoogleApiSource",
+            ),
+            self.update_google_api_source: self._wrap_async_method(
+                self.update_google_api_source,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/UpdateGoogleApiSource",
+            ),
+            self.delete_google_api_source: self._wrap_async_method(
+                self.delete_google_api_source,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/DeleteGoogleApiSource",
+            ),
+            self.get_location: self._wrap_async_method(
                 self.get_location,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.location.Locations/GetLocation",
             ),
-            self.list_locations: self._wrap_method(
+            self.list_locations: self._wrap_async_method(
                 self.list_locations,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.location.Locations/ListLocations",
             ),
-            self.get_iam_policy: self._wrap_method(
+            self.get_iam_policy: self._wrap_async_method(
                 self.get_iam_policy,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.iam.v1.IAMPolicy/GetIamPolicy",
             ),
-            self.set_iam_policy: self._wrap_method(
+            self.set_iam_policy: self._wrap_async_method(
                 self.set_iam_policy,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.iam.v1.IAMPolicy/SetIamPolicy",
             ),
-            self.test_iam_permissions: self._wrap_method(
+            self.test_iam_permissions: self._wrap_async_method(
                 self.test_iam_permissions,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.iam.v1.IAMPolicy/TestIamPermissions",
             ),
-            self.cancel_operation: self._wrap_method(
+            self.cancel_operation: self._wrap_async_method(
                 self.cancel_operation,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/CancelOperation",
             ),
-            self.delete_operation: self._wrap_method(
+            self.delete_operation: self._wrap_async_method(
                 self.delete_operation,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/DeleteOperation",
             ),
-            self.get_operation: self._wrap_method(
+            self.get_operation: self._wrap_async_method(
                 self.get_operation,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/GetOperation",
             ),
-            self.list_operations: self._wrap_method(
+            self.list_operations: self._wrap_async_method(
                 self.list_operations,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/ListOperations",
             ),
         }
-
-    def _wrap_method(self, func, *args, **kwargs):
-        if self._wrap_with_kind:  # pragma: NO COVER
-            kwargs["kind"] = self.kind
-        return gapic_v1.method_async.wrap_method(func, *args, **kwargs)
 
     def close(self):
         return self._logged_channel.close()

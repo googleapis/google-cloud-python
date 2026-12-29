@@ -16,17 +16,6 @@ description: Integrate Google Cloud Firestore Handwritten code
 url: https://github.com/googleapis/gapic-generator-python/issues/123
 replacements:
   - paths: [
-      "packages/google-cloud-firestore/testing/constraints-3.9.txt",
-    ]
-    before: |
-      proto-plus==1.22.3
-      protobuf==4.25.8
-    after: |
-      proto-plus==1.22.3
-      google-cloud-core==2.0.0
-      protobuf==4.25.8
-    count: 1
-  - paths: [
       "packages/google-cloud-firestore/google/cloud/firestore_bundle/types/bundle.py",
     ]
     before: |
@@ -45,11 +34,11 @@ replacements:
       "packages/google-cloud-firestore/google/cloud/firestore_v1/__init__.py",
     ]
     before: |
-      import sys\n
       import google.api_core as api_core\n
       from google.cloud.firestore_v1 import gapic_version as package_version
       [\s\S]*?"WriteResult",\n\)
     after: |
+      import google.api_core as api_core\n
       """Python idiomatic client for Google Cloud Firestore."""\n
       from google.cloud.firestore_v1 import gapic_version as package_version
 
@@ -69,6 +58,7 @@ replacements:
       from google.cloud.firestore_v1.async_client import AsyncClient
       from google.cloud.firestore_v1.async_collection import AsyncCollectionReference
       from google.cloud.firestore_v1.async_document import AsyncDocumentReference
+      from google.cloud.firestore_v1.async_pipeline import AsyncPipeline
       from google.cloud.firestore_v1.async_query import AsyncQuery
       from google.cloud.firestore_v1.async_transaction import (
           AsyncTransaction,
@@ -76,13 +66,51 @@ replacements:
       )
       from google.cloud.firestore_v1.base_aggregation import CountAggregation
       from google.cloud.firestore_v1.base_document import DocumentSnapshot
+      from google.cloud.firestore_v1.base_pipeline import SubPipeline
       from google.cloud.firestore_v1.base_query import And, FieldFilter, Or
       from google.cloud.firestore_v1.batch import WriteBatch
+      from google.cloud.firestore_v1.bson import (
+          BSONBinary,
+          BSONDecimal128,
+          BSONInt32,
+          BSONMaxKey,
+          BSONMinKey,
+          BSONObjectId,
+          BSONRegex,
+          BSONTimestamp,
+          BSONType,
+      )
       from google.cloud.firestore_v1.client import Client
       from google.cloud.firestore_v1.collection import CollectionReference
       from google.cloud.firestore_v1.document import DocumentReference
+      from google.cloud.firestore_v1.pipeline import Pipeline
+      from google.cloud.firestore_v1.pipeline_result import (
+          AsyncPipelineStream,
+          PipelineResult,
+          PipelineSnapshot,
+          PipelineStream,
+      )
+      from google.cloud.firestore_v1.pipeline_source import PipelineSource
+      from google.cloud.firestore_v1.pipeline_types import (
+          DocumentWindowFrame,
+          FindNearestOptions,
+          Ordering,
+          PipelineDataType,
+          RangeWindowFrame,
+          SampleOptions,
+          SearchOptions,
+          TimeGranularity,
+          TimePart,
+          TimeUnit,
+          UnnestOptions,
+          WindowBound,
+          WindowSpec,
+      )
       from google.cloud.firestore_v1.query import CollectionGroup, Query
-      from google.cloud.firestore_v1.query_profile import ExplainOptions
+      from google.cloud.firestore_v1.query_profile import (
+          ExplainOptions,
+          PipelineExplainOptions,
+      )
       from google.cloud.firestore_v1.transaction import Transaction, transactional
       from google.cloud.firestore_v1.transforms import (
           DELETE_FIELD,
@@ -151,10 +179,21 @@ replacements:
           "AsyncClient",
           "AsyncCollectionReference",
           "AsyncDocumentReference",
+          "AsyncPipeline",
+          "AsyncPipelineStream",
           "AsyncQuery",
           "async_transactional",
           "AsyncTransaction",
           "AsyncWriteBatch",
+          "BSONBinary",
+          "BSONDecimal128",
+          "BSONInt32",
+          "BSONMaxKey",
+          "BSONMinKey",
+          "BSONObjectId",
+          "BSONRegex",
+          "BSONTimestamp",
+          "BSONType",
           "Client",
           "CountAggregation",
           "CollectionGroup",
@@ -163,22 +202,42 @@ replacements:
           "DocumentReference",
           "DocumentSnapshot",
           "DocumentTransform",
+          "DocumentWindowFrame",
           "ExistsOption",
           "ExplainOptions",
           "FieldFilter",
+          "FindNearestOptions",
           "GeoPoint",
           "Increment",
           "LastUpdateOption",
           "Maximum",
           "Minimum",
           "Or",
+          "Ordering",
+          "Pipeline",
+          "PipelineDataType",
+          "PipelineExplainOptions",
+          "PipelineResult",
+          "PipelineSnapshot",
+          "PipelineSource",
+          "PipelineStream",
           "Query",
+          "RangeWindowFrame",
           "ReadAfterWriteError",
           "SERVER_TIMESTAMP",
+          "SampleOptions",
+          "SearchOptions",
+          "SubPipeline",
+          "TimeGranularity",
+          "TimePart",
+          "TimeUnit",
           "Transaction",
           "transactional",
           "types",
+          "UnnestOptions",
           "Watch",
+          "WindowBound",
+          "WindowSpec",
           "WriteBatch",
           "WriteOption",
       ]
@@ -206,9 +265,20 @@ replacements:
           AsyncClient,
           AsyncCollectionReference,
           AsyncDocumentReference,
+          AsyncPipeline,
+          AsyncPipelineStream,
           AsyncQuery,
           AsyncTransaction,
           AsyncWriteBatch,
+          BSONBinary,
+          BSONDecimal128,
+          BSONInt32,
+          BSONMaxKey,
+          BSONMinKey,
+          BSONObjectId,
+          BSONRegex,
+          BSONTimestamp,
+          BSONType,
           Client,
           CollectionGroup,
           CollectionReference,
@@ -216,19 +286,39 @@ replacements:
           DocumentReference,
           DocumentSnapshot,
           DocumentTransform,
+          DocumentWindowFrame,
           ExistsOption,
           ExplainOptions,
           FieldFilter,
+          FindNearestOptions,
           GeoPoint,
           Increment,
           LastUpdateOption,
           Maximum,
           Minimum,
           Or,
+          Ordering,
+          Pipeline,
+          PipelineDataType,
+          PipelineExplainOptions,
+          PipelineResult,
+          PipelineSnapshot,
+          PipelineSource,
+          PipelineStream,
           Query,
+          RangeWindowFrame,
           ReadAfterWriteError,
+          SampleOptions,
+          SearchOptions,
+          SubPipeline,
+          TimeGranularity,
+          TimePart,
+          TimeUnit,
           Transaction,
+          UnnestOptions,
           Watch,
+          WindowBound,
+          WindowSpec,
           WriteBatch,
           WriteOption,
           async_transactional,
@@ -244,10 +334,21 @@ replacements:
           "AsyncClient",
           "AsyncCollectionReference",
           "AsyncDocumentReference",
+          "AsyncPipeline",
+          "AsyncPipelineStream",
           "AsyncQuery",
           "async_transactional",
           "AsyncTransaction",
           "AsyncWriteBatch",
+          "BSONBinary",
+          "BSONDecimal128",
+          "BSONInt32",
+          "BSONMaxKey",
+          "BSONMinKey",
+          "BSONObjectId",
+          "BSONRegex",
+          "BSONTimestamp",
+          "BSONType",
           "Client",
           "CountAggregation",
           "CollectionGroup",
@@ -256,22 +357,42 @@ replacements:
           "DocumentReference",
           "DocumentSnapshot",
           "DocumentTransform",
+          "DocumentWindowFrame",
           "ExistsOption",
           "ExplainOptions",
           "FieldFilter",
+          "FindNearestOptions",
           "GeoPoint",
           "Increment",
           "LastUpdateOption",
           "Maximum",
           "Minimum",
           "Or",
+          "Ordering",
+          "Pipeline",
+          "PipelineDataType",
+          "PipelineExplainOptions",
+          "PipelineResult",
+          "PipelineSnapshot",
+          "PipelineSource",
+          "PipelineStream",
           "Query",
+          "RangeWindowFrame",
           "ReadAfterWriteError",
           "SERVER_TIMESTAMP",
+          "SampleOptions",
+          "SearchOptions",
+          "SubPipeline",
+          "TimeGranularity",
+          "TimePart",
+          "TimeUnit",
           "Transaction",
           "transactional",
           "types",
+          "UnnestOptions",
           "Watch",
+          "WindowBound",
+          "WindowSpec",
           "WriteBatch",
           "WriteOption",
       ]
@@ -282,11 +403,11 @@ replacements:
       "packages/google-cloud-firestore/google/cloud/firestore_admin_v1/__init__.py",
     ]
     before: |
-      import sys\n
       import google.api_core as api_core\n
       from google.cloud.firestore_admin_v1 import gapic_version as package_version
       [\s\S]*?"WeeklyRecurrence",\n\)
     after: |
+      import google.api_core as api_core\n
       from .services.firestore_admin import FirestoreAdminClient
       from .types.field import Field
       from .types.firestore_admin import (
@@ -406,10 +527,14 @@ replacements:
       "packages/google-cloud-firestore/google/cloud/firestore_bundle/__init__.py",
     ]
     before: |
-      metadata\n\n
+      __lazy_modules__ = \{
+      \    "google.cloud.firestore_bundle.types.bundle",
+      \}\n\n
       from .types.bundle import \(
     after: |
-      metadata\n\n
+      __lazy_modules__ = {
+          "google.cloud.firestore_bundle.types.bundle",
+      }\n\n
       from .bundle import FirestoreBundle
       from .types.bundle import (
     count: 1
@@ -428,7 +553,7 @@ replacements:
     before: |
       # Error if a python version is missing
       nox.options.error_on_missing_interpreters = True\n\n
-      \@nox.session\(python=ALL_PYTHON\)
+      \@nox.session\(python=DEFAULT_PYTHON_VERSION\)
       def mypy\(session\):
     after: |
       # Error if a python version is missing
@@ -482,7 +607,7 @@ replacements:
           finally:
               # Stop Emulator
               os.killpg(os.getpgid(p.pid), signal.SIGKILL)\n\n
-      @nox.session(python=ALL_PYTHON)
+      @nox.session(python=DEFAULT_PYTHON_VERSION)
       def mypy(session):
     count: 1
   - paths: [
@@ -492,11 +617,38 @@ replacements:
       UNIT_TEST_EXTERNAL_DEPENDENCIES: List\[str\] = \[\]
     after: |
       UNIT_TEST_EXTERNAL_DEPENDENCIES: List[str] = [
-          "aiounittest",
           "six",
           "freezegun",
       ]
     count: 1
+  - paths: [
+      packages/google-cloud-firestore/noxfile.py
+    ]
+    before: |
+      SYSTEM_TEST_STANDARD_DEPENDENCIES = \[
+          "mock",
+          "pytest",
+          "google-cloud-testutils",
+      \]
+    after: |
+      SYSTEM_TEST_STANDARD_DEPENDENCIES = [
+          "mock",
+          "pytest",
+      ]
+    count: 1
+  - paths: [
+      packages/google-cloud-firestore/noxfile.py
+    ]
+    before: |
+      SYSTEM_TEST_LOCAL_DEPENDENCIES: List\[str\] = \[\]
+    after: |
+      SYSTEM_TEST_LOCAL_DEPENDENCIES: List[str] = [
+          "../google-cloud-testutils"
+      ]
+    count: 1
+  # TODO(https://github.com/googleapis/google-cloud-python/issues/17429):
+  # Temporary post-processing rule to add pytest-xdist dependency.
+  # Remove this once gapic-generator includes pytest-xdist by default.
   - paths: [
       packages/google-cloud-firestore/noxfile.py
     ]
@@ -507,8 +659,29 @@ replacements:
           "pytest-asyncio",
           "six",
           "pyyaml",
+          "pytest-xdist",
       ]
     count: 1
+  - paths: [
+      packages/google-cloud-firestore/noxfile.py
+    ]
+    before: 'RUFF_VERSION = "ruff==0\.14\.14"\n\nLINT_PATHS ='
+    after: |-
+      RUFF_VERSION = "ruff==0.14.14"
+      # Temporarily pin pytest<9.2 because pytest 9.2.0 applies filterwarnings=error
+      # before pytest_configure hooks run, turning pytest-asyncio's unset
+      # asyncio_default_fixture_loop_scope warning into an error. Remove once
+      # pytest 9.2+ warning and fixture scope deprecations are resolved.
+      PYTEST_VERSION = "pytest<9.2"
+
+      LINT_PATHS =
+    count: 1
+  - paths: [
+      packages/google-cloud-firestore/noxfile.py
+    ]
+    before: '"pytest",'
+    after: 'PYTEST_VERSION,'
+    count: 2
   - paths: [
       packages/google-cloud-firestore/noxfile.py
     ]
@@ -517,6 +690,54 @@ replacements:
     after: |
       "pytest-asyncio==0.21.2",
     count: 2
+  # TODO(https://github.com/googleapis/google-cloud-python/issues/17429):
+  # Temporary post-processing rule to inject `-n auto` for Firestore parallel tests.
+  # This rule should be removed once the generator template changes are released
+  # and the generator version is updated in librarian.yaml.
+  - paths: [
+      packages/google-cloud-firestore/noxfile.py
+    ]
+    before: |
+      # Run py.test against the system tests.
+      \    if system_test_exists:
+      \        session.run\(
+      \            "py.test",
+      \            "--quiet",
+      \            f"--junitxml=system_\{session.python\}_sponge_log.xml",
+      \            system_test_path,
+      \            \*session.posargs,
+      \        \)
+      \    if system_test_folder_exists:
+      \        session.run\(
+      \            "py.test",
+      \            "--quiet",
+      \            f"--junitxml=system_\{session.python\}_sponge_log.xml",
+      \            system_test_folder_path,
+      \            \*session.posargs,
+      \        \)
+    after: |
+      # Run py.test against the system tests.
+          if system_test_exists:
+              session.run(
+                  "py.test",
+                  "-n",
+                  "10",
+                  "--quiet",
+                  f"--junitxml=system_{session.python}_sponge_log.xml",
+                  system_test_path,
+                  *session.posargs,
+              )
+          if system_test_folder_exists:
+              session.run(
+                  "py.test",
+                  "-n",
+                  "10",
+                  "--quiet",
+                  f"--junitxml=system_{session.python}_sponge_log.xml",
+                  system_test_folder_path,
+                  *session.posargs,
+              )
+    count: 1
   - paths: [
       "packages/google-cloud-firestore/docs/conf.py",
     ]
@@ -536,11 +757,11 @@ replacements:
     ]
     before: |
       "google-auth >= 2.14.1, <3.0.0,!=2.24.0,!=2.25.0",
-      \    "grpcio >= 1.33.2, < 2.0.0",
+      \    "grpcio >= 1.59.0, < 2.0.0",
     after: |
       "google-auth >= 2.14.1, <3.0.0,!=2.24.0,!=2.25.0",
           "google-cloud-core >= 2.0.0, <3.0.0",
-          "grpcio >= 1.33.2, < 2.0.0",
+          "grpcio >= 1.59.0, < 2.0.0",
     count: 1
   - paths: [
       "packages/google-cloud-firestore/docs/index.rst",
@@ -577,4 +798,53 @@ replacements:
         firestore_v1/transforms
         firestore_v1/types
     count: 1
+  - paths: [
+      "packages/google-cloud-firestore/testing/constraints-3.11.txt",
+    ]
+    before: |
+      google-auth==2.14.1
+      grpcio==1.59.0
+    after: |
+      google-auth==2.14.1
+      google-cloud-core==2.0.0
+      grpcio==1.59.0
+    count: 1
+  - paths: [
+      "packages/google-cloud-firestore/testing/constraints-3.13.txt",
+      "packages/google-cloud-firestore/testing/constraints-3.14.txt",
+    ]
+    before: |
+      google-auth>=2
+      grpcio>=1
+    after: |
+      google-auth>=2
+      google-cloud-core>=2
+      grpcio>=1
+    count: 2
+  - paths: [
+      "packages/google-cloud-firestore/README.rst",
+    ]
+    before: |
+      Code samples and snippets live in the `samples/`_ folder\.
 
+      \.\. _samples/: https://github\.com/googleapis/google-cloud-python/tree/main/packages/google-cloud-firestore/samples
+    after: |
+      Code samples and snippets live in the `python-docs-samples`_ repo.
+
+      .. _`python-docs-samples`: https://github.com/GoogleCloudPlatform/python-docs-samples/tree/main/firestore
+    count: 1
+  - paths: [
+      packages/google-cloud-firestore/noxfile.py,
+    ]
+    before: |
+      "googleapis-common-protos",
+              "google-api-core",
+              "google-auth",
+              "grpc-google-iam-v1",
+    after: |
+      "googleapis-common-protos",
+              "google-api-core",
+              "google-auth",
+              "google-cloud-core",
+              "grpc-google-iam-v1",
+    count: 2

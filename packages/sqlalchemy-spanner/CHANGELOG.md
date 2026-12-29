@@ -4,6 +4,85 @@
 
 [1]: https://pypi.org/project/sqlalchemy-spanner/#history
 
+## [1.21.1](https://github.com/googleapis/google-cloud-python/compare/sqlalchemy-spanner-v1.21.0...sqlalchemy-spanner-v1.21.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* **sqlalchemy-spanner:** close temporary reflection connections ([#19241](https://github.com/googleapis/google-cloud-python/issues/19241)) ([12a9b11](https://github.com/googleapis/google-cloud-python/commit/12a9b1192626d3dc016d457b6a85585e996559dc))
+* **sqlalchemy-spanner:** fix ReDoS in JSON path key escaping ([#19239](https://github.com/googleapis/google-cloud-python/issues/19239)) ([6dde694](https://github.com/googleapis/google-cloud-python/commit/6dde694c49763daeb9c586f4b638de3a2ec77130))
+* **sqlalchemy-spanner:** parameterize information_schema reflection queries ([#19236](https://github.com/googleapis/google-cloud-python/issues/19236)) ([9df7e1d](https://github.com/googleapis/google-cloud-python/commit/9df7e1dfd82a70420ea87bd50c246e8851806d6b))
+* **sqlalchemy-spanner:** properly escape identifiers ([#19210](https://github.com/googleapis/google-cloud-python/issues/19210)) ([49dddee](https://github.com/googleapis/google-cloud-python/commit/49dddeea15f6be1ac3e427bbc381b069d562170e))
+* **sqlalchemy-spanner:** quote DDL identifiers in CREATE TABLE ([#19238](https://github.com/googleapis/google-cloud-python/issues/19238)) ([78f6e5a](https://github.com/googleapis/google-cloud-python/commit/78f6e5a8ec153b31595db8eb8cd7345ad28d6562))
+
+## [1.21.0](https://github.com/googleapis/google-cloud-python/compare/sqlalchemy-spanner-v1.20.1...sqlalchemy-spanner-v1.21.0) (2026-11-12)
+
+
+### Features
+
+* declare support for Python 3.15 ([#18737](https://github.com/googleapis/google-cloud-python/issues/18737)) ([65c8767](https://github.com/googleapis/google-cloud-python/commit/65c87678e7a63aa4c8115c9273581aa5db82fbe9))
+* **sqlalchemy-spanner:** wire timeout execution option through to DBAPI Cursor.timeout ([#18485](https://github.com/googleapis/google-cloud-python/issues/18485)) ([1de2e3f](https://github.com/googleapis/google-cloud-python/commit/1de2e3f0831fa0b24b2a458956b3d96739bd191c))
+
+
+### Bug Fixes
+
+* repair broken and stale repository URLs in package metadata ([#18498](https://github.com/googleapis/google-cloud-python/issues/18498)) ([54dbd12](https://github.com/googleapis/google-cloud-python/commit/54dbd12056abcfc007b5b76006751c3b11bea99f)), refs [#18497](https://github.com/googleapis/google-cloud-python/issues/18497)
+* **spanner-sqlalchemy:** add WHERE 1=1 to unqualified DELETE and UPDATE ([#19024](https://github.com/googleapis/google-cloud-python/issues/19024)) ([5a2b34e](https://github.com/googleapis/google-cloud-python/commit/5a2b34ecf0d7799784c03a6fb094795d170dccdb))
+* **sqlalchemy-spanner:** isolate literal round trip test tables with unique naming and teardown ([#18623](https://github.com/googleapis/google-cloud-python/issues/18623)) ([75cdf3b](https://github.com/googleapis/google-cloud-python/commit/75cdf3bcef819b9b68055e6e0abc2f7dd486df09))
+* **sqlalchemy-spanner:** prevent SQL injection via JSON key indexing ([#18982](https://github.com/googleapis/google-cloud-python/issues/18982)) ([c0dba72](https://github.com/googleapis/google-cloud-python/commit/c0dba727744713f51da581e01c97c6bccd61abaa))
+* **sqlalchemy-spanner:** resolve compliance and migration failures with Alembic 1.20 and SQLAlchemy 2.1 ([#18570](https://github.com/googleapis/google-cloud-python/issues/18570)) ([873ef99](https://github.com/googleapis/google-cloud-python/commit/873ef9980dee9cd518733dec164f4ae42d25afbe))
+
+## [1.20.1](https://github.com/googleapis/google-cloud-python/compare/sqlalchemy-spanner-v1.20.0...sqlalchemy-spanner-v1.20.1) (2026-09-03)
+
+
+### Bug Fixes
+
+* **sqlalchemy-spanner:** robust session-isolated test databases and clean lifecycle management ([#18179](https://github.com/googleapis/google-cloud-python/issues/18179)) ([3e0bda4](https://github.com/googleapis/google-cloud-python/commit/3e0bda467955f634013e1b3849b298d436fce952))
+
+
+### Documentation
+
+* **sqlalchemy-spanner:** centralize CONTRIBUTING.rst pointers ([#18142](https://github.com/googleapis/google-cloud-python/issues/18142)) ([f55ae02](https://github.com/googleapis/google-cloud-python/commit/f55ae02b9f04aaa247702215962e71ea6b04e998))
+
+## [1.20.0](https://github.com/googleapis/google-cloud-python/compare/sqlalchemy-spanner-v1.19.0...sqlalchemy-spanner-v1.20.0) (2026-08-21)
+
+
+### Features
+
+* **sqlalchemy-spanner:** export MAX_SIZE constant ([#17922](https://github.com/googleapis/google-cloud-python/issues/17922)) ([e15c21d](https://github.com/googleapis/google-cloud-python/commit/e15c21dbe759743b16293d0a084813193ec16dbf))
+* **sqlalchemy-spanner:** native UUID data type support in dialect ([#17913](https://github.com/googleapis/google-cloud-python/issues/17913)) ([6431932](https://github.com/googleapis/google-cloud-python/commit/64319325a5c1b0bc4f6de4a26a9e9ab90d0c3de0))
+
+
+### Bug Fixes
+
+* bump sqlparse from 0.5.5 to 0.6.0 in /packages/sqlalchemy-spanner ([#18136](https://github.com/googleapis/google-cloud-python/issues/18136)) ([3ba7d02](https://github.com/googleapis/google-cloud-python/commit/3ba7d02b5fde9e7ede737a217ed4764228428766))
+* **sqlalchemy-spanner:** fix get_multi_indexes crash on SEARCH indexes ([#17907](https://github.com/googleapis/google-cloud-python/issues/17907)) ([5b2da81](https://github.com/googleapis/google-cloud-python/commit/5b2da81e2e63b154e6441a5abe6ad78688340f5a))
+* **sqlalchemy-spanner:** register TOKENLIST in _type_map for reflection ([#17911](https://github.com/googleapis/google-cloud-python/issues/17911)) ([788208b](https://github.com/googleapis/google-cloud-python/commit/788208bab493ae7e507e94841c1a3a27f49b6b18))
+
+## [1.19.0](https://github.com/googleapis/google-cloud-python/compare/sqlalchemy-spanner-v1.18.0...sqlalchemy-spanner-v1.19.0) (2026-06-02)
+
+
+### Bug Fixes
+
+* Drop support for Python 3.8 and 3.9 (#16913) ([f5b392e57d07295d66f0ad2974e1b2b8040d49c2](https://github.com/googleapis/google-cloud-python/commit/f5b392e57d07295d66f0ad2974e1b2b8040d49c2))
+
+## [1.18.0](https://github.com/googleapis/google-cloud-python/compare/sqlalchemy-spanner-v1.17.3...sqlalchemy-spanner-v1.18.0) (2026-05-06)
+
+
+### Documentation
+
+* fix FAQ grammar in httplib2 example</li> <li><a href="https://github.com/psf/requests/commit/774a0b837a194ee885d4fdd9ca947900cc3daf71"><code>774a0b8</code></a> ([07a610c5df40fa8f0f18f88e975c266648f1ef5e](https://github.com/googleapis/google-cloud-python/commit/07a610c5df40fa8f0f18f88e975c266648f1ef5e))
+* same block as other sections</li> <li><a href="https://github.com/psf/requests/commit/9c72a41bec8597f948c9d8caa5dc3f12273b3303"><code>9c72a41</code></a> Bump github/codeql-action from 4.33.0 to 4.34.1</li> <li><a href="https://github.com/psf/requests/commit/ebf71906798ec82f34e07d3168f8b8aecaf8a3be"><code>ebf7190</code></a> Bump github/codeql-action from 4.32.0 to 4.33.0</li> <li><a href="https://github.com/psf/requests/commit/0e4ae38f0c93d4f92a96c774bd52c069d12a4798"><code>0e4ae38</code></a> ([07a610c5df40fa8f0f18f88e975c266648f1ef5e](https://github.com/googleapis/google-cloud-python/commit/07a610c5df40fa8f0f18f88e975c266648f1ef5e))
+* exclude Response.is_permanent_redirect from API docs (<a href="https://redirect.github.com/psf/requests/issues/7244">#7244</a>)</li> <li><a href="https://github.com/psf/requests/commit/d568f47278492e630cc990a259047c67991d007a"><code>d568f47</code></a> ([07a610c5df40fa8f0f18f88e975c266648f1ef5e](https://github.com/googleapis/google-cloud-python/commit/07a610c5df40fa8f0f18f88e975c266648f1ef5e))
+* clarify Quickstart POST example (<a href="https://redirect.github.com/psf/requests/issues/6960">#6960</a>)</li> <li>Additional commits viewable in <a href="https://github.com/psf/requests/compare/v2.32.5...v2.33.0">compare view</a></li> </ul> </details> <br /> ([07a610c5df40fa8f0f18f88e975c266648f1ef5e](https://github.com/googleapis/google-cloud-python/commit/07a610c5df40fa8f0f18f88e975c266648f1ef5e))
+* add AGENTS.md for project guidance and development commands</li> <li>Additional commits viewable in <a href="https://github.com/andialbrecht/sqlparse/compare/0.5.3...0.5.4">compare view</a></li> </ul> </details> <br /> ([dbbe4c813149a7f14da7e1c50502807bb143b416](https://github.com/googleapis/google-cloud-python/commit/dbbe4c813149a7f14da7e1c50502807bb143b416))
+
+
+### Bug Fixes
+
+* correctly parse type assertions in `extends` clause ([@&#8203;nicolo-ribaudo](https://redirect.github.com/nicolo-ribaudo)) - [#&#8203;17723](https://redirect.github.com/babel/babel/pull/17723) \[7.x backport] fix(parser): improve super type argument parsing ([@&#8203;JLHwung](https://redirect.github.com/JLHwung)) - `babel-traverse` - [#&#8203;17708](https://redirect.github.com/babel/babel/pull/17708) ([5098df262245fb333ae73fc7eb568f905bc0190a](https://github.com/googleapis/google-cloud-python/commit/5098df262245fb333ae73fc7eb568f905bc0190a))
+* provide a hub when traversing a File or Program and no parentPath is given ([@&#8203;simbahax](https://redirect.github.com/simbahax)) - `babel-plugin-transform-block-scoping`, `babel-traverse` - [#&#8203;17737](https://redirect.github.com/babel/babel/pull/17737) \[7.x backport] fix: Rename switch discriminant references when body creates shadowing variable ([@&#8203;magic-akari](https://redirect.github.com/magic-akari)) ([5098df262245fb333ae73fc7eb568f905bc0190a](https://github.com/googleapis/google-cloud-python/commit/5098df262245fb333ae73fc7eb568f905bc0190a))
+
 ## [1.17.3](https://github.com/googleapis/google-cloud-python/compare/sqlalchemy-spanner-v1.17.2...sqlalchemy-spanner-v1.17.3) (2026-03-23)
 
 

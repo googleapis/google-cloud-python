@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -70,6 +70,9 @@ from google.cloud.iam_admin_v1.types.iam import (
     UpdateRoleRequest,
     UploadServiceAccountKeyRequest,
 )
+from google.cloud.iam_admin_v1.types.workforce_pool_platform_logs import (
+    WorkforcePoolAttributeSyncEventLog,
+)
 
 __all__ = (
     "IAMClient",
@@ -122,4 +125,5 @@ __all__ = (
     "ServiceAccountKeyOrigin",
     "ServiceAccountPrivateKeyType",
     "ServiceAccountPublicKeyType",
+    "WorkforcePoolAttributeSyncEventLog",
 )

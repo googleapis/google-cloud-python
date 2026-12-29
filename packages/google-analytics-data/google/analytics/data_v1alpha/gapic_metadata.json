@@ -10,6 +10,11 @@
         "grpc": {
           "libraryClient": "AlphaAnalyticsDataClient",
           "rpcs": {
+            "Chat": {
+              "methods": [
+                "chat"
+              ]
+            },
             "CreateAudienceList": {
               "methods": [
                 "create_audience_list"
@@ -28,6 +33,11 @@
             "GetAudienceList": {
               "methods": [
                 "get_audience_list"
+              ]
+            },
+            "GetMetadata": {
+              "methods": [
+                "get_metadata"
               ]
             },
             "GetPropertyQuotasSnapshot": {
@@ -75,9 +85,9 @@
                 "run_funnel_report"
               ]
             },
-            "SheetExportAudienceList": {
+            "RunReport": {
               "methods": [
-                "sheet_export_audience_list"
+                "run_report"
               ]
             }
           }
@@ -85,6 +95,11 @@
         "grpc-async": {
           "libraryClient": "AlphaAnalyticsDataAsyncClient",
           "rpcs": {
+            "Chat": {
+              "methods": [
+                "chat"
+              ]
+            },
             "CreateAudienceList": {
               "methods": [
                 "create_audience_list"
@@ -103,6 +118,11 @@
             "GetAudienceList": {
               "methods": [
                 "get_audience_list"
+              ]
+            },
+            "GetMetadata": {
+              "methods": [
+                "get_metadata"
               ]
             },
             "GetPropertyQuotasSnapshot": {
@@ -150,9 +170,9 @@
                 "run_funnel_report"
               ]
             },
-            "SheetExportAudienceList": {
+            "RunReport": {
               "methods": [
-                "sheet_export_audience_list"
+                "run_report"
               ]
             }
           }
@@ -160,6 +180,11 @@
         "rest": {
           "libraryClient": "AlphaAnalyticsDataClient",
           "rpcs": {
+            "Chat": {
+              "methods": [
+                "chat"
+              ]
+            },
             "CreateAudienceList": {
               "methods": [
                 "create_audience_list"
@@ -178,6 +203,11 @@
             "GetAudienceList": {
               "methods": [
                 "get_audience_list"
+              ]
+            },
+            "GetMetadata": {
+              "methods": [
+                "get_metadata"
               ]
             },
             "GetPropertyQuotasSnapshot": {
@@ -225,9 +255,9 @@
                 "run_funnel_report"
               ]
             },
-            "SheetExportAudienceList": {
+            "RunReport": {
               "methods": [
-                "sheet_export_audience_list"
+                "run_report"
               ]
             }
           }

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -31,6 +31,7 @@ from google.cloud.certificate_manager_v1.types.certificate_issuance_config impor
     GetCertificateIssuanceConfigRequest,
     ListCertificateIssuanceConfigsRequest,
     ListCertificateIssuanceConfigsResponse,
+    UpdateCertificateIssuanceConfigRequest,
 )
 from google.cloud.certificate_manager_v1.types.certificate_manager import (
     Certificate,
@@ -83,6 +84,7 @@ __all__ = (
     "GetCertificateIssuanceConfigRequest",
     "ListCertificateIssuanceConfigsRequest",
     "ListCertificateIssuanceConfigsResponse",
+    "UpdateCertificateIssuanceConfigRequest",
     "Certificate",
     "CertificateMap",
     "CertificateMapEntry",

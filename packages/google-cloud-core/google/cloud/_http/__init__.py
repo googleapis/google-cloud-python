@@ -19,13 +19,36 @@ import collections.abc
 import json
 import os
 import platform
-from typing import Optional
+from typing import Optional, Set
 from urllib.parse import urlencode
 import warnings
 
+# PEP 0810: Explicit Lazy Imports
+# Python 3.15+ natively intercepts and defers these imports.
+# Developers can disable this behavior and force eager imports.
+# For more information, see:
+# https://docs.python.org/3.15/library/sys.html#sys.set_lazy_imports_filter
+# Older Python versions safely ignore this variable.
+# NOTE: We statically define all modules here to ensure static analysis tools
+# (mypy, pyright, Ruff) can easily parse them. If support is not present, the
+# imports are ignored, making their presence safe.
+__lazy_modules__: Set[str] = {
+    "google.api_core.client_info",
+    "google.api_core.universe",
+    "google.auth.exceptions",
+    "google.cloud._helpers._universe",
+    "google.cloud.exceptions",
+    "google.cloud.version",
+}
+
 from google.api_core.client_info import ClientInfo
+from google.api_core.universe import DEFAULT_UNIVERSE, determine_domain
+from google.auth.exceptions import MutualTLSChannelError
 from google.cloud import exceptions
 from google.cloud import version
+from google.cloud._helpers._universe import (
+    is_googleapis_host as _is_googleapis_url,
+)
 
 
 API_BASE_URL = "https://www.googleapis.com"
@@ -34,7 +57,7 @@ API_BASE_URL = "https://www.googleapis.com"
 DEFAULT_USER_AGENT = "gcloud-python/{0}".format(version.__version__)
 """The user agent for google-cloud-python requests."""
 
-CLIENT_INFO_HEADER = "X-Goog-API-Client"
+CLIENT_INFO_HEADER = "x-goog-api-client"
 CLIENT_INFO_TEMPLATE = "gl-python/" + platform.python_version() + " gccl/{}"
 
 _USER_AGENT_ALL_CAPS_DEPRECATED = """\
@@ -172,6 +195,9 @@ class JSONConnection(Connection):
     API_BASE_URL: Optional[str] = None
     """The base of the API call URL."""
 
+    DEFAULT_API_ENDPOINT_TEMPLATE: Optional[str] = None
+    """Template for default base URL with ``{universe_domain}`` or ``{UNIVERSE_DOMAIN}`` placeholder."""
+
     API_BASE_MTLS_URL: Optional[str] = None
     """The base of the API call URL for mutual TLS."""
 
@@ -184,21 +210,49 @@ class JSONConnection(Connection):
     API_URL_TEMPLATE: Optional[str] = None
     """A template for the URL of a particular API call."""
 
+    def __init__(self, client, client_info=None, api_endpoint=None):
+        super(JSONConnection, self).__init__(client, client_info)
+        # Fall back to client_options.api_endpoint recorded on the client when
+        # no explicit api_endpoint argument was passed to Connection.__init__.
+        client_api_endpoint = getattr(client, "_api_endpoint", None)
+        if api_endpoint is None and isinstance(client_api_endpoint, str):
+            api_endpoint = client_api_endpoint
+        self._custom_api_endpoint = bool(api_endpoint)
+        # Override API_BASE_URL on this instance when a custom endpoint is set
+        # (from either source); otherwise expand the subclass template for the
+        # client's resolved universe_domain.
+        if api_endpoint:
+            self.API_BASE_URL = api_endpoint
+        elif self.DEFAULT_API_ENDPOINT_TEMPLATE:
+            # Read the client's resolved universe_domain when present as a
+            # string, falling back to the default universe otherwise.
+            client_universe = getattr(client, "universe_domain", None)
+            if client_universe is not None and not isinstance(client_universe, str):
+                client_universe = None
+            universe_domain = determine_domain(client_universe, None).strip()
+            # Support both lowercase ({universe_domain}, used in veneers) and
+            # uppercase ({UNIVERSE_DOMAIN}, used in api_core/GAPIC) templates.
+            self.API_BASE_URL = self.DEFAULT_API_ENDPOINT_TEMPLATE.format(
+                universe_domain=universe_domain,
+                UNIVERSE_DOMAIN=universe_domain,
+            )
+
     def get_api_base_url_for_mtls(self, api_base_url=None):
         """Return the api base url for mutual TLS.
 
         Typically, you shouldn't need to use this method.
 
-        The logic is as follows:
+        Precedence:
 
-        If `api_base_url` is provided, just return this value; otherwise, the
-        return value depends `GOOGLE_API_USE_MTLS_ENDPOINT` environment variable
-        value.
-
-        If the environment variable value is "always", return `API_BASE_MTLS_URL`.
-        If the environment variable value is "never", return `API_BASE_URL`.
-        Otherwise, if `ALLOW_AUTO_SWITCH_TO_MTLS_URL` is True and the underlying
-        http is mTLS, then return `API_BASE_MTLS_URL`; otherwise return `API_BASE_URL`.
+        1. Explicit ``api_base_url`` argument.
+        2. Custom ``api_endpoint`` on the connection or client (returns ``API_BASE_URL``).
+        3. Non-default ``universe_domain``: raises ``MutualTLSChannelError`` when
+           ``GOOGLE_API_USE_MTLS_ENDPOINT="always"``; otherwise returns ``API_BASE_URL``.
+        4. Non-``googleapis.com`` ``API_BASE_URL`` (e.g. emulator): returns ``API_BASE_URL``.
+        5. ``GOOGLE_API_USE_MTLS_ENDPOINT``: ``"always"`` returns ``API_BASE_MTLS_URL``
+           (or raises ``ValueError`` if unset); ``"never"`` returns ``API_BASE_URL``;
+           ``"auto"`` uses ``API_BASE_MTLS_URL`` only when ``ALLOW_AUTO_SWITCH_TO_MTLS_URL``
+           is True, ``API_BASE_MTLS_URL`` is set, and ``self.http.is_mtls`` is True.
 
         :type api_base_url: str
         :param api_base_url: User provided api base url. It takes precedence over
@@ -206,17 +260,41 @@ class JSONConnection(Connection):
 
         :rtype: str
         :returns: The api base url used for mTLS.
+        :raises ~google.auth.exceptions.MutualTLSChannelError: If
+            `GOOGLE_API_USE_MTLS_ENDPOINT=always` is set outside `googleapis.com`.
+        :raises ValueError: If `GOOGLE_API_USE_MTLS_ENDPOINT=always` is set when
+            `API_BASE_MTLS_URL` is not available.
         """
         if api_base_url:
             return api_base_url
 
+        if self._custom_api_endpoint:
+            return self.API_BASE_URL
+
         env = os.getenv("GOOGLE_API_USE_MTLS_ENDPOINT", "auto")
+        client_universe = getattr(self._client, "universe_domain", None)
+        if (
+            isinstance(client_universe, str)
+            and client_universe.lower() != DEFAULT_UNIVERSE
+        ):
+            if env == "always":
+                raise MutualTLSChannelError(
+                    f"mTLS is not supported in any universe other than {DEFAULT_UNIVERSE}."
+                )
+            return self.API_BASE_URL
+
+        # Preserve non-googleapis.com endpoints set by subclasses (e.g. emulators).
+        if self.API_BASE_URL and not _is_googleapis_url(self.API_BASE_URL):
+            return self.API_BASE_URL
+
         if env == "always":
+            if not self.API_BASE_MTLS_URL:
+                raise ValueError("mTLS endpoint is not available.")
             url_to_use = self.API_BASE_MTLS_URL
         elif env == "never":
             url_to_use = self.API_BASE_URL
         else:
-            if self.ALLOW_AUTO_SWITCH_TO_MTLS_URL:
+            if self.ALLOW_AUTO_SWITCH_TO_MTLS_URL and self.API_BASE_MTLS_URL:
                 url_to_use = (
                     self.API_BASE_MTLS_URL if self.http.is_mtls else self.API_BASE_URL
                 )

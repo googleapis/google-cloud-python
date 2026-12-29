@@ -8,13 +8,15 @@ import base64
 import functools
 import json
 import re
-from typing import Optional
+from collections.abc import Mapping
+from typing import Any, Optional
 
-from google.api_core import client_info
 import google.auth
+import sqlalchemy
+from google.api_core import client_info
+from google.api_core import client_options as client_options_lib
 from google.cloud import bigquery
 from google.oauth2 import service_account
-import sqlalchemy
 
 USER_AGENT_TEMPLATE = "sqlalchemy/{}"
 SCOPES = (
@@ -45,6 +47,7 @@ def create_bigquery_client(
     location: Optional[str] = None,
     project_id: Optional[str] = None,
     user_agent: Optional[google.api_core.client_info.ClientInfo] = None,
+    client_options: client_options_lib.ClientOptions | Mapping[str, Any] | None = None,
 ) -> google.cloud.bigquery.Client:
     """Construct a BigQuery client object.
 
@@ -64,6 +67,10 @@ def create_bigquery_client(
             requests. If ``None``, then default info will be used. Generally,
             you only need to set this if you're developing your own library
             or partner tool.
+        client_options (client_options_lib.ClientOptions | Mapping[str, Any] | None):
+            Client options (such as ``universe_domain`` or ``api_endpoint``)
+            forwarded to ``google.cloud.bigquery.Client``. If ``None``, default
+            client options are used.
     """
 
     default_project = None
@@ -90,6 +97,7 @@ def create_bigquery_client(
         project_id = default_project
 
     client_info = google_client_info(user_agent=user_agent)
+    client_options = client_options_lib.normalize_client_options(client_options)
 
     return bigquery.Client(
         client_info=client_info,
@@ -97,6 +105,7 @@ def create_bigquery_client(
         credentials=credentials,
         location=location,
         default_query_job_config=default_query_job_config,
+        client_options=client_options,
     )
 
 

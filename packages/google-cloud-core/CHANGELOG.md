@@ -4,6 +4,66 @@
 
 [1]: https://pypi.org/project/google-cloud-core/#history
 
+## [2.9.2](https://github.com/googleapis/google-cloud-python/compare/google-cloud-core-v2.9.1...google-cloud-core-v2.9.2) (2026-12-15)
+
+
+### Documentation
+
+* point handwritten READMEs to setup.py/pyproject.toml for supported Python versions ([#19499](https://github.com/googleapis/google-cloud-python/issues/19499)) ([140d836](https://github.com/googleapis/google-cloud-python/commit/140d836e2bf0224a0ed5f73f5bf0b06220d364ab))
+
+## [2.9.1](https://github.com/googleapis/google-cloud-python/compare/google-cloud-core-v2.9.0...google-cloud-core-v2.9.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **google-api-core:** harden is_googleapis_host input guards and trailing-dot handling ([#19441](https://github.com/googleapis/google-cloud-python/issues/19441)) ([db15827](https://github.com/googleapis/google-cloud-python/commit/db15827799816e52271e8ea350b13de86aac69bd))
+
+## [2.9.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-core-v2.8.0...google-cloud-core-v2.9.0) (2026-12-07)
+
+
+### Features
+
+* **google-cloud-core:** add universe_domain resolution, HTTP validation, and mTLS guards ([#19231](https://github.com/googleapis/google-cloud-python/issues/19231)) ([228e3cf](https://github.com/googleapis/google-cloud-python/commit/228e3cfcc06d872d0c93d4c5fdfe177b1f3b4ab1))
+
+## [2.8.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-core-v2.7.0...google-cloud-core-v2.8.0) (2026-09-29)
+
+
+### Features
+
+* declare Python3.15 support ([05b0c34](https://github.com/googleapis/google-cloud-python/commit/05b0c342683b2b0e1b8dccd201ec86ec89612edc))
+
+## [2.7.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-core-v2.6.1...google-cloud-core-v2.7.0) (2026-08-21)
+
+
+### Features
+
+* **core:** implement PEP 0810 explicit lazy imports in google-cloud-core ([#18052](https://github.com/googleapis/google-cloud-python/issues/18052)) ([5a7ed02](https://github.com/googleapis/google-cloud-python/commit/5a7ed029c8942e090db3e8b7ae6c2bb42ff79e6b))
+
+
+### Bug Fixes
+
+* use lowercase x-goog-api-client header ([#18064](https://github.com/googleapis/google-cloud-python/issues/18064)) ([d465d1e](https://github.com/googleapis/google-cloud-python/commit/d465d1ebdb03bc61abf51be02663d795ac8806af))
+
+
+### Documentation
+
+* **handwritten:** centralize CONTRIBUTING.rst pointers ([#17642](https://github.com/googleapis/google-cloud-python/issues/17642)) ([23b9499](https://github.com/googleapis/google-cloud-python/commit/23b94994bd5251493b81d91657d1f79a5d3c4b97))
+
+## [2.6.1](https://github.com/googleapis/google-cloud-python/compare/google-cloud-core-v2.6.0...google-cloud-core-v2.6.1) (2026-08-06)
+
+
+### Bug Fixes
+
+* bump grpcio to 1.59.0; require Python 3.10+ ([#17351](https://github.com/googleapis/google-cloud-python/issues/17351)) ([a53487a](https://github.com/googleapis/google-cloud-python/commit/a53487a009c21912ea6c99fe3a5e0e52a26b31ef))
+* require Protobuf 6.33.5+ ([#17743](https://github.com/googleapis/google-cloud-python/issues/17743)) ([d267342](https://github.com/googleapis/google-cloud-python/commit/d26734293c23f06ccce048f7d9b0fa365e813410))
+
+## [2.6.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-core-v2.5.1...google-cloud-core-v2.6.0) (2026-05-06)
+
+
+### Bug Fixes
+
+* Drop support for Python 3.9 (#16953) ([78a48b040a2abc0bf19ebe267aba0a1f410df2e6](https://github.com/googleapis/google-cloud-python/commit/78a48b040a2abc0bf19ebe267aba0a1f410df2e6))
+
 ## [2.5.1](https://github.com/googleapis/google-cloud-python/compare/google-cloud-core-v2.5.0...google-cloud-core-v2.5.1) (2026-03-26)
 
 

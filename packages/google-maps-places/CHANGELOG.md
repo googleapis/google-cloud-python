@@ -4,6 +4,27 @@
 
 [1]: https://pypi.org/project/google-maps-places/#history
 
+## [0.9.2](https://github.com/googleapis/google-cloud-python/compare/google-maps-places-v0.9.1...google-maps-places-v0.9.2) (2026-12-15)
+
+
+### Features
+
+* update API sources and regenerate ([#19537](https://github.com/googleapis/google-cloud-python/issues/19537)) ([eb30ddd](https://github.com/googleapis/google-cloud-python/commit/eb30ddd5e5134cba75e186293a4e66f3093fe7f1))
+
+## [0.9.1](https://github.com/googleapis/google-cloud-python/compare/google-maps-places-v0.9.0...google-maps-places-v0.9.1) (2026-10-01)
+
+
+### Features
+
+* declare Python3.15 support ([8775794](https://github.com/googleapis/google-cloud-python/commit/8775794508e17150023c8e7152543410014458bf))
+
+## [0.9.0](https://github.com/googleapis/google-cloud-python/compare/google-maps-places-v0.8.0...google-maps-places-v0.9.0) (2026-06-02)
+
+
+### Features
+
+* regenerate google-maps packages (#17073) ([bd31a8c7fd338723ac201ad1b5d0f2a1861f8925](https://github.com/googleapis/google-cloud-python/commit/bd31a8c7fd338723ac201ad1b5d0f2a1861f8925))
+
 ## [0.8.0](https://github.com/googleapis/google-cloud-python/compare/google-maps-places-v0.7.0...google-maps-places-v0.8.0) (2026-03-26)
 
 

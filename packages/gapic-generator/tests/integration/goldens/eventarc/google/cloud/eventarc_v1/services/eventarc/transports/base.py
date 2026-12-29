@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -17,9 +17,17 @@ import abc
 from typing import Awaitable, Callable, Dict, Optional, Sequence, Union
 
 from google.cloud.eventarc_v1 import gapic_version as package_version
+from google.cloud.eventarc_v1._compat import (
+    ASYNC_WRAP_METHOD_SUPPORTS_KIND as _ASYNC_WRAP_METHOD_SUPPORTS_KIND,
+    SUPPORTS_DEFAULT_HOST as _SUPPORTS_DEFAULT_HOST,
+    WRAP_METHOD_SUPPORTS_TRACING as _WRAP_METHOD_SUPPORTS_TRACING,
+)
+_ASYNC_WRAP_METHOD_SUPPORTS_TRACING = _WRAP_METHOD_SUPPORTS_TRACING
+_WRAP_METHOD_SUPPORTS_KIND = _WRAP_METHOD_SUPPORTS_TRACING
 
 import google.auth  # type: ignore
 import google.api_core
+from google.api_core import client_options as client_options_lib
 from google.api_core import exceptions as core_exceptions
 from google.api_core import gapic_v1
 from google.api_core import retry as retries
@@ -31,9 +39,13 @@ import google.protobuf
 from google.cloud.eventarc_v1.types import channel
 from google.cloud.eventarc_v1.types import channel_connection
 from google.cloud.eventarc_v1.types import discovery
+from google.cloud.eventarc_v1.types import enrollment
 from google.cloud.eventarc_v1.types import eventarc
+from google.cloud.eventarc_v1.types import google_api_source
 from google.cloud.eventarc_v1.types import google_channel_config
 from google.cloud.eventarc_v1.types import google_channel_config as gce_google_channel_config
+from google.cloud.eventarc_v1.types import message_bus
+from google.cloud.eventarc_v1.types import pipeline
 from google.cloud.eventarc_v1.types import trigger
 from google.cloud.location import locations_pb2 # type: ignore
 from google.iam.v1 import iam_policy_pb2  # type: ignore
@@ -41,9 +53,7 @@ from google.iam.v1 import policy_pb2  # type: ignore
 from google.longrunning import operations_pb2 # type: ignore
 
 DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(gapic_version=package_version.__version__)
-
-if hasattr(DEFAULT_CLIENT_INFO, "protobuf_runtime_version"):  # pragma: NO COVER
-    DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
+DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
 
 
 class EventarcTransport(abc.ABC):
@@ -65,6 +75,7 @@ class EventarcTransport(abc.ABC):
             client_info: gapic_v1.client_info.ClientInfo = DEFAULT_CLIENT_INFO,
             always_use_jwt_access: Optional[bool] = False,
             api_audience: Optional[str] = None,
+            client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None,
             **kwargs,
             ) -> None:
         """Instantiate the transport.
@@ -95,12 +106,17 @@ class EventarcTransport(abc.ABC):
                 to the service that will be set when using certain 3rd party
                 authentication flows. Audience is typically a resource identifier.
                 If not set, the host value will be used as a default.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
         """
 
         # Save the scopes.
         self._scopes = scopes
         if not hasattr(self, "_ignore_credentials"):
             self._ignore_credentials: bool = False
+        if not hasattr(self, "_user_provided_channel"):
+            self._user_provided_channel: bool = False
 
         # If no credentials are provided, then determine the appropriate
         # defaults.
@@ -132,149 +148,391 @@ class EventarcTransport(abc.ABC):
             host += ':443'
         self._host = host
 
+        self._client_options = client_options
+        # If a pre-constructed gRPC channel was provided to the subclass before
+        # super().__init__, self._host is not used to create the channel and
+        # cannot be trusted as the default span endpoint.
+        self._default_host: Optional[str] = (
+            None if self._user_provided_channel else self._host
+        )
         self._wrapped_methods: Dict[Callable, Callable] = {}
 
     @property
     def host(self):
         return self._host
 
+    def _wrap_method(self, func, *args, **kwargs):
+        """Wrap an RPC method with common client-level features.
+
+        Applies retry, timeout, metadata, and tracing wrappers to the
+        underlying RPC method callable. If the runtime `google-api-core`
+        version supports tracing, transport attributes (`client_options` and
+        `kind`) are injected. Otherwise, tracing-specific arguments are
+        stripped for backward compatibility with older `google-api-core`
+        versions.
+        """
+        if _WRAP_METHOD_SUPPORTS_TRACING:
+            kwargs["client_options"] = self._client_options
+            if _SUPPORTS_DEFAULT_HOST:
+                kwargs["default_host"] = self._default_host
+            try:
+                kind = self.kind
+            except NotImplementedError:
+                kind = None
+            if kind:
+                kwargs["kind"] = kind
+            return gapic_v1.method.wrap_method(func, *args, **kwargs)
+        # Fallback for older runtime versions of google-api-core:
+        # - Era 1 (< 2.29.0): Neither tracing args nor `kind` are supported.
+        # - Era 2 (>= 2.29.0, < 2.36.0): `kind` is supported (prevents REST from
+        #   falling back to gRPC wrapping), but tracing args are not.
+        # (These fallbacks can be removed once google-api-core < 2.36.0 is no longer supported.)
+        for k in ["client_options", "method_name", "is_streaming", "default_host"]:
+            kwargs.pop(k, None)
+
+        try:
+            kind = self.kind
+        except NotImplementedError:
+            kind = None
+
+        if _WRAP_METHOD_SUPPORTS_KIND and kind:
+            kwargs["kind"] = kind
+        else:
+            kwargs.pop("kind", None)
+
+        return gapic_v1.method.wrap_method(func, *args, **kwargs)
+
+    def _wrap_async_method(self, func, *args, **kwargs):
+        """Wrap an async RPC method with common client-level features.
+
+        Applies asynchronous retry, timeout, metadata, and tracing wrappers
+        to the underlying RPC method callable. If the runtime `google-api-core`
+        version supports tracing, transport attributes (`client_options` and
+        `kind`) are injected. Otherwise, tracing-specific arguments are
+        stripped for backward compatibility with older `google-api-core`
+        versions.
+        """
+        if _ASYNC_WRAP_METHOD_SUPPORTS_TRACING:
+            kwargs["client_options"] = self._client_options
+            if _SUPPORTS_DEFAULT_HOST:
+                kwargs["default_host"] = self._default_host
+            try:
+                kind = self.kind
+            except NotImplementedError:
+                kind = None
+            if kind:
+                kwargs["kind"] = kind
+            return gapic_v1.method_async.wrap_method(func, *args, **kwargs)
+        # Fallback for older runtime versions of google-api-core:
+        # - Era 1 (< 2.29.0): Neither tracing args nor `kind` are supported.
+        # - Era 2 (>= 2.29.0, < 2.36.0): `kind` is supported (prevents REST from
+        #   falling back to gRPC wrapping), but tracing args are not.
+        # (These fallbacks can be removed once google-api-core < 2.36.0 is no longer supported.)
+        for k in ["client_options", "method_name", "is_streaming", "default_host"]:
+            kwargs.pop(k, None)
+
+        try:
+            kind = self.kind
+        except NotImplementedError:
+            kind = None
+
+        if _ASYNC_WRAP_METHOD_SUPPORTS_KIND and kind:
+            kwargs["kind"] = kind
+        else:
+            kwargs.pop("kind", None)
+
+        return gapic_v1.method_async.wrap_method(func, *args, **kwargs)
+
     def _prep_wrapped_messages(self, client_info):
-        # Precompute the wrapped methods.
+        """Precompute and cache wrapped methods for RPC dispatch."""
         self._wrapped_methods = {
-            self.get_trigger: gapic_v1.method.wrap_method(
+            self.get_trigger: self._wrap_method(
                 self.get_trigger,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/GetTrigger",
             ),
-            self.list_triggers: gapic_v1.method.wrap_method(
+            self.list_triggers: self._wrap_method(
                 self.list_triggers,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/ListTriggers",
             ),
-            self.create_trigger: gapic_v1.method.wrap_method(
+            self.create_trigger: self._wrap_method(
                 self.create_trigger,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/CreateTrigger",
             ),
-            self.update_trigger: gapic_v1.method.wrap_method(
+            self.update_trigger: self._wrap_method(
                 self.update_trigger,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/UpdateTrigger",
             ),
-            self.delete_trigger: gapic_v1.method.wrap_method(
+            self.delete_trigger: self._wrap_method(
                 self.delete_trigger,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/DeleteTrigger",
             ),
-            self.get_channel: gapic_v1.method.wrap_method(
+            self.get_channel: self._wrap_method(
                 self.get_channel,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/GetChannel",
             ),
-            self.list_channels: gapic_v1.method.wrap_method(
+            self.list_channels: self._wrap_method(
                 self.list_channels,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/ListChannels",
             ),
-            self.create_channel_: gapic_v1.method.wrap_method(
+            self.create_channel_: self._wrap_method(
                 self.create_channel_,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/CreateChannel",
             ),
-            self.update_channel: gapic_v1.method.wrap_method(
+            self.update_channel: self._wrap_method(
                 self.update_channel,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/UpdateChannel",
             ),
-            self.delete_channel: gapic_v1.method.wrap_method(
+            self.delete_channel: self._wrap_method(
                 self.delete_channel,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/DeleteChannel",
             ),
-            self.get_provider: gapic_v1.method.wrap_method(
+            self.get_provider: self._wrap_method(
                 self.get_provider,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/GetProvider",
             ),
-            self.list_providers: gapic_v1.method.wrap_method(
+            self.list_providers: self._wrap_method(
                 self.list_providers,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/ListProviders",
             ),
-            self.get_channel_connection: gapic_v1.method.wrap_method(
+            self.get_channel_connection: self._wrap_method(
                 self.get_channel_connection,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/GetChannelConnection",
             ),
-            self.list_channel_connections: gapic_v1.method.wrap_method(
+            self.list_channel_connections: self._wrap_method(
                 self.list_channel_connections,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/ListChannelConnections",
             ),
-            self.create_channel_connection: gapic_v1.method.wrap_method(
+            self.create_channel_connection: self._wrap_method(
                 self.create_channel_connection,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/CreateChannelConnection",
             ),
-            self.delete_channel_connection: gapic_v1.method.wrap_method(
+            self.delete_channel_connection: self._wrap_method(
                 self.delete_channel_connection,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/DeleteChannelConnection",
             ),
-            self.get_google_channel_config: gapic_v1.method.wrap_method(
+            self.get_google_channel_config: self._wrap_method(
                 self.get_google_channel_config,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/GetGoogleChannelConfig",
             ),
-            self.update_google_channel_config: gapic_v1.method.wrap_method(
+            self.update_google_channel_config: self._wrap_method(
                 self.update_google_channel_config,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/UpdateGoogleChannelConfig",
             ),
-            self.get_location: gapic_v1.method.wrap_method(
+            self.get_message_bus: self._wrap_method(
+                self.get_message_bus,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/GetMessageBus",
+            ),
+            self.list_message_buses: self._wrap_method(
+                self.list_message_buses,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/ListMessageBuses",
+            ),
+            self.list_message_bus_enrollments: self._wrap_method(
+                self.list_message_bus_enrollments,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/ListMessageBusEnrollments",
+            ),
+            self.create_message_bus: self._wrap_method(
+                self.create_message_bus,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/CreateMessageBus",
+            ),
+            self.update_message_bus: self._wrap_method(
+                self.update_message_bus,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/UpdateMessageBus",
+            ),
+            self.delete_message_bus: self._wrap_method(
+                self.delete_message_bus,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/DeleteMessageBus",
+            ),
+            self.get_enrollment: self._wrap_method(
+                self.get_enrollment,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/GetEnrollment",
+            ),
+            self.list_enrollments: self._wrap_method(
+                self.list_enrollments,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/ListEnrollments",
+            ),
+            self.create_enrollment: self._wrap_method(
+                self.create_enrollment,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/CreateEnrollment",
+            ),
+            self.update_enrollment: self._wrap_method(
+                self.update_enrollment,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/UpdateEnrollment",
+            ),
+            self.delete_enrollment: self._wrap_method(
+                self.delete_enrollment,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/DeleteEnrollment",
+            ),
+            self.get_pipeline: self._wrap_method(
+                self.get_pipeline,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/GetPipeline",
+            ),
+            self.list_pipelines: self._wrap_method(
+                self.list_pipelines,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/ListPipelines",
+            ),
+            self.create_pipeline: self._wrap_method(
+                self.create_pipeline,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/CreatePipeline",
+            ),
+            self.update_pipeline: self._wrap_method(
+                self.update_pipeline,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/UpdatePipeline",
+            ),
+            self.delete_pipeline: self._wrap_method(
+                self.delete_pipeline,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/DeletePipeline",
+            ),
+            self.get_google_api_source: self._wrap_method(
+                self.get_google_api_source,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/GetGoogleApiSource",
+            ),
+            self.list_google_api_sources: self._wrap_method(
+                self.list_google_api_sources,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/ListGoogleApiSources",
+            ),
+            self.create_google_api_source: self._wrap_method(
+                self.create_google_api_source,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/CreateGoogleApiSource",
+            ),
+            self.update_google_api_source: self._wrap_method(
+                self.update_google_api_source,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/UpdateGoogleApiSource",
+            ),
+            self.delete_google_api_source: self._wrap_method(
+                self.delete_google_api_source,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.eventarc.v1.Eventarc/DeleteGoogleApiSource",
+            ),
+            self.get_location: self._wrap_method(
                 self.get_location,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.location.Locations/GetLocation",
             ),
-            self.list_locations: gapic_v1.method.wrap_method(
+            self.list_locations: self._wrap_method(
                 self.list_locations,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.location.Locations/ListLocations",
             ),
-            self.get_iam_policy: gapic_v1.method.wrap_method(
+            self.get_iam_policy: self._wrap_method(
                 self.get_iam_policy,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.iam.v1.IAMPolicy/GetIamPolicy",
             ),
-            self.set_iam_policy: gapic_v1.method.wrap_method(
+            self.set_iam_policy: self._wrap_method(
                 self.set_iam_policy,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.iam.v1.IAMPolicy/SetIamPolicy",
             ),
-            self.test_iam_permissions: gapic_v1.method.wrap_method(
+            self.test_iam_permissions: self._wrap_method(
                 self.test_iam_permissions,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.iam.v1.IAMPolicy/TestIamPermissions",
             ),
-            self.cancel_operation: gapic_v1.method.wrap_method(
+            self.cancel_operation: self._wrap_method(
                 self.cancel_operation,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/CancelOperation",
             ),
-            self.delete_operation: gapic_v1.method.wrap_method(
+            self.delete_operation: self._wrap_method(
                 self.delete_operation,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/DeleteOperation",
             ),
-            self.get_operation: gapic_v1.method.wrap_method(
+            self.get_operation: self._wrap_method(
                 self.get_operation,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/GetOperation",
             ),
-            self.list_operations: gapic_v1.method.wrap_method(
+            self.list_operations: self._wrap_method(
                 self.list_operations,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/ListOperations",
             ),
          }
 
@@ -451,6 +709,195 @@ class EventarcTransport(abc.ABC):
             Union[
                 gce_google_channel_config.GoogleChannelConfig,
                 Awaitable[gce_google_channel_config.GoogleChannelConfig]
+            ]]:
+        raise NotImplementedError()
+
+    @property
+    def get_message_bus(self) -> Callable[
+            [eventarc.GetMessageBusRequest],
+            Union[
+                message_bus.MessageBus,
+                Awaitable[message_bus.MessageBus]
+            ]]:
+        raise NotImplementedError()
+
+    @property
+    def list_message_buses(self) -> Callable[
+            [eventarc.ListMessageBusesRequest],
+            Union[
+                eventarc.ListMessageBusesResponse,
+                Awaitable[eventarc.ListMessageBusesResponse]
+            ]]:
+        raise NotImplementedError()
+
+    @property
+    def list_message_bus_enrollments(self) -> Callable[
+            [eventarc.ListMessageBusEnrollmentsRequest],
+            Union[
+                eventarc.ListMessageBusEnrollmentsResponse,
+                Awaitable[eventarc.ListMessageBusEnrollmentsResponse]
+            ]]:
+        raise NotImplementedError()
+
+    @property
+    def create_message_bus(self) -> Callable[
+            [eventarc.CreateMessageBusRequest],
+            Union[
+                operations_pb2.Operation,
+                Awaitable[operations_pb2.Operation]
+            ]]:
+        raise NotImplementedError()
+
+    @property
+    def update_message_bus(self) -> Callable[
+            [eventarc.UpdateMessageBusRequest],
+            Union[
+                operations_pb2.Operation,
+                Awaitable[operations_pb2.Operation]
+            ]]:
+        raise NotImplementedError()
+
+    @property
+    def delete_message_bus(self) -> Callable[
+            [eventarc.DeleteMessageBusRequest],
+            Union[
+                operations_pb2.Operation,
+                Awaitable[operations_pb2.Operation]
+            ]]:
+        raise NotImplementedError()
+
+    @property
+    def get_enrollment(self) -> Callable[
+            [eventarc.GetEnrollmentRequest],
+            Union[
+                enrollment.Enrollment,
+                Awaitable[enrollment.Enrollment]
+            ]]:
+        raise NotImplementedError()
+
+    @property
+    def list_enrollments(self) -> Callable[
+            [eventarc.ListEnrollmentsRequest],
+            Union[
+                eventarc.ListEnrollmentsResponse,
+                Awaitable[eventarc.ListEnrollmentsResponse]
+            ]]:
+        raise NotImplementedError()
+
+    @property
+    def create_enrollment(self) -> Callable[
+            [eventarc.CreateEnrollmentRequest],
+            Union[
+                operations_pb2.Operation,
+                Awaitable[operations_pb2.Operation]
+            ]]:
+        raise NotImplementedError()
+
+    @property
+    def update_enrollment(self) -> Callable[
+            [eventarc.UpdateEnrollmentRequest],
+            Union[
+                operations_pb2.Operation,
+                Awaitable[operations_pb2.Operation]
+            ]]:
+        raise NotImplementedError()
+
+    @property
+    def delete_enrollment(self) -> Callable[
+            [eventarc.DeleteEnrollmentRequest],
+            Union[
+                operations_pb2.Operation,
+                Awaitable[operations_pb2.Operation]
+            ]]:
+        raise NotImplementedError()
+
+    @property
+    def get_pipeline(self) -> Callable[
+            [eventarc.GetPipelineRequest],
+            Union[
+                pipeline.Pipeline,
+                Awaitable[pipeline.Pipeline]
+            ]]:
+        raise NotImplementedError()
+
+    @property
+    def list_pipelines(self) -> Callable[
+            [eventarc.ListPipelinesRequest],
+            Union[
+                eventarc.ListPipelinesResponse,
+                Awaitable[eventarc.ListPipelinesResponse]
+            ]]:
+        raise NotImplementedError()
+
+    @property
+    def create_pipeline(self) -> Callable[
+            [eventarc.CreatePipelineRequest],
+            Union[
+                operations_pb2.Operation,
+                Awaitable[operations_pb2.Operation]
+            ]]:
+        raise NotImplementedError()
+
+    @property
+    def update_pipeline(self) -> Callable[
+            [eventarc.UpdatePipelineRequest],
+            Union[
+                operations_pb2.Operation,
+                Awaitable[operations_pb2.Operation]
+            ]]:
+        raise NotImplementedError()
+
+    @property
+    def delete_pipeline(self) -> Callable[
+            [eventarc.DeletePipelineRequest],
+            Union[
+                operations_pb2.Operation,
+                Awaitable[operations_pb2.Operation]
+            ]]:
+        raise NotImplementedError()
+
+    @property
+    def get_google_api_source(self) -> Callable[
+            [eventarc.GetGoogleApiSourceRequest],
+            Union[
+                google_api_source.GoogleApiSource,
+                Awaitable[google_api_source.GoogleApiSource]
+            ]]:
+        raise NotImplementedError()
+
+    @property
+    def list_google_api_sources(self) -> Callable[
+            [eventarc.ListGoogleApiSourcesRequest],
+            Union[
+                eventarc.ListGoogleApiSourcesResponse,
+                Awaitable[eventarc.ListGoogleApiSourcesResponse]
+            ]]:
+        raise NotImplementedError()
+
+    @property
+    def create_google_api_source(self) -> Callable[
+            [eventarc.CreateGoogleApiSourceRequest],
+            Union[
+                operations_pb2.Operation,
+                Awaitable[operations_pb2.Operation]
+            ]]:
+        raise NotImplementedError()
+
+    @property
+    def update_google_api_source(self) -> Callable[
+            [eventarc.UpdateGoogleApiSourceRequest],
+            Union[
+                operations_pb2.Operation,
+                Awaitable[operations_pb2.Operation]
+            ]]:
+        raise NotImplementedError()
+
+    @property
+    def delete_google_api_source(self) -> Callable[
+            [eventarc.DeleteGoogleApiSourceRequest],
+            Union[
+                operations_pb2.Operation,
+                Awaitable[operations_pb2.Operation]
             ]]:
         raise NotImplementedError()
 

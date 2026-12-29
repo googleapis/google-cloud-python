@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -29,7 +29,10 @@ description = "Google Cloud Storage API client library"
 version = None
 
 with open(os.path.join(package_root, "google/cloud/_storage/gapic_version.py")) as fp:
-    version_candidates = re.findall(r"(?<=\")\d+.\d+.\d+(?=\")", fp.read())
+    version_candidates = re.findall(
+        r"(?<=\")\d+\.\d+\.\d+[^\"\s]*(?=\")",
+        fp.read(),
+    )
     assert len(version_candidates) == 1
     version = version_candidates[0]
 
@@ -40,7 +43,8 @@ else:
 
 dependencies = [
     "google-auth >= 2.26.1, < 3.0.0",
-    "google-api-core >= 2.27.0, < 3.0.0",
+    # DirectPath over Interconnect needs google-api-core 2.45.0 or later.
+    "google-api-core >= 2.45.0, < 3.0.0",
     "google-cloud-core >= 2.4.2, < 3.0.0",
     # The dependency "google-resumable-media" is no longer used. However, the
     # dependency is still included here to accommodate users who may be
@@ -50,25 +54,25 @@ dependencies = [
     # google-resumable-media classes in their application can safely disregard
     # this dependency.
     "google-resumable-media >= 2.7.2, < 3.0.0",
-    "requests >= 2.22.0, < 3.0.0",
-    "google-crc32c >= 1.6.0, < 2.0.0",
+    "requests >= 2.33.0, < 3.0.0",
+    "google-crc32c >= 1.9.0, < 2.0.0",
 ]
 extras = {
     # TODO: Make these extra dependencies as mandatory once gRPC out of
     # experimental in this SDK. More info in b/465352227
     "grpc": [
-        "google-api-core[grpc] >= 2.27.0, < 3.0.0",
-        "grpcio >= 1.33.2, < 2.0.0; python_version < '3.14'",
+        "google-api-core[grpc] >= 2.45.0, < 3.0.0",
+        "grpcio >= 1.59.0, < 2.0.0",
         "grpcio >= 1.75.1, < 2.0.0; python_version >= '3.14'",
-        "grpcio-status >= 1.76.0, < 2.0.0",
-        "proto-plus >= 1.22.3, <2.0.0; python_version < '3.13'",
-        "proto-plus >= 1.25.0, <2.0.0; python_version >= '3.13'",
-        "protobuf >= 4.25.8, < 8.0.0",
-        "grpc-google-iam-v1 >= 0.14.0, <1.0.0",
+        "grpcio-status >= 1.59.0, < 2.0.0",
+        "grpcio-status >= 1.75.1, < 2.0.0; python_version >= '3.14'",
+        "proto-plus >= 1.26.1, <2.0.0",
+        "protobuf >= 6.33.5, < 8.0.0",
+        "grpc-google-iam-v1 >= 0.14.2, <1.0.0",
     ],
-    "protobuf": ["protobuf >= 3.20.2, < 7.0.0"],
+    "protobuf": ["protobuf >= 6.33.5, < 8.0.0"],
     "tracing": [
-        "opentelemetry-api >= 1.1.0, < 2.0.0",
+        "opentelemetry-api >= 1.44.0, < 2.0.0",
     ],
     "testing": [
         "google-cloud-testutils",
@@ -116,7 +120,7 @@ setuptools.setup(
     long_description=readme,
     author="Google LLC",
     author_email="googleapis-packages@google.com",
-    license="Apache 2.0",
+    license="Apache-2.0",
     url=url,
     classifiers=[
         release_status,
@@ -124,18 +128,17 @@ setuptools.setup(
         "License :: OSI Approved :: Apache Software License",
         "Programming Language :: Python",
         "Programming Language :: Python :: 3",
-        "Programming Language :: Python :: 3.9",
-        "Programming Language :: Python :: 3.10",
         "Programming Language :: Python :: 3.11",
         "Programming Language :: Python :: 3.12",
         "Programming Language :: Python :: 3.13",
         "Programming Language :: Python :: 3.14",
+        "Programming Language :: Python :: 3.15",
         "Operating System :: OS Independent",
         "Topic :: Internet",
     ],
     platforms="Posix; MacOS X; Windows",
     packages=packages,
-    python_requires=">=3.9",
+    python_requires=">=3.11",
     install_requires=dependencies,
     extras_require=extras,
     include_package_data=True,

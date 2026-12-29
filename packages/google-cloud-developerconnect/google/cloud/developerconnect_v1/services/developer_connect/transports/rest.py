@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -20,6 +20,7 @@ import warnings
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 import google.protobuf
+from google.api_core import client_options as client_options_lib
 from google.api_core import exceptions as core_exceptions
 from google.api_core import gapic_v1, operations_v1, rest_helpers, rest_streaming
 from google.api_core import retry as retries
@@ -30,6 +31,10 @@ from google.longrunning import operations_pb2  # type: ignore
 from google.protobuf import json_format
 from requests import __version__ as requests_version
 
+from google.cloud.developerconnect_v1._compat import (
+    trace_http_request,
+    transcode_request,
+)
 from google.cloud.developerconnect_v1.types import developer_connect
 
 from .base import DEFAULT_CLIENT_INFO as BASE_DEFAULT_CLIENT_INFO
@@ -55,8 +60,7 @@ DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(
     rest_version=f"requests@{requests_version}",
 )
 
-if hasattr(DEFAULT_CLIENT_INFO, "protobuf_runtime_version"):  # pragma: NO COVER
-    DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
+DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
 
 
 class DeveloperConnectRestInterceptor:
@@ -74,6 +78,22 @@ class DeveloperConnectRestInterceptor:
 
     .. code-block:: python
         class MyCustomDeveloperConnectInterceptor(DeveloperConnectRestInterceptor):
+            def pre_add_git_repository_link_pull_request_comment(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_add_git_repository_link_pull_request_comment(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_add_git_repository_link_pull_request_review_comment(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_add_git_repository_link_pull_request_review_comment(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
             def pre_create_account_connector(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
@@ -138,6 +158,14 @@ class DeveloperConnectRestInterceptor:
                 logging.log(f"Received response: {response}")
                 return response
 
+            def pre_diff_git_repository_link_commit(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_diff_git_repository_link_commit(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
             def pre_fetch_access_token(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
@@ -159,6 +187,46 @@ class DeveloperConnectRestInterceptor:
                 return request, metadata
 
             def post_fetch_git_refs(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_fetch_git_repository_link_commit(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_fetch_git_repository_link_commit(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_fetch_git_repository_link_commit_list(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_fetch_git_repository_link_commit_list(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_fetch_git_repository_link_file_blame(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_fetch_git_repository_link_file_blame(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_fetch_git_repository_link_pull_request(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_fetch_git_repository_link_pull_request(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_fetch_git_repository_link_pull_request_list(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_fetch_git_repository_link_pull_request_list(self, response):
                 logging.log(f"Received response: {response}")
                 return response
 
@@ -258,6 +326,22 @@ class DeveloperConnectRestInterceptor:
                 logging.log(f"Received response: {response}")
                 return response
 
+            def pre_modify_git_repository_link_pull_request(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_modify_git_repository_link_pull_request(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_open_git_repository_link_pull_request(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_open_git_repository_link_pull_request(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
             def pre_start_o_auth(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
@@ -287,6 +371,109 @@ class DeveloperConnectRestInterceptor:
 
 
     """
+
+    def pre_add_git_repository_link_pull_request_comment(
+        self,
+        request: developer_connect.AddGitRepositoryLinkPullRequestCommentRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        developer_connect.AddGitRepositoryLinkPullRequestCommentRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for add_git_repository_link_pull_request_comment
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the DeveloperConnect server.
+        """
+        return request, metadata
+
+    def post_add_git_repository_link_pull_request_comment(
+        self, response: developer_connect.PullRequestComment
+    ) -> developer_connect.PullRequestComment:
+        """Post-rpc interceptor for add_git_repository_link_pull_request_comment
+
+        DEPRECATED. Please use the `post_add_git_repository_link_pull_request_comment_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the DeveloperConnect server but before
+        it is returned to user code. This `post_add_git_repository_link_pull_request_comment` interceptor runs
+        before the `post_add_git_repository_link_pull_request_comment_with_metadata` interceptor.
+        """
+        return response
+
+    def post_add_git_repository_link_pull_request_comment_with_metadata(
+        self,
+        response: developer_connect.PullRequestComment,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        developer_connect.PullRequestComment, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Post-rpc interceptor for add_git_repository_link_pull_request_comment
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the DeveloperConnect server but before it is returned to user code.
+
+        We recommend only using this `post_add_git_repository_link_pull_request_comment_with_metadata`
+        interceptor in new development instead of the `post_add_git_repository_link_pull_request_comment` interceptor.
+        When both interceptors are used, this `post_add_git_repository_link_pull_request_comment_with_metadata` interceptor runs after the
+        `post_add_git_repository_link_pull_request_comment` interceptor. The (possibly modified) response returned by
+        `post_add_git_repository_link_pull_request_comment` will be passed to
+        `post_add_git_repository_link_pull_request_comment_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_add_git_repository_link_pull_request_review_comment(
+        self,
+        request: developer_connect.AddGitRepositoryLinkPullRequestReviewCommentRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        developer_connect.AddGitRepositoryLinkPullRequestReviewCommentRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for add_git_repository_link_pull_request_review_comment
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the DeveloperConnect server.
+        """
+        return request, metadata
+
+    def post_add_git_repository_link_pull_request_review_comment(
+        self, response: developer_connect.PullRequestReviewComment
+    ) -> developer_connect.PullRequestReviewComment:
+        """Post-rpc interceptor for add_git_repository_link_pull_request_review_comment
+
+        DEPRECATED. Please use the `post_add_git_repository_link_pull_request_review_comment_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the DeveloperConnect server but before
+        it is returned to user code. This `post_add_git_repository_link_pull_request_review_comment` interceptor runs
+        before the `post_add_git_repository_link_pull_request_review_comment_with_metadata` interceptor.
+        """
+        return response
+
+    def post_add_git_repository_link_pull_request_review_comment_with_metadata(
+        self,
+        response: developer_connect.PullRequestReviewComment,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        developer_connect.PullRequestReviewComment,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for add_git_repository_link_pull_request_review_comment
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the DeveloperConnect server but before it is returned to user code.
+
+        We recommend only using this `post_add_git_repository_link_pull_request_review_comment_with_metadata`
+        interceptor in new development instead of the `post_add_git_repository_link_pull_request_review_comment` interceptor.
+        When both interceptors are used, this `post_add_git_repository_link_pull_request_review_comment_with_metadata` interceptor runs after the
+        `post_add_git_repository_link_pull_request_review_comment` interceptor. The (possibly modified) response returned by
+        `post_add_git_repository_link_pull_request_review_comment` will be passed to
+        `post_add_git_repository_link_pull_request_review_comment_with_metadata`.
+        """
+        return response, metadata
 
     def pre_create_account_connector(
         self,
@@ -678,6 +865,58 @@ class DeveloperConnectRestInterceptor:
         """
         return response, metadata
 
+    def pre_diff_git_repository_link_commit(
+        self,
+        request: developer_connect.DiffGitRepositoryLinkCommitRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        developer_connect.DiffGitRepositoryLinkCommitRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for diff_git_repository_link_commit
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the DeveloperConnect server.
+        """
+        return request, metadata
+
+    def post_diff_git_repository_link_commit(
+        self, response: developer_connect.DiffGitRepositoryLinkCommitResponse
+    ) -> developer_connect.DiffGitRepositoryLinkCommitResponse:
+        """Post-rpc interceptor for diff_git_repository_link_commit
+
+        DEPRECATED. Please use the `post_diff_git_repository_link_commit_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the DeveloperConnect server but before
+        it is returned to user code. This `post_diff_git_repository_link_commit` interceptor runs
+        before the `post_diff_git_repository_link_commit_with_metadata` interceptor.
+        """
+        return response
+
+    def post_diff_git_repository_link_commit_with_metadata(
+        self,
+        response: developer_connect.DiffGitRepositoryLinkCommitResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        developer_connect.DiffGitRepositoryLinkCommitResponse,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for diff_git_repository_link_commit
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the DeveloperConnect server but before it is returned to user code.
+
+        We recommend only using this `post_diff_git_repository_link_commit_with_metadata`
+        interceptor in new development instead of the `post_diff_git_repository_link_commit` interceptor.
+        When both interceptors are used, this `post_diff_git_repository_link_commit_with_metadata` interceptor runs after the
+        `post_diff_git_repository_link_commit` interceptor. The (possibly modified) response returned by
+        `post_diff_git_repository_link_commit` will be passed to
+        `post_diff_git_repository_link_commit_with_metadata`.
+        """
+        return response, metadata
+
     def pre_fetch_access_token(
         self,
         request: developer_connect.FetchAccessTokenRequest,
@@ -829,6 +1068,263 @@ class DeveloperConnectRestInterceptor:
         `post_fetch_git_refs` interceptor. The (possibly modified) response returned by
         `post_fetch_git_refs` will be passed to
         `post_fetch_git_refs_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_fetch_git_repository_link_commit(
+        self,
+        request: developer_connect.FetchGitRepositoryLinkCommitRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        developer_connect.FetchGitRepositoryLinkCommitRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for fetch_git_repository_link_commit
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the DeveloperConnect server.
+        """
+        return request, metadata
+
+    def post_fetch_git_repository_link_commit(
+        self, response: developer_connect.FetchGitRepositoryLinkCommitResponse
+    ) -> developer_connect.FetchGitRepositoryLinkCommitResponse:
+        """Post-rpc interceptor for fetch_git_repository_link_commit
+
+        DEPRECATED. Please use the `post_fetch_git_repository_link_commit_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the DeveloperConnect server but before
+        it is returned to user code. This `post_fetch_git_repository_link_commit` interceptor runs
+        before the `post_fetch_git_repository_link_commit_with_metadata` interceptor.
+        """
+        return response
+
+    def post_fetch_git_repository_link_commit_with_metadata(
+        self,
+        response: developer_connect.FetchGitRepositoryLinkCommitResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        developer_connect.FetchGitRepositoryLinkCommitResponse,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for fetch_git_repository_link_commit
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the DeveloperConnect server but before it is returned to user code.
+
+        We recommend only using this `post_fetch_git_repository_link_commit_with_metadata`
+        interceptor in new development instead of the `post_fetch_git_repository_link_commit` interceptor.
+        When both interceptors are used, this `post_fetch_git_repository_link_commit_with_metadata` interceptor runs after the
+        `post_fetch_git_repository_link_commit` interceptor. The (possibly modified) response returned by
+        `post_fetch_git_repository_link_commit` will be passed to
+        `post_fetch_git_repository_link_commit_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_fetch_git_repository_link_commit_list(
+        self,
+        request: developer_connect.FetchGitRepositoryLinkCommitListRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        developer_connect.FetchGitRepositoryLinkCommitListRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for fetch_git_repository_link_commit_list
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the DeveloperConnect server.
+        """
+        return request, metadata
+
+    def post_fetch_git_repository_link_commit_list(
+        self, response: developer_connect.FetchGitRepositoryLinkCommitListResponse
+    ) -> developer_connect.FetchGitRepositoryLinkCommitListResponse:
+        """Post-rpc interceptor for fetch_git_repository_link_commit_list
+
+        DEPRECATED. Please use the `post_fetch_git_repository_link_commit_list_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the DeveloperConnect server but before
+        it is returned to user code. This `post_fetch_git_repository_link_commit_list` interceptor runs
+        before the `post_fetch_git_repository_link_commit_list_with_metadata` interceptor.
+        """
+        return response
+
+    def post_fetch_git_repository_link_commit_list_with_metadata(
+        self,
+        response: developer_connect.FetchGitRepositoryLinkCommitListResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        developer_connect.FetchGitRepositoryLinkCommitListResponse,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for fetch_git_repository_link_commit_list
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the DeveloperConnect server but before it is returned to user code.
+
+        We recommend only using this `post_fetch_git_repository_link_commit_list_with_metadata`
+        interceptor in new development instead of the `post_fetch_git_repository_link_commit_list` interceptor.
+        When both interceptors are used, this `post_fetch_git_repository_link_commit_list_with_metadata` interceptor runs after the
+        `post_fetch_git_repository_link_commit_list` interceptor. The (possibly modified) response returned by
+        `post_fetch_git_repository_link_commit_list` will be passed to
+        `post_fetch_git_repository_link_commit_list_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_fetch_git_repository_link_file_blame(
+        self,
+        request: developer_connect.FetchGitRepositoryLinkFileBlameRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        developer_connect.FetchGitRepositoryLinkFileBlameRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for fetch_git_repository_link_file_blame
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the DeveloperConnect server.
+        """
+        return request, metadata
+
+    def post_fetch_git_repository_link_file_blame(
+        self, response: developer_connect.FetchGitRepositoryLinkFileBlameResponse
+    ) -> developer_connect.FetchGitRepositoryLinkFileBlameResponse:
+        """Post-rpc interceptor for fetch_git_repository_link_file_blame
+
+        DEPRECATED. Please use the `post_fetch_git_repository_link_file_blame_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the DeveloperConnect server but before
+        it is returned to user code. This `post_fetch_git_repository_link_file_blame` interceptor runs
+        before the `post_fetch_git_repository_link_file_blame_with_metadata` interceptor.
+        """
+        return response
+
+    def post_fetch_git_repository_link_file_blame_with_metadata(
+        self,
+        response: developer_connect.FetchGitRepositoryLinkFileBlameResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        developer_connect.FetchGitRepositoryLinkFileBlameResponse,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for fetch_git_repository_link_file_blame
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the DeveloperConnect server but before it is returned to user code.
+
+        We recommend only using this `post_fetch_git_repository_link_file_blame_with_metadata`
+        interceptor in new development instead of the `post_fetch_git_repository_link_file_blame` interceptor.
+        When both interceptors are used, this `post_fetch_git_repository_link_file_blame_with_metadata` interceptor runs after the
+        `post_fetch_git_repository_link_file_blame` interceptor. The (possibly modified) response returned by
+        `post_fetch_git_repository_link_file_blame` will be passed to
+        `post_fetch_git_repository_link_file_blame_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_fetch_git_repository_link_pull_request(
+        self,
+        request: developer_connect.FetchGitRepositoryLinkPullRequestRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        developer_connect.FetchGitRepositoryLinkPullRequestRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for fetch_git_repository_link_pull_request
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the DeveloperConnect server.
+        """
+        return request, metadata
+
+    def post_fetch_git_repository_link_pull_request(
+        self, response: developer_connect.PullRequest
+    ) -> developer_connect.PullRequest:
+        """Post-rpc interceptor for fetch_git_repository_link_pull_request
+
+        DEPRECATED. Please use the `post_fetch_git_repository_link_pull_request_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the DeveloperConnect server but before
+        it is returned to user code. This `post_fetch_git_repository_link_pull_request` interceptor runs
+        before the `post_fetch_git_repository_link_pull_request_with_metadata` interceptor.
+        """
+        return response
+
+    def post_fetch_git_repository_link_pull_request_with_metadata(
+        self,
+        response: developer_connect.PullRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[developer_connect.PullRequest, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for fetch_git_repository_link_pull_request
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the DeveloperConnect server but before it is returned to user code.
+
+        We recommend only using this `post_fetch_git_repository_link_pull_request_with_metadata`
+        interceptor in new development instead of the `post_fetch_git_repository_link_pull_request` interceptor.
+        When both interceptors are used, this `post_fetch_git_repository_link_pull_request_with_metadata` interceptor runs after the
+        `post_fetch_git_repository_link_pull_request` interceptor. The (possibly modified) response returned by
+        `post_fetch_git_repository_link_pull_request` will be passed to
+        `post_fetch_git_repository_link_pull_request_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_fetch_git_repository_link_pull_request_list(
+        self,
+        request: developer_connect.FetchGitRepositoryLinkPullRequestListRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        developer_connect.FetchGitRepositoryLinkPullRequestListRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for fetch_git_repository_link_pull_request_list
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the DeveloperConnect server.
+        """
+        return request, metadata
+
+    def post_fetch_git_repository_link_pull_request_list(
+        self, response: developer_connect.FetchGitRepositoryLinkPullRequestListResponse
+    ) -> developer_connect.FetchGitRepositoryLinkPullRequestListResponse:
+        """Post-rpc interceptor for fetch_git_repository_link_pull_request_list
+
+        DEPRECATED. Please use the `post_fetch_git_repository_link_pull_request_list_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the DeveloperConnect server but before
+        it is returned to user code. This `post_fetch_git_repository_link_pull_request_list` interceptor runs
+        before the `post_fetch_git_repository_link_pull_request_list_with_metadata` interceptor.
+        """
+        return response
+
+    def post_fetch_git_repository_link_pull_request_list_with_metadata(
+        self,
+        response: developer_connect.FetchGitRepositoryLinkPullRequestListResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        developer_connect.FetchGitRepositoryLinkPullRequestListResponse,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for fetch_git_repository_link_pull_request_list
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the DeveloperConnect server but before it is returned to user code.
+
+        We recommend only using this `post_fetch_git_repository_link_pull_request_list_with_metadata`
+        interceptor in new development instead of the `post_fetch_git_repository_link_pull_request_list` interceptor.
+        When both interceptors are used, this `post_fetch_git_repository_link_pull_request_list_with_metadata` interceptor runs after the
+        `post_fetch_git_repository_link_pull_request_list` interceptor. The (possibly modified) response returned by
+        `post_fetch_git_repository_link_pull_request_list` will be passed to
+        `post_fetch_git_repository_link_pull_request_list_with_metadata`.
         """
         return response, metadata
 
@@ -1441,6 +1937,104 @@ class DeveloperConnectRestInterceptor:
         """
         return response, metadata
 
+    def pre_modify_git_repository_link_pull_request(
+        self,
+        request: developer_connect.ModifyGitRepositoryLinkPullRequestRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        developer_connect.ModifyGitRepositoryLinkPullRequestRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for modify_git_repository_link_pull_request
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the DeveloperConnect server.
+        """
+        return request, metadata
+
+    def post_modify_git_repository_link_pull_request(
+        self, response: developer_connect.PullRequest
+    ) -> developer_connect.PullRequest:
+        """Post-rpc interceptor for modify_git_repository_link_pull_request
+
+        DEPRECATED. Please use the `post_modify_git_repository_link_pull_request_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the DeveloperConnect server but before
+        it is returned to user code. This `post_modify_git_repository_link_pull_request` interceptor runs
+        before the `post_modify_git_repository_link_pull_request_with_metadata` interceptor.
+        """
+        return response
+
+    def post_modify_git_repository_link_pull_request_with_metadata(
+        self,
+        response: developer_connect.PullRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[developer_connect.PullRequest, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for modify_git_repository_link_pull_request
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the DeveloperConnect server but before it is returned to user code.
+
+        We recommend only using this `post_modify_git_repository_link_pull_request_with_metadata`
+        interceptor in new development instead of the `post_modify_git_repository_link_pull_request` interceptor.
+        When both interceptors are used, this `post_modify_git_repository_link_pull_request_with_metadata` interceptor runs after the
+        `post_modify_git_repository_link_pull_request` interceptor. The (possibly modified) response returned by
+        `post_modify_git_repository_link_pull_request` will be passed to
+        `post_modify_git_repository_link_pull_request_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_open_git_repository_link_pull_request(
+        self,
+        request: developer_connect.OpenGitRepositoryLinkPullRequestRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        developer_connect.OpenGitRepositoryLinkPullRequestRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for open_git_repository_link_pull_request
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the DeveloperConnect server.
+        """
+        return request, metadata
+
+    def post_open_git_repository_link_pull_request(
+        self, response: developer_connect.PullRequest
+    ) -> developer_connect.PullRequest:
+        """Post-rpc interceptor for open_git_repository_link_pull_request
+
+        DEPRECATED. Please use the `post_open_git_repository_link_pull_request_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the DeveloperConnect server but before
+        it is returned to user code. This `post_open_git_repository_link_pull_request` interceptor runs
+        before the `post_open_git_repository_link_pull_request_with_metadata` interceptor.
+        """
+        return response
+
+    def post_open_git_repository_link_pull_request_with_metadata(
+        self,
+        response: developer_connect.PullRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[developer_connect.PullRequest, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for open_git_repository_link_pull_request
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the DeveloperConnect server but before it is returned to user code.
+
+        We recommend only using this `post_open_git_repository_link_pull_request_with_metadata`
+        interceptor in new development instead of the `post_open_git_repository_link_pull_request` interceptor.
+        When both interceptors are used, this `post_open_git_repository_link_pull_request_with_metadata` interceptor runs after the
+        `post_open_git_repository_link_pull_request` interceptor. The (possibly modified) response returned by
+        `post_open_git_repository_link_pull_request` will be passed to
+        `post_open_git_repository_link_pull_request_with_metadata`.
+        """
+        return response, metadata
+
     def pre_start_o_auth(
         self,
         request: developer_connect.StartOAuthRequest,
@@ -1741,6 +2335,7 @@ class DeveloperConnectRestStub:
     _session: AuthorizedSession
     _host: str
     _interceptor: DeveloperConnectRestInterceptor
+    _client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None
 
 
 class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
@@ -1769,6 +2364,8 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
         url_scheme: str = "https",
         interceptor: Optional[DeveloperConnectRestInterceptor] = None,
         api_audience: Optional[str] = None,
+        client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None,
+        **kwargs,
     ) -> None:
         """Instantiate the transport.
 
@@ -1808,6 +2405,9 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
                 to the service that will be set when using certain 3rd party
                 authentication flows. Audience is typically a resource identifier.
                 If not set, the host value will be used as a default.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
         """
         # Run the base constructor
         # TODO(yon-mg): resolve other ctor params i.e. scopes, quota, etc.
@@ -1820,6 +2420,8 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             always_use_jwt_access=always_use_jwt_access,
             url_scheme=url_scheme,
             api_audience=api_audience,
+            client_options=client_options,
+            **kwargs,
         )
         self._session = AuthorizedSession(
             self._credentials, default_host=self.DEFAULT_HOST
@@ -1883,6 +2485,364 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
         # Return the client from cache.
         return self._operations_client
 
+    class _AddGitRepositoryLinkPullRequestComment(
+        _BaseDeveloperConnectRestTransport._BaseAddGitRepositoryLinkPullRequestComment,
+        DeveloperConnectRestStub,
+    ):
+        def __hash__(self):
+            return hash(
+                "DeveloperConnectRestTransport.AddGitRepositoryLinkPullRequestComment"
+            )
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: developer_connect.AddGitRepositoryLinkPullRequestCommentRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> developer_connect.PullRequestComment:
+            r"""Call the add git repository link
+            pull request comment method over HTTP.
+
+                Args:
+                    request (~.developer_connect.AddGitRepositoryLinkPullRequestCommentRequest):
+                        The request object. Request message for
+                    AddGitRepositoryLinkPullRequestComment.
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.developer_connect.PullRequestComment:
+                        Message representing a SCM Pull
+                    Request Comment.
+
+            """
+
+            http_options = _BaseDeveloperConnectRestTransport._BaseAddGitRepositoryLinkPullRequestComment._get_http_options()
+            request, metadata = (
+                self._interceptor.pre_add_git_repository_link_pull_request_comment(
+                    request, metadata
+                )
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDeveloperConnectRestTransport._BaseAddGitRepositoryLinkPullRequestComment,
+                    "_BaseAddGitRepositoryLinkPullRequestComment__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.developerconnect_v1.DeveloperConnectClient.AddGitRepositoryLinkPullRequestComment",
+                    extra={
+                        "serviceName": "google.cloud.developerconnect.v1.DeveloperConnect",
+                        "rpcName": "AddGitRepositoryLinkPullRequestComment",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = DeveloperConnectRestTransport._AddGitRepositoryLinkPullRequestComment._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = developer_connect.PullRequestComment()
+            pb_resp = developer_connect.PullRequestComment.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_add_git_repository_link_pull_request_comment(
+                resp
+            )
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_add_git_repository_link_pull_request_comment_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = developer_connect.PullRequestComment.to_json(
+                        response
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.developerconnect_v1.DeveloperConnectClient.add_git_repository_link_pull_request_comment",
+                    extra={
+                        "serviceName": "google.cloud.developerconnect.v1.DeveloperConnect",
+                        "rpcName": "AddGitRepositoryLinkPullRequestComment",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _AddGitRepositoryLinkPullRequestReviewComment(
+        _BaseDeveloperConnectRestTransport._BaseAddGitRepositoryLinkPullRequestReviewComment,
+        DeveloperConnectRestStub,
+    ):
+        def __hash__(self):
+            return hash(
+                "DeveloperConnectRestTransport.AddGitRepositoryLinkPullRequestReviewComment"
+            )
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: developer_connect.AddGitRepositoryLinkPullRequestReviewCommentRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> developer_connect.PullRequestReviewComment:
+            r"""Call the add git repository link
+            pull request review comment method over HTTP.
+
+                Args:
+                    request (~.developer_connect.AddGitRepositoryLinkPullRequestReviewCommentRequest):
+                        The request object. Request message for
+                    AddGitRepositoryLinkPullRequestReviewComment.
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.developer_connect.PullRequestReviewComment:
+                        Message representing a SCM Pull
+                    Request Review Comment (inline on diff).
+
+            """
+
+            http_options = _BaseDeveloperConnectRestTransport._BaseAddGitRepositoryLinkPullRequestReviewComment._get_http_options()
+            request, metadata = (
+                self._interceptor.pre_add_git_repository_link_pull_request_review_comment(
+                    request, metadata
+                )
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDeveloperConnectRestTransport._BaseAddGitRepositoryLinkPullRequestReviewComment,
+                    "_BaseAddGitRepositoryLinkPullRequestReviewComment__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.developerconnect_v1.DeveloperConnectClient.AddGitRepositoryLinkPullRequestReviewComment",
+                    extra={
+                        "serviceName": "google.cloud.developerconnect.v1.DeveloperConnect",
+                        "rpcName": "AddGitRepositoryLinkPullRequestReviewComment",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = DeveloperConnectRestTransport._AddGitRepositoryLinkPullRequestReviewComment._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = developer_connect.PullRequestReviewComment()
+            pb_resp = developer_connect.PullRequestReviewComment.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_add_git_repository_link_pull_request_review_comment(
+                resp
+            )
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_add_git_repository_link_pull_request_review_comment_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = (
+                        developer_connect.PullRequestReviewComment.to_json(response)
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.developerconnect_v1.DeveloperConnectClient.add_git_repository_link_pull_request_review_comment",
+                    extra={
+                        "serviceName": "google.cloud.developerconnect.v1.DeveloperConnect",
+                        "rpcName": "AddGitRepositoryLinkPullRequestReviewComment",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _CreateAccountConnector(
         _BaseDeveloperConnectRestTransport._BaseCreateAccountConnector,
         DeveloperConnectRestStub,
@@ -1899,19 +2859,35 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1943,21 +2919,18 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             """
 
             http_options = _BaseDeveloperConnectRestTransport._BaseCreateAccountConnector._get_http_options()
-
             request, metadata = self._interceptor.pre_create_account_connector(
                 request, metadata
             )
-            transcoded_request = _BaseDeveloperConnectRestTransport._BaseCreateAccountConnector._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseDeveloperConnectRestTransport._BaseCreateAccountConnector._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseDeveloperConnectRestTransport._BaseCreateAccountConnector._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDeveloperConnectRestTransport._BaseCreateAccountConnector,
+                    "_BaseCreateAccountConnector__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -1997,6 +2970,8 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
                     timeout,
                     transcoded_request,
                     body,
+                    client_options=getattr(self, "_client_options", None),
+                    url_template=http_options[0].get("uri") if http_options else None,
                 )
             )
 
@@ -2008,7 +2983,6 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             # Return the response
             resp = operations_pb2.Operation()
             json_format.Parse(response.content, resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_create_account_connector(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_create_account_connector_with_metadata(
@@ -2053,19 +3027,35 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -2097,21 +3087,18 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             """
 
             http_options = _BaseDeveloperConnectRestTransport._BaseCreateConnection._get_http_options()
-
             request, metadata = self._interceptor.pre_create_connection(
                 request, metadata
             )
-            transcoded_request = _BaseDeveloperConnectRestTransport._BaseCreateConnection._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseDeveloperConnectRestTransport._BaseCreateConnection._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseDeveloperConnectRestTransport._BaseCreateConnection._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDeveloperConnectRestTransport._BaseCreateConnection,
+                    "_BaseCreateConnection__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2150,6 +3137,8 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -2160,7 +3149,6 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             # Return the response
             resp = operations_pb2.Operation()
             json_format.Parse(response.content, resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_create_connection(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_create_connection_with_metadata(
@@ -2205,19 +3193,35 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -2251,21 +3255,18 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             """
 
             http_options = _BaseDeveloperConnectRestTransport._BaseCreateGitRepositoryLink._get_http_options()
-
             request, metadata = self._interceptor.pre_create_git_repository_link(
                 request, metadata
             )
-            transcoded_request = _BaseDeveloperConnectRestTransport._BaseCreateGitRepositoryLink._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseDeveloperConnectRestTransport._BaseCreateGitRepositoryLink._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseDeveloperConnectRestTransport._BaseCreateGitRepositoryLink._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDeveloperConnectRestTransport._BaseCreateGitRepositoryLink,
+                    "_BaseCreateGitRepositoryLink__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2305,6 +3306,8 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
                     timeout,
                     transcoded_request,
                     body,
+                    client_options=getattr(self, "_client_options", None),
+                    url_template=http_options[0].get("uri") if http_options else None,
                 )
             )
 
@@ -2316,7 +3319,6 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             # Return the response
             resp = operations_pb2.Operation()
             json_format.Parse(response.content, resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_create_git_repository_link(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_create_git_repository_link_with_metadata(
@@ -2361,18 +3363,34 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -2405,17 +3423,18 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             """
 
             http_options = _BaseDeveloperConnectRestTransport._BaseDeleteAccountConnector._get_http_options()
-
             request, metadata = self._interceptor.pre_delete_account_connector(
                 request, metadata
             )
-            transcoded_request = _BaseDeveloperConnectRestTransport._BaseDeleteAccountConnector._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseDeveloperConnectRestTransport._BaseDeleteAccountConnector._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDeveloperConnectRestTransport._BaseDeleteAccountConnector,
+                    "_BaseDeleteAccountConnector__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2454,6 +3473,8 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
                     self._session,
                     timeout,
                     transcoded_request,
+                    client_options=getattr(self, "_client_options", None),
+                    url_template=http_options[0].get("uri") if http_options else None,
                 )
             )
 
@@ -2465,7 +3486,6 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             # Return the response
             resp = operations_pb2.Operation()
             json_format.Parse(response.content, resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_delete_account_connector(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_delete_account_connector_with_metadata(
@@ -2510,18 +3530,34 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -2553,17 +3589,18 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             """
 
             http_options = _BaseDeveloperConnectRestTransport._BaseDeleteConnection._get_http_options()
-
             request, metadata = self._interceptor.pre_delete_connection(
                 request, metadata
             )
-            transcoded_request = _BaseDeveloperConnectRestTransport._BaseDeleteConnection._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseDeveloperConnectRestTransport._BaseDeleteConnection._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDeveloperConnectRestTransport._BaseDeleteConnection,
+                    "_BaseDeleteConnection__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2601,6 +3638,8 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -2611,7 +3650,6 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             # Return the response
             resp = operations_pb2.Operation()
             json_format.Parse(response.content, resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_delete_connection(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_delete_connection_with_metadata(
@@ -2656,18 +3694,34 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -2701,17 +3755,18 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             """
 
             http_options = _BaseDeveloperConnectRestTransport._BaseDeleteGitRepositoryLink._get_http_options()
-
             request, metadata = self._interceptor.pre_delete_git_repository_link(
                 request, metadata
             )
-            transcoded_request = _BaseDeveloperConnectRestTransport._BaseDeleteGitRepositoryLink._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseDeveloperConnectRestTransport._BaseDeleteGitRepositoryLink._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDeveloperConnectRestTransport._BaseDeleteGitRepositoryLink,
+                    "_BaseDeleteGitRepositoryLink__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2750,6 +3805,8 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
                     self._session,
                     timeout,
                     transcoded_request,
+                    client_options=getattr(self, "_client_options", None),
+                    url_template=http_options[0].get("uri") if http_options else None,
                 )
             )
 
@@ -2761,7 +3818,6 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             # Return the response
             resp = operations_pb2.Operation()
             json_format.Parse(response.content, resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_delete_git_repository_link(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_delete_git_repository_link_with_metadata(
@@ -2805,18 +3861,34 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -2851,15 +3923,16 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             http_options = (
                 _BaseDeveloperConnectRestTransport._BaseDeleteSelf._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_delete_self(request, metadata)
-            transcoded_request = _BaseDeveloperConnectRestTransport._BaseDeleteSelf._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseDeveloperConnectRestTransport._BaseDeleteSelf._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDeveloperConnectRestTransport._BaseDeleteSelf,
+                    "_BaseDeleteSelf__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2897,6 +3970,8 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -2907,7 +3982,6 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             # Return the response
             resp = operations_pb2.Operation()
             json_format.Parse(response.content, resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_delete_self(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_delete_self_with_metadata(
@@ -2951,18 +4025,34 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -2996,15 +4086,16 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             http_options = (
                 _BaseDeveloperConnectRestTransport._BaseDeleteUser._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_delete_user(request, metadata)
-            transcoded_request = _BaseDeveloperConnectRestTransport._BaseDeleteUser._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseDeveloperConnectRestTransport._BaseDeleteUser._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDeveloperConnectRestTransport._BaseDeleteUser,
+                    "_BaseDeleteUser__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -3042,6 +4133,8 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -3052,7 +4145,6 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             # Return the response
             resp = operations_pb2.Operation()
             json_format.Parse(response.content, resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_delete_user(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_delete_user_with_metadata(
@@ -3081,6 +4173,179 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
                 )
             return resp
 
+    class _DiffGitRepositoryLinkCommit(
+        _BaseDeveloperConnectRestTransport._BaseDiffGitRepositoryLinkCommit,
+        DeveloperConnectRestStub,
+    ):
+        def __hash__(self):
+            return hash("DeveloperConnectRestTransport.DiffGitRepositoryLinkCommit")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: developer_connect.DiffGitRepositoryLinkCommitRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> developer_connect.DiffGitRepositoryLinkCommitResponse:
+            r"""Call the diff git repository link
+            commit method over HTTP.
+
+                Args:
+                    request (~.developer_connect.DiffGitRepositoryLinkCommitRequest):
+                        The request object. Request message for
+                    DiffGitRepositoryLinkCommit.
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.developer_connect.DiffGitRepositoryLinkCommitResponse:
+                        Response message for
+                    DiffGitRepositoryLinkCommit.
+
+            """
+
+            http_options = _BaseDeveloperConnectRestTransport._BaseDiffGitRepositoryLinkCommit._get_http_options()
+            request, metadata = self._interceptor.pre_diff_git_repository_link_commit(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDeveloperConnectRestTransport._BaseDiffGitRepositoryLinkCommit,
+                    "_BaseDiffGitRepositoryLinkCommit__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.developerconnect_v1.DeveloperConnectClient.DiffGitRepositoryLinkCommit",
+                    extra={
+                        "serviceName": "google.cloud.developerconnect.v1.DeveloperConnect",
+                        "rpcName": "DiffGitRepositoryLinkCommit",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = DeveloperConnectRestTransport._DiffGitRepositoryLinkCommit._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = developer_connect.DiffGitRepositoryLinkCommitResponse()
+            pb_resp = developer_connect.DiffGitRepositoryLinkCommitResponse.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_diff_git_repository_link_commit(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_diff_git_repository_link_commit_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = (
+                        developer_connect.DiffGitRepositoryLinkCommitResponse.to_json(
+                            response
+                        )
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.developerconnect_v1.DeveloperConnectClient.diff_git_repository_link_commit",
+                    extra={
+                        "serviceName": "google.cloud.developerconnect.v1.DeveloperConnect",
+                        "rpcName": "DiffGitRepositoryLinkCommit",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _FetchAccessToken(
         _BaseDeveloperConnectRestTransport._BaseFetchAccessToken,
         DeveloperConnectRestStub,
@@ -3097,19 +4362,35 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -3141,21 +4422,18 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             """
 
             http_options = _BaseDeveloperConnectRestTransport._BaseFetchAccessToken._get_http_options()
-
             request, metadata = self._interceptor.pre_fetch_access_token(
                 request, metadata
             )
-            transcoded_request = _BaseDeveloperConnectRestTransport._BaseFetchAccessToken._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseDeveloperConnectRestTransport._BaseFetchAccessToken._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseDeveloperConnectRestTransport._BaseFetchAccessToken._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDeveloperConnectRestTransport._BaseFetchAccessToken,
+                    "_BaseFetchAccessToken__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -3194,6 +4472,8 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -3206,7 +4486,6 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             pb_resp = developer_connect.FetchAccessTokenResponse.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_fetch_access_token(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_fetch_access_token_with_metadata(
@@ -3253,18 +4532,34 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -3297,17 +4592,18 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             """
 
             http_options = _BaseDeveloperConnectRestTransport._BaseFetchGitHubInstallations._get_http_options()
-
             request, metadata = self._interceptor.pre_fetch_git_hub_installations(
                 request, metadata
             )
-            transcoded_request = _BaseDeveloperConnectRestTransport._BaseFetchGitHubInstallations._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseDeveloperConnectRestTransport._BaseFetchGitHubInstallations._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDeveloperConnectRestTransport._BaseFetchGitHubInstallations,
+                    "_BaseFetchGitHubInstallations__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -3346,6 +4642,8 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
                     self._session,
                     timeout,
                     transcoded_request,
+                    client_options=getattr(self, "_client_options", None),
+                    url_template=http_options[0].get("uri") if http_options else None,
                 )
             )
 
@@ -3359,7 +4657,6 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             pb_resp = developer_connect.FetchGitHubInstallationsResponse.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_fetch_git_hub_installations(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_fetch_git_hub_installations_with_metadata(
@@ -3407,18 +4704,34 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -3449,15 +4762,16 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             http_options = (
                 _BaseDeveloperConnectRestTransport._BaseFetchGitRefs._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_fetch_git_refs(request, metadata)
-            transcoded_request = _BaseDeveloperConnectRestTransport._BaseFetchGitRefs._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseDeveloperConnectRestTransport._BaseFetchGitRefs._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDeveloperConnectRestTransport._BaseFetchGitRefs,
+                    "_BaseFetchGitRefs__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -3495,6 +4809,8 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -3507,7 +4823,6 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             pb_resp = developer_connect.FetchGitRefsResponse.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_fetch_git_refs(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_fetch_git_refs_with_metadata(
@@ -3538,6 +4853,881 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
                 )
             return resp
 
+    class _FetchGitRepositoryLinkCommit(
+        _BaseDeveloperConnectRestTransport._BaseFetchGitRepositoryLinkCommit,
+        DeveloperConnectRestStub,
+    ):
+        def __hash__(self):
+            return hash("DeveloperConnectRestTransport.FetchGitRepositoryLinkCommit")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: developer_connect.FetchGitRepositoryLinkCommitRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> developer_connect.FetchGitRepositoryLinkCommitResponse:
+            r"""Call the fetch git repository link
+            commit method over HTTP.
+
+                Args:
+                    request (~.developer_connect.FetchGitRepositoryLinkCommitRequest):
+                        The request object. Request message for
+                    FetchGitRepositoryLinkCommit.
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.developer_connect.FetchGitRepositoryLinkCommitResponse:
+                        Response message for
+                    FetchGitRepositoryLinkCommit.
+
+            """
+
+            http_options = _BaseDeveloperConnectRestTransport._BaseFetchGitRepositoryLinkCommit._get_http_options()
+            request, metadata = self._interceptor.pre_fetch_git_repository_link_commit(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDeveloperConnectRestTransport._BaseFetchGitRepositoryLinkCommit,
+                    "_BaseFetchGitRepositoryLinkCommit__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.developerconnect_v1.DeveloperConnectClient.FetchGitRepositoryLinkCommit",
+                    extra={
+                        "serviceName": "google.cloud.developerconnect.v1.DeveloperConnect",
+                        "rpcName": "FetchGitRepositoryLinkCommit",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = DeveloperConnectRestTransport._FetchGitRepositoryLinkCommit._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = developer_connect.FetchGitRepositoryLinkCommitResponse()
+            pb_resp = developer_connect.FetchGitRepositoryLinkCommitResponse.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_fetch_git_repository_link_commit(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_fetch_git_repository_link_commit_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = (
+                        developer_connect.FetchGitRepositoryLinkCommitResponse.to_json(
+                            response
+                        )
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.developerconnect_v1.DeveloperConnectClient.fetch_git_repository_link_commit",
+                    extra={
+                        "serviceName": "google.cloud.developerconnect.v1.DeveloperConnect",
+                        "rpcName": "FetchGitRepositoryLinkCommit",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _FetchGitRepositoryLinkCommitList(
+        _BaseDeveloperConnectRestTransport._BaseFetchGitRepositoryLinkCommitList,
+        DeveloperConnectRestStub,
+    ):
+        def __hash__(self):
+            return hash(
+                "DeveloperConnectRestTransport.FetchGitRepositoryLinkCommitList"
+            )
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: developer_connect.FetchGitRepositoryLinkCommitListRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> developer_connect.FetchGitRepositoryLinkCommitListResponse:
+            r"""Call the fetch git repository link
+            commit list method over HTTP.
+
+                Args:
+                    request (~.developer_connect.FetchGitRepositoryLinkCommitListRequest):
+                        The request object. Request message for
+                    FetchGitRepositoryLinkCommitList.
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.developer_connect.FetchGitRepositoryLinkCommitListResponse:
+                        Response message for
+                    FetchGitRepositoryLinkCommitList.
+
+            """
+
+            http_options = _BaseDeveloperConnectRestTransport._BaseFetchGitRepositoryLinkCommitList._get_http_options()
+            request, metadata = (
+                self._interceptor.pre_fetch_git_repository_link_commit_list(
+                    request, metadata
+                )
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDeveloperConnectRestTransport._BaseFetchGitRepositoryLinkCommitList,
+                    "_BaseFetchGitRepositoryLinkCommitList__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.developerconnect_v1.DeveloperConnectClient.FetchGitRepositoryLinkCommitList",
+                    extra={
+                        "serviceName": "google.cloud.developerconnect.v1.DeveloperConnect",
+                        "rpcName": "FetchGitRepositoryLinkCommitList",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = DeveloperConnectRestTransport._FetchGitRepositoryLinkCommitList._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = developer_connect.FetchGitRepositoryLinkCommitListResponse()
+            pb_resp = developer_connect.FetchGitRepositoryLinkCommitListResponse.pb(
+                resp
+            )
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_fetch_git_repository_link_commit_list(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_fetch_git_repository_link_commit_list_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = developer_connect.FetchGitRepositoryLinkCommitListResponse.to_json(
+                        response
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.developerconnect_v1.DeveloperConnectClient.fetch_git_repository_link_commit_list",
+                    extra={
+                        "serviceName": "google.cloud.developerconnect.v1.DeveloperConnect",
+                        "rpcName": "FetchGitRepositoryLinkCommitList",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _FetchGitRepositoryLinkFileBlame(
+        _BaseDeveloperConnectRestTransport._BaseFetchGitRepositoryLinkFileBlame,
+        DeveloperConnectRestStub,
+    ):
+        def __hash__(self):
+            return hash("DeveloperConnectRestTransport.FetchGitRepositoryLinkFileBlame")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: developer_connect.FetchGitRepositoryLinkFileBlameRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> developer_connect.FetchGitRepositoryLinkFileBlameResponse:
+            r"""Call the fetch git repository link
+            file blame method over HTTP.
+
+                Args:
+                    request (~.developer_connect.FetchGitRepositoryLinkFileBlameRequest):
+                        The request object. Request message for
+                    FetchGitRepositoryLinkFileBlame.
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.developer_connect.FetchGitRepositoryLinkFileBlameResponse:
+                        Response message for
+                    FetchGitRepositoryLinkFileBlame.
+
+            """
+
+            http_options = _BaseDeveloperConnectRestTransport._BaseFetchGitRepositoryLinkFileBlame._get_http_options()
+            request, metadata = (
+                self._interceptor.pre_fetch_git_repository_link_file_blame(
+                    request, metadata
+                )
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDeveloperConnectRestTransport._BaseFetchGitRepositoryLinkFileBlame,
+                    "_BaseFetchGitRepositoryLinkFileBlame__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.developerconnect_v1.DeveloperConnectClient.FetchGitRepositoryLinkFileBlame",
+                    extra={
+                        "serviceName": "google.cloud.developerconnect.v1.DeveloperConnect",
+                        "rpcName": "FetchGitRepositoryLinkFileBlame",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = DeveloperConnectRestTransport._FetchGitRepositoryLinkFileBlame._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = developer_connect.FetchGitRepositoryLinkFileBlameResponse()
+            pb_resp = developer_connect.FetchGitRepositoryLinkFileBlameResponse.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_fetch_git_repository_link_file_blame(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_fetch_git_repository_link_file_blame_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = developer_connect.FetchGitRepositoryLinkFileBlameResponse.to_json(
+                        response
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.developerconnect_v1.DeveloperConnectClient.fetch_git_repository_link_file_blame",
+                    extra={
+                        "serviceName": "google.cloud.developerconnect.v1.DeveloperConnect",
+                        "rpcName": "FetchGitRepositoryLinkFileBlame",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _FetchGitRepositoryLinkPullRequest(
+        _BaseDeveloperConnectRestTransport._BaseFetchGitRepositoryLinkPullRequest,
+        DeveloperConnectRestStub,
+    ):
+        def __hash__(self):
+            return hash(
+                "DeveloperConnectRestTransport.FetchGitRepositoryLinkPullRequest"
+            )
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: developer_connect.FetchGitRepositoryLinkPullRequestRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> developer_connect.PullRequest:
+            r"""Call the fetch git repository link
+            pull request method over HTTP.
+
+                Args:
+                    request (~.developer_connect.FetchGitRepositoryLinkPullRequestRequest):
+                        The request object. Request message for
+                    FetchGitRepositoryLinkPullRequest.
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.developer_connect.PullRequest:
+                        Message representing a SCM Pull
+                    Request.
+
+            """
+
+            http_options = _BaseDeveloperConnectRestTransport._BaseFetchGitRepositoryLinkPullRequest._get_http_options()
+            request, metadata = (
+                self._interceptor.pre_fetch_git_repository_link_pull_request(
+                    request, metadata
+                )
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDeveloperConnectRestTransport._BaseFetchGitRepositoryLinkPullRequest,
+                    "_BaseFetchGitRepositoryLinkPullRequest__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.developerconnect_v1.DeveloperConnectClient.FetchGitRepositoryLinkPullRequest",
+                    extra={
+                        "serviceName": "google.cloud.developerconnect.v1.DeveloperConnect",
+                        "rpcName": "FetchGitRepositoryLinkPullRequest",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = DeveloperConnectRestTransport._FetchGitRepositoryLinkPullRequest._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = developer_connect.PullRequest()
+            pb_resp = developer_connect.PullRequest.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_fetch_git_repository_link_pull_request(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_fetch_git_repository_link_pull_request_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = developer_connect.PullRequest.to_json(response)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.developerconnect_v1.DeveloperConnectClient.fetch_git_repository_link_pull_request",
+                    extra={
+                        "serviceName": "google.cloud.developerconnect.v1.DeveloperConnect",
+                        "rpcName": "FetchGitRepositoryLinkPullRequest",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _FetchGitRepositoryLinkPullRequestList(
+        _BaseDeveloperConnectRestTransport._BaseFetchGitRepositoryLinkPullRequestList,
+        DeveloperConnectRestStub,
+    ):
+        def __hash__(self):
+            return hash(
+                "DeveloperConnectRestTransport.FetchGitRepositoryLinkPullRequestList"
+            )
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: developer_connect.FetchGitRepositoryLinkPullRequestListRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> developer_connect.FetchGitRepositoryLinkPullRequestListResponse:
+            r"""Call the fetch git repository link
+            pull request list method over HTTP.
+
+                Args:
+                    request (~.developer_connect.FetchGitRepositoryLinkPullRequestListRequest):
+                        The request object. Request message for
+                    FetchGitRepositoryLinkPullRequestList.
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.developer_connect.FetchGitRepositoryLinkPullRequestListResponse:
+                        Response message for
+                    FetchGitRepositoryLinkPullRequestList.
+
+            """
+
+            http_options = _BaseDeveloperConnectRestTransport._BaseFetchGitRepositoryLinkPullRequestList._get_http_options()
+            request, metadata = (
+                self._interceptor.pre_fetch_git_repository_link_pull_request_list(
+                    request, metadata
+                )
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDeveloperConnectRestTransport._BaseFetchGitRepositoryLinkPullRequestList,
+                    "_BaseFetchGitRepositoryLinkPullRequestList__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.developerconnect_v1.DeveloperConnectClient.FetchGitRepositoryLinkPullRequestList",
+                    extra={
+                        "serviceName": "google.cloud.developerconnect.v1.DeveloperConnect",
+                        "rpcName": "FetchGitRepositoryLinkPullRequestList",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = DeveloperConnectRestTransport._FetchGitRepositoryLinkPullRequestList._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = developer_connect.FetchGitRepositoryLinkPullRequestListResponse()
+            pb_resp = (
+                developer_connect.FetchGitRepositoryLinkPullRequestListResponse.pb(resp)
+            )
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_fetch_git_repository_link_pull_request_list(
+                resp
+            )
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_fetch_git_repository_link_pull_request_list_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = developer_connect.FetchGitRepositoryLinkPullRequestListResponse.to_json(
+                        response
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.developerconnect_v1.DeveloperConnectClient.fetch_git_repository_link_pull_request_list",
+                    extra={
+                        "serviceName": "google.cloud.developerconnect.v1.DeveloperConnect",
+                        "rpcName": "FetchGitRepositoryLinkPullRequestList",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _FetchLinkableGitRepositories(
         _BaseDeveloperConnectRestTransport._BaseFetchLinkableGitRepositories,
         DeveloperConnectRestStub,
@@ -3554,18 +5744,34 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -3598,17 +5804,18 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             """
 
             http_options = _BaseDeveloperConnectRestTransport._BaseFetchLinkableGitRepositories._get_http_options()
-
             request, metadata = self._interceptor.pre_fetch_linkable_git_repositories(
                 request, metadata
             )
-            transcoded_request = _BaseDeveloperConnectRestTransport._BaseFetchLinkableGitRepositories._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseDeveloperConnectRestTransport._BaseFetchLinkableGitRepositories._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDeveloperConnectRestTransport._BaseFetchLinkableGitRepositories,
+                    "_BaseFetchLinkableGitRepositories__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -3646,6 +5853,8 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -3658,7 +5867,6 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             pb_resp = developer_connect.FetchLinkableGitRepositoriesResponse.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_fetch_linkable_git_repositories(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = (
@@ -3708,19 +5916,35 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -3751,21 +5975,18 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             """
 
             http_options = _BaseDeveloperConnectRestTransport._BaseFetchReadToken._get_http_options()
-
             request, metadata = self._interceptor.pre_fetch_read_token(
                 request, metadata
             )
-            transcoded_request = _BaseDeveloperConnectRestTransport._BaseFetchReadToken._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseDeveloperConnectRestTransport._BaseFetchReadToken._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseDeveloperConnectRestTransport._BaseFetchReadToken._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDeveloperConnectRestTransport._BaseFetchReadToken,
+                    "_BaseFetchReadToken__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -3804,6 +6025,8 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -3816,7 +6039,6 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             pb_resp = developer_connect.FetchReadTokenResponse.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_fetch_read_token(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_fetch_read_token_with_metadata(
@@ -3863,19 +6085,35 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -3907,21 +6145,18 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             """
 
             http_options = _BaseDeveloperConnectRestTransport._BaseFetchReadWriteToken._get_http_options()
-
             request, metadata = self._interceptor.pre_fetch_read_write_token(
                 request, metadata
             )
-            transcoded_request = _BaseDeveloperConnectRestTransport._BaseFetchReadWriteToken._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseDeveloperConnectRestTransport._BaseFetchReadWriteToken._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseDeveloperConnectRestTransport._BaseFetchReadWriteToken._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDeveloperConnectRestTransport._BaseFetchReadWriteToken,
+                    "_BaseFetchReadWriteToken__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -3960,6 +6195,8 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -3972,7 +6209,6 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             pb_resp = developer_connect.FetchReadWriteTokenResponse.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_fetch_read_write_token(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_fetch_read_write_token_with_metadata(
@@ -4018,18 +6254,34 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -4064,15 +6316,16 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             http_options = (
                 _BaseDeveloperConnectRestTransport._BaseFetchSelf._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_fetch_self(request, metadata)
-            transcoded_request = _BaseDeveloperConnectRestTransport._BaseFetchSelf._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseDeveloperConnectRestTransport._BaseFetchSelf._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDeveloperConnectRestTransport._BaseFetchSelf,
+                    "_BaseFetchSelf__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -4110,6 +6363,8 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -4122,7 +6377,6 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             pb_resp = developer_connect.User.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_fetch_self(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_fetch_self_with_metadata(
@@ -4166,18 +6420,34 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -4210,15 +6480,16 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             http_options = (
                 _BaseDeveloperConnectRestTransport._BaseFinishOAuth._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_finish_o_auth(request, metadata)
-            transcoded_request = _BaseDeveloperConnectRestTransport._BaseFinishOAuth._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseDeveloperConnectRestTransport._BaseFinishOAuth._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDeveloperConnectRestTransport._BaseFinishOAuth,
+                    "_BaseFinishOAuth__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -4256,6 +6527,8 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -4268,7 +6541,6 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             pb_resp = developer_connect.FinishOAuthResponse.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_finish_o_auth(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_finish_o_auth_with_metadata(
@@ -4315,18 +6587,34 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -4363,17 +6651,18 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             """
 
             http_options = _BaseDeveloperConnectRestTransport._BaseGetAccountConnector._get_http_options()
-
             request, metadata = self._interceptor.pre_get_account_connector(
                 request, metadata
             )
-            transcoded_request = _BaseDeveloperConnectRestTransport._BaseGetAccountConnector._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseDeveloperConnectRestTransport._BaseGetAccountConnector._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDeveloperConnectRestTransport._BaseGetAccountConnector,
+                    "_BaseGetAccountConnector__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -4411,6 +6700,8 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -4423,7 +6714,6 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             pb_resp = developer_connect.AccountConnector.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_get_account_connector(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_get_account_connector_with_metadata(
@@ -4469,18 +6759,34 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -4509,15 +6815,16 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             """
 
             http_options = _BaseDeveloperConnectRestTransport._BaseGetConnection._get_http_options()
-
             request, metadata = self._interceptor.pre_get_connection(request, metadata)
-            transcoded_request = _BaseDeveloperConnectRestTransport._BaseGetConnection._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseDeveloperConnectRestTransport._BaseGetConnection._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDeveloperConnectRestTransport._BaseGetConnection,
+                    "_BaseGetConnection__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -4555,6 +6862,8 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -4567,7 +6876,6 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             pb_resp = developer_connect.Connection.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_get_connection(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_get_connection_with_metadata(
@@ -4612,18 +6920,34 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -4655,17 +6979,18 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             """
 
             http_options = _BaseDeveloperConnectRestTransport._BaseGetGitRepositoryLink._get_http_options()
-
             request, metadata = self._interceptor.pre_get_git_repository_link(
                 request, metadata
             )
-            transcoded_request = _BaseDeveloperConnectRestTransport._BaseGetGitRepositoryLink._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseDeveloperConnectRestTransport._BaseGetGitRepositoryLink._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDeveloperConnectRestTransport._BaseGetGitRepositoryLink,
+                    "_BaseGetGitRepositoryLink__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -4704,6 +7029,8 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
                     self._session,
                     timeout,
                     transcoded_request,
+                    client_options=getattr(self, "_client_options", None),
+                    url_template=http_options[0].get("uri") if http_options else None,
                 )
             )
 
@@ -4717,7 +7044,6 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             pb_resp = developer_connect.GitRepositoryLink.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_get_git_repository_link(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_get_git_repository_link_with_metadata(
@@ -4764,18 +7090,34 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -4807,17 +7149,18 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             """
 
             http_options = _BaseDeveloperConnectRestTransport._BaseListAccountConnectors._get_http_options()
-
             request, metadata = self._interceptor.pre_list_account_connectors(
                 request, metadata
             )
-            transcoded_request = _BaseDeveloperConnectRestTransport._BaseListAccountConnectors._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseDeveloperConnectRestTransport._BaseListAccountConnectors._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDeveloperConnectRestTransport._BaseListAccountConnectors,
+                    "_BaseListAccountConnectors__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -4856,6 +7199,8 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
                     self._session,
                     timeout,
                     transcoded_request,
+                    client_options=getattr(self, "_client_options", None),
+                    url_template=http_options[0].get("uri") if http_options else None,
                 )
             )
 
@@ -4869,7 +7214,6 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             pb_resp = developer_connect.ListAccountConnectorsResponse.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_list_account_connectors(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_list_account_connectors_with_metadata(
@@ -4918,18 +7262,34 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -4961,17 +7321,18 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             """
 
             http_options = _BaseDeveloperConnectRestTransport._BaseListConnections._get_http_options()
-
             request, metadata = self._interceptor.pre_list_connections(
                 request, metadata
             )
-            transcoded_request = _BaseDeveloperConnectRestTransport._BaseListConnections._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseDeveloperConnectRestTransport._BaseListConnections._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDeveloperConnectRestTransport._BaseListConnections,
+                    "_BaseListConnections__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -5009,6 +7370,8 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -5021,7 +7384,6 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             pb_resp = developer_connect.ListConnectionsResponse.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_list_connections(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_list_connections_with_metadata(
@@ -5068,18 +7430,34 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -5111,17 +7489,18 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             """
 
             http_options = _BaseDeveloperConnectRestTransport._BaseListGitRepositoryLinks._get_http_options()
-
             request, metadata = self._interceptor.pre_list_git_repository_links(
                 request, metadata
             )
-            transcoded_request = _BaseDeveloperConnectRestTransport._BaseListGitRepositoryLinks._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseDeveloperConnectRestTransport._BaseListGitRepositoryLinks._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDeveloperConnectRestTransport._BaseListGitRepositoryLinks,
+                    "_BaseListGitRepositoryLinks__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -5160,6 +7539,8 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
                     self._session,
                     timeout,
                     transcoded_request,
+                    client_options=getattr(self, "_client_options", None),
+                    url_template=http_options[0].get("uri") if http_options else None,
                 )
             )
 
@@ -5173,7 +7554,6 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             pb_resp = developer_connect.ListGitRepositoryLinksResponse.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_list_git_repository_links(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_list_git_repository_links_with_metadata(
@@ -5221,18 +7601,34 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -5264,15 +7660,16 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             http_options = (
                 _BaseDeveloperConnectRestTransport._BaseListUsers._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_list_users(request, metadata)
-            transcoded_request = _BaseDeveloperConnectRestTransport._BaseListUsers._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseDeveloperConnectRestTransport._BaseListUsers._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDeveloperConnectRestTransport._BaseListUsers,
+                    "_BaseListUsers__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -5310,6 +7707,8 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -5322,7 +7721,6 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             pb_resp = developer_connect.ListUsersResponse.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_list_users(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_list_users_with_metadata(
@@ -5353,6 +7751,355 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
                 )
             return resp
 
+    class _ModifyGitRepositoryLinkPullRequest(
+        _BaseDeveloperConnectRestTransport._BaseModifyGitRepositoryLinkPullRequest,
+        DeveloperConnectRestStub,
+    ):
+        def __hash__(self):
+            return hash(
+                "DeveloperConnectRestTransport.ModifyGitRepositoryLinkPullRequest"
+            )
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: developer_connect.ModifyGitRepositoryLinkPullRequestRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> developer_connect.PullRequest:
+            r"""Call the modify git repository
+            link pull request method over HTTP.
+
+                Args:
+                    request (~.developer_connect.ModifyGitRepositoryLinkPullRequestRequest):
+                        The request object. Message for modifying SCM Pull
+                    Request.
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.developer_connect.PullRequest:
+                        Message representing a SCM Pull
+                    Request.
+
+            """
+
+            http_options = _BaseDeveloperConnectRestTransport._BaseModifyGitRepositoryLinkPullRequest._get_http_options()
+            request, metadata = (
+                self._interceptor.pre_modify_git_repository_link_pull_request(
+                    request, metadata
+                )
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDeveloperConnectRestTransport._BaseModifyGitRepositoryLinkPullRequest,
+                    "_BaseModifyGitRepositoryLinkPullRequest__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.developerconnect_v1.DeveloperConnectClient.ModifyGitRepositoryLinkPullRequest",
+                    extra={
+                        "serviceName": "google.cloud.developerconnect.v1.DeveloperConnect",
+                        "rpcName": "ModifyGitRepositoryLinkPullRequest",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = DeveloperConnectRestTransport._ModifyGitRepositoryLinkPullRequest._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = developer_connect.PullRequest()
+            pb_resp = developer_connect.PullRequest.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_modify_git_repository_link_pull_request(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_modify_git_repository_link_pull_request_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = developer_connect.PullRequest.to_json(response)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.developerconnect_v1.DeveloperConnectClient.modify_git_repository_link_pull_request",
+                    extra={
+                        "serviceName": "google.cloud.developerconnect.v1.DeveloperConnect",
+                        "rpcName": "ModifyGitRepositoryLinkPullRequest",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _OpenGitRepositoryLinkPullRequest(
+        _BaseDeveloperConnectRestTransport._BaseOpenGitRepositoryLinkPullRequest,
+        DeveloperConnectRestStub,
+    ):
+        def __hash__(self):
+            return hash(
+                "DeveloperConnectRestTransport.OpenGitRepositoryLinkPullRequest"
+            )
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: developer_connect.OpenGitRepositoryLinkPullRequestRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> developer_connect.PullRequest:
+            r"""Call the open git repository link
+            pull request method over HTTP.
+
+                Args:
+                    request (~.developer_connect.OpenGitRepositoryLinkPullRequestRequest):
+                        The request object. Message for opening SCM Pull Request.
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.developer_connect.PullRequest:
+                        Message representing a SCM Pull
+                    Request.
+
+            """
+
+            http_options = _BaseDeveloperConnectRestTransport._BaseOpenGitRepositoryLinkPullRequest._get_http_options()
+            request, metadata = (
+                self._interceptor.pre_open_git_repository_link_pull_request(
+                    request, metadata
+                )
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDeveloperConnectRestTransport._BaseOpenGitRepositoryLinkPullRequest,
+                    "_BaseOpenGitRepositoryLinkPullRequest__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.developerconnect_v1.DeveloperConnectClient.OpenGitRepositoryLinkPullRequest",
+                    extra={
+                        "serviceName": "google.cloud.developerconnect.v1.DeveloperConnect",
+                        "rpcName": "OpenGitRepositoryLinkPullRequest",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = DeveloperConnectRestTransport._OpenGitRepositoryLinkPullRequest._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = developer_connect.PullRequest()
+            pb_resp = developer_connect.PullRequest.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_open_git_repository_link_pull_request(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_open_git_repository_link_pull_request_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = developer_connect.PullRequest.to_json(response)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.developerconnect_v1.DeveloperConnectClient.open_git_repository_link_pull_request",
+                    extra={
+                        "serviceName": "google.cloud.developerconnect.v1.DeveloperConnect",
+                        "rpcName": "OpenGitRepositoryLinkPullRequest",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _StartOAuth(
         _BaseDeveloperConnectRestTransport._BaseStartOAuth, DeveloperConnectRestStub
     ):
@@ -5368,18 +8115,34 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -5412,15 +8175,16 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             http_options = (
                 _BaseDeveloperConnectRestTransport._BaseStartOAuth._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_start_o_auth(request, metadata)
-            transcoded_request = _BaseDeveloperConnectRestTransport._BaseStartOAuth._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseDeveloperConnectRestTransport._BaseStartOAuth._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDeveloperConnectRestTransport._BaseStartOAuth,
+                    "_BaseStartOAuth__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -5458,6 +8222,8 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -5470,7 +8236,6 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             pb_resp = developer_connect.StartOAuthResponse.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_start_o_auth(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_start_o_auth_with_metadata(
@@ -5517,19 +8282,35 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -5562,21 +8343,18 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             """
 
             http_options = _BaseDeveloperConnectRestTransport._BaseUpdateAccountConnector._get_http_options()
-
             request, metadata = self._interceptor.pre_update_account_connector(
                 request, metadata
             )
-            transcoded_request = _BaseDeveloperConnectRestTransport._BaseUpdateAccountConnector._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseDeveloperConnectRestTransport._BaseUpdateAccountConnector._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseDeveloperConnectRestTransport._BaseUpdateAccountConnector._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDeveloperConnectRestTransport._BaseUpdateAccountConnector,
+                    "_BaseUpdateAccountConnector__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -5616,6 +8394,8 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
                     timeout,
                     transcoded_request,
                     body,
+                    client_options=getattr(self, "_client_options", None),
+                    url_template=http_options[0].get("uri") if http_options else None,
                 )
             )
 
@@ -5627,7 +8407,6 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             # Return the response
             resp = operations_pb2.Operation()
             json_format.Parse(response.content, resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_update_account_connector(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_update_account_connector_with_metadata(
@@ -5672,19 +8451,35 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -5716,21 +8511,18 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             """
 
             http_options = _BaseDeveloperConnectRestTransport._BaseUpdateConnection._get_http_options()
-
             request, metadata = self._interceptor.pre_update_connection(
                 request, metadata
             )
-            transcoded_request = _BaseDeveloperConnectRestTransport._BaseUpdateConnection._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseDeveloperConnectRestTransport._BaseUpdateConnection._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseDeveloperConnectRestTransport._BaseUpdateConnection._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDeveloperConnectRestTransport._BaseUpdateConnection,
+                    "_BaseUpdateConnection__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -5769,6 +8561,8 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -5779,7 +8573,6 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             # Return the response
             resp = operations_pb2.Operation()
             json_format.Parse(response.content, resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_update_connection(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_update_connection_with_metadata(
@@ -5809,6 +8602,38 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             return resp
 
     @property
+    def add_git_repository_link_pull_request_comment(
+        self,
+    ) -> Callable[
+        [developer_connect.AddGitRepositoryLinkPullRequestCommentRequest],
+        developer_connect.PullRequestComment,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._AddGitRepositoryLinkPullRequestComment(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def add_git_repository_link_pull_request_review_comment(
+        self,
+    ) -> Callable[
+        [developer_connect.AddGitRepositoryLinkPullRequestReviewCommentRequest],
+        developer_connect.PullRequestReviewComment,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._AddGitRepositoryLinkPullRequestReviewComment(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
     def create_account_connector(
         self,
     ) -> Callable[
@@ -5817,7 +8642,10 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._CreateAccountConnector(
-            self._session, self._host, self._interceptor
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
         )  # type: ignore
 
     @property
@@ -5828,7 +8656,12 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
     ]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._CreateConnection(self._session, self._host, self._interceptor)  # type: ignore
+        return self._CreateConnection(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def create_git_repository_link(
@@ -5839,7 +8672,10 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._CreateGitRepositoryLink(
-            self._session, self._host, self._interceptor
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
         )  # type: ignore
 
     @property
@@ -5851,7 +8687,10 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._DeleteAccountConnector(
-            self._session, self._host, self._interceptor
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
         )  # type: ignore
 
     @property
@@ -5862,7 +8701,12 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
     ]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._DeleteConnection(self._session, self._host, self._interceptor)  # type: ignore
+        return self._DeleteConnection(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def delete_git_repository_link(
@@ -5873,7 +8717,10 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._DeleteGitRepositoryLink(
-            self._session, self._host, self._interceptor
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
         )  # type: ignore
 
     @property
@@ -5882,7 +8729,12 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
     ) -> Callable[[developer_connect.DeleteSelfRequest], operations_pb2.Operation]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._DeleteSelf(self._session, self._host, self._interceptor)  # type: ignore
+        return self._DeleteSelf(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def delete_user(
@@ -5890,7 +8742,28 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
     ) -> Callable[[developer_connect.DeleteUserRequest], operations_pb2.Operation]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._DeleteUser(self._session, self._host, self._interceptor)  # type: ignore
+        return self._DeleteUser(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def diff_git_repository_link_commit(
+        self,
+    ) -> Callable[
+        [developer_connect.DiffGitRepositoryLinkCommitRequest],
+        developer_connect.DiffGitRepositoryLinkCommitResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._DiffGitRepositoryLinkCommit(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def fetch_access_token(
@@ -5901,7 +8774,12 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
     ]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._FetchAccessToken(self._session, self._host, self._interceptor)  # type: ignore
+        return self._FetchAccessToken(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def fetch_git_hub_installations(
@@ -5913,7 +8791,10 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._FetchGitHubInstallations(
-            self._session, self._host, self._interceptor
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
         )  # type: ignore
 
     @property
@@ -5924,7 +8805,92 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
     ]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._FetchGitRefs(self._session, self._host, self._interceptor)  # type: ignore
+        return self._FetchGitRefs(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def fetch_git_repository_link_commit(
+        self,
+    ) -> Callable[
+        [developer_connect.FetchGitRepositoryLinkCommitRequest],
+        developer_connect.FetchGitRepositoryLinkCommitResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._FetchGitRepositoryLinkCommit(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def fetch_git_repository_link_commit_list(
+        self,
+    ) -> Callable[
+        [developer_connect.FetchGitRepositoryLinkCommitListRequest],
+        developer_connect.FetchGitRepositoryLinkCommitListResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._FetchGitRepositoryLinkCommitList(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def fetch_git_repository_link_file_blame(
+        self,
+    ) -> Callable[
+        [developer_connect.FetchGitRepositoryLinkFileBlameRequest],
+        developer_connect.FetchGitRepositoryLinkFileBlameResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._FetchGitRepositoryLinkFileBlame(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def fetch_git_repository_link_pull_request(
+        self,
+    ) -> Callable[
+        [developer_connect.FetchGitRepositoryLinkPullRequestRequest],
+        developer_connect.PullRequest,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._FetchGitRepositoryLinkPullRequest(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def fetch_git_repository_link_pull_request_list(
+        self,
+    ) -> Callable[
+        [developer_connect.FetchGitRepositoryLinkPullRequestListRequest],
+        developer_connect.FetchGitRepositoryLinkPullRequestListResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._FetchGitRepositoryLinkPullRequestList(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def fetch_linkable_git_repositories(
@@ -5936,7 +8902,10 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._FetchLinkableGitRepositories(
-            self._session, self._host, self._interceptor
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
         )  # type: ignore
 
     @property
@@ -5948,7 +8917,12 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
     ]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._FetchReadToken(self._session, self._host, self._interceptor)  # type: ignore
+        return self._FetchReadToken(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def fetch_read_write_token(
@@ -5959,7 +8933,12 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
     ]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._FetchReadWriteToken(self._session, self._host, self._interceptor)  # type: ignore
+        return self._FetchReadWriteToken(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def fetch_self(
@@ -5967,7 +8946,12 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
     ) -> Callable[[developer_connect.FetchSelfRequest], developer_connect.User]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._FetchSelf(self._session, self._host, self._interceptor)  # type: ignore
+        return self._FetchSelf(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def finish_o_auth(
@@ -5977,7 +8961,12 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
     ]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._FinishOAuth(self._session, self._host, self._interceptor)  # type: ignore
+        return self._FinishOAuth(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def get_account_connector(
@@ -5988,7 +8977,12 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
     ]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._GetAccountConnector(self._session, self._host, self._interceptor)  # type: ignore
+        return self._GetAccountConnector(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def get_connection(
@@ -5998,7 +8992,12 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
     ]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._GetConnection(self._session, self._host, self._interceptor)  # type: ignore
+        return self._GetConnection(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def get_git_repository_link(
@@ -6009,7 +9008,12 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
     ]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._GetGitRepositoryLink(self._session, self._host, self._interceptor)  # type: ignore
+        return self._GetGitRepositoryLink(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def list_account_connectors(
@@ -6020,7 +9024,12 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
     ]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._ListAccountConnectors(self._session, self._host, self._interceptor)  # type: ignore
+        return self._ListAccountConnectors(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def list_connections(
@@ -6031,7 +9040,12 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
     ]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._ListConnections(self._session, self._host, self._interceptor)  # type: ignore
+        return self._ListConnections(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def list_git_repository_links(
@@ -6043,7 +9057,10 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._ListGitRepositoryLinks(
-            self._session, self._host, self._interceptor
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
         )  # type: ignore
 
     @property
@@ -6054,7 +9071,44 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
     ]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._ListUsers(self._session, self._host, self._interceptor)  # type: ignore
+        return self._ListUsers(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def modify_git_repository_link_pull_request(
+        self,
+    ) -> Callable[
+        [developer_connect.ModifyGitRepositoryLinkPullRequestRequest],
+        developer_connect.PullRequest,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._ModifyGitRepositoryLinkPullRequest(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def open_git_repository_link_pull_request(
+        self,
+    ) -> Callable[
+        [developer_connect.OpenGitRepositoryLinkPullRequestRequest],
+        developer_connect.PullRequest,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._OpenGitRepositoryLinkPullRequest(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def start_o_auth(
@@ -6064,7 +9118,12 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
     ]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._StartOAuth(self._session, self._host, self._interceptor)  # type: ignore
+        return self._StartOAuth(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def update_account_connector(
@@ -6075,7 +9134,10 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._UpdateAccountConnector(
-            self._session, self._host, self._interceptor
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
         )  # type: ignore
 
     @property
@@ -6086,11 +9148,21 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
     ]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._UpdateConnection(self._session, self._host, self._interceptor)  # type: ignore
+        return self._UpdateConnection(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def get_location(self):
-        return self._GetLocation(self._session, self._host, self._interceptor)  # type: ignore
+        return self._GetLocation(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     class _GetLocation(
         _BaseDeveloperConnectRestTransport._BaseGetLocation, DeveloperConnectRestStub
@@ -6107,18 +9179,34 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -6148,15 +9236,16 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             http_options = (
                 _BaseDeveloperConnectRestTransport._BaseGetLocation._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_get_location(request, metadata)
-            transcoded_request = _BaseDeveloperConnectRestTransport._BaseGetLocation._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseDeveloperConnectRestTransport._BaseGetLocation._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDeveloperConnectRestTransport._BaseGetLocation,
+                    "_BaseGetLocation__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -6194,6 +9283,8 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -6230,7 +9321,12 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
 
     @property
     def list_locations(self):
-        return self._ListLocations(self._session, self._host, self._interceptor)  # type: ignore
+        return self._ListLocations(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     class _ListLocations(
         _BaseDeveloperConnectRestTransport._BaseListLocations, DeveloperConnectRestStub
@@ -6247,18 +9343,34 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -6286,15 +9398,16 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             """
 
             http_options = _BaseDeveloperConnectRestTransport._BaseListLocations._get_http_options()
-
             request, metadata = self._interceptor.pre_list_locations(request, metadata)
-            transcoded_request = _BaseDeveloperConnectRestTransport._BaseListLocations._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseDeveloperConnectRestTransport._BaseListLocations._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDeveloperConnectRestTransport._BaseListLocations,
+                    "_BaseListLocations__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -6332,6 +9445,8 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -6368,7 +9483,12 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
 
     @property
     def cancel_operation(self):
-        return self._CancelOperation(self._session, self._host, self._interceptor)  # type: ignore
+        return self._CancelOperation(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     class _CancelOperation(
         _BaseDeveloperConnectRestTransport._BaseCancelOperation,
@@ -6386,19 +9506,35 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -6423,21 +9559,18 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             """
 
             http_options = _BaseDeveloperConnectRestTransport._BaseCancelOperation._get_http_options()
-
             request, metadata = self._interceptor.pre_cancel_operation(
                 request, metadata
             )
-            transcoded_request = _BaseDeveloperConnectRestTransport._BaseCancelOperation._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseDeveloperConnectRestTransport._BaseCancelOperation._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseDeveloperConnectRestTransport._BaseCancelOperation._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDeveloperConnectRestTransport._BaseCancelOperation,
+                    "_BaseCancelOperation__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -6476,6 +9609,8 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -6487,7 +9622,12 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
 
     @property
     def delete_operation(self):
-        return self._DeleteOperation(self._session, self._host, self._interceptor)  # type: ignore
+        return self._DeleteOperation(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     class _DeleteOperation(
         _BaseDeveloperConnectRestTransport._BaseDeleteOperation,
@@ -6505,18 +9645,34 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -6541,17 +9697,18 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             """
 
             http_options = _BaseDeveloperConnectRestTransport._BaseDeleteOperation._get_http_options()
-
             request, metadata = self._interceptor.pre_delete_operation(
                 request, metadata
             )
-            transcoded_request = _BaseDeveloperConnectRestTransport._BaseDeleteOperation._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseDeveloperConnectRestTransport._BaseDeleteOperation._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDeveloperConnectRestTransport._BaseDeleteOperation,
+                    "_BaseDeleteOperation__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -6589,6 +9746,8 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -6600,7 +9759,12 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
 
     @property
     def get_operation(self):
-        return self._GetOperation(self._session, self._host, self._interceptor)  # type: ignore
+        return self._GetOperation(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     class _GetOperation(
         _BaseDeveloperConnectRestTransport._BaseGetOperation, DeveloperConnectRestStub
@@ -6617,18 +9781,34 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -6658,15 +9838,16 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             http_options = (
                 _BaseDeveloperConnectRestTransport._BaseGetOperation._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_get_operation(request, metadata)
-            transcoded_request = _BaseDeveloperConnectRestTransport._BaseGetOperation._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseDeveloperConnectRestTransport._BaseGetOperation._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDeveloperConnectRestTransport._BaseGetOperation,
+                    "_BaseGetOperation__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -6704,6 +9885,8 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -6740,7 +9923,12 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
 
     @property
     def list_operations(self):
-        return self._ListOperations(self._session, self._host, self._interceptor)  # type: ignore
+        return self._ListOperations(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     class _ListOperations(
         _BaseDeveloperConnectRestTransport._BaseListOperations, DeveloperConnectRestStub
@@ -6757,18 +9945,34 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -6796,15 +10000,16 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
             """
 
             http_options = _BaseDeveloperConnectRestTransport._BaseListOperations._get_http_options()
-
             request, metadata = self._interceptor.pre_list_operations(request, metadata)
-            transcoded_request = _BaseDeveloperConnectRestTransport._BaseListOperations._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseDeveloperConnectRestTransport._BaseListOperations._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDeveloperConnectRestTransport._BaseListOperations,
+                    "_BaseListOperations__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -6842,6 +10047,8 @@ class DeveloperConnectRestTransport(_BaseDeveloperConnectRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception

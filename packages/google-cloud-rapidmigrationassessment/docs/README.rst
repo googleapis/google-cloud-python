@@ -1,9 +1,10 @@
-Python Client for Rapid Migration Assessment API
-================================================
+Python Client for Rapid Migration Assessment
+============================================
 
 |preview| |pypi| |versions|
 
-`Rapid Migration Assessment API`_: The Rapid Migration Assessment service is our first-party migration assessment and planning tool.
+`Rapid Migration Assessment`_: The Rapid Migration Assessment service is our first-party migration
+assessment and planning tool.
 
 - `Client Library Documentation`_
 - `Product Documentation`_
@@ -14,7 +15,7 @@ Python Client for Rapid Migration Assessment API
    :target: https://pypi.org/project/google-cloud-rapidmigrationassessment/
 .. |versions| image:: https://img.shields.io/pypi/pyversions/google-cloud-rapidmigrationassessment.svg
    :target: https://pypi.org/project/google-cloud-rapidmigrationassessment/
-.. _Rapid Migration Assessment API: https://cloud.google.com/migration-center/docs
+.. _Rapid Migration Assessment: https://cloud.google.com/migration-center/docs
 .. _Client Library Documentation: https://cloud.google.com/python/docs/reference/rapidmigrationassessment/latest/summary_overview
 .. _Product Documentation:  https://cloud.google.com/migration-center/docs
 
@@ -25,12 +26,12 @@ In order to use this library, you first need to go through the following steps:
 
 1. `Select or create a Cloud Platform project.`_
 2. `Enable billing for your project.`_
-3. `Enable the Rapid Migration Assessment API.`_
+3. `Enable the Rapid Migration Assessment.`_
 4. `Set up Authentication.`_
 
 .. _Select or create a Cloud Platform project.: https://console.cloud.google.com/project
 .. _Enable billing for your project.: https://cloud.google.com/billing/docs/how-to/modify-project#enable_billing_for_a_project
-.. _Enable the Rapid Migration Assessment API.:  https://cloud.google.com/migration-center/docs
+.. _Enable the Rapid Migration Assessment.:  https://cloud.google.com/migration-center/docs
 .. _Set up Authentication.: https://googleapis.dev/python/google-api-core/latest/auth.html
 
 Installation
@@ -55,26 +56,6 @@ Code samples and snippets live in the `samples/`_ folder.
 
 .. _samples/: https://github.com/googleapis/google-cloud-python/tree/main/packages/google-cloud-rapidmigrationassessment/samples
 
-
-Supported Python Versions
-^^^^^^^^^^^^^^^^^^^^^^^^^
-Our client libraries are compatible with all current `active`_ and `maintenance`_ versions of
-Python.
-
-Python >= 3.9, including 3.14
-
-.. _active: https://devguide.python.org/devcycle/#in-development-main-branch
-.. _maintenance: https://devguide.python.org/devcycle/#maintenance-branches
-
-Unsupported Python Versions
-^^^^^^^^^^^^^^^^^^^^^^^^^^^
-Python <= 3.8
-
-If you are using an `end-of-life`_
-version of Python, we recommend that you update as soon as possible to an actively supported version.
-
-.. _end-of-life: https://devguide.python.org/devcycle/#end-of-life-branches
-
 Mac/Linux
 ^^^^^^^^^
 
@@ -97,14 +78,14 @@ Windows
 Next Steps
 ~~~~~~~~~~
 
--  Read the `Client Library Documentation`_ for Rapid Migration Assessment API
+-  Read the `Client Library Documentation`_ for Rapid Migration Assessment
    to see other available methods on the client.
--  Read the `Rapid Migration Assessment API Product documentation`_ to learn
+-  Read the `Rapid Migration Assessment Product documentation`_ to learn
    more about the product and see How-to Guides.
 -  View this `README`_ to see the full list of Cloud
    APIs that we cover.
 
-.. _Rapid Migration Assessment API Product documentation:  https://cloud.google.com/migration-center/docs
+.. _Rapid Migration Assessment Product documentation:  https://cloud.google.com/migration-center/docs
 .. _README: https://github.com/googleapis/google-cloud-python/blob/main/README.rst
 
 Logging

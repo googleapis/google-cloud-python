@@ -6,10 +6,9 @@
 
 import os
 
+from asgiref.sync import sync_to_async
 from django.db.backends.base.base import BaseDatabaseWrapper
-from google.cloud import spanner, spanner_dbapi
-
-from django_spanner import USING_DJANGO_3
+from google.cloud import spanner_dbapi
 
 from .client import DatabaseClient
 from .creation import DatabaseCreation
@@ -17,6 +16,7 @@ from .features import DatabaseFeatures
 from .introspection import DatabaseIntrospection
 from .operations import DatabaseOperations
 from .schema import DatabaseSchemaEditor
+from .version import __version__
 
 
 class DatabaseWrapper(BaseDatabaseWrapper):
@@ -58,52 +58,21 @@ class DatabaseWrapper(BaseDatabaseWrapper):
     }
     operators = {
         "exact": "= %s",
-        "iexact": "REGEXP_CONTAINS(%s, %%%%s)",
-        # contains uses REGEXP_CONTAINS instead of LIKE to allow
-        # DatabaseOperations.prep_for_like_query() to do regular expression
-        # escaping. prep_for_like_query() is called for all the lookups that
-        # use REGEXP_CONTAINS except regex/iregex (see
-        # django.db.models.lookups.PatternLookup).
-        "contains": "REGEXP_CONTAINS(%s, %%%%s)",
-        "icontains": "REGEXP_CONTAINS(%s, %%%%s)",
+        "iexact": "= UPPER(CAST(%s AS STRING))",
+        # Pattern lookups (contains, startswith, endswith, and case-insensitive
+        # variants) use function-based expressions in django_spanner.lookups.
         "gt": "> %s",
         "gte": ">= %s",
         "lt": "< %s",
         "lte": "<= %s",
-        # Using REGEXP_CONTAINS instead of STARTS_WITH and ENDS_WITH for the
-        # same reasoning as described above for 'contains'.
-        "startswith": "REGEXP_CONTAINS(%s, %%%%s)",
-        "endswith": "REGEXP_CONTAINS(%s, %%%%s)",
-        "istartswith": "REGEXP_CONTAINS(%s, %%%%s)",
-        "iendswith": "REGEXP_CONTAINS(%s, %%%%s)",
         "regex": "REGEXP_CONTAINS(%s, %%%%s)",
         "iregex": "REGEXP_CONTAINS(%s, %%%%s)",
     }
 
-    # pattern_esc is used to generate SQL pattern lookup clauses when the
-    # right-hand side of the lookup isn't a raw string (it might be an
-    # expression or the result of a bilateral transformation). In those cases,
-    # special characters for REGEXP_CONTAINS operators (e.g. \, *, _) must be
-    # escaped on database side.
-    pattern_esc = (
-        r'REPLACE(REPLACE(REPLACE({}, "\\", "\\\\"), "%%", r"\%%"), "_", r"\_")'
-    )
-
-    # These are all no-ops in favor of using REGEXP_CONTAINS in the customized
-    # lookups.
-    pattern_ops = {
-        "contains": "",
-        "icontains": "",
-        "startswith": "",
-        "istartswith": "",
-        "endswith": "",
-        "iendswith": "",
-    }
-
     data_type_check_constraints = {
-        "PositiveBigIntegerField": "%(column)s >= 0",
-        "PositiveIntegerField": "%(column)s >= 0",
-        "PositiveSmallIntegerField": "%(column)s >= 0",
+        "PositiveBigIntegerField": "%(qn_column)s >= 0",
+        "PositiveIntegerField": "%(qn_column)s >= 0",
+        "PositiveSmallIntegerField": "%(qn_column)s >= 0",
     }
 
     Database = spanner_dbapi
@@ -114,29 +83,31 @@ class DatabaseWrapper(BaseDatabaseWrapper):
     ops_class = DatabaseOperations
     client_class = DatabaseClient
 
+    def _get_project_id(self):
+        return (
+            self.settings_dict.get("PROJECT")
+            or os.environ.get("GOOGLE_CLOUD_PROJECT")
+            or None
+        )
+
     @property
     def instance(self):
         """Reference to a Cloud Spanner Instance containing the Database.
 
         :rtype: :class:`~google.cloud.spanner_v1.instance.Instance`
-        :returns: A new instance owned by the existing Spanner Client.
+        :returns: A Spanner Instance configured from this wrapper's settings.
         """
-        if "client" in self.settings_dict["OPTIONS"]:
-            client = self.settings_dict["OPTIONS"]["client"]
-        else:
-            client = spanner.Client(
-                project=os.environ.get("GOOGLE_CLOUD_PROJECT", "test-project")
-            )
-        return client.instance(self.settings_dict["INSTANCE"])
+        if self.connection is not None and not self.connection.is_closed:
+            return self.connection.instance
+        conn_params = self.get_connection_params()
+        conn_params["database_id"] = None
+        return self.Database.connect(**conn_params).instance
 
     @property
     def allow_transactions_in_auto_commit(self):
         if "ALLOW_TRANSACTIONS_IN_AUTO_COMMIT" in self.settings_dict:
             return self.settings_dict["ALLOW_TRANSACTIONS_IN_AUTO_COMMIT"]
-        if USING_DJANGO_3:
-            return False
-        else:
-            return True
+        return True
 
     @property
     def _nodb_connection(self):
@@ -150,18 +121,18 @@ class DatabaseWrapper(BaseDatabaseWrapper):
                   in Django Spanner format.
         """
         return {
-            "project": os.environ.get("GOOGLE_CLOUD_PROJECT", "test-project"),
+            "project": self._get_project_id(),
             "instance_id": self.settings_dict["INSTANCE"],
             "database_id": self.settings_dict["NAME"],
-            "user_agent": "django_spanner/2.2.0a1",
-            **self.settings_dict["OPTIONS"],
+            "user_agent": f"django_spanner/{__version__}",
+            **(self.settings_dict.get("OPTIONS") or {}),
         }
 
     def get_new_connection(self, conn_params):
         """Create a new connection with corresponding connection parameters.
 
-        :type conn_params: list
-        :param conn_params: A List of the connection parameters for
+        :type conn_params: dict
+        :param conn_params: A dictionary of connection parameters for
                             :class:`~google.cloud.spanner_dbapi.connection.Connection`
 
         :rtype: :class:`google.cloud.spanner_dbapi.connection.Connection`
@@ -172,14 +143,6 @@ class DatabaseWrapper(BaseDatabaseWrapper):
                  doesn't exist.
         """
         return self.Database.connect(**conn_params)
-
-    def init_connection_state(self):
-        """Initialize the state of the existing connection."""
-        autocommit = self.connection.autocommit
-        self.connection.close()
-        database = self.connection.database
-        self.connection.__init__(self.instance, database)
-        self.connection.autocommit = autocommit
 
     def create_cursor(self, name=None):
         """Create a new Database cursor.
@@ -200,6 +163,11 @@ class DatabaseWrapper(BaseDatabaseWrapper):
         """
         with self.wrap_database_errors:
             self.connection.autocommit = autocommit
+
+    async def _a_set_autocommit(self, autocommit):
+        return await sync_to_async(self._set_autocommit, thread_sensitive=True)(
+            autocommit
+        )
 
     def is_usable(self):
         """Check whether the connection is valid.
@@ -225,7 +193,5 @@ class DatabaseWrapper(BaseDatabaseWrapper):
         if self.allow_transactions_in_auto_commit:
             self.connection.cursor().execute("BEGIN")
         else:
-            # This won't start a transaction and was a bug in Spanner Django 3.2 version.
-            # Set ALLOW_TRANSACTIONS_IN_AUTO_COMMIT = True in your settings.py file to enable
             # transactions in autocommit mode for Django 3.2.
             self.connection.cursor().execute("SELECT 1")

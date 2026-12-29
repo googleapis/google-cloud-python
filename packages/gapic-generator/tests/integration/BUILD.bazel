@@ -29,7 +29,9 @@ INTEGRATION_TEST_LIBRARIES = [
     "logging",  # Java package remapping in gapic.yaml.
     "redis",  # Has a gapic.yaml.
     "redis_selective", # Selective generation.
+    "storagebatchoperations", # AIP 4235 testing : https://google.aip.dev/client-libraries/4235
     "logging_internal", # Selective generation with internal client classes.
+    "showcase", # For testing resumable uploads
 ]
 
 [integration_test(
@@ -196,6 +198,30 @@ py_test(
     ],
 )
 
+py_gapic_library(
+    name = "storagebatchoperations_py_gapic",
+    srcs = ["@com_google_googleapis//google/cloud/storagebatchoperations/v1:storagebatchoperations_proto"],
+    grpc_service_config = "storagebatchoperations_grpc_service_config.json",
+    opt_args = [
+        "autogen-snippets",
+        "gapic-version=1.2.99",
+    ],
+    service_yaml = "storagebatchoperations_v1.yaml",
+    transport = "grpc+rest",
+)
+
+py_test(
+    name = "storagebatchoperations_py_gapic_test",
+    srcs = [
+        "storagebatchoperations_py_gapic_pytest.py",
+        "storagebatchoperations_py_gapic_test.py",
+    ],
+    legacy_create_init = False,
+    deps = [
+        ":storagebatchoperations_py_gapic",
+    ],
+)
+
 # Logging - selective GAPIC internal classes generation
 py_gapic_library(
     name = "logging_internal_py_gapic",
@@ -233,5 +259,33 @@ test_suite(
         ":credentials_py_gapic_test",
         ":eventarc_py_gapic_test",
         ":redis_py_gapic_test",
+    ],
+)
+
+# Showcase
+py_gapic_library(
+    name = "showcase_py_gapic",
+    srcs = [
+        "@com_google_gapic_showcase//:showcase_proto",
+    ],
+    grpc_service_config = "showcase_grpc_service_config.json",
+    opt_args = [
+        "autogen-snippets",
+    ],
+    service_yaml = "showcase_v1beta1.yaml",
+    transport = "grpc+rest",
+    deps = [":iam_policy_py_proto"],
+    rest_numeric_enums = True,
+)
+
+py_test(
+    name = "showcase_py_gapic_test",
+    srcs = [
+        "showcase_py_gapic_pytest.py",
+        "showcase_py_gapic_test.py",
+    ],
+    legacy_create_init = False,
+    deps = [
+        ":showcase_py_gapic",
     ],
 )

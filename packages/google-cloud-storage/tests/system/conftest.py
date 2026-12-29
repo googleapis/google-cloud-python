@@ -15,14 +15,63 @@
 import contextlib
 import os
 
-import pytest
-from google.api_core import exceptions
+# MUST set env var before any google-cloud-storage imports occur
+os.environ["ENABLE_GCS_PYTHON_CLIENT_OTEL_TRACES"] = "true"
 
-from google.cloud import kms
-from google.cloud.storage._helpers import _base64_md5hash
-from google.cloud.storage.retry import DEFAULT_RETRY
+# Import OpenTelemetry modules safely at top
+try:
+    from opentelemetry import trace as trace_api
+    from opentelemetry.sdk.trace import TracerProvider, export
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
+        InMemorySpanExporter,
+    )
+except ImportError:
+    trace_api = None
 
-from . import _helpers
+import pytest  # noqa: E402
+from google.api_core import exceptions  # noqa: E402
+from google.api_core.client_options import ClientOptions  # noqa: E402
+
+from google.cloud import kms  # noqa: E402
+from google.cloud.storage._helpers import _base64_md5hash  # noqa: E402
+from google.cloud.storage.retry import DEFAULT_RETRY  # noqa: E402
+
+from . import _helpers  # noqa: E402
+
+PREPROD_JSON_HOST = "https://storage-preprod-test-unified.googleusercontent.com"
+RUN_SYSTEM_TESTS_ON_PREPROD = os.getenv("RUN_SYSTEM_TESTS_ON_PREPROD") == "True"
+
+if trace_api is not None:
+    _global_exporter = InMemorySpanExporter()
+    _provider = TracerProvider()
+    _provider.add_span_processor(export.SimpleSpanProcessor(_global_exporter))
+
+    # Option to also export telemetry to Google Cloud Trace Console
+    # (for testing in GCE VM)
+    if os.environ.get("ENABLE_GCP_TRACE_EXPORTER", "").lower() in (
+        "1",
+        "true",
+        "yes",
+        "on",
+    ):
+        try:
+            from opentelemetry.exporter.cloud_trace import CloudTraceSpanExporter
+
+            _provider.add_span_processor(
+                export.BatchSpanProcessor(CloudTraceSpanExporter())
+            )
+        except ImportError:
+            import warnings
+
+            warnings.warn(
+                "ENABLE_GCP_TRACE_EXPORTER is enabled, but "
+                "opentelemetry-exporter-cloud-trace is not installed.",
+                UserWarning,
+            )
+
+    trace_api.set_tracer_provider(_provider)
+else:
+    _global_exporter = None
 
 dirname = os.path.realpath(os.path.dirname(__file__))
 data_dirname = os.path.abspath(os.path.join(dirname, "..", "data"))
@@ -67,10 +116,19 @@ def _kms_key_name(client, bucket, key_name):
 
 
 @pytest.fixture(scope="session")
-def storage_client():
+def run_system_tests_on_preprod():
+    return os.getenv("RUN_SYSTEM_TESTS_ON_PREPROD") == "True"
+
+
+@pytest.fixture(scope="session")
+def storage_client(run_system_tests_on_preprod):
     from google.cloud.storage import Client
 
-    client = Client()
+    client = Client(
+        client_options=ClientOptions(api_endpoint=PREPROD_JSON_HOST)
+        if run_system_tests_on_preprod
+        else None
+    )
     with contextlib.closing(client):
         yield client
 
@@ -187,7 +245,9 @@ def signing_bucket_name():
 
 
 @pytest.fixture(scope="session")
-def signing_bucket(storage_client, signing_bucket_name):
+def signing_bucket(storage_client, signing_bucket_name, service_account):
+    # Depend on service_account so signing bucket creation is skipped when no
+    # static signing key is available (e.g. keyless GCE/Cloud Build ADC).
     bucket = storage_client.bucket(signing_bucket_name)
     # Create the bucket only if it doesn't yet exist.
     try:
@@ -415,3 +475,11 @@ def universe_domain_iam_client(
     )
 
     return iam_client
+
+
+@pytest.fixture(scope="function")
+def exporter():
+    if _global_exporter is None:
+        pytest.fail("OpenTelemetry is not installed or failed to initialize.")
+    _global_exporter.clear()
+    return _global_exporter

@@ -106,33 +106,33 @@
 from __future__ import print_function
 
 import ast
-from concurrent import futures
 import copy
 import json
 import re
 import sys
 import threading
 import time
-from typing import Any, List, Tuple
 import warnings
+from concurrent import futures
+from typing import Any, List, Tuple
 
 import IPython  # type: ignore
-from IPython.core import magic_arguments  # type: ignore
-from IPython.core.getipython import get_ipython
+import pandas
 from google.api_core.exceptions import NotFound
 from google.cloud import bigquery
 from google.cloud.bigquery import exceptions
 from google.cloud.bigquery.dataset import DatasetReference
 from google.cloud.bigquery.dbapi import _helpers
 from google.cloud.bigquery.job import QueryJobConfig
-import pandas
+from IPython.core import magic_arguments  # type: ignore
+from IPython.core.getipython import get_ipython
 
-from bigquery_magics import core
-from bigquery_magics import line_arg_parser as lap
 import bigquery_magics._versions_helpers
 import bigquery_magics.config
 import bigquery_magics.graph_server as graph_server
 import bigquery_magics.pyformat
+from bigquery_magics import core
+from bigquery_magics import line_arg_parser as lap
 
 try:
     from google.cloud import bigquery_storage  # type: ignore
@@ -471,8 +471,9 @@ def _parse_magic_args(line: str) -> Tuple[List[Any], Any]:
 
     except lap.ParseError as exc:
         raise ValueError(
-            "Unrecognized input, are option values correct? "
-            "Error details: {}".format(exc.args[0])
+            "Unrecognized input, are option values correct? Error details: {}".format(
+                exc.args[0]
+            )
         ) from exc
 
     params = []
@@ -646,41 +647,26 @@ MAX_GRAPH_VISUALIZATION_SIZE = 2_000_000
 MAX_GRAPH_VISUALIZATION_QUERY_RESULT_SIZE = 100_000
 
 
-def _get_graph_name(query_text: str):
-    """Returns the name of the graph queried.
-
-    Supports GRAPH only, not GRAPH_TABLE.
-
-    Args:
-        query_text: The SQL query text.
-
-    Returns:
-        A (dataset_id, graph_id) tuple, or None if the graph name cannot be determined.
-    """
-    match = re.match(r"\s*GRAPH\s+(\S+)\.(\S+)", query_text, re.IGNORECASE)
-    if match:
-        (dataset_id, graph_id) = (match.group(1)), match.group(2)
-        if "`" in dataset_id or "`" in graph_id:
-            return None  # Backticks in graph name not support for schema view
-        return (dataset_id, graph_id)
-    return None
-
-
 def _get_graph_schema(
     bq_client: bigquery.client.Client, query_text: str, query_job: bigquery.job.QueryJob
 ):
-    graph_name_result = _get_graph_name(query_text)
-    if graph_name_result is None:
+    property_graphs = query_job.referenced_property_graphs
+    if len(property_graphs) != 1:
         return None
-    dataset_id, graph_id = graph_name_result
+
+    graph_ref = property_graphs[0]
 
     info_schema_query = f"""
         select PROPERTY_GRAPH_METADATA_JSON
-        FROM `{query_job.configuration.destination.project}.{dataset_id}`.INFORMATION_SCHEMA.PROPERTY_GRAPHS
+        FROM `{graph_ref.project}.{graph_ref.dataset_id}`.INFORMATION_SCHEMA.PROPERTY_GRAPHS
         WHERE PROPERTY_GRAPH_NAME = @graph_id
     """
     job_config = bigquery.QueryJobConfig(
-        query_parameters=[bigquery.ScalarQueryParameter("graph_id", "STRING", graph_id)]
+        query_parameters=[
+            bigquery.ScalarQueryParameter(
+                "graph_id", "STRING", graph_ref.property_graph_id
+            )
+        ]
     )
     job_config.use_legacy_sql = False
     try:
@@ -762,18 +748,25 @@ def _add_graph_widget(
         "tableId": query_job.configuration.destination.table_id,
     }
 
-    params_dict = {"destination_table": table_dict, "args": args_dict}
-    if estimated_size < MAX_GRAPH_VISUALIZATION_QUERY_RESULT_SIZE:
-        params_dict["query_result"] = json.loads(query_result.to_json())
+    inline_query_result = (
+        json.loads(query_result.to_json())
+        if estimated_size < MAX_GRAPH_VISUALIZATION_QUERY_RESULT_SIZE
+        else None
+    )
+    widget_id = graph_server.register_widget_context(
+        args=args_dict,
+        destination_table=table_dict,
+        schema=schema,
+        query_result=inline_query_result,
+    )
 
-    if schema is not None:
-        params_dict["schema"] = schema
-
-    params_str = json.dumps(params_dict)
+    # Keep query metadata, schema, and inline results on the Python side so
+    # the HTML template only embeds an opaque widget identifier.
+    params_str = json.dumps({"widget_id": widget_id})
     html_content = generate_visualization_html(
         query="placeholder query",
         port=port,
-        params=params_str.replace("\\", "\\\\").replace('"', '\\"'),
+        params=params_str,
     )
     html_content = html_content.replace(
         '"graph_visualization.Query"', '"bigquery.graph_visualization.Query"'

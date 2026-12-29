@@ -10,6 +10,16 @@
         "grpc": {
           "libraryClient": "ChatServiceClient",
           "rpcs": {
+            "AppendStreamMessageContent": {
+              "methods": [
+                "append_stream_message_content"
+              ]
+            },
+            "CommitStreamMessage": {
+              "methods": [
+                "commit_stream_message"
+              ]
+            },
             "CompleteImportSpace": {
               "methods": [
                 "complete_import_space"
@@ -30,6 +40,11 @@
                 "create_message"
               ]
             },
+            "CreateMessagePin": {
+              "methods": [
+                "create_message_pin"
+              ]
+            },
             "CreateReaction": {
               "methods": [
                 "create_reaction"
@@ -43,6 +58,11 @@
             "CreateSpace": {
               "methods": [
                 "create_space"
+              ]
+            },
+            "CreateStreamMessage": {
+              "methods": [
+                "create_stream_message"
               ]
             },
             "DeleteCustomEmoji": {
@@ -60,6 +80,11 @@
                 "delete_message"
               ]
             },
+            "DeleteMessagePin": {
+              "methods": [
+                "delete_message_pin"
+              ]
+            },
             "DeleteReaction": {
               "methods": [
                 "delete_reaction"
@@ -75,14 +100,29 @@
                 "delete_space"
               ]
             },
+            "DeleteStreamMessage": {
+              "methods": [
+                "delete_stream_message"
+              ]
+            },
             "FindDirectMessage": {
               "methods": [
                 "find_direct_message"
               ]
             },
+            "FindGroupChats": {
+              "methods": [
+                "find_group_chats"
+              ]
+            },
             "GetAttachment": {
               "methods": [
                 "get_attachment"
+              ]
+            },
+            "GetAvailability": {
+              "methods": [
+                "get_availability"
               ]
             },
             "GetCustomEmoji": {
@@ -120,6 +160,11 @@
                 "get_space_read_state"
               ]
             },
+            "GetThread": {
+              "methods": [
+                "get_thread"
+              ]
+            },
             "GetThreadReadState": {
               "methods": [
                 "get_thread_read_state"
@@ -133,6 +178,11 @@
             "ListMemberships": {
               "methods": [
                 "list_memberships"
+              ]
+            },
+            "ListMessagePins": {
+              "methods": [
+                "list_message_pins"
               ]
             },
             "ListMessages": {
@@ -165,6 +215,26 @@
                 "list_spaces"
               ]
             },
+            "ListThreads": {
+              "methods": [
+                "list_threads"
+              ]
+            },
+            "MarkAsActive": {
+              "methods": [
+                "mark_as_active"
+              ]
+            },
+            "MarkAsAway": {
+              "methods": [
+                "mark_as_away"
+              ]
+            },
+            "MarkAsDoNotDisturb": {
+              "methods": [
+                "mark_as_do_not_disturb"
+              ]
+            },
             "MoveSectionItem": {
               "methods": [
                 "move_section_item"
@@ -175,6 +245,16 @@
                 "position_section"
               ]
             },
+            "ReplaceMessageCards": {
+              "methods": [
+                "replace_message_cards"
+              ]
+            },
+            "SearchMessages": {
+              "methods": [
+                "search_messages"
+              ]
+            },
             "SearchSpaces": {
               "methods": [
                 "search_spaces"
@@ -183,6 +263,11 @@
             "SetUpSpace": {
               "methods": [
                 "set_up_space"
+              ]
+            },
+            "UpdateAvailability": {
+              "methods": [
+                "update_availability"
               ]
             },
             "UpdateMembership": {
@@ -213,6 +298,21 @@
             "UpdateSpaceReadState": {
               "methods": [
                 "update_space_read_state"
+              ]
+            },
+            "UpdateStreamMessage": {
+              "methods": [
+                "update_stream_message"
+              ]
+            },
+            "UpdateThread": {
+              "methods": [
+                "update_thread"
+              ]
+            },
+            "UpdateThreadReadState": {
+              "methods": [
+                "update_thread_read_state"
               ]
             },
             "UploadAttachment": {
@@ -225,6 +325,16 @@
         "grpc-async": {
           "libraryClient": "ChatServiceAsyncClient",
           "rpcs": {
+            "AppendStreamMessageContent": {
+              "methods": [
+                "append_stream_message_content"
+              ]
+            },
+            "CommitStreamMessage": {
+              "methods": [
+                "commit_stream_message"
+              ]
+            },
             "CompleteImportSpace": {
               "methods": [
                 "complete_import_space"
@@ -245,6 +355,11 @@
                 "create_message"
               ]
             },
+            "CreateMessagePin": {
+              "methods": [
+                "create_message_pin"
+              ]
+            },
             "CreateReaction": {
               "methods": [
                 "create_reaction"
@@ -258,6 +373,11 @@
             "CreateSpace": {
               "methods": [
                 "create_space"
+              ]
+            },
+            "CreateStreamMessage": {
+              "methods": [
+                "create_stream_message"
               ]
             },
             "DeleteCustomEmoji": {
@@ -275,6 +395,11 @@
                 "delete_message"
               ]
             },
+            "DeleteMessagePin": {
+              "methods": [
+                "delete_message_pin"
+              ]
+            },
             "DeleteReaction": {
               "methods": [
                 "delete_reaction"
@@ -290,14 +415,29 @@
                 "delete_space"
               ]
             },
+            "DeleteStreamMessage": {
+              "methods": [
+                "delete_stream_message"
+              ]
+            },
             "FindDirectMessage": {
               "methods": [
                 "find_direct_message"
               ]
             },
+            "FindGroupChats": {
+              "methods": [
+                "find_group_chats"
+              ]
+            },
             "GetAttachment": {
               "methods": [
                 "get_attachment"
+              ]
+            },
+            "GetAvailability": {
+              "methods": [
+                "get_availability"
               ]
             },
             "GetCustomEmoji": {
@@ -335,6 +475,11 @@
                 "get_space_read_state"
               ]
             },
+            "GetThread": {
+              "methods": [
+                "get_thread"
+              ]
+            },
             "GetThreadReadState": {
               "methods": [
                 "get_thread_read_state"
@@ -348,6 +493,11 @@
             "ListMemberships": {
               "methods": [
                 "list_memberships"
+              ]
+            },
+            "ListMessagePins": {
+              "methods": [
+                "list_message_pins"
               ]
             },
             "ListMessages": {
@@ -380,6 +530,26 @@
                 "list_spaces"
               ]
             },
+            "ListThreads": {
+              "methods": [
+                "list_threads"
+              ]
+            },
+            "MarkAsActive": {
+              "methods": [
+                "mark_as_active"
+              ]
+            },
+            "MarkAsAway": {
+              "methods": [
+                "mark_as_away"
+              ]
+            },
+            "MarkAsDoNotDisturb": {
+              "methods": [
+                "mark_as_do_not_disturb"
+              ]
+            },
             "MoveSectionItem": {
               "methods": [
                 "move_section_item"
@@ -390,6 +560,16 @@
                 "position_section"
               ]
             },
+            "ReplaceMessageCards": {
+              "methods": [
+                "replace_message_cards"
+              ]
+            },
+            "SearchMessages": {
+              "methods": [
+                "search_messages"
+              ]
+            },
             "SearchSpaces": {
               "methods": [
                 "search_spaces"
@@ -398,6 +578,11 @@
             "SetUpSpace": {
               "methods": [
                 "set_up_space"
+              ]
+            },
+            "UpdateAvailability": {
+              "methods": [
+                "update_availability"
               ]
             },
             "UpdateMembership": {
@@ -428,6 +613,21 @@
             "UpdateSpaceReadState": {
               "methods": [
                 "update_space_read_state"
+              ]
+            },
+            "UpdateStreamMessage": {
+              "methods": [
+                "update_stream_message"
+              ]
+            },
+            "UpdateThread": {
+              "methods": [
+                "update_thread"
+              ]
+            },
+            "UpdateThreadReadState": {
+              "methods": [
+                "update_thread_read_state"
               ]
             },
             "UploadAttachment": {
@@ -440,6 +640,16 @@
         "rest": {
           "libraryClient": "ChatServiceClient",
           "rpcs": {
+            "AppendStreamMessageContent": {
+              "methods": [
+                "append_stream_message_content"
+              ]
+            },
+            "CommitStreamMessage": {
+              "methods": [
+                "commit_stream_message"
+              ]
+            },
             "CompleteImportSpace": {
               "methods": [
                 "complete_import_space"
@@ -460,6 +670,11 @@
                 "create_message"
               ]
             },
+            "CreateMessagePin": {
+              "methods": [
+                "create_message_pin"
+              ]
+            },
             "CreateReaction": {
               "methods": [
                 "create_reaction"
@@ -473,6 +688,11 @@
             "CreateSpace": {
               "methods": [
                 "create_space"
+              ]
+            },
+            "CreateStreamMessage": {
+              "methods": [
+                "create_stream_message"
               ]
             },
             "DeleteCustomEmoji": {
@@ -490,6 +710,11 @@
                 "delete_message"
               ]
             },
+            "DeleteMessagePin": {
+              "methods": [
+                "delete_message_pin"
+              ]
+            },
             "DeleteReaction": {
               "methods": [
                 "delete_reaction"
@@ -505,14 +730,29 @@
                 "delete_space"
               ]
             },
+            "DeleteStreamMessage": {
+              "methods": [
+                "delete_stream_message"
+              ]
+            },
             "FindDirectMessage": {
               "methods": [
                 "find_direct_message"
               ]
             },
+            "FindGroupChats": {
+              "methods": [
+                "find_group_chats"
+              ]
+            },
             "GetAttachment": {
               "methods": [
                 "get_attachment"
+              ]
+            },
+            "GetAvailability": {
+              "methods": [
+                "get_availability"
               ]
             },
             "GetCustomEmoji": {
@@ -550,6 +790,11 @@
                 "get_space_read_state"
               ]
             },
+            "GetThread": {
+              "methods": [
+                "get_thread"
+              ]
+            },
             "GetThreadReadState": {
               "methods": [
                 "get_thread_read_state"
@@ -563,6 +808,11 @@
             "ListMemberships": {
               "methods": [
                 "list_memberships"
+              ]
+            },
+            "ListMessagePins": {
+              "methods": [
+                "list_message_pins"
               ]
             },
             "ListMessages": {
@@ -595,6 +845,26 @@
                 "list_spaces"
               ]
             },
+            "ListThreads": {
+              "methods": [
+                "list_threads"
+              ]
+            },
+            "MarkAsActive": {
+              "methods": [
+                "mark_as_active"
+              ]
+            },
+            "MarkAsAway": {
+              "methods": [
+                "mark_as_away"
+              ]
+            },
+            "MarkAsDoNotDisturb": {
+              "methods": [
+                "mark_as_do_not_disturb"
+              ]
+            },
             "MoveSectionItem": {
               "methods": [
                 "move_section_item"
@@ -605,6 +875,16 @@
                 "position_section"
               ]
             },
+            "ReplaceMessageCards": {
+              "methods": [
+                "replace_message_cards"
+              ]
+            },
+            "SearchMessages": {
+              "methods": [
+                "search_messages"
+              ]
+            },
             "SearchSpaces": {
               "methods": [
                 "search_spaces"
@@ -613,6 +893,11 @@
             "SetUpSpace": {
               "methods": [
                 "set_up_space"
+              ]
+            },
+            "UpdateAvailability": {
+              "methods": [
+                "update_availability"
               ]
             },
             "UpdateMembership": {
@@ -643,6 +928,21 @@
             "UpdateSpaceReadState": {
               "methods": [
                 "update_space_read_state"
+              ]
+            },
+            "UpdateStreamMessage": {
+              "methods": [
+                "update_stream_message"
+              ]
+            },
+            "UpdateThread": {
+              "methods": [
+                "update_thread"
+              ]
+            },
+            "UpdateThreadReadState": {
+              "methods": [
+                "update_thread_read_state"
               ]
             },
             "UploadAttachment": {

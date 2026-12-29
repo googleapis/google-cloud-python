@@ -41,9 +41,9 @@ In order to use this library, you first need to go through the following steps:
 .. _Setup Authentication.: https://googleapis.dev/python/google-api-core/latest/auth.html
 
 This package provides a `3rd-party database backend
-<https://docs.djangoproject.com/en/4.2/ref/databases/#using-a-3rd-party-database-backend>`__
+<https://docs.djangoproject.com/en/5.2/ref/databases/#using-a-3rd-party-database-backend>`__
 for using `Cloud Spanner <https://cloud.google.com/spanner>`__ with the `Django
-ORM <https://docs.djangoproject.com/en/4.2/topics/db/>`__. It uses the `Cloud
+ORM <https://docs.djangoproject.com/en/5.2/topics/db/>`__. It uses the `Cloud
 Spanner Python client library <https://github.com/googleapis/python-spanner>`__
 under the hood.
 
@@ -64,16 +64,13 @@ dependencies.
 Supported versions
 ~~~~~~~~~~~~~~~~~~
 
-The library supports `Django 3.2
-<https://docs.djangoproject.com/en/3.2/>`_, and `Django 4.2
-<https://docs.djangoproject.com/en/4.2/>`_.
-Both versions are long-term support (LTS) releases for the
-`Django project<https://www.djangoproject.com/download/#supported-versions>_`.
-The minimum required Python version is 3.6.
+The library supports `Django 5.2
+<https://docs.djangoproject.com/en/5.2/>`_ and `Django 6.0
+<https://docs.djangoproject.com/en/6.0/>`_.
 
 .. code:: shell
 
-    pip3 install django==3.2
+    pip3 install "django>=5.2,<6.1"
 
 
 Installing the package
@@ -91,7 +88,7 @@ To install from source:
 .. code:: shell
 
     git clone git@github.com:googleapis/google-cloud-python.git
-    cd python-spanner-django
+    cd packages/django-google-spanner
     pip3 install -e .
 
 
@@ -165,16 +162,11 @@ disable this behavior with the RANDOM_ID_GENERATION_ENABLED setting:
 Transaction support in autocommit mode
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Django version 4.2 and higher by default supports transactions in autocommit mode.
+Django supports transactions in autocommit mode by default.
 A transaction is automatically started if you define an
-[atomic block](https://docs.djangoproject.com/en/4.2/topics/db/transactions/#controlling-transactions-explicitly).
+`atomic block <https://docs.djangoproject.com/en/5.2/topics/db/transactions/#controlling-transactions-explicitly>`__.
 
-Django version 3.2 and earlier did not support transactions in autocommit mode with Spanner.
-You can enable transactions in autocommit mode with Spanner with the
-`ALLOW_TRANSACTIONS_IN_AUTO_COMMIT` configuration option.
-
-- To enable transactions in autocommit mode in V3.2, set the flag `ALLOW_TRANSACTIONS_IN_AUTO_COMMIT` to True in your settings.py file.
-- To disable transactions in autocommit mode in V4.2, set the flag `ALLOW_TRANSACTIONS_IN_AUTO_COMMIT` to False in your settings.py file.
+To disable transactions in autocommit mode, set the flag `ALLOW_TRANSACTIONS_IN_AUTO_COMMIT` to False in your ``settings.py`` file.
 
 
 Set credentials and project environment variables
@@ -231,7 +223,7 @@ Then visit http://127.0.0.1:8000/admin/
 Create and register your first model
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Please follow the guides in https://docs.djangoproject.com/en/4.2/intro/tutorial02/#creating-models
+Please follow the guides in https://docs.djangoproject.com/en/5.2/intro/tutorial02/#creating-models
 to create and register the model to the Django’s automatically-generated admin site.
 
 How it works
@@ -270,8 +262,28 @@ Contributions to this library are always welcome and highly encouraged.
 See `CONTRIBUTING <https://github.com/googleapis/google-cloud-python/blob/main/CONTRIBUTING.md>`_ for more information on how to get started.
 
 Please note that this project is released with a Contributor Code of Conduct.
-By participating in this project you agree to abide by its terms. See the `Code 
+By participating in this project you agree to abide by its terms. See the `Code
 of Conduct <https://github.com/googleapis/google-cloud-python/blob/main/CODE_OF_CONDUCT.md>`_ for more information.
+
+
+DML RETURNING Behavior
+~~~~~~~~~~~~~~~~~~~~~~
+
+Starting with Django 6.0 compatibility, ``can_return_columns_from_insert = True`` is enabled. Django will generate ``THEN RETURN`` clauses for insert statements that create model instances with database-generated defaults or ``GeneratedField`` columns.
+
+If your application relies on the previous behavior (where returned columns were not queried automatically upon insert), you can disable it in your Django ``AppConfig``:
+
+.. code:: python
+
+    from django.apps import AppConfig
+
+    class MyAppConfig(AppConfig):
+        name = "myapp"
+
+        def ready(self):
+            from django_spanner.features import DatabaseFeatures
+
+            DatabaseFeatures.can_return_columns_from_insert = False
 
 
 Limitations
@@ -284,5 +296,5 @@ It is recommended that you go through that list.
 Django spanner has a set of limitations as well, which you can find
 `here <https://github.com/googleapis/google-cloud-python/blob/main/docs/limitations.rst>`__.
 
-Features from spanner that are not supported in Django-spanner are listed 
+Features from spanner that are not supported in Django-spanner are listed
 `here <https://github.com/googleapis/google-cloud-python/blob/main/docs/limitations-spanner.rst>`__.

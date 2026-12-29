@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -107,6 +107,9 @@ class Chunk(proto.Message):
                 Uri of the document.
             title (str):
                 Title of the document.
+            mime_type (str):
+                The mime type of the document.
+                https://www.iana.org/assignments/media-types/media-types.xhtml.
             struct_data (google.protobuf.struct_pb2.Struct):
                 Data representation. The structured JSON data for the
                 document. It should conform to the registered
@@ -121,6 +124,10 @@ class Chunk(proto.Message):
         title: str = proto.Field(
             proto.STRING,
             number=2,
+        )
+        mime_type: str = proto.Field(
+            proto.STRING,
+            number=4,
         )
         struct_data: struct_pb2.Struct = proto.Field(
             proto.MESSAGE,

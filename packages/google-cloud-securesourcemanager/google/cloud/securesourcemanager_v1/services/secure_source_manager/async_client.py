@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -103,6 +103,12 @@ class SecureSourceManagerAsyncClient:
     )
     hook_path = staticmethod(SecureSourceManagerClient.hook_path)
     parse_hook_path = staticmethod(SecureSourceManagerClient.parse_hook_path)
+    inspect_template_path = staticmethod(
+        SecureSourceManagerClient.inspect_template_path
+    )
+    parse_inspect_template_path = staticmethod(
+        SecureSourceManagerClient.parse_inspect_template_path
+    )
     instance_path = staticmethod(SecureSourceManagerClient.instance_path)
     parse_instance_path = staticmethod(SecureSourceManagerClient.parse_instance_path)
     issue_path = staticmethod(SecureSourceManagerClient.issue_path)
@@ -124,6 +130,10 @@ class SecureSourceManagerAsyncClient:
     repository_path = staticmethod(SecureSourceManagerClient.repository_path)
     parse_repository_path = staticmethod(
         SecureSourceManagerClient.parse_repository_path
+    )
+    service_account_path = staticmethod(SecureSourceManagerClient.service_account_path)
+    parse_service_account_path = staticmethod(
+        SecureSourceManagerClient.parse_service_account_path
     )
     service_attachment_path = staticmethod(
         SecureSourceManagerClient.service_attachment_path
@@ -628,11 +638,11 @@ class SecureSourceManagerAsyncClient:
                 )
 
                 # Make the request
-                operation = client.create_instance(request=request)
+                operation = await client.create_instance(request=request)
 
                 print("Waiting for operation to complete...")
 
-                response = (await operation).result()
+                response = await operation.result()
 
                 # Handle the response
                 print(response)
@@ -771,11 +781,11 @@ class SecureSourceManagerAsyncClient:
                 )
 
                 # Make the request
-                operation = client.delete_instance(request=request)
+                operation = await client.delete_instance(request=request)
 
                 print("Waiting for operation to complete...")
 
-                response = (await operation).result()
+                response = await operation.result()
 
                 # Handle the response
                 print(response)
@@ -1155,11 +1165,11 @@ class SecureSourceManagerAsyncClient:
                 )
 
                 # Make the request
-                operation = client.create_repository(request=request)
+                operation = await client.create_repository(request=request)
 
                 print("Waiting for operation to complete...")
 
-                response = (await operation).result()
+                response = await operation.result()
 
                 # Handle the response
                 print(response)
@@ -1302,11 +1312,11 @@ class SecureSourceManagerAsyncClient:
                 )
 
                 # Make the request
-                operation = client.update_repository(request=request)
+                operation = await client.update_repository(request=request)
 
                 print("Waiting for operation to complete...")
 
-                response = (await operation).result()
+                response = await operation.result()
 
                 # Handle the response
                 print(response)
@@ -1445,11 +1455,11 @@ class SecureSourceManagerAsyncClient:
                 )
 
                 # Make the request
-                operation = client.delete_repository(request=request)
+                operation = await client.delete_repository(request=request)
 
                 print("Waiting for operation to complete...")
 
-                response = (await operation).result()
+                response = await operation.result()
 
                 # Handle the response
                 print(response)
@@ -1821,11 +1831,11 @@ class SecureSourceManagerAsyncClient:
                 )
 
                 # Make the request
-                operation = client.create_hook(request=request)
+                operation = await client.create_hook(request=request)
 
                 print("Waiting for operation to complete...")
 
-                response = (await operation).result()
+                response = await operation.result()
 
                 # Handle the response
                 print(response)
@@ -1973,11 +1983,11 @@ class SecureSourceManagerAsyncClient:
                 )
 
                 # Make the request
-                operation = client.update_hook(request=request)
+                operation = await client.update_hook(request=request)
 
                 print("Waiting for operation to complete...")
 
-                response = (await operation).result()
+                response = await operation.result()
 
                 # Handle the response
                 print(response)
@@ -2112,11 +2122,11 @@ class SecureSourceManagerAsyncClient:
                 )
 
                 # Make the request
-                operation = client.delete_hook(request=request)
+                operation = await client.delete_hook(request=request)
 
                 print("Waiting for operation to complete...")
 
-                response = (await operation).result()
+                response = await operation.result()
 
                 # Handle the response
                 print(response)
@@ -2637,11 +2647,11 @@ class SecureSourceManagerAsyncClient:
                 )
 
                 # Make the request
-                operation = client.create_branch_rule(request=request)
+                operation = await client.create_branch_rule(request=request)
 
                 print("Waiting for operation to complete...")
 
-                response = (await operation).result()
+                response = await operation.result()
 
                 # Handle the response
                 print(response)
@@ -3020,11 +3030,11 @@ class SecureSourceManagerAsyncClient:
                 )
 
                 # Make the request
-                operation = client.update_branch_rule(request=request)
+                operation = await client.update_branch_rule(request=request)
 
                 print("Waiting for operation to complete...")
 
-                response = (await operation).result()
+                response = await operation.result()
 
                 # Handle the response
                 print(response)
@@ -3161,11 +3171,11 @@ class SecureSourceManagerAsyncClient:
                 )
 
                 # Make the request
-                operation = client.delete_branch_rule(request=request)
+                operation = await client.delete_branch_rule(request=request)
 
                 print("Waiting for operation to complete...")
 
-                response = (await operation).result()
+                response = await operation.result()
 
                 # Handle the response
                 print(response)
@@ -3300,11 +3310,11 @@ class SecureSourceManagerAsyncClient:
                 )
 
                 # Make the request
-                operation = client.create_pull_request(request=request)
+                operation = await client.create_pull_request(request=request)
 
                 print("Waiting for operation to complete...")
 
-                response = (await operation).result()
+                response = await operation.result()
 
                 # Handle the response
                 print(response)
@@ -3686,11 +3696,11 @@ class SecureSourceManagerAsyncClient:
                 )
 
                 # Make the request
-                operation = client.update_pull_request(request=request)
+                operation = await client.update_pull_request(request=request)
 
                 print("Waiting for operation to complete...")
 
-                response = (await operation).result()
+                response = await operation.result()
 
                 # Handle the response
                 print(response)
@@ -3827,11 +3837,11 @@ class SecureSourceManagerAsyncClient:
                 )
 
                 # Make the request
-                operation = client.merge_pull_request(request=request)
+                operation = await client.merge_pull_request(request=request)
 
                 print("Waiting for operation to complete...")
 
-                response = (await operation).result()
+                response = await operation.result()
 
                 # Handle the response
                 print(response)
@@ -3955,11 +3965,11 @@ class SecureSourceManagerAsyncClient:
                 )
 
                 # Make the request
-                operation = client.open_pull_request(request=request)
+                operation = await client.open_pull_request(request=request)
 
                 print("Waiting for operation to complete...")
 
-                response = (await operation).result()
+                response = await operation.result()
 
                 # Handle the response
                 print(response)
@@ -4083,11 +4093,11 @@ class SecureSourceManagerAsyncClient:
                 )
 
                 # Make the request
-                operation = client.close_pull_request(request=request)
+                operation = await client.close_pull_request(request=request)
 
                 print("Waiting for operation to complete...")
 
-                response = (await operation).result()
+                response = await operation.result()
 
                 # Handle the response
                 print(response)
@@ -4503,6 +4513,109 @@ class SecureSourceManagerAsyncClient:
         # Done; return the response.
         return response
 
+    async def fetch_refs(
+        self,
+        request: Optional[Union[secure_source_manager.FetchRefsRequest, dict]] = None,
+        *,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> pagers.FetchRefsAsyncPager:
+        r"""Fetches git references from a repository.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import securesourcemanager_v1
+
+            async def sample_fetch_refs():
+                # Create a client
+                client = securesourcemanager_v1.SecureSourceManagerAsyncClient()
+
+                # Initialize request argument(s)
+                request = securesourcemanager_v1.FetchRefsRequest(
+                    repository="repository_value",
+                )
+
+                # Make the request
+                page_result = client.fetch_refs(request=request)
+
+                # Handle the response
+                async for response in page_result:
+                    print(response)
+
+        Args:
+            request (Optional[Union[google.cloud.securesourcemanager_v1.types.FetchRefsRequest, dict]]):
+                The request object. Request message for fetching git
+                references from a repository.
+            retry (google.api_core.retry_async.AsyncRetry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.securesourcemanager_v1.services.secure_source_manager.pagers.FetchRefsAsyncPager:
+                Response message containing a list of
+                git references.
+                Iterating over this object will yield
+                results and resolve additional pages
+                automatically.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, secure_source_manager.FetchRefsRequest):
+            request = secure_source_manager.FetchRefsRequest(request)
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._client._transport._wrapped_methods[
+            self._client._transport.fetch_refs
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata(
+                (("repository", request.repository),)
+            ),
+        )
+
+        # Validate the universe domain.
+        self._client._validate_universe_domain()
+
+        # Send the request.
+        response = await rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # This method is paged; wrap the response in a pager, which provides
+        # an `__aiter__` convenience method.
+        response = pagers.FetchRefsAsyncPager(
+            method=rpc,
+            request=request,
+            response=response,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
     async def create_issue(
         self,
         request: Optional[Union[secure_source_manager.CreateIssueRequest, dict]] = None,
@@ -4540,11 +4653,11 @@ class SecureSourceManagerAsyncClient:
                 )
 
                 # Make the request
-                operation = client.create_issue(request=request)
+                operation = await client.create_issue(request=request)
 
                 print("Waiting for operation to complete...")
 
-                response = (await operation).result()
+                response = await operation.result()
 
                 # Handle the response
                 print(response)
@@ -4911,11 +5024,11 @@ class SecureSourceManagerAsyncClient:
                 )
 
                 # Make the request
-                operation = client.update_issue(request=request)
+                operation = await client.update_issue(request=request)
 
                 print("Waiting for operation to complete...")
 
-                response = (await operation).result()
+                response = await operation.result()
 
                 # Handle the response
                 print(response)
@@ -5049,11 +5162,11 @@ class SecureSourceManagerAsyncClient:
                 )
 
                 # Make the request
-                operation = client.delete_issue(request=request)
+                operation = await client.delete_issue(request=request)
 
                 print("Waiting for operation to complete...")
 
-                response = (await operation).result()
+                response = await operation.result()
 
                 # Handle the response
                 print(response)
@@ -5181,11 +5294,11 @@ class SecureSourceManagerAsyncClient:
                 )
 
                 # Make the request
-                operation = client.open_issue(request=request)
+                operation = await client.open_issue(request=request)
 
                 print("Waiting for operation to complete...")
 
-                response = (await operation).result()
+                response = await operation.result()
 
                 # Handle the response
                 print(response)
@@ -5306,11 +5419,11 @@ class SecureSourceManagerAsyncClient:
                 )
 
                 # Make the request
-                operation = client.close_issue(request=request)
+                operation = await client.close_issue(request=request)
 
                 print("Waiting for operation to complete...")
 
-                response = (await operation).result()
+                response = await operation.result()
 
                 # Handle the response
                 print(response)
@@ -5688,11 +5801,11 @@ class SecureSourceManagerAsyncClient:
                 )
 
                 # Make the request
-                operation = client.create_pull_request_comment(request=request)
+                operation = await client.create_pull_request_comment(request=request)
 
                 print("Waiting for operation to complete...")
 
-                response = (await operation).result()
+                response = await operation.result()
 
                 # Handle the response
                 print(response)
@@ -5833,11 +5946,11 @@ class SecureSourceManagerAsyncClient:
                 )
 
                 # Make the request
-                operation = client.update_pull_request_comment(request=request)
+                operation = await client.update_pull_request_comment(request=request)
 
                 print("Waiting for operation to complete...")
 
-                response = (await operation).result()
+                response = await operation.result()
 
                 # Handle the response
                 print(response)
@@ -5976,11 +6089,11 @@ class SecureSourceManagerAsyncClient:
                 )
 
                 # Make the request
-                operation = client.delete_pull_request_comment(request=request)
+                operation = await client.delete_pull_request_comment(request=request)
 
                 print("Waiting for operation to complete...")
 
-                response = (await operation).result()
+                response = await operation.result()
 
                 # Handle the response
                 print(response)
@@ -6128,11 +6241,11 @@ class SecureSourceManagerAsyncClient:
                 )
 
                 # Make the request
-                operation = client.batch_create_pull_request_comments(request=request)
+                operation = await client.batch_create_pull_request_comments(request=request)
 
                 print("Waiting for operation to complete...")
 
-                response = (await operation).result()
+                response = await operation.result()
 
                 # Handle the response
                 print(response)
@@ -6281,11 +6394,11 @@ class SecureSourceManagerAsyncClient:
                 )
 
                 # Make the request
-                operation = client.resolve_pull_request_comments(request=request)
+                operation = await client.resolve_pull_request_comments(request=request)
 
                 print("Waiting for operation to complete...")
 
-                response = (await operation).result()
+                response = await operation.result()
 
                 # Handle the response
                 print(response)
@@ -6429,11 +6542,11 @@ class SecureSourceManagerAsyncClient:
                 )
 
                 # Make the request
-                operation = client.unresolve_pull_request_comments(request=request)
+                operation = await client.unresolve_pull_request_comments(request=request)
 
                 print("Waiting for operation to complete...")
 
-                response = (await operation).result()
+                response = await operation.result()
 
                 # Handle the response
                 print(response)
@@ -6578,11 +6691,11 @@ class SecureSourceManagerAsyncClient:
                 )
 
                 # Make the request
-                operation = client.create_issue_comment(request=request)
+                operation = await client.create_issue_comment(request=request)
 
                 print("Waiting for operation to complete...")
 
-                response = (await operation).result()
+                response = await operation.result()
 
                 # Handle the response
                 print(response)
@@ -6961,11 +7074,11 @@ class SecureSourceManagerAsyncClient:
                 )
 
                 # Make the request
-                operation = client.update_issue_comment(request=request)
+                operation = await client.update_issue_comment(request=request)
 
                 print("Waiting for operation to complete...")
 
-                response = (await operation).result()
+                response = await operation.result()
 
                 # Handle the response
                 print(response)
@@ -7104,11 +7217,11 @@ class SecureSourceManagerAsyncClient:
                 )
 
                 # Make the request
-                operation = client.delete_issue_comment(request=request)
+                operation = await client.delete_issue_comment(request=request)
 
                 print("Waiting for operation to complete...")
 
-                response = (await operation).result()
+                response = await operation.result()
 
                 # Handle the response
                 print(response)
@@ -7894,9 +8007,7 @@ class SecureSourceManagerAsyncClient:
 DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(
     gapic_version=package_version.__version__
 )
-
-if hasattr(DEFAULT_CLIENT_INFO, "protobuf_runtime_version"):  # pragma: NO COVER
-    DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
+DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
 
 
 __all__ = ("SecureSourceManagerAsyncClient",)

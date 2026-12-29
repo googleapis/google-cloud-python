@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -21,6 +21,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 import google.protobuf
 import google.protobuf.empty_pb2 as empty_pb2  # type: ignore
+from google.api_core import client_options as client_options_lib
 from google.api_core import exceptions as core_exceptions
 from google.api_core import gapic_v1, operations_v1, rest_helpers, rest_streaming
 from google.api_core import retry as retries
@@ -30,6 +31,10 @@ from google.longrunning import operations_pb2  # type: ignore
 from google.protobuf import json_format
 from requests import __version__ as requests_version
 
+from google.cloud.datacatalog_lineage_v1._compat import (
+    trace_http_request,
+    transcode_request,
+)
 from google.cloud.datacatalog_lineage_v1.types import lineage
 
 from .base import DEFAULT_CLIENT_INFO as BASE_DEFAULT_CLIENT_INFO
@@ -55,8 +60,7 @@ DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(
     rest_version=f"requests@{requests_version}",
 )
 
-if hasattr(DEFAULT_CLIENT_INFO, "protobuf_runtime_version"):  # pragma: NO COVER
-    DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
+DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
 
 
 class LineageRestInterceptor:
@@ -179,6 +183,14 @@ class LineageRestInterceptor:
                 return request, metadata
 
             def post_process_open_lineage_run_event(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_search_lineage_streaming(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_search_lineage_streaming(self, response):
                 logging.log(f"Received response: {response}")
                 return response
 
@@ -829,6 +841,56 @@ class LineageRestInterceptor:
         """
         return response, metadata
 
+    def pre_search_lineage_streaming(
+        self,
+        request: lineage.SearchLineageStreamingRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        lineage.SearchLineageStreamingRequest, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Pre-rpc interceptor for search_lineage_streaming
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the Lineage server.
+        """
+        return request, metadata
+
+    def post_search_lineage_streaming(
+        self, response: rest_streaming.ResponseIterator
+    ) -> rest_streaming.ResponseIterator:
+        """Post-rpc interceptor for search_lineage_streaming
+
+        DEPRECATED. Please use the `post_search_lineage_streaming_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the Lineage server but before
+        it is returned to user code. This `post_search_lineage_streaming` interceptor runs
+        before the `post_search_lineage_streaming_with_metadata` interceptor.
+        """
+        return response
+
+    def post_search_lineage_streaming_with_metadata(
+        self,
+        response: rest_streaming.ResponseIterator,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        rest_streaming.ResponseIterator, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Post-rpc interceptor for search_lineage_streaming
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the Lineage server but before it is returned to user code.
+
+        We recommend only using this `post_search_lineage_streaming_with_metadata`
+        interceptor in new development instead of the `post_search_lineage_streaming` interceptor.
+        When both interceptors are used, this `post_search_lineage_streaming_with_metadata` interceptor runs after the
+        `post_search_lineage_streaming` interceptor. The (possibly modified) response returned by
+        `post_search_lineage_streaming` will be passed to
+        `post_search_lineage_streaming_with_metadata`.
+        """
+        return response, metadata
+
     def pre_search_links(
         self,
         request: lineage.SearchLinksRequest,
@@ -1063,6 +1125,7 @@ class LineageRestStub:
     _session: AuthorizedSession
     _host: str
     _interceptor: LineageRestInterceptor
+    _client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None
 
 
 class LineageRestTransport(_BaseLineageRestTransport):
@@ -1095,6 +1158,8 @@ class LineageRestTransport(_BaseLineageRestTransport):
         url_scheme: str = "https",
         interceptor: Optional[LineageRestInterceptor] = None,
         api_audience: Optional[str] = None,
+        client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None,
+        **kwargs,
     ) -> None:
         """Instantiate the transport.
 
@@ -1134,6 +1199,9 @@ class LineageRestTransport(_BaseLineageRestTransport):
                 to the service that will be set when using certain 3rd party
                 authentication flows. Audience is typically a resource identifier.
                 If not set, the host value will be used as a default.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
         """
         # Run the base constructor
         # TODO(yon-mg): resolve other ctor params i.e. scopes, quota, etc.
@@ -1146,6 +1214,8 @@ class LineageRestTransport(_BaseLineageRestTransport):
             always_use_jwt_access=always_use_jwt_access,
             url_scheme=url_scheme,
             api_audience=api_audience,
+            client_options=client_options,
+            **kwargs,
         )
         self._session = AuthorizedSession(
             self._credentials, default_host=self.DEFAULT_HOST
@@ -1224,19 +1294,35 @@ class LineageRestTransport(_BaseLineageRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1269,21 +1355,18 @@ class LineageRestTransport(_BaseLineageRestTransport):
             """
 
             http_options = _BaseLineageRestTransport._BaseBatchSearchLinkProcesses._get_http_options()
-
             request, metadata = self._interceptor.pre_batch_search_link_processes(
                 request, metadata
             )
-            transcoded_request = _BaseLineageRestTransport._BaseBatchSearchLinkProcesses._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseLineageRestTransport._BaseBatchSearchLinkProcesses._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseLineageRestTransport._BaseBatchSearchLinkProcesses._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseLineageRestTransport._BaseBatchSearchLinkProcesses,
+                    "_BaseBatchSearchLinkProcesses__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -1322,6 +1405,8 @@ class LineageRestTransport(_BaseLineageRestTransport):
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -1334,7 +1419,6 @@ class LineageRestTransport(_BaseLineageRestTransport):
             pb_resp = lineage.BatchSearchLinkProcessesResponse.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_batch_search_link_processes(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_batch_search_link_processes_with_metadata(
@@ -1380,19 +1464,35 @@ class LineageRestTransport(_BaseLineageRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1407,7 +1507,7 @@ class LineageRestTransport(_BaseLineageRestTransport):
             Args:
                 request (~.lineage.CreateLineageEventRequest):
                     The request object. Request message for
-                [CreateLineageEvent][google.cloud.datacatalog.lineage.v1.CreateLineageEvent].
+                [CreateLineageEvent][google.cloud.datacatalog.lineage.v1.Lineage.CreateLineageEvent].
                 retry (google.api_core.retry.Retry): Designation of what errors, if any,
                     should be retried.
                 timeout (float): The timeout for this request.
@@ -1429,21 +1529,18 @@ class LineageRestTransport(_BaseLineageRestTransport):
             http_options = (
                 _BaseLineageRestTransport._BaseCreateLineageEvent._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_create_lineage_event(
                 request, metadata
             )
-            transcoded_request = _BaseLineageRestTransport._BaseCreateLineageEvent._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseLineageRestTransport._BaseCreateLineageEvent._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseLineageRestTransport._BaseCreateLineageEvent._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseLineageRestTransport._BaseCreateLineageEvent,
+                    "_BaseCreateLineageEvent__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -1482,6 +1579,8 @@ class LineageRestTransport(_BaseLineageRestTransport):
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -1494,7 +1593,6 @@ class LineageRestTransport(_BaseLineageRestTransport):
             pb_resp = lineage.LineageEvent.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_create_lineage_event(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_create_lineage_event_with_metadata(
@@ -1536,19 +1634,35 @@ class LineageRestTransport(_BaseLineageRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1563,7 +1677,7 @@ class LineageRestTransport(_BaseLineageRestTransport):
             Args:
                 request (~.lineage.CreateProcessRequest):
                     The request object. Request message for
-                [CreateProcess][google.cloud.datacatalog.lineage.v1.CreateProcess].
+                [CreateProcess][google.cloud.datacatalog.lineage.v1.Lineage.CreateProcess].
                 retry (google.api_core.retry.Retry): Designation of what errors, if any,
                     should be retried.
                 timeout (float): The timeout for this request.
@@ -1582,23 +1696,16 @@ class LineageRestTransport(_BaseLineageRestTransport):
             http_options = (
                 _BaseLineageRestTransport._BaseCreateProcess._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_create_process(request, metadata)
-            transcoded_request = (
-                _BaseLineageRestTransport._BaseCreateProcess._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            body = _BaseLineageRestTransport._BaseCreateProcess._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseLineageRestTransport._BaseCreateProcess._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseLineageRestTransport._BaseCreateProcess,
+                    "_BaseCreateProcess__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -1637,6 +1744,8 @@ class LineageRestTransport(_BaseLineageRestTransport):
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -1649,7 +1758,6 @@ class LineageRestTransport(_BaseLineageRestTransport):
             pb_resp = lineage.Process.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_create_process(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_create_process_with_metadata(
@@ -1691,19 +1799,35 @@ class LineageRestTransport(_BaseLineageRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1718,7 +1842,7 @@ class LineageRestTransport(_BaseLineageRestTransport):
             Args:
                 request (~.lineage.CreateRunRequest):
                     The request object. Request message for
-                [CreateRun][google.cloud.datacatalog.lineage.v1.CreateRun].
+                [CreateRun][google.cloud.datacatalog.lineage.v1.Lineage.CreateRun].
                 retry (google.api_core.retry.Retry): Designation of what errors, if any,
                     should be retried.
                 timeout (float): The timeout for this request.
@@ -1736,23 +1860,16 @@ class LineageRestTransport(_BaseLineageRestTransport):
             """
 
             http_options = _BaseLineageRestTransport._BaseCreateRun._get_http_options()
-
             request, metadata = self._interceptor.pre_create_run(request, metadata)
-            transcoded_request = (
-                _BaseLineageRestTransport._BaseCreateRun._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            body = _BaseLineageRestTransport._BaseCreateRun._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseLineageRestTransport._BaseCreateRun._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseLineageRestTransport._BaseCreateRun,
+                    "_BaseCreateRun__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -1791,6 +1908,8 @@ class LineageRestTransport(_BaseLineageRestTransport):
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -1803,7 +1922,6 @@ class LineageRestTransport(_BaseLineageRestTransport):
             pb_resp = lineage.Run.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_create_run(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_create_run_with_metadata(
@@ -1847,18 +1965,34 @@ class LineageRestTransport(_BaseLineageRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1873,7 +2007,7 @@ class LineageRestTransport(_BaseLineageRestTransport):
             Args:
                 request (~.lineage.DeleteLineageEventRequest):
                     The request object. Request message for
-                [DeleteLineageEvent][google.cloud.datacatalog.lineage.v1.DeleteLineageEvent].
+                [DeleteLineageEvent][google.cloud.datacatalog.lineage.v1.Lineage.DeleteLineageEvent].
                 retry (google.api_core.retry.Retry): Designation of what errors, if any,
                     should be retried.
                 timeout (float): The timeout for this request.
@@ -1886,17 +2020,18 @@ class LineageRestTransport(_BaseLineageRestTransport):
             http_options = (
                 _BaseLineageRestTransport._BaseDeleteLineageEvent._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_delete_lineage_event(
                 request, metadata
             )
-            transcoded_request = _BaseLineageRestTransport._BaseDeleteLineageEvent._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseLineageRestTransport._BaseDeleteLineageEvent._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseLineageRestTransport._BaseDeleteLineageEvent,
+                    "_BaseDeleteLineageEvent__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -1934,6 +2069,8 @@ class LineageRestTransport(_BaseLineageRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -1954,18 +2091,34 @@ class LineageRestTransport(_BaseLineageRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1980,7 +2133,7 @@ class LineageRestTransport(_BaseLineageRestTransport):
             Args:
                 request (~.lineage.DeleteProcessRequest):
                     The request object. Request message for
-                [DeleteProcess][google.cloud.datacatalog.lineage.v1.DeleteProcess].
+                [DeleteProcess][google.cloud.datacatalog.lineage.v1.Lineage.DeleteProcess].
                 retry (google.api_core.retry.Retry): Designation of what errors, if any,
                     should be retried.
                 timeout (float): The timeout for this request.
@@ -2000,19 +2153,16 @@ class LineageRestTransport(_BaseLineageRestTransport):
             http_options = (
                 _BaseLineageRestTransport._BaseDeleteProcess._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_delete_process(request, metadata)
-            transcoded_request = (
-                _BaseLineageRestTransport._BaseDeleteProcess._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseLineageRestTransport._BaseDeleteProcess._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseLineageRestTransport._BaseDeleteProcess,
+                    "_BaseDeleteProcess__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2050,6 +2200,8 @@ class LineageRestTransport(_BaseLineageRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -2060,7 +2212,6 @@ class LineageRestTransport(_BaseLineageRestTransport):
             # Return the response
             resp = operations_pb2.Operation()
             json_format.Parse(response.content, resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_delete_process(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_delete_process_with_metadata(
@@ -2102,18 +2253,34 @@ class LineageRestTransport(_BaseLineageRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -2128,7 +2295,7 @@ class LineageRestTransport(_BaseLineageRestTransport):
             Args:
                 request (~.lineage.DeleteRunRequest):
                     The request object. Request message for
-                [DeleteRun][google.cloud.datacatalog.lineage.v1.DeleteRun].
+                [DeleteRun][google.cloud.datacatalog.lineage.v1.Lineage.DeleteRun].
                 retry (google.api_core.retry.Retry): Designation of what errors, if any,
                     should be retried.
                 timeout (float): The timeout for this request.
@@ -2146,19 +2313,16 @@ class LineageRestTransport(_BaseLineageRestTransport):
             """
 
             http_options = _BaseLineageRestTransport._BaseDeleteRun._get_http_options()
-
             request, metadata = self._interceptor.pre_delete_run(request, metadata)
-            transcoded_request = (
-                _BaseLineageRestTransport._BaseDeleteRun._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseLineageRestTransport._BaseDeleteRun._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseLineageRestTransport._BaseDeleteRun,
+                    "_BaseDeleteRun__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2196,6 +2360,8 @@ class LineageRestTransport(_BaseLineageRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -2206,7 +2372,6 @@ class LineageRestTransport(_BaseLineageRestTransport):
             # Return the response
             resp = operations_pb2.Operation()
             json_format.Parse(response.content, resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_delete_run(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_delete_run_with_metadata(
@@ -2250,18 +2415,34 @@ class LineageRestTransport(_BaseLineageRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -2276,7 +2457,7 @@ class LineageRestTransport(_BaseLineageRestTransport):
             Args:
                 request (~.lineage.GetLineageEventRequest):
                     The request object. Request message for
-                [GetLineageEvent][google.cloud.datacatalog.lineage.v1.GetLineageEvent].
+                [GetLineageEvent][google.cloud.datacatalog.lineage.v1.Lineage.GetLineageEvent].
                 retry (google.api_core.retry.Retry): Designation of what errors, if any,
                     should be retried.
                 timeout (float): The timeout for this request.
@@ -2298,21 +2479,18 @@ class LineageRestTransport(_BaseLineageRestTransport):
             http_options = (
                 _BaseLineageRestTransport._BaseGetLineageEvent._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_get_lineage_event(
                 request, metadata
             )
-            transcoded_request = (
-                _BaseLineageRestTransport._BaseGetLineageEvent._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseLineageRestTransport._BaseGetLineageEvent._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseLineageRestTransport._BaseGetLineageEvent,
+                    "_BaseGetLineageEvent__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2350,6 +2528,8 @@ class LineageRestTransport(_BaseLineageRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -2362,7 +2542,6 @@ class LineageRestTransport(_BaseLineageRestTransport):
             pb_resp = lineage.LineageEvent.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_get_lineage_event(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_get_lineage_event_with_metadata(
@@ -2404,18 +2583,34 @@ class LineageRestTransport(_BaseLineageRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -2430,7 +2625,7 @@ class LineageRestTransport(_BaseLineageRestTransport):
             Args:
                 request (~.lineage.GetProcessRequest):
                     The request object. Request message for
-                [GetProcess][google.cloud.datacatalog.lineage.v1.GetProcess].
+                [GetProcess][google.cloud.datacatalog.lineage.v1.Lineage.GetProcess].
                 retry (google.api_core.retry.Retry): Designation of what errors, if any,
                     should be retried.
                 timeout (float): The timeout for this request.
@@ -2447,19 +2642,16 @@ class LineageRestTransport(_BaseLineageRestTransport):
             """
 
             http_options = _BaseLineageRestTransport._BaseGetProcess._get_http_options()
-
             request, metadata = self._interceptor.pre_get_process(request, metadata)
-            transcoded_request = (
-                _BaseLineageRestTransport._BaseGetProcess._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseLineageRestTransport._BaseGetProcess._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseLineageRestTransport._BaseGetProcess,
+                    "_BaseGetProcess__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2497,6 +2689,8 @@ class LineageRestTransport(_BaseLineageRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -2509,7 +2703,6 @@ class LineageRestTransport(_BaseLineageRestTransport):
             pb_resp = lineage.Process.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_get_process(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_get_process_with_metadata(
@@ -2551,18 +2744,34 @@ class LineageRestTransport(_BaseLineageRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -2577,7 +2786,7 @@ class LineageRestTransport(_BaseLineageRestTransport):
             Args:
                 request (~.lineage.GetRunRequest):
                     The request object. Request message for
-                [GetRun][google.cloud.datacatalog.lineage.v1.GetRun].
+                [GetRun][google.cloud.datacatalog.lineage.v1.Lineage.GetRun].
                 retry (google.api_core.retry.Retry): Designation of what errors, if any,
                     should be retried.
                 timeout (float): The timeout for this request.
@@ -2595,17 +2804,16 @@ class LineageRestTransport(_BaseLineageRestTransport):
             """
 
             http_options = _BaseLineageRestTransport._BaseGetRun._get_http_options()
-
             request, metadata = self._interceptor.pre_get_run(request, metadata)
-            transcoded_request = (
-                _BaseLineageRestTransport._BaseGetRun._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            # Jsonify the query params
-            query_params = _BaseLineageRestTransport._BaseGetRun._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseLineageRestTransport._BaseGetRun,
+                    "_BaseGetRun__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2643,6 +2851,8 @@ class LineageRestTransport(_BaseLineageRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -2655,7 +2865,6 @@ class LineageRestTransport(_BaseLineageRestTransport):
             pb_resp = lineage.Run.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_get_run(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_get_run_with_metadata(
@@ -2699,18 +2908,34 @@ class LineageRestTransport(_BaseLineageRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -2725,7 +2950,7 @@ class LineageRestTransport(_BaseLineageRestTransport):
             Args:
                 request (~.lineage.ListLineageEventsRequest):
                     The request object. Request message for
-                [ListLineageEvents][google.cloud.datacatalog.lineage.v1.ListLineageEvents].
+                [ListLineageEvents][google.cloud.datacatalog.lineage.v1.Lineage.ListLineageEvents].
                 retry (google.api_core.retry.Retry): Designation of what errors, if any,
                     should be retried.
                 timeout (float): The timeout for this request.
@@ -2737,26 +2962,25 @@ class LineageRestTransport(_BaseLineageRestTransport):
             Returns:
                 ~.lineage.ListLineageEventsResponse:
                     Response message for
-                [ListLineageEvents][google.cloud.datacatalog.lineage.v1.ListLineageEvents].
+                [ListLineageEvents][google.cloud.datacatalog.lineage.v1.Lineage.ListLineageEvents].
 
             """
 
             http_options = (
                 _BaseLineageRestTransport._BaseListLineageEvents._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_list_lineage_events(
                 request, metadata
             )
-            transcoded_request = _BaseLineageRestTransport._BaseListLineageEvents._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseLineageRestTransport._BaseListLineageEvents._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseLineageRestTransport._BaseListLineageEvents,
+                    "_BaseListLineageEvents__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2794,6 +3018,8 @@ class LineageRestTransport(_BaseLineageRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -2806,7 +3032,6 @@ class LineageRestTransport(_BaseLineageRestTransport):
             pb_resp = lineage.ListLineageEventsResponse.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_list_lineage_events(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_list_lineage_events_with_metadata(
@@ -2850,18 +3075,34 @@ class LineageRestTransport(_BaseLineageRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -2876,7 +3117,7 @@ class LineageRestTransport(_BaseLineageRestTransport):
             Args:
                 request (~.lineage.ListProcessesRequest):
                     The request object. Request message for
-                [ListProcesses][google.cloud.datacatalog.lineage.v1.ListProcesses].
+                [ListProcesses][google.cloud.datacatalog.lineage.v1.Lineage.ListProcesses].
                 retry (google.api_core.retry.Retry): Designation of what errors, if any,
                     should be retried.
                 timeout (float): The timeout for this request.
@@ -2888,26 +3129,23 @@ class LineageRestTransport(_BaseLineageRestTransport):
             Returns:
                 ~.lineage.ListProcessesResponse:
                     Response message for
-                [ListProcesses][google.cloud.datacatalog.lineage.v1.ListProcesses].
+                [ListProcesses][google.cloud.datacatalog.lineage.v1.Lineage.ListProcesses].
 
             """
 
             http_options = (
                 _BaseLineageRestTransport._BaseListProcesses._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_list_processes(request, metadata)
-            transcoded_request = (
-                _BaseLineageRestTransport._BaseListProcesses._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseLineageRestTransport._BaseListProcesses._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseLineageRestTransport._BaseListProcesses,
+                    "_BaseListProcesses__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2945,6 +3183,8 @@ class LineageRestTransport(_BaseLineageRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -2957,7 +3197,6 @@ class LineageRestTransport(_BaseLineageRestTransport):
             pb_resp = lineage.ListProcessesResponse.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_list_processes(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_list_processes_with_metadata(
@@ -2999,18 +3238,34 @@ class LineageRestTransport(_BaseLineageRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -3025,7 +3280,7 @@ class LineageRestTransport(_BaseLineageRestTransport):
             Args:
                 request (~.lineage.ListRunsRequest):
                     The request object. Request message for
-                [ListRuns][google.cloud.datacatalog.lineage.v1.ListRuns].
+                [ListRuns][google.cloud.datacatalog.lineage.v1.Lineage.ListRuns].
                 retry (google.api_core.retry.Retry): Designation of what errors, if any,
                     should be retried.
                 timeout (float): The timeout for this request.
@@ -3037,24 +3292,21 @@ class LineageRestTransport(_BaseLineageRestTransport):
             Returns:
                 ~.lineage.ListRunsResponse:
                     Response message for
-                [ListRuns][google.cloud.datacatalog.lineage.v1.ListRuns].
+                [ListRuns][google.cloud.datacatalog.lineage.v1.Lineage.ListRuns].
 
             """
 
             http_options = _BaseLineageRestTransport._BaseListRuns._get_http_options()
-
             request, metadata = self._interceptor.pre_list_runs(request, metadata)
-            transcoded_request = (
-                _BaseLineageRestTransport._BaseListRuns._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseLineageRestTransport._BaseListRuns._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseLineageRestTransport._BaseListRuns,
+                    "_BaseListRuns__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -3092,6 +3344,8 @@ class LineageRestTransport(_BaseLineageRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -3104,7 +3358,6 @@ class LineageRestTransport(_BaseLineageRestTransport):
             pb_resp = lineage.ListRunsResponse.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_list_runs(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_list_runs_with_metadata(
@@ -3148,19 +3401,35 @@ class LineageRestTransport(_BaseLineageRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -3176,7 +3445,7 @@ class LineageRestTransport(_BaseLineageRestTransport):
                 Args:
                     request (~.lineage.ProcessOpenLineageRunEventRequest):
                         The request object. Request message for
-                    [ProcessOpenLineageRunEvent][google.cloud.datacatalog.lineage.v1.ProcessOpenLineageRunEvent].
+                    [ProcessOpenLineageRunEvent][google.cloud.datacatalog.lineage.v1.Lineage.ProcessOpenLineageRunEvent].
                     retry (google.api_core.retry.Retry): Designation of what errors, if any,
                         should be retried.
                     timeout (float): The timeout for this request.
@@ -3188,26 +3457,23 @@ class LineageRestTransport(_BaseLineageRestTransport):
                 Returns:
                     ~.lineage.ProcessOpenLineageRunEventResponse:
                         Response message for
-                    [ProcessOpenLineageRunEvent][google.cloud.datacatalog.lineage.v1.ProcessOpenLineageRunEvent].
+                    [ProcessOpenLineageRunEvent][google.cloud.datacatalog.lineage.v1.Lineage.ProcessOpenLineageRunEvent].
 
             """
 
             http_options = _BaseLineageRestTransport._BaseProcessOpenLineageRunEvent._get_http_options()
-
             request, metadata = self._interceptor.pre_process_open_lineage_run_event(
                 request, metadata
             )
-            transcoded_request = _BaseLineageRestTransport._BaseProcessOpenLineageRunEvent._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseLineageRestTransport._BaseProcessOpenLineageRunEvent._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseLineageRestTransport._BaseProcessOpenLineageRunEvent._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseLineageRestTransport._BaseProcessOpenLineageRunEvent,
+                    "_BaseProcessOpenLineageRunEvent__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -3246,6 +3512,8 @@ class LineageRestTransport(_BaseLineageRestTransport):
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -3258,7 +3526,6 @@ class LineageRestTransport(_BaseLineageRestTransport):
             pb_resp = lineage.ProcessOpenLineageRunEventResponse.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_process_open_lineage_run_event(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = (
@@ -3291,6 +3558,168 @@ class LineageRestTransport(_BaseLineageRestTransport):
                 )
             return resp
 
+    class _SearchLineageStreaming(
+        _BaseLineageRestTransport._BaseSearchLineageStreaming, LineageRestStub
+    ):
+        def __hash__(self):
+            return hash("LineageRestTransport.SearchLineageStreaming")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                    stream=True,
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: lineage.SearchLineageStreamingRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> rest_streaming.ResponseIterator:
+            r"""Call the search lineage streaming method over HTTP.
+
+            Args:
+                request (~.lineage.SearchLineageStreamingRequest):
+                    The request object. Request message for
+                [SearchLineageStreaming][google.cloud.datacatalog.lineage.v1.Lineage.SearchLineageStreaming].
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.lineage.SearchLineageStreamingResponse:
+                    Response message for
+                [SearchLineageStreaming][google.cloud.datacatalog.lineage.v1.Lineage.SearchLineageStreaming].
+
+            """
+
+            http_options = _BaseLineageRestTransport._BaseSearchLineageStreaming._get_http_options()
+            request, metadata = self._interceptor.pre_search_lineage_streaming(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseLineageRestTransport._BaseSearchLineageStreaming,
+                    "_BaseSearchLineageStreaming__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.datacatalog.lineage_v1.LineageClient.SearchLineageStreaming",
+                    extra={
+                        "serviceName": "google.cloud.datacatalog.lineage.v1.Lineage",
+                        "rpcName": "SearchLineageStreaming",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = LineageRestTransport._SearchLineageStreaming._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = rest_streaming.ResponseIterator(
+                response, lineage.SearchLineageStreamingResponse
+            )
+            resp = self._interceptor.post_search_lineage_streaming(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_search_lineage_streaming_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                http_response = {
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.datacatalog.lineage_v1.LineageClient.search_lineage_streaming",
+                    extra={
+                        "serviceName": "google.cloud.datacatalog.lineage.v1.Lineage",
+                        "rpcName": "SearchLineageStreaming",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _SearchLinks(_BaseLineageRestTransport._BaseSearchLinks, LineageRestStub):
         def __hash__(self):
             return hash("LineageRestTransport.SearchLinks")
@@ -3304,19 +3733,35 @@ class LineageRestTransport(_BaseLineageRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -3350,23 +3795,16 @@ class LineageRestTransport(_BaseLineageRestTransport):
             http_options = (
                 _BaseLineageRestTransport._BaseSearchLinks._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_search_links(request, metadata)
-            transcoded_request = (
-                _BaseLineageRestTransport._BaseSearchLinks._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            body = _BaseLineageRestTransport._BaseSearchLinks._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseLineageRestTransport._BaseSearchLinks._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseLineageRestTransport._BaseSearchLinks,
+                    "_BaseSearchLinks__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -3405,6 +3843,8 @@ class LineageRestTransport(_BaseLineageRestTransport):
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -3417,7 +3857,6 @@ class LineageRestTransport(_BaseLineageRestTransport):
             pb_resp = lineage.SearchLinksResponse.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_search_links(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_search_links_with_metadata(
@@ -3459,19 +3898,35 @@ class LineageRestTransport(_BaseLineageRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -3486,7 +3941,7 @@ class LineageRestTransport(_BaseLineageRestTransport):
             Args:
                 request (~.lineage.UpdateProcessRequest):
                     The request object. Request message for
-                [UpdateProcess][google.cloud.datacatalog.lineage.v1.UpdateProcess].
+                [UpdateProcess][google.cloud.datacatalog.lineage.v1.Lineage.UpdateProcess].
                 retry (google.api_core.retry.Retry): Designation of what errors, if any,
                     should be retried.
                 timeout (float): The timeout for this request.
@@ -3505,23 +3960,16 @@ class LineageRestTransport(_BaseLineageRestTransport):
             http_options = (
                 _BaseLineageRestTransport._BaseUpdateProcess._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_update_process(request, metadata)
-            transcoded_request = (
-                _BaseLineageRestTransport._BaseUpdateProcess._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            body = _BaseLineageRestTransport._BaseUpdateProcess._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseLineageRestTransport._BaseUpdateProcess._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseLineageRestTransport._BaseUpdateProcess,
+                    "_BaseUpdateProcess__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -3560,6 +4008,8 @@ class LineageRestTransport(_BaseLineageRestTransport):
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -3572,7 +4022,6 @@ class LineageRestTransport(_BaseLineageRestTransport):
             pb_resp = lineage.Process.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_update_process(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_update_process_with_metadata(
@@ -3614,19 +4063,35 @@ class LineageRestTransport(_BaseLineageRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -3641,7 +4106,7 @@ class LineageRestTransport(_BaseLineageRestTransport):
             Args:
                 request (~.lineage.UpdateRunRequest):
                     The request object. Request message for
-                [UpdateRun][google.cloud.datacatalog.lineage.v1.UpdateRun].
+                [UpdateRun][google.cloud.datacatalog.lineage.v1.Lineage.UpdateRun].
                 retry (google.api_core.retry.Retry): Designation of what errors, if any,
                     should be retried.
                 timeout (float): The timeout for this request.
@@ -3659,23 +4124,16 @@ class LineageRestTransport(_BaseLineageRestTransport):
             """
 
             http_options = _BaseLineageRestTransport._BaseUpdateRun._get_http_options()
-
             request, metadata = self._interceptor.pre_update_run(request, metadata)
-            transcoded_request = (
-                _BaseLineageRestTransport._BaseUpdateRun._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            body = _BaseLineageRestTransport._BaseUpdateRun._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseLineageRestTransport._BaseUpdateRun._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseLineageRestTransport._BaseUpdateRun,
+                    "_BaseUpdateRun__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -3714,6 +4172,8 @@ class LineageRestTransport(_BaseLineageRestTransport):
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -3726,7 +4186,6 @@ class LineageRestTransport(_BaseLineageRestTransport):
             pb_resp = lineage.Run.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_update_run(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_update_run_with_metadata(
@@ -3765,7 +4224,10 @@ class LineageRestTransport(_BaseLineageRestTransport):
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._BatchSearchLinkProcesses(
-            self._session, self._host, self._interceptor
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
         )  # type: ignore
 
     @property
@@ -3774,7 +4236,12 @@ class LineageRestTransport(_BaseLineageRestTransport):
     ) -> Callable[[lineage.CreateLineageEventRequest], lineage.LineageEvent]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._CreateLineageEvent(self._session, self._host, self._interceptor)  # type: ignore
+        return self._CreateLineageEvent(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def create_process(
@@ -3782,13 +4249,23 @@ class LineageRestTransport(_BaseLineageRestTransport):
     ) -> Callable[[lineage.CreateProcessRequest], lineage.Process]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._CreateProcess(self._session, self._host, self._interceptor)  # type: ignore
+        return self._CreateProcess(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def create_run(self) -> Callable[[lineage.CreateRunRequest], lineage.Run]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._CreateRun(self._session, self._host, self._interceptor)  # type: ignore
+        return self._CreateRun(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def delete_lineage_event(
@@ -3796,7 +4273,12 @@ class LineageRestTransport(_BaseLineageRestTransport):
     ) -> Callable[[lineage.DeleteLineageEventRequest], empty_pb2.Empty]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._DeleteLineageEvent(self._session, self._host, self._interceptor)  # type: ignore
+        return self._DeleteLineageEvent(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def delete_process(
@@ -3804,7 +4286,12 @@ class LineageRestTransport(_BaseLineageRestTransport):
     ) -> Callable[[lineage.DeleteProcessRequest], operations_pb2.Operation]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._DeleteProcess(self._session, self._host, self._interceptor)  # type: ignore
+        return self._DeleteProcess(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def delete_run(
@@ -3812,7 +4299,12 @@ class LineageRestTransport(_BaseLineageRestTransport):
     ) -> Callable[[lineage.DeleteRunRequest], operations_pb2.Operation]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._DeleteRun(self._session, self._host, self._interceptor)  # type: ignore
+        return self._DeleteRun(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def get_lineage_event(
@@ -3820,19 +4312,34 @@ class LineageRestTransport(_BaseLineageRestTransport):
     ) -> Callable[[lineage.GetLineageEventRequest], lineage.LineageEvent]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._GetLineageEvent(self._session, self._host, self._interceptor)  # type: ignore
+        return self._GetLineageEvent(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def get_process(self) -> Callable[[lineage.GetProcessRequest], lineage.Process]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._GetProcess(self._session, self._host, self._interceptor)  # type: ignore
+        return self._GetProcess(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def get_run(self) -> Callable[[lineage.GetRunRequest], lineage.Run]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._GetRun(self._session, self._host, self._interceptor)  # type: ignore
+        return self._GetRun(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def list_lineage_events(
@@ -3842,7 +4349,12 @@ class LineageRestTransport(_BaseLineageRestTransport):
     ]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._ListLineageEvents(self._session, self._host, self._interceptor)  # type: ignore
+        return self._ListLineageEvents(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def list_processes(
@@ -3850,7 +4362,12 @@ class LineageRestTransport(_BaseLineageRestTransport):
     ) -> Callable[[lineage.ListProcessesRequest], lineage.ListProcessesResponse]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._ListProcesses(self._session, self._host, self._interceptor)  # type: ignore
+        return self._ListProcesses(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def list_runs(
@@ -3858,7 +4375,12 @@ class LineageRestTransport(_BaseLineageRestTransport):
     ) -> Callable[[lineage.ListRunsRequest], lineage.ListRunsResponse]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._ListRuns(self._session, self._host, self._interceptor)  # type: ignore
+        return self._ListRuns(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def process_open_lineage_run_event(
@@ -3870,7 +4392,25 @@ class LineageRestTransport(_BaseLineageRestTransport):
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._ProcessOpenLineageRunEvent(
-            self._session, self._host, self._interceptor
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def search_lineage_streaming(
+        self,
+    ) -> Callable[
+        [lineage.SearchLineageStreamingRequest], lineage.SearchLineageStreamingResponse
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._SearchLineageStreaming(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
         )  # type: ignore
 
     @property
@@ -3879,7 +4419,12 @@ class LineageRestTransport(_BaseLineageRestTransport):
     ) -> Callable[[lineage.SearchLinksRequest], lineage.SearchLinksResponse]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._SearchLinks(self._session, self._host, self._interceptor)  # type: ignore
+        return self._SearchLinks(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def update_process(
@@ -3887,17 +4432,32 @@ class LineageRestTransport(_BaseLineageRestTransport):
     ) -> Callable[[lineage.UpdateProcessRequest], lineage.Process]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._UpdateProcess(self._session, self._host, self._interceptor)  # type: ignore
+        return self._UpdateProcess(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def update_run(self) -> Callable[[lineage.UpdateRunRequest], lineage.Run]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._UpdateRun(self._session, self._host, self._interceptor)  # type: ignore
+        return self._UpdateRun(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def cancel_operation(self):
-        return self._CancelOperation(self._session, self._host, self._interceptor)  # type: ignore
+        return self._CancelOperation(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     class _CancelOperation(
         _BaseLineageRestTransport._BaseCancelOperation, LineageRestStub
@@ -3914,19 +4474,35 @@ class LineageRestTransport(_BaseLineageRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -3953,27 +4529,18 @@ class LineageRestTransport(_BaseLineageRestTransport):
             http_options = (
                 _BaseLineageRestTransport._BaseCancelOperation._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_cancel_operation(
                 request, metadata
             )
-            transcoded_request = (
-                _BaseLineageRestTransport._BaseCancelOperation._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            body = (
-                _BaseLineageRestTransport._BaseCancelOperation._get_request_body_json(
-                    transcoded_request
-                )
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseLineageRestTransport._BaseCancelOperation._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseLineageRestTransport._BaseCancelOperation,
+                    "_BaseCancelOperation__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -4012,6 +4579,8 @@ class LineageRestTransport(_BaseLineageRestTransport):
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -4023,7 +4592,12 @@ class LineageRestTransport(_BaseLineageRestTransport):
 
     @property
     def delete_operation(self):
-        return self._DeleteOperation(self._session, self._host, self._interceptor)  # type: ignore
+        return self._DeleteOperation(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     class _DeleteOperation(
         _BaseLineageRestTransport._BaseDeleteOperation, LineageRestStub
@@ -4040,18 +4614,34 @@ class LineageRestTransport(_BaseLineageRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -4078,21 +4668,18 @@ class LineageRestTransport(_BaseLineageRestTransport):
             http_options = (
                 _BaseLineageRestTransport._BaseDeleteOperation._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_delete_operation(
                 request, metadata
             )
-            transcoded_request = (
-                _BaseLineageRestTransport._BaseDeleteOperation._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseLineageRestTransport._BaseDeleteOperation._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseLineageRestTransport._BaseDeleteOperation,
+                    "_BaseDeleteOperation__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -4130,6 +4717,8 @@ class LineageRestTransport(_BaseLineageRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -4141,7 +4730,12 @@ class LineageRestTransport(_BaseLineageRestTransport):
 
     @property
     def get_operation(self):
-        return self._GetOperation(self._session, self._host, self._interceptor)  # type: ignore
+        return self._GetOperation(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     class _GetOperation(_BaseLineageRestTransport._BaseGetOperation, LineageRestStub):
         def __hash__(self):
@@ -4156,18 +4750,34 @@ class LineageRestTransport(_BaseLineageRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -4197,19 +4807,16 @@ class LineageRestTransport(_BaseLineageRestTransport):
             http_options = (
                 _BaseLineageRestTransport._BaseGetOperation._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_get_operation(request, metadata)
-            transcoded_request = (
-                _BaseLineageRestTransport._BaseGetOperation._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseLineageRestTransport._BaseGetOperation._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseLineageRestTransport._BaseGetOperation,
+                    "_BaseGetOperation__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -4247,6 +4854,8 @@ class LineageRestTransport(_BaseLineageRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -4283,7 +4892,12 @@ class LineageRestTransport(_BaseLineageRestTransport):
 
     @property
     def list_operations(self):
-        return self._ListOperations(self._session, self._host, self._interceptor)  # type: ignore
+        return self._ListOperations(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     class _ListOperations(
         _BaseLineageRestTransport._BaseListOperations, LineageRestStub
@@ -4300,18 +4914,34 @@ class LineageRestTransport(_BaseLineageRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -4341,19 +4971,16 @@ class LineageRestTransport(_BaseLineageRestTransport):
             http_options = (
                 _BaseLineageRestTransport._BaseListOperations._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_list_operations(request, metadata)
-            transcoded_request = (
-                _BaseLineageRestTransport._BaseListOperations._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseLineageRestTransport._BaseListOperations._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseLineageRestTransport._BaseListOperations,
+                    "_BaseListOperations__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -4391,6 +5018,8 @@ class LineageRestTransport(_BaseLineageRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception

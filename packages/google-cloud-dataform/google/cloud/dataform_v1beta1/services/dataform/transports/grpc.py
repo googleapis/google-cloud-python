@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -17,7 +17,7 @@ import json
 import logging as std_logging
 import pickle
 import warnings
-from typing import Callable, Dict, Optional, Sequence, Tuple, Union
+from typing import TYPE_CHECKING, Callable, Dict, Optional, Sequence, Tuple, Union
 
 import google.auth  # type: ignore
 import google.iam.v1.iam_policy_pb2 as iam_policy_pb2  # type: ignore
@@ -26,6 +26,7 @@ import google.protobuf.empty_pb2 as empty_pb2  # type: ignore
 import google.protobuf.message
 import grpc  # type: ignore
 import proto  # type: ignore
+from google.api_core import client_options as client_options_lib
 from google.api_core import gapic_v1, grpc_helpers, operations_v1
 from google.auth import credentials as ga_credentials  # type: ignore
 from google.auth.transport.grpc import SslCredentials  # type: ignore
@@ -37,9 +38,22 @@ from google.iam.v1 import (
 from google.longrunning import operations_pb2  # type: ignore
 from google.protobuf.json_format import MessageToJson
 
+from google.cloud.dataform_v1beta1._compat import (
+    SUPPORTS_DEFAULT_HOST as _SUPPORTS_DEFAULT_HOST,
+)
+from google.cloud.dataform_v1beta1._compat import (
+    _observability,
+    apply_channel_interceptors,
+)
 from google.cloud.dataform_v1beta1.types import dataform
 
 from .base import DEFAULT_CLIENT_INFO, DataformTransport
+
+if TYPE_CHECKING:  # pragma: NO COVER
+    # ClientInterceptor was added in google-api-core 2.36.0+; ignore attribute-defined for older api-core versions during type checking
+    from google.api_core.grpc_helpers import (
+        ClientInterceptor,  # type: ignore[attr-defined]
+    )
 
 try:
     from google.api_core import client_logging  # type: ignore
@@ -148,6 +162,10 @@ class DataformGrpcTransport(DataformTransport):
         client_info: gapic_v1.client_info.ClientInfo = DEFAULT_CLIENT_INFO,
         always_use_jwt_access: Optional[bool] = False,
         api_audience: Optional[str] = None,
+        interceptors: Optional[
+            Sequence[Union["ClientInterceptor", Callable[[grpc.Channel], grpc.Channel]]]
+        ] = None,
+        client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None,
     ) -> None:
         """Instantiate the transport.
 
@@ -198,6 +216,12 @@ class DataformGrpcTransport(DataformTransport):
                 to the service that will be set when using certain 3rd party
                 authentication flows. Audience is typically a resource identifier.
                 If not set, the host value will be used as a default.
+            interceptors (Optional[Sequence[Union[ClientInterceptor, Callable[[grpc.Channel], grpc.Channel]]]]):
+                Additional interceptors (or callables that apply interceptors) to apply to the
+                gRPC channel.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
 
         Raises:
           google.auth.exceptions.MutualTLSChannelError: If mutual TLS transport
@@ -221,6 +245,7 @@ class DataformGrpcTransport(DataformTransport):
             self._ignore_credentials = True
             # If a channel was explicitly provided, set it.
             self._grpc_channel = channel
+            self._user_provided_channel = True
             self._ssl_channel_credentials = None
 
         else:
@@ -254,6 +279,7 @@ class DataformGrpcTransport(DataformTransport):
             client_info=client_info,
             always_use_jwt_access=always_use_jwt_access,
             api_audience=api_audience,
+            client_options=client_options,
         )
 
         if not self._grpc_channel:
@@ -274,6 +300,30 @@ class DataformGrpcTransport(DataformTransport):
                     ("grpc.max_receive_message_length", -1),
                 ],
             )
+
+        channel_interceptors = list(interceptors) if interceptors else []
+        _otel_interceptor_kwargs = (
+            {"default_host": self._default_host} if _SUPPORTS_DEFAULT_HOST else {}
+        )
+        if (
+            _observability is not None
+            and (
+                otel_interceptor := _observability.get_otel_interceptor(
+                    self._client_options, **_otel_interceptor_kwargs
+                )
+            )
+            is not None
+            and otel_interceptor not in channel_interceptors
+            and not any(
+                getattr(i, "_is_otel_interceptor", None) is True
+                for i in channel_interceptors
+            )
+        ):
+            channel_interceptors.append(otel_interceptor)
+
+        self._grpc_channel = apply_channel_interceptors(
+            self._grpc_channel, channel_interceptors
+        )
 
         self._interceptor = _LoggingClientInterceptor()
         self._logged_channel = grpc.intercept_channel(
@@ -458,6 +508,34 @@ class DataformGrpcTransport(DataformTransport):
         return self._stubs["delete_team_folder"]
 
     @property
+    def delete_team_folder_tree(
+        self,
+    ) -> Callable[[dataform.DeleteTeamFolderTreeRequest], operations_pb2.Operation]:
+        r"""Return a callable for the delete team folder tree method over gRPC.
+
+        Deletes a TeamFolder with its contents (Folders,
+        Repositories, Workspaces, ReleaseConfigs, and
+        WorkflowConfigs).
+
+        Returns:
+            Callable[[~.DeleteTeamFolderTreeRequest],
+                    ~.Operation]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "delete_team_folder_tree" not in self._stubs:
+            self._stubs["delete_team_folder_tree"] = self._logged_channel.unary_unary(
+                "/google.cloud.dataform.v1beta1.Dataform/DeleteTeamFolderTree",
+                request_serializer=dataform.DeleteTeamFolderTreeRequest.serialize,
+                response_deserializer=operations_pb2.Operation.FromString,
+            )
+        return self._stubs["delete_team_folder_tree"]
+
+    @property
     def query_team_folder_contents(
         self,
     ) -> Callable[
@@ -618,6 +696,34 @@ class DataformGrpcTransport(DataformTransport):
                 response_deserializer=empty_pb2.Empty.FromString,
             )
         return self._stubs["delete_folder"]
+
+    @property
+    def delete_folder_tree(
+        self,
+    ) -> Callable[[dataform.DeleteFolderTreeRequest], operations_pb2.Operation]:
+        r"""Return a callable for the delete folder tree method over gRPC.
+
+        Deletes a Folder with its contents (Folders,
+        Repositories, Workspaces, ReleaseConfigs, and
+        WorkflowConfigs).
+
+        Returns:
+            Callable[[~.DeleteFolderTreeRequest],
+                    ~.Operation]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "delete_folder_tree" not in self._stubs:
+            self._stubs["delete_folder_tree"] = self._logged_channel.unary_unary(
+                "/google.cloud.dataform.v1beta1.Dataform/DeleteFolderTree",
+                request_serializer=dataform.DeleteFolderTreeRequest.serialize,
+                response_deserializer=operations_pb2.Operation.FromString,
+            )
+        return self._stubs["delete_folder_tree"]
 
     @property
     def query_folder_contents(
@@ -847,6 +953,36 @@ class DataformGrpcTransport(DataformTransport):
                 response_deserializer=empty_pb2.Empty.FromString,
             )
         return self._stubs["delete_repository"]
+
+    @property
+    def delete_repository_long_running(
+        self,
+    ) -> Callable[
+        [dataform.DeleteRepositoryLongRunningRequest], operations_pb2.Operation
+    ]:
+        r"""Return a callable for the delete repository long running method over gRPC.
+
+        Deletes a single repository asynchronously.
+
+        Returns:
+            Callable[[~.DeleteRepositoryLongRunningRequest],
+                    ~.Operation]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "delete_repository_long_running" not in self._stubs:
+            self._stubs["delete_repository_long_running"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.dataform.v1beta1.Dataform/DeleteRepositoryLongRunning",
+                    request_serializer=dataform.DeleteRepositoryLongRunningRequest.serialize,
+                    response_deserializer=operations_pb2.Operation.FromString,
+                )
+            )
+        return self._stubs["delete_repository_long_running"]
 
     @property
     def move_repository(
@@ -1137,6 +1273,35 @@ class DataformGrpcTransport(DataformTransport):
         return self._stubs["create_workspace"]
 
     @property
+    def create_workspace_long_running(
+        self,
+    ) -> Callable[[dataform.CreateWorkspaceRequest], operations_pb2.Operation]:
+        r"""Return a callable for the create workspace long running method over gRPC.
+
+        Creates a new Workspace in a given Repository
+        asynchronously.
+
+        Returns:
+            Callable[[~.CreateWorkspaceRequest],
+                    ~.Operation]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "create_workspace_long_running" not in self._stubs:
+            self._stubs["create_workspace_long_running"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.dataform.v1beta1.Dataform/CreateWorkspaceLongRunning",
+                    request_serializer=dataform.CreateWorkspaceRequest.serialize,
+                    response_deserializer=operations_pb2.Operation.FromString,
+                )
+            )
+        return self._stubs["create_workspace_long_running"]
+
+    @property
     def delete_workspace(
         self,
     ) -> Callable[[dataform.DeleteWorkspaceRequest], empty_pb2.Empty]:
@@ -1217,6 +1382,146 @@ class DataformGrpcTransport(DataformTransport):
                 response_deserializer=dataform.PullGitCommitsResponse.deserialize,
             )
         return self._stubs["pull_git_commits"]
+
+    @property
+    def sync_workspace_refs(
+        self,
+    ) -> Callable[
+        [dataform.SyncWorkspaceRefsRequest], dataform.SyncWorkspaceRefsResponse
+    ]:
+        r"""Return a callable for the sync workspace refs method over gRPC.
+
+        Syncs the refs of a Workspace.
+
+        Returns:
+            Callable[[~.SyncWorkspaceRefsRequest],
+                    ~.SyncWorkspaceRefsResponse]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "sync_workspace_refs" not in self._stubs:
+            self._stubs["sync_workspace_refs"] = self._logged_channel.unary_unary(
+                "/google.cloud.dataform.v1beta1.Dataform/SyncWorkspaceRefs",
+                request_serializer=dataform.SyncWorkspaceRefsRequest.serialize,
+                response_deserializer=dataform.SyncWorkspaceRefsResponse.deserialize,
+            )
+        return self._stubs["sync_workspace_refs"]
+
+    @property
+    def fetch_workspace_branches(
+        self,
+    ) -> Callable[
+        [dataform.FetchWorkspaceBranchesRequest],
+        dataform.FetchWorkspaceBranchesResponse,
+    ]:
+        r"""Return a callable for the fetch workspace branches method over gRPC.
+
+        Fetches branches in a Workspace.
+
+        Returns:
+            Callable[[~.FetchWorkspaceBranchesRequest],
+                    ~.FetchWorkspaceBranchesResponse]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "fetch_workspace_branches" not in self._stubs:
+            self._stubs["fetch_workspace_branches"] = self._logged_channel.unary_unary(
+                "/google.cloud.dataform.v1beta1.Dataform/FetchWorkspaceBranches",
+                request_serializer=dataform.FetchWorkspaceBranchesRequest.serialize,
+                response_deserializer=dataform.FetchWorkspaceBranchesResponse.deserialize,
+            )
+        return self._stubs["fetch_workspace_branches"]
+
+    @property
+    def delete_branch(
+        self,
+    ) -> Callable[[dataform.DeleteBranchRequest], dataform.DeleteBranchResponse]:
+        r"""Return a callable for the delete branch method over gRPC.
+
+        Deletes a branch in a Workspace.
+
+        Returns:
+            Callable[[~.DeleteBranchRequest],
+                    ~.DeleteBranchResponse]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "delete_branch" not in self._stubs:
+            self._stubs["delete_branch"] = self._logged_channel.unary_unary(
+                "/google.cloud.dataform.v1beta1.Dataform/DeleteBranch",
+                request_serializer=dataform.DeleteBranchRequest.serialize,
+                response_deserializer=dataform.DeleteBranchResponse.deserialize,
+            )
+        return self._stubs["delete_branch"]
+
+    @property
+    def checkout_workspace_branch(
+        self,
+    ) -> Callable[[dataform.CheckoutWorkspaceBranchRequest], empty_pb2.Empty]:
+        r"""Return a callable for the checkout workspace branch method over gRPC.
+
+        Checkout a branch in a Workspace.
+
+        Returns:
+            Callable[[~.CheckoutWorkspaceBranchRequest],
+                    ~.Empty]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "checkout_workspace_branch" not in self._stubs:
+            self._stubs["checkout_workspace_branch"] = self._logged_channel.unary_unary(
+                "/google.cloud.dataform.v1beta1.Dataform/CheckoutWorkspaceBranch",
+                request_serializer=dataform.CheckoutWorkspaceBranchRequest.serialize,
+                response_deserializer=empty_pb2.Empty.FromString,
+            )
+        return self._stubs["checkout_workspace_branch"]
+
+    @property
+    def fetch_current_workspace_branch(
+        self,
+    ) -> Callable[
+        [dataform.FetchCurrentWorkspaceBranchRequest],
+        dataform.FetchCurrentWorkspaceBranchResponse,
+    ]:
+        r"""Return a callable for the fetch current workspace branch method over gRPC.
+
+        Fetches the current branch of a Workspace.
+
+        Returns:
+            Callable[[~.FetchCurrentWorkspaceBranchRequest],
+                    ~.FetchCurrentWorkspaceBranchResponse]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "fetch_current_workspace_branch" not in self._stubs:
+            self._stubs["fetch_current_workspace_branch"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.dataform.v1beta1.Dataform/FetchCurrentWorkspaceBranch",
+                    request_serializer=dataform.FetchCurrentWorkspaceBranchRequest.serialize,
+                    response_deserializer=dataform.FetchCurrentWorkspaceBranchResponse.deserialize,
+                )
+            )
+        return self._stubs["fetch_current_workspace_branch"]
 
     @property
     def push_git_commits(
@@ -1300,6 +1605,34 @@ class DataformGrpcTransport(DataformTransport):
                 response_deserializer=dataform.FetchGitAheadBehindResponse.deserialize,
             )
         return self._stubs["fetch_git_ahead_behind"]
+
+    @property
+    def fetch_workspace_history(
+        self,
+    ) -> Callable[
+        [dataform.FetchWorkspaceHistoryRequest], dataform.FetchWorkspaceHistoryResponse
+    ]:
+        r"""Return a callable for the fetch workspace history method over gRPC.
+
+        Fetches a Workspace's history of commits.
+
+        Returns:
+            Callable[[~.FetchWorkspaceHistoryRequest],
+                    ~.FetchWorkspaceHistoryResponse]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "fetch_workspace_history" not in self._stubs:
+            self._stubs["fetch_workspace_history"] = self._logged_channel.unary_unary(
+                "/google.cloud.dataform.v1beta1.Dataform/FetchWorkspaceHistory",
+                request_serializer=dataform.FetchWorkspaceHistoryRequest.serialize,
+                response_deserializer=dataform.FetchWorkspaceHistoryResponse.deserialize,
+            )
+        return self._stubs["fetch_workspace_history"]
 
     @property
     def commit_workspace_changes(
@@ -1848,6 +2181,36 @@ class DataformGrpcTransport(DataformTransport):
                 response_deserializer=dataform.CompilationResult.deserialize,
             )
         return self._stubs["create_compilation_result"]
+
+    @property
+    def create_compilation_result_long_running(
+        self,
+    ) -> Callable[[dataform.CreateCompilationResultRequest], operations_pb2.Operation]:
+        r"""Return a callable for the create compilation result long
+        running method over gRPC.
+
+        Creates a new CompilationResult in a given project
+        and location asynchronously.
+
+        Returns:
+            Callable[[~.CreateCompilationResultRequest],
+                    ~.Operation]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "create_compilation_result_long_running" not in self._stubs:
+            self._stubs["create_compilation_result_long_running"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.dataform.v1beta1.Dataform/CreateCompilationResultLongRunning",
+                    request_serializer=dataform.CreateCompilationResultRequest.serialize,
+                    response_deserializer=operations_pb2.Operation.FromString,
+                )
+            )
+        return self._stubs["create_compilation_result_long_running"]
 
     @property
     def query_compilation_result_actions(

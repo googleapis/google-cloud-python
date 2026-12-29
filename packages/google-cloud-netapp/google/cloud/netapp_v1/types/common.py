@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -27,6 +27,7 @@ __protobuf__ = proto.module(
         "EncryptionType",
         "DirectoryServiceType",
         "StoragePoolType",
+        "ScaleType",
         "HybridReplicationSchedule",
         "QosType",
         "OsType",
@@ -127,6 +128,27 @@ class StoragePoolType(proto.Enum):
     UNIFIED = 2
 
 
+class ScaleType(proto.Enum):
+    r"""Defines the scale-type of a UNIFIED Storage Pool.
+
+    Values:
+        SCALE_TYPE_UNSPECIFIED (0):
+            Unspecified scale type.
+        SCALE_TYPE_DEFAULT (1):
+            Represents standard capacity and performance
+            scale-type. Suitable for general purpose
+            workloads.
+        SCALE_TYPE_SCALEOUT (2):
+            Represents higher capacity and performance
+            scale-type. Suitable for more demanding
+            workloads.
+    """
+
+    SCALE_TYPE_UNSPECIFIED = 0
+    SCALE_TYPE_DEFAULT = 1
+    SCALE_TYPE_SCALEOUT = 2
+
+
 class HybridReplicationSchedule(proto.Enum):
     r"""Schedule for Hybrid Replication.
     New enum values may be added in future to support different
@@ -203,7 +225,23 @@ class LocationMetadata(proto.Message):
         has_ontap_proxy (bool):
             Output only. Indicates if the location has
             ONTAP Proxy support.
+        flex_performance_tier (google.cloud.netapp_v1.types.LocationMetadata.FlexPerformanceTier):
+            Output only. Indicates the flex performance
+            tier of this location.
     """
+
+    class FlexPerformanceTier(proto.Enum):
+        r"""The flex performance tier of this location.
+
+        Values:
+            FLEX_PERFORMANCE_TIER_UNSPECIFIED (0):
+                Unspecified flex performance tier.
+            LIMITED (1):
+                Flex performance tier is limited.
+        """
+
+        FLEX_PERFORMANCE_TIER_UNSPECIFIED = 0
+        LIMITED = 1
 
     supported_service_levels: MutableSequence["ServiceLevel"] = proto.RepeatedField(
         proto.ENUM,
@@ -224,6 +262,11 @@ class LocationMetadata(proto.Message):
     has_ontap_proxy: bool = proto.Field(
         proto.BOOL,
         number=4,
+    )
+    flex_performance_tier: FlexPerformanceTier = proto.Field(
+        proto.ENUM,
+        number=5,
+        enum=FlexPerformanceTier,
     )
 
 

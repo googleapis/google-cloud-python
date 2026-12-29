@@ -13,6 +13,7 @@
 # limitations under the License.
 
 import datetime
+import time
 import warnings
 from typing import Optional
 
@@ -33,6 +34,7 @@ def utcnow():
 default_initial_tokens: int = 500
 default_phase_length: int = 60 * 5  # 5 minutes
 microseconds_per_second: int = 1000000
+nanoseconds_per_second: int = 1_000_000_000
 
 
 class RateLimiter:
@@ -74,6 +76,11 @@ class RateLimiter:
         global_max_tokens: Optional[int] = None,
         phase_length: int = default_phase_length,
     ):
+        if initial_tokens <= 0:
+            raise ValueError("initial_tokens must be greater than 0.")
+        if global_max_tokens is not None and global_max_tokens <= 0:
+            raise ValueError("global_max_tokens must be greater than 0.")
+
         # Tracks the volume of operations during a given ramp-up phase.
         self._operations_this_phase: int = 0
 
@@ -82,8 +89,9 @@ class RateLimiter:
         # 5/5/5 rule would grant.
         self._global_max_tokens = global_max_tokens
 
-        self._start: Optional[datetime.datetime] = None
-        self._last_refill: Optional[datetime.datetime] = None
+        self._start: Optional[int] = None
+        self._last_refill: Optional[int] = None
+        self._refill_remainder: int = 0
 
         # Current number of available operations. Decrements with every
         # permitted request and refills over time.
@@ -105,10 +113,12 @@ class RateLimiter:
         # Tracks how many times the [_maximum_tokens] has increased by 50%.
         self._phase: int = 0
 
-    def _start_clock(self):
-        utcnow = datetime.datetime.now(datetime.timezone.utc)
-        self._start = self._start or utcnow
-        self._last_refill = self._last_refill or utcnow
+    def _start_clock(self) -> None:
+        now_ns = time.monotonic_ns()
+        if self._start is None:
+            self._start = now_ns
+        if self._last_refill is None:
+            self._last_refill = now_ns
 
     def take_tokens(self, num: int = 1, allow_less: bool = False) -> int:
         """Returns the number of available tokens, up to the amount requested."""
@@ -136,27 +146,26 @@ class RateLimiter:
         """
         if self._start is None:
             raise TypeError("RateLimiter error: unset _start value")
-        age: datetime.timedelta = (
-            datetime.datetime.now(datetime.timezone.utc) - self._start
-        )
+        elapsed_ns: int = time.monotonic_ns() - self._start
 
         # Uses integer division to calculate the expected phase. We start in
         # Phase 0, so until [_phase_length] seconds have passed, this will
         # not resolve to 1.
-        expected_phase: int = age.seconds // self._phase_length
+        expected_phase: int = elapsed_ns // (
+            self._phase_length * nanoseconds_per_second
+        )
 
-        # Short-circuit if we are still in the expected phase.
-        if expected_phase == self._phase:
+        # Short-circuit if we have not advanced past the current phase.
+        if expected_phase <= self._phase:
             return
 
         operations_last_phase: int = self._operations_this_phase
         self._operations_this_phase = 0
 
-        previous_phase: int = self._phase
         self._phase = expected_phase
 
         # No-op if we did nothing for an entire phase
-        if operations_last_phase and self._phase > previous_phase:
+        if operations_last_phase:
             self._increase_maximum_tokens()
 
     def _increase_maximum_tokens(self) -> None:
@@ -169,27 +178,28 @@ class RateLimiter:
         operation."""
         if self._last_refill is None:
             raise TypeError("RateLimiter error: unset _last_refill value")
-        now: datetime.datetime = datetime.datetime.now(datetime.timezone.utc)
-        time_since_last_refill: datetime.timedelta = now - self._last_refill
+        now_ns: int = time.monotonic_ns()
+        elapsed_ns: int = now_ns - self._last_refill
 
-        if time_since_last_refill:
-            self._last_refill = now
-
+        if elapsed_ns >= nanoseconds_per_second:
+            self._last_refill = now_ns
+            self._refill_remainder = 0
             # If we haven't done anything for 1s, then we know for certain we
             # should reset to max capacity.
-            if time_since_last_refill.seconds >= 1:
-                self._available_tokens = self._maximum_tokens
-
-            # If we have done something in the last 1s, then we know we should
-            # allocate proportional tokens.
-            else:
-                _percent_of_max: float = (
-                    time_since_last_refill.microseconds / microseconds_per_second
-                )
-                new_tokens: int = round(_percent_of_max * self._maximum_tokens)
-
-                # Add the number of provisioned tokens, capped at the maximum size.
+            self._available_tokens = self._maximum_tokens
+        elif elapsed_ns > 0:
+            # Allocate proportional tokens with exact integer nanosecond
+            # remainder tracking so neither low-rate frequent polls nor high
+            # rates lose or over-grant tokens.
+            self._last_refill = now_ns
+            new_tokens, self._refill_remainder = divmod(
+                elapsed_ns * self._maximum_tokens + self._refill_remainder,
+                nanoseconds_per_second,
+            )
+            if new_tokens > 0:
                 self._available_tokens = min(
                     self._maximum_tokens,
                     self._available_tokens + new_tokens,
                 )
+            if self._available_tokens >= self._maximum_tokens:
+                self._refill_remainder = 0

@@ -4,6 +4,41 @@
 
 [1]: https://pypi.org/project/google-cloud-dns/#history
 
+## [0.37.4](https://github.com/googleapis/google-cloud-python/compare/google-cloud-dns-v0.37.3...google-cloud-dns-v0.37.4) (2026-12-15)
+
+
+### Documentation
+
+* point handwritten READMEs to setup.py/pyproject.toml for supported Python versions ([#19499](https://github.com/googleapis/google-cloud-python/issues/19499)) ([140d836](https://github.com/googleapis/google-cloud-python/commit/140d836e2bf0224a0ed5f73f5bf0b06220d364ab))
+
+## [0.37.3](https://github.com/googleapis/google-cloud-python/compare/google-cloud-dns-v0.37.2...google-cloud-dns-v0.37.3) (2026-12-10)
+
+
+### Features
+
+* **dns:** support custom universe domains in Client and Connection ([#19232](https://github.com/googleapis/google-cloud-python/issues/19232)) ([8c95f96](https://github.com/googleapis/google-cloud-python/commit/8c95f9648aaf66e606ae87eb06612df33b4240b5))
+
+## [0.37.2](https://github.com/googleapis/google-cloud-python/compare/google-cloud-dns-v0.37.1...google-cloud-dns-v0.37.2) (2026-09-29)
+
+
+### Features
+
+* declare Python3.15 support ([05b0c34](https://github.com/googleapis/google-cloud-python/commit/05b0c342683b2b0e1b8dccd201ec86ec89612edc))
+
+## [0.37.1](https://github.com/googleapis/google-cloud-python/compare/google-cloud-dns-v0.37.0...google-cloud-dns-v0.37.1) (2026-08-21)
+
+
+### Documentation
+
+* **handwritten:** centralize CONTRIBUTING.rst pointers ([#17642](https://github.com/googleapis/google-cloud-python/issues/17642)) ([23b9499](https://github.com/googleapis/google-cloud-python/commit/23b94994bd5251493b81d91657d1f79a5d3c4b97))
+
+## [0.37.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-dns-v0.36.1...google-cloud-dns-v0.37.0) (2026-05-06)
+
+
+### Bug Fixes
+
+* Drop support for Python 3.9 (#16954) ([5975c48186dd8798b172ac442fd55bc7fece1612](https://github.com/googleapis/google-cloud-python/commit/5975c48186dd8798b172ac442fd55bc7fece1612))
+
 ## [0.36.1](https://github.com/googleapis/google-cloud-python/compare/google-cloud-dns-v0.36.0...google-cloud-dns-v0.36.1) (2026-03-26)
 
 

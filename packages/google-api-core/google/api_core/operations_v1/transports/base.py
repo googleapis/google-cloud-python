@@ -15,28 +15,34 @@
 #
 import abc
 import re
-from typing import Awaitable, Callable, Optional, Sequence, Union
 import warnings
+from typing import Awaitable, Callable, Optional, Sequence, Union
 
 import google.auth  # type: ignore
+import google.protobuf
 from google.auth import credentials as ga_credentials  # type: ignore
 from google.longrunning import operations_pb2
 from google.oauth2 import service_account  # type: ignore
-import google.protobuf
 from google.protobuf import empty_pb2, json_format  # type: ignore
 from grpc import Compression
 
 import google.api_core  # type: ignore
 from google.api_core import exceptions as core_exceptions  # type: ignore
-from google.api_core import gapic_v1  # type: ignore
-from google.api_core import general_helpers
+from google.api_core import (
+    gapic_v1,  # type: ignore
+    general_helpers,
+    universe,
+    version,
+)
 from google.api_core import retry as retries  # type: ignore
-from google.api_core import version
 
 PROTOBUF_VERSION = google.protobuf.__version__
 
 DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(
     gapic_version=version.__version__,
+)
+_MTLS_GOOGLEAPIS_HOST_PATTERN = re.compile(
+    r"^(.+)\.mtls\.((?:sandbox\.)?googleapis\.com)$"
 )
 
 
@@ -118,6 +124,12 @@ class OperationsTransport(abc.ABC):
         if ":" not in host:
             host += ":443"  # pragma: NO COVER
         self._host = host
+        parsed_host = universe._parse_target(self._host)
+        canonical_host: Optional[str] = None
+        if parsed_host is not None:
+            host_name = _MTLS_GOOGLEAPIS_HOST_PATTERN.sub(r"\1.\2", parsed_host.host)
+            canonical_host = f"[{host_name}]" if ":" in host_name else host_name
+        self._canonical_host: Optional[str] = canonical_host
 
         # Save the scopes.
         self._scopes = scopes

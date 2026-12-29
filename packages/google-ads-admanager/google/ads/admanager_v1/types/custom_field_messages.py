@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -40,11 +40,6 @@ class CustomField(proto.Message):
             Identifier. The resource name of the ``CustomField``.
             Format:
             ``networks/{network_code}/customFields/{custom_field}``
-        custom_field_id (int):
-            Output only. Unique ID of the CustomField.
-            This attribute is assigned by Google.
-
-            This field is a member of `oneof`_ ``_custom_field_id``.
         display_name (str):
             Required. Name of the CustomField. The max
             length is 127 characters.
@@ -82,11 +77,6 @@ class CustomField(proto.Message):
     name: str = proto.Field(
         proto.STRING,
         number=1,
-    )
-    custom_field_id: int = proto.Field(
-        proto.INT64,
-        number=2,
-        optional=True,
     )
     display_name: str = proto.Field(
         proto.STRING,

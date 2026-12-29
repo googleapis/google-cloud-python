@@ -496,6 +496,7 @@ class Test_generate_signed_url_v2(unittest.TestCase):
                 expiration=expiration,
                 service_account_email=email,
                 access_token="token",
+                universe_domain="googleapis.com",
             )
 
 
@@ -646,6 +647,7 @@ class Test_generate_signed_url_v4(unittest.TestCase):
                 expiration=datetime.timedelta(days=5),
                 service_account_email=email,
                 access_token="token",
+                universe_domain="googleapis.com",
             )
 
     def test_with_access_token_and_service_account_email_and_signer_email(self):
@@ -661,6 +663,7 @@ class Test_generate_signed_url_v4(unittest.TestCase):
                 expiration=datetime.timedelta(days=5),
                 service_account_email=signer_email,
                 access_token="token",
+                universe_domain="googleapis.com",
             )
 
     def test_with_signer_email(self):
@@ -712,9 +715,33 @@ class Test_sign_message(unittest.TestCase):
         request = make_request(200, data)
         with mock.patch("google.auth.transport.requests.Request", return_value=request):
             returned_signature = self._call_fut(
-                "123", service_account_email="service@example.com", access_token="token"
+                "123",
+                service_account_email="service@example.com",
+                access_token="token",
+                universe_domain="googleapis.com",
             )
             assert returned_signature == signature
+
+    def test_sign_bytes_w_universe_domain(self):
+        signature = "DEADBEEF"
+        data = {"signedBlob": signature}
+        request = make_request(200, data)
+        service_account_email = "service@example.com"
+        universe_domain = "example.com"
+        with mock.patch("google.auth.transport.requests.Request", return_value=request):
+            returned_signature = self._call_fut(
+                "123",
+                service_account_email=service_account_email,
+                access_token="token",
+                universe_domain=universe_domain,
+            )
+
+        assert returned_signature == signature
+        request.assert_called_once()
+        assert (
+            request.call_args.kwargs["url"]
+            == f"https://iamcredentials.{universe_domain}/v1/projects/-/serviceAccounts/{service_account_email}:signBlob?alt=json"
+        )
 
     def test_sign_bytes_failure(self):
         from google.auth import exceptions
@@ -726,7 +753,175 @@ class Test_sign_message(unittest.TestCase):
                     "123",
                     service_account_email="service@example.com",
                     access_token="token",
+                    universe_domain="googleapis.com",
                 )
+
+
+# ``test__helpers.py`` covers the full set of invalid values.
+_INVALID_UNIVERSE_DOMAINS = [
+    pytest.param(None, id="none"),
+    pytest.param("", id="empty"),
+    pytest.param(123, id="not_a_string"),
+    pytest.param("  example.com  ", id="padded"),
+    pytest.param("example.com/path", id="slash"),
+    pytest.param("user@example.com", id="at_sign"),
+    pytest.param("example.com?query=1", id="question_mark"),
+]
+_INVALID_UNIVERSE_DOMAIN_MESSAGE = (
+    "Universe domain must be a valid non-empty domain string."
+)
+
+
+class Test_sign_message_universe_domain:
+    @staticmethod
+    def _call_fut(*args, **kwargs):
+        from google.cloud.storage._signing import _sign_message
+
+        return _sign_message(*args, **kwargs)
+
+    @pytest.mark.parametrize(
+        "universe_domain, expected_host",
+        [
+            pytest.param(
+                "googleapis.com", "iamcredentials.googleapis.com", id="default_universe"
+            ),
+            pytest.param(
+                "example.com", "iamcredentials.example.com", id="other_universe"
+            ),
+            pytest.param(
+                "my-universe_1.example",
+                "iamcredentials.my-universe_1.example",
+                id="hyphen_and_underscore",
+            ),
+            # The value is used as given.
+            pytest.param("Example.COM", "iamcredentials.Example.COM", id="mixed_case"),
+        ],
+    )
+    def test_request_url(self, universe_domain, expected_host):
+        request = make_request(200, {"signedBlob": "DEADBEEF"})
+
+        with mock.patch("google.auth.transport.requests.Request", return_value=request):
+            self._call_fut("123", "token", "service@example.com", universe_domain)
+
+        request.assert_called_once()
+        assert request.call_args.kwargs["url"] == (
+            f"https://{expected_host}/v1/projects/-/serviceAccounts/"
+            "service@example.com:signBlob?alt=json"
+        )
+
+    @pytest.mark.parametrize("universe_domain", _INVALID_UNIVERSE_DOMAINS)
+    def test_w_invalid_universe_domain(self, universe_domain):
+        from google.auth import exceptions
+
+        # No request is sent, and the value is not stripped or repaired.
+        request = make_request(200, {"signedBlob": "DEADBEEF"})
+
+        with mock.patch("google.auth.transport.requests.Request", return_value=request):
+            with pytest.raises(ValueError) as exc_info:
+                self._call_fut("123", "token", "service@example.com", universe_domain)
+
+        assert isinstance(exc_info.value, exceptions.InvalidValue)
+        assert str(exc_info.value) == _INVALID_UNIVERSE_DOMAIN_MESSAGE
+        request.assert_not_called()
+
+    def test_wo_universe_domain(self):
+        with pytest.raises(TypeError):
+            self._call_fut("123", "token", "service@example.com")
+
+
+_ACCESS_TOKEN_UNIVERSE_DOMAINS = [
+    pytest.param("googleapis.com", id="default_universe"),
+    pytest.param("example.com", id="other_universe"),
+]
+
+
+@pytest.mark.parametrize(
+    "helper_name", ["generate_signed_url_v2", "generate_signed_url_v4"]
+)
+class Test_generate_signed_url_w_access_token_universe_domain:
+    @staticmethod
+    def _call_fut(helper_name, credentials=None, **kwargs):
+        from google.cloud.storage import _signing
+
+        if credentials is None:
+            credentials = _make_credentials()
+
+        return getattr(_signing, helper_name)(
+            credentials,
+            resource="/name/path",
+            expiration=datetime.timedelta(minutes=5),
+            **kwargs,
+        )
+
+    def _call_w_access_token(self, helper_name, **kwargs):
+        return self._call_fut(
+            helper_name,
+            service_account_email="service@example.com",
+            access_token="token",
+            **kwargs,
+        )
+
+    @pytest.mark.parametrize("universe_domain", _ACCESS_TOKEN_UNIVERSE_DOMAINS)
+    def test_universe_domain_passed_to_sign_message(self, helper_name, universe_domain):
+        with mock.patch(
+            "google.cloud.storage._signing._sign_message", return_value=b"DEADBEEF"
+        ) as sign_message:
+            self._call_w_access_token(helper_name, universe_domain=universe_domain)
+
+        sign_message.assert_called_once_with(
+            mock.ANY, "token", "service@example.com", universe_domain
+        )
+
+    @pytest.mark.parametrize("universe_domain", _ACCESS_TOKEN_UNIVERSE_DOMAINS)
+    def test_sign_blob_request_url(self, helper_name, universe_domain):
+        request = make_request(200, {"signedBlob": "DEADBEEF"})
+
+        with mock.patch("google.auth.transport.requests.Request", return_value=request):
+            self._call_w_access_token(helper_name, universe_domain=universe_domain)
+
+        request.assert_called_once()
+        assert request.call_args.kwargs["url"] == (
+            f"https://iamcredentials.{universe_domain}/v1/projects/-/"
+            "serviceAccounts/service@example.com:signBlob?alt=json"
+        )
+
+    def test_w_access_token_wo_universe_domain(self, helper_name):
+        # No request is sent when the universe domain is not named.
+        request = make_request(200, {"signedBlob": "DEADBEEF"})
+
+        with mock.patch("google.auth.transport.requests.Request", return_value=request):
+            with pytest.raises(ValueError) as exc_info:
+                self._call_w_access_token(helper_name)
+
+        assert str(exc_info.value) == _INVALID_UNIVERSE_DOMAIN_MESSAGE
+        request.assert_not_called()
+
+    @pytest.mark.parametrize("universe_domain", _INVALID_UNIVERSE_DOMAINS)
+    def test_w_access_token_w_invalid_universe_domain(
+        self, helper_name, universe_domain
+    ):
+        # No request is sent when the universe domain is not a valid domain.
+        request = make_request(200, {"signedBlob": "DEADBEEF"})
+
+        with mock.patch("google.auth.transport.requests.Request", return_value=request):
+            with pytest.raises(ValueError) as exc_info:
+                self._call_w_access_token(helper_name, universe_domain=universe_domain)
+
+        assert str(exc_info.value) == _INVALID_UNIVERSE_DOMAIN_MESSAGE
+        request.assert_not_called()
+
+    def test_w_signing_credentials_wo_universe_domain(self, helper_name):
+        # Credentials that sign locally do not need a universe domain.
+        credentials = _make_credentials(signer_email="service@example.com")
+        credentials.sign_bytes.return_value = b"DEADBEEF"
+        request = make_request(200, {"signedBlob": "DEADBEEF"})
+
+        with mock.patch("google.auth.transport.requests.Request", return_value=request):
+            signed_url = self._call_fut(helper_name, credentials=credentials)
+
+        assert signed_url
+        credentials.sign_bytes.assert_called_once()
+        request.assert_not_called()
 
 
 class TestCustomURLEncoding(unittest.TestCase):

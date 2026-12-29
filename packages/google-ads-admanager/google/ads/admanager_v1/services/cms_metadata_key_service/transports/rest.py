@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -20,6 +20,7 @@ import warnings
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 import google.protobuf
+from google.api_core import client_options as client_options_lib
 from google.api_core import exceptions as core_exceptions
 from google.api_core import gapic_v1, rest_helpers, rest_streaming
 from google.api_core import retry as retries
@@ -29,6 +30,7 @@ from google.longrunning import operations_pb2  # type: ignore
 from google.protobuf import json_format
 from requests import __version__ as requests_version
 
+from google.ads.admanager_v1._compat import trace_http_request, transcode_request
 from google.ads.admanager_v1.types import (
     cms_metadata_key_messages,
     cms_metadata_key_service,
@@ -57,8 +59,7 @@ DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(
     rest_version=f"requests@{requests_version}",
 )
 
-if hasattr(DEFAULT_CLIENT_INFO, "protobuf_runtime_version"):  # pragma: NO COVER
-    DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
+DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
 
 
 class CmsMetadataKeyServiceRestInterceptor:
@@ -76,6 +77,22 @@ class CmsMetadataKeyServiceRestInterceptor:
 
     .. code-block:: python
         class MyCustomCmsMetadataKeyServiceInterceptor(CmsMetadataKeyServiceRestInterceptor):
+            def pre_batch_activate_cms_metadata_keys(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_batch_activate_cms_metadata_keys(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_batch_deactivate_cms_metadata_keys(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_batch_deactivate_cms_metadata_keys(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
             def pre_get_cms_metadata_key(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
@@ -97,6 +114,110 @@ class CmsMetadataKeyServiceRestInterceptor:
 
 
     """
+
+    def pre_batch_activate_cms_metadata_keys(
+        self,
+        request: cms_metadata_key_service.BatchActivateCmsMetadataKeysRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        cms_metadata_key_service.BatchActivateCmsMetadataKeysRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for batch_activate_cms_metadata_keys
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the CmsMetadataKeyService server.
+        """
+        return request, metadata
+
+    def post_batch_activate_cms_metadata_keys(
+        self, response: cms_metadata_key_service.BatchActivateCmsMetadataKeysResponse
+    ) -> cms_metadata_key_service.BatchActivateCmsMetadataKeysResponse:
+        """Post-rpc interceptor for batch_activate_cms_metadata_keys
+
+        DEPRECATED. Please use the `post_batch_activate_cms_metadata_keys_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the CmsMetadataKeyService server but before
+        it is returned to user code. This `post_batch_activate_cms_metadata_keys` interceptor runs
+        before the `post_batch_activate_cms_metadata_keys_with_metadata` interceptor.
+        """
+        return response
+
+    def post_batch_activate_cms_metadata_keys_with_metadata(
+        self,
+        response: cms_metadata_key_service.BatchActivateCmsMetadataKeysResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        cms_metadata_key_service.BatchActivateCmsMetadataKeysResponse,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for batch_activate_cms_metadata_keys
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the CmsMetadataKeyService server but before it is returned to user code.
+
+        We recommend only using this `post_batch_activate_cms_metadata_keys_with_metadata`
+        interceptor in new development instead of the `post_batch_activate_cms_metadata_keys` interceptor.
+        When both interceptors are used, this `post_batch_activate_cms_metadata_keys_with_metadata` interceptor runs after the
+        `post_batch_activate_cms_metadata_keys` interceptor. The (possibly modified) response returned by
+        `post_batch_activate_cms_metadata_keys` will be passed to
+        `post_batch_activate_cms_metadata_keys_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_batch_deactivate_cms_metadata_keys(
+        self,
+        request: cms_metadata_key_service.BatchDeactivateCmsMetadataKeysRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        cms_metadata_key_service.BatchDeactivateCmsMetadataKeysRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for batch_deactivate_cms_metadata_keys
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the CmsMetadataKeyService server.
+        """
+        return request, metadata
+
+    def post_batch_deactivate_cms_metadata_keys(
+        self, response: cms_metadata_key_service.BatchDeactivateCmsMetadataKeysResponse
+    ) -> cms_metadata_key_service.BatchDeactivateCmsMetadataKeysResponse:
+        """Post-rpc interceptor for batch_deactivate_cms_metadata_keys
+
+        DEPRECATED. Please use the `post_batch_deactivate_cms_metadata_keys_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the CmsMetadataKeyService server but before
+        it is returned to user code. This `post_batch_deactivate_cms_metadata_keys` interceptor runs
+        before the `post_batch_deactivate_cms_metadata_keys_with_metadata` interceptor.
+        """
+        return response
+
+    def post_batch_deactivate_cms_metadata_keys_with_metadata(
+        self,
+        response: cms_metadata_key_service.BatchDeactivateCmsMetadataKeysResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        cms_metadata_key_service.BatchDeactivateCmsMetadataKeysResponse,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for batch_deactivate_cms_metadata_keys
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the CmsMetadataKeyService server but before it is returned to user code.
+
+        We recommend only using this `post_batch_deactivate_cms_metadata_keys_with_metadata`
+        interceptor in new development instead of the `post_batch_deactivate_cms_metadata_keys` interceptor.
+        When both interceptors are used, this `post_batch_deactivate_cms_metadata_keys_with_metadata` interceptor runs after the
+        `post_batch_deactivate_cms_metadata_keys` interceptor. The (possibly modified) response returned by
+        `post_batch_deactivate_cms_metadata_keys` will be passed to
+        `post_batch_deactivate_cms_metadata_keys_with_metadata`.
+        """
+        return response, metadata
 
     def pre_get_cms_metadata_key(
         self,
@@ -202,6 +323,29 @@ class CmsMetadataKeyServiceRestInterceptor:
         """
         return response, metadata
 
+    def pre_cancel_operation(
+        self,
+        request: operations_pb2.CancelOperationRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        operations_pb2.CancelOperationRequest, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Pre-rpc interceptor for cancel_operation
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the CmsMetadataKeyService server.
+        """
+        return request, metadata
+
+    def post_cancel_operation(self, response: None) -> None:
+        """Post-rpc interceptor for cancel_operation
+
+        Override in a subclass to manipulate the response
+        after it is returned by the CmsMetadataKeyService server but before
+        it is returned to user code.
+        """
+        return response
+
     def pre_get_operation(
         self,
         request: operations_pb2.GetOperationRequest,
@@ -233,6 +377,7 @@ class CmsMetadataKeyServiceRestStub:
     _session: AuthorizedSession
     _host: str
     _interceptor: CmsMetadataKeyServiceRestInterceptor
+    _client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None
 
 
 class CmsMetadataKeyServiceRestTransport(_BaseCmsMetadataKeyServiceRestTransport):
@@ -261,6 +406,8 @@ class CmsMetadataKeyServiceRestTransport(_BaseCmsMetadataKeyServiceRestTransport
         url_scheme: str = "https",
         interceptor: Optional[CmsMetadataKeyServiceRestInterceptor] = None,
         api_audience: Optional[str] = None,
+        client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None,
+        **kwargs,
     ) -> None:
         """Instantiate the transport.
 
@@ -300,6 +447,9 @@ class CmsMetadataKeyServiceRestTransport(_BaseCmsMetadataKeyServiceRestTransport
                 to the service that will be set when using certain 3rd party
                 authentication flows. Audience is typically a resource identifier.
                 If not set, the host value will be used as a default.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
         """
         # Run the base constructor
         # TODO(yon-mg): resolve other ctor params i.e. scopes, quota, etc.
@@ -312,6 +462,8 @@ class CmsMetadataKeyServiceRestTransport(_BaseCmsMetadataKeyServiceRestTransport
             always_use_jwt_access=always_use_jwt_access,
             url_scheme=url_scheme,
             api_audience=api_audience,
+            client_options=client_options,
+            **kwargs,
         )
         self._session = AuthorizedSession(
             self._credentials, default_host=self.DEFAULT_HOST
@@ -320,6 +472,362 @@ class CmsMetadataKeyServiceRestTransport(_BaseCmsMetadataKeyServiceRestTransport
             self._session.configure_mtls_channel(client_cert_source_for_mtls)
         self._interceptor = interceptor or CmsMetadataKeyServiceRestInterceptor()
         self._prep_wrapped_messages(client_info)
+
+    class _BatchActivateCmsMetadataKeys(
+        _BaseCmsMetadataKeyServiceRestTransport._BaseBatchActivateCmsMetadataKeys,
+        CmsMetadataKeyServiceRestStub,
+    ):
+        def __hash__(self):
+            return hash(
+                "CmsMetadataKeyServiceRestTransport.BatchActivateCmsMetadataKeys"
+            )
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: cms_metadata_key_service.BatchActivateCmsMetadataKeysRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> cms_metadata_key_service.BatchActivateCmsMetadataKeysResponse:
+            r"""Call the batch activate cms
+            metadata keys method over HTTP.
+
+                Args:
+                    request (~.cms_metadata_key_service.BatchActivateCmsMetadataKeysRequest):
+                        The request object. Request object for ``BatchActivateCmsMetadataKeys``
+                    method.
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.cms_metadata_key_service.BatchActivateCmsMetadataKeysResponse:
+                        Response object for ``BatchActivateCmsMetadataKeys``
+                    method.
+
+            """
+
+            http_options = _BaseCmsMetadataKeyServiceRestTransport._BaseBatchActivateCmsMetadataKeys._get_http_options()
+            request, metadata = self._interceptor.pre_batch_activate_cms_metadata_keys(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCmsMetadataKeyServiceRestTransport._BaseBatchActivateCmsMetadataKeys,
+                    "_BaseBatchActivateCmsMetadataKeys__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.ads.admanager_v1.CmsMetadataKeyServiceClient.BatchActivateCmsMetadataKeys",
+                    extra={
+                        "serviceName": "google.ads.admanager.v1.CmsMetadataKeyService",
+                        "rpcName": "BatchActivateCmsMetadataKeys",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = CmsMetadataKeyServiceRestTransport._BatchActivateCmsMetadataKeys._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = cms_metadata_key_service.BatchActivateCmsMetadataKeysResponse()
+            pb_resp = cms_metadata_key_service.BatchActivateCmsMetadataKeysResponse.pb(
+                resp
+            )
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_batch_activate_cms_metadata_keys(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_batch_activate_cms_metadata_keys_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = cms_metadata_key_service.BatchActivateCmsMetadataKeysResponse.to_json(
+                        response
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.ads.admanager_v1.CmsMetadataKeyServiceClient.batch_activate_cms_metadata_keys",
+                    extra={
+                        "serviceName": "google.ads.admanager.v1.CmsMetadataKeyService",
+                        "rpcName": "BatchActivateCmsMetadataKeys",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _BatchDeactivateCmsMetadataKeys(
+        _BaseCmsMetadataKeyServiceRestTransport._BaseBatchDeactivateCmsMetadataKeys,
+        CmsMetadataKeyServiceRestStub,
+    ):
+        def __hash__(self):
+            return hash(
+                "CmsMetadataKeyServiceRestTransport.BatchDeactivateCmsMetadataKeys"
+            )
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: cms_metadata_key_service.BatchDeactivateCmsMetadataKeysRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> cms_metadata_key_service.BatchDeactivateCmsMetadataKeysResponse:
+            r"""Call the batch deactivate cms
+            metadata keys method over HTTP.
+
+                Args:
+                    request (~.cms_metadata_key_service.BatchDeactivateCmsMetadataKeysRequest):
+                        The request object. Request message for ``BatchDeactivateCmsMetadataKeys``
+                    method.
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.cms_metadata_key_service.BatchDeactivateCmsMetadataKeysResponse:
+                        Response object for ``BatchDeactivateCmsMetadataKeys``
+                    method.
+
+            """
+
+            http_options = _BaseCmsMetadataKeyServiceRestTransport._BaseBatchDeactivateCmsMetadataKeys._get_http_options()
+            request, metadata = (
+                self._interceptor.pre_batch_deactivate_cms_metadata_keys(
+                    request, metadata
+                )
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCmsMetadataKeyServiceRestTransport._BaseBatchDeactivateCmsMetadataKeys,
+                    "_BaseBatchDeactivateCmsMetadataKeys__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.ads.admanager_v1.CmsMetadataKeyServiceClient.BatchDeactivateCmsMetadataKeys",
+                    extra={
+                        "serviceName": "google.ads.admanager.v1.CmsMetadataKeyService",
+                        "rpcName": "BatchDeactivateCmsMetadataKeys",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = CmsMetadataKeyServiceRestTransport._BatchDeactivateCmsMetadataKeys._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = cms_metadata_key_service.BatchDeactivateCmsMetadataKeysResponse()
+            pb_resp = (
+                cms_metadata_key_service.BatchDeactivateCmsMetadataKeysResponse.pb(resp)
+            )
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_batch_deactivate_cms_metadata_keys(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_batch_deactivate_cms_metadata_keys_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = cms_metadata_key_service.BatchDeactivateCmsMetadataKeysResponse.to_json(
+                        response
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.ads.admanager_v1.CmsMetadataKeyServiceClient.batch_deactivate_cms_metadata_keys",
+                    extra={
+                        "serviceName": "google.ads.admanager.v1.CmsMetadataKeyService",
+                        "rpcName": "BatchDeactivateCmsMetadataKeys",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
 
     class _GetCmsMetadataKey(
         _BaseCmsMetadataKeyServiceRestTransport._BaseGetCmsMetadataKey,
@@ -337,18 +845,34 @@ class CmsMetadataKeyServiceRestTransport(_BaseCmsMetadataKeyServiceRestTransport
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -379,17 +903,18 @@ class CmsMetadataKeyServiceRestTransport(_BaseCmsMetadataKeyServiceRestTransport
             """
 
             http_options = _BaseCmsMetadataKeyServiceRestTransport._BaseGetCmsMetadataKey._get_http_options()
-
             request, metadata = self._interceptor.pre_get_cms_metadata_key(
                 request, metadata
             )
-            transcoded_request = _BaseCmsMetadataKeyServiceRestTransport._BaseGetCmsMetadataKey._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseCmsMetadataKeyServiceRestTransport._BaseGetCmsMetadataKey._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCmsMetadataKeyServiceRestTransport._BaseGetCmsMetadataKey,
+                    "_BaseGetCmsMetadataKey__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -428,6 +953,8 @@ class CmsMetadataKeyServiceRestTransport(_BaseCmsMetadataKeyServiceRestTransport
                     self._session,
                     timeout,
                     transcoded_request,
+                    client_options=getattr(self, "_client_options", None),
+                    url_template=http_options[0].get("uri") if http_options else None,
                 )
             )
 
@@ -441,7 +968,6 @@ class CmsMetadataKeyServiceRestTransport(_BaseCmsMetadataKeyServiceRestTransport
             pb_resp = cms_metadata_key_messages.CmsMetadataKey.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_get_cms_metadata_key(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_get_cms_metadata_key_with_metadata(
@@ -488,18 +1014,34 @@ class CmsMetadataKeyServiceRestTransport(_BaseCmsMetadataKeyServiceRestTransport
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -530,17 +1072,18 @@ class CmsMetadataKeyServiceRestTransport(_BaseCmsMetadataKeyServiceRestTransport
             """
 
             http_options = _BaseCmsMetadataKeyServiceRestTransport._BaseListCmsMetadataKeys._get_http_options()
-
             request, metadata = self._interceptor.pre_list_cms_metadata_keys(
                 request, metadata
             )
-            transcoded_request = _BaseCmsMetadataKeyServiceRestTransport._BaseListCmsMetadataKeys._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseCmsMetadataKeyServiceRestTransport._BaseListCmsMetadataKeys._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCmsMetadataKeyServiceRestTransport._BaseListCmsMetadataKeys,
+                    "_BaseListCmsMetadataKeys__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -579,6 +1122,8 @@ class CmsMetadataKeyServiceRestTransport(_BaseCmsMetadataKeyServiceRestTransport
                     self._session,
                     timeout,
                     transcoded_request,
+                    client_options=getattr(self, "_client_options", None),
+                    url_template=http_options[0].get("uri") if http_options else None,
                 )
             )
 
@@ -592,7 +1137,6 @@ class CmsMetadataKeyServiceRestTransport(_BaseCmsMetadataKeyServiceRestTransport
             pb_resp = cms_metadata_key_service.ListCmsMetadataKeysResponse.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_list_cms_metadata_keys(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_list_cms_metadata_keys_with_metadata(
@@ -626,6 +1170,38 @@ class CmsMetadataKeyServiceRestTransport(_BaseCmsMetadataKeyServiceRestTransport
             return resp
 
     @property
+    def batch_activate_cms_metadata_keys(
+        self,
+    ) -> Callable[
+        [cms_metadata_key_service.BatchActivateCmsMetadataKeysRequest],
+        cms_metadata_key_service.BatchActivateCmsMetadataKeysResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._BatchActivateCmsMetadataKeys(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def batch_deactivate_cms_metadata_keys(
+        self,
+    ) -> Callable[
+        [cms_metadata_key_service.BatchDeactivateCmsMetadataKeysRequest],
+        cms_metadata_key_service.BatchDeactivateCmsMetadataKeysResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._BatchDeactivateCmsMetadataKeys(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
     def get_cms_metadata_key(
         self,
     ) -> Callable[
@@ -634,7 +1210,12 @@ class CmsMetadataKeyServiceRestTransport(_BaseCmsMetadataKeyServiceRestTransport
     ]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._GetCmsMetadataKey(self._session, self._host, self._interceptor)  # type: ignore
+        return self._GetCmsMetadataKey(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def list_cms_metadata_keys(
@@ -645,11 +1226,160 @@ class CmsMetadataKeyServiceRestTransport(_BaseCmsMetadataKeyServiceRestTransport
     ]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._ListCmsMetadataKeys(self._session, self._host, self._interceptor)  # type: ignore
+        return self._ListCmsMetadataKeys(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def cancel_operation(self):
+        return self._CancelOperation(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    class _CancelOperation(
+        _BaseCmsMetadataKeyServiceRestTransport._BaseCancelOperation,
+        CmsMetadataKeyServiceRestStub,
+    ):
+        def __hash__(self):
+            return hash("CmsMetadataKeyServiceRestTransport.CancelOperation")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: operations_pb2.CancelOperationRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> None:
+            r"""Call the cancel operation method over HTTP.
+
+            Args:
+                request (operations_pb2.CancelOperationRequest):
+                    The request object for CancelOperation method.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+            """
+
+            http_options = _BaseCmsMetadataKeyServiceRestTransport._BaseCancelOperation._get_http_options()
+            request, metadata = self._interceptor.pre_cancel_operation(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCmsMetadataKeyServiceRestTransport._BaseCancelOperation,
+                    "_BaseCancelOperation__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = json_format.MessageToJson(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.ads.admanager_v1.CmsMetadataKeyServiceClient.CancelOperation",
+                    extra={
+                        "serviceName": "google.ads.admanager.v1.CmsMetadataKeyService",
+                        "rpcName": "CancelOperation",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = (
+                CmsMetadataKeyServiceRestTransport._CancelOperation._get_response(
+                    self._host,
+                    metadata,
+                    query_params,
+                    self._session,
+                    timeout,
+                    transcoded_request,
+                    client_options=getattr(self, "_client_options", None),
+                    url_template=http_options[0].get("uri") if http_options else None,
+                )
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            return self._interceptor.post_cancel_operation(None)
 
     @property
     def get_operation(self):
-        return self._GetOperation(self._session, self._host, self._interceptor)  # type: ignore
+        return self._GetOperation(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     class _GetOperation(
         _BaseCmsMetadataKeyServiceRestTransport._BaseGetOperation,
@@ -667,18 +1397,34 @@ class CmsMetadataKeyServiceRestTransport(_BaseCmsMetadataKeyServiceRestTransport
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -706,15 +1452,16 @@ class CmsMetadataKeyServiceRestTransport(_BaseCmsMetadataKeyServiceRestTransport
             """
 
             http_options = _BaseCmsMetadataKeyServiceRestTransport._BaseGetOperation._get_http_options()
-
             request, metadata = self._interceptor.pre_get_operation(request, metadata)
-            transcoded_request = _BaseCmsMetadataKeyServiceRestTransport._BaseGetOperation._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseCmsMetadataKeyServiceRestTransport._BaseGetOperation._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCmsMetadataKeyServiceRestTransport._BaseGetOperation,
+                    "_BaseGetOperation__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -752,6 +1499,8 @@ class CmsMetadataKeyServiceRestTransport(_BaseCmsMetadataKeyServiceRestTransport
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception

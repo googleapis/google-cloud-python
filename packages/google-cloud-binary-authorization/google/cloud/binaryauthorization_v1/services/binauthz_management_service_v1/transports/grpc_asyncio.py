@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -13,25 +13,45 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-import inspect
 import json
 import logging as std_logging
 import pickle
 import warnings
-from typing import Awaitable, Callable, Dict, Optional, Sequence, Tuple, Union
+from typing import (
+    TYPE_CHECKING,
+    Awaitable,
+    Callable,
+    Dict,
+    Optional,
+    Sequence,
+    Tuple,
+    Union,
+)
 
 import google.protobuf.empty_pb2 as empty_pb2  # type: ignore
 import google.protobuf.message
 import grpc  # type: ignore
 import proto  # type: ignore
+from google.api_core import client_options as client_options_lib
 from google.api_core import exceptions as core_exceptions
 from google.api_core import gapic_v1, grpc_helpers_async
 from google.api_core import retry_async as retries
 from google.auth import credentials as ga_credentials  # type: ignore
 from google.auth.transport.grpc import SslCredentials  # type: ignore
+from google.iam.v1 import (
+    iam_policy_pb2,  # type: ignore
+    policy_pb2,  # type: ignore
+)
 from google.protobuf.json_format import MessageToJson
 from grpc.experimental import aio  # type: ignore
 
+from google.cloud.binaryauthorization_v1._compat import (
+    SUPPORTS_DEFAULT_HOST as _SUPPORTS_DEFAULT_HOST,
+)
+from google.cloud.binaryauthorization_v1._compat import (
+    _observability,
+    apply_async_channel_interceptors,
+)
 from google.cloud.binaryauthorization_v1.types import resources, service
 
 from .base import DEFAULT_CLIENT_INFO, BinauthzManagementServiceV1Transport
@@ -197,6 +217,10 @@ class BinauthzManagementServiceV1GrpcAsyncIOTransport(
         client_info: gapic_v1.client_info.ClientInfo = DEFAULT_CLIENT_INFO,
         always_use_jwt_access: Optional[bool] = False,
         api_audience: Optional[str] = None,
+        interceptors: Optional[
+            Sequence[Union[aio.ClientInterceptor, Callable[..., aio.ClientInterceptor]]]
+        ] = None,
+        client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None,
     ) -> None:
         """Instantiate the transport.
 
@@ -248,6 +272,12 @@ class BinauthzManagementServiceV1GrpcAsyncIOTransport(
                 to the service that will be set when using certain 3rd party
                 authentication flows. Audience is typically a resource identifier.
                 If not set, the host value will be used as a default.
+            interceptors (Optional[Sequence[Union[aio.ClientInterceptor, Callable[..., aio.ClientInterceptor]]]]):
+                Additional interceptors (or callables that apply interceptors) to apply to the
+                gRPC channel.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
 
         Raises:
             google.auth.exceptions.MutualTlsChannelError: If mutual TLS transport
@@ -270,6 +300,7 @@ class BinauthzManagementServiceV1GrpcAsyncIOTransport(
             self._ignore_credentials = True
             # If a channel was explicitly provided, set it.
             self._grpc_channel = channel
+            self._user_provided_channel = True
             self._ssl_channel_credentials = None
         else:
             if api_mtls_endpoint:
@@ -302,6 +333,7 @@ class BinauthzManagementServiceV1GrpcAsyncIOTransport(
             client_info=client_info,
             always_use_jwt_access=always_use_jwt_access,
             api_audience=api_audience,
+            client_options=client_options,
         )
 
         if not self._grpc_channel:
@@ -323,12 +355,29 @@ class BinauthzManagementServiceV1GrpcAsyncIOTransport(
                 ],
             )
 
+        # Wrap channel with user-specified and logging interceptors.
+        channel_interceptors = list(interceptors) if interceptors else []
         self._interceptor = _LoggingClientAIOInterceptor()
-        self._grpc_channel._unary_unary_interceptors.append(self._interceptor)
-        self._logged_channel = self._grpc_channel
-        self._wrap_with_kind = (
-            "kind" in inspect.signature(gapic_v1.method_async.wrap_method).parameters
+        channel_interceptors.append(self._interceptor)
+        self._grpc_channel = apply_async_channel_interceptors(
+            self._grpc_channel, channel_interceptors
         )
+
+        # Configure OpenTelemetry tracing and span suppression on the channel.
+        if _observability is not None and hasattr(
+            _observability, "apply_otel_async_channel_interceptors"
+        ):
+            # NOTE: Coverage tool ignores async interceptors in environments running
+            # legacy google-api-core (< 2.36.0) where OpenTelemetry is unavailable.
+            # TODO (Issue #18657): Remove once lowest constraints require google-api-core >= v2.43.0.
+            _otel_interceptor_kwargs = (
+                {"default_host": self._default_host} if _SUPPORTS_DEFAULT_HOST else {}
+            )  # pragma: NO COVER
+            self._grpc_channel = _observability.apply_otel_async_channel_interceptors(
+                self._grpc_channel, self._client_options, **_otel_interceptor_kwargs
+            )  # pragma: NO COVER
+
+        self._logged_channel = self._grpc_channel
         # Wrap messages. This must be done after self._logged_channel exists
         self._prep_wrapped_messages(client_info)
 
@@ -390,8 +439,8 @@ class BinauthzManagementServiceV1GrpcAsyncIOTransport(
         [policy][google.cloud.binaryauthorization.v1.Policy]. A policy
         is always updated as a whole, to avoid race conditions with
         concurrent policy enforcement (or management!) requests. Returns
-        NOT_FOUND if the project does not exist, INVALID_ARGUMENT if the
-        request is malformed.
+        ``NOT_FOUND`` if the project does not exist,
+        ``INVALID_ARGUMENT`` if the request is malformed.
 
         Returns:
             Callable[[~.UpdatePolicyRequest],
@@ -421,10 +470,11 @@ class BinauthzManagementServiceV1GrpcAsyncIOTransport(
         [attestor][google.cloud.binaryauthorization.v1.Attestor], and
         returns a copy of the new
         [attestor][google.cloud.binaryauthorization.v1.Attestor].
-        Returns NOT_FOUND if the project does not exist,
-        INVALID_ARGUMENT if the request is malformed, ALREADY_EXISTS if
-        the [attestor][google.cloud.binaryauthorization.v1.Attestor]
-        already exists.
+        Returns ``NOT_FOUND`` if the project does not exist,
+        ``INVALID_ARGUMENT`` if the request is malformed,
+        ``ALREADY_EXISTS`` if the
+        [attestor][google.cloud.binaryauthorization.v1.Attestor] already
+        exists.
 
         Returns:
             Callable[[~.CreateAttestorRequest],
@@ -452,7 +502,7 @@ class BinauthzManagementServiceV1GrpcAsyncIOTransport(
 
         Gets an
         [attestor][google.cloud.binaryauthorization.v1.Attestor].
-        Returns NOT_FOUND if the
+        Returns ``NOT_FOUND`` if the
         [attestor][google.cloud.binaryauthorization.v1.Attestor] does
         not exist.
 
@@ -482,7 +532,7 @@ class BinauthzManagementServiceV1GrpcAsyncIOTransport(
 
         Updates an
         [attestor][google.cloud.binaryauthorization.v1.Attestor].
-        Returns NOT_FOUND if the
+        Returns ``NOT_FOUND`` if the
         [attestor][google.cloud.binaryauthorization.v1.Attestor] does
         not exist.
 
@@ -513,7 +563,7 @@ class BinauthzManagementServiceV1GrpcAsyncIOTransport(
         r"""Return a callable for the list attestors method over gRPC.
 
         Lists [attestors][google.cloud.binaryauthorization.v1.Attestor].
-        Returns INVALID_ARGUMENT if the project does not exist.
+        Returns ``INVALID_ARGUMENT`` if the project does not exist.
 
         Returns:
             Callable[[~.ListAttestorsRequest],
@@ -541,7 +591,7 @@ class BinauthzManagementServiceV1GrpcAsyncIOTransport(
 
         Deletes an
         [attestor][google.cloud.binaryauthorization.v1.Attestor].
-        Returns NOT_FOUND if the
+        Returns ``NOT_FOUND`` if the
         [attestor][google.cloud.binaryauthorization.v1.Attestor] does
         not exist.
 
@@ -564,9 +614,12 @@ class BinauthzManagementServiceV1GrpcAsyncIOTransport(
         return self._stubs["delete_attestor"]
 
     def _prep_wrapped_messages(self, client_info):
-        """Precompute the wrapped methods, overriding the base class method to use async wrappers."""
+        """Precompute and cache wrapped methods for async RPC dispatch.
+
+        Overrides the base class method to use asynchronous wrappers and retries.
+        """
         self._wrapped_methods = {
-            self.get_policy: self._wrap_method(
+            self.get_policy: self._wrap_async_method(
                 self.get_policy,
                 default_retry=retries.AsyncRetry(
                     initial=0.1,
@@ -580,8 +633,9 @@ class BinauthzManagementServiceV1GrpcAsyncIOTransport(
                 ),
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.binaryauthorization.v1.BinauthzManagementServiceV1/GetPolicy",
             ),
-            self.update_policy: self._wrap_method(
+            self.update_policy: self._wrap_async_method(
                 self.update_policy,
                 default_retry=retries.AsyncRetry(
                     initial=0.1,
@@ -595,13 +649,15 @@ class BinauthzManagementServiceV1GrpcAsyncIOTransport(
                 ),
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.binaryauthorization.v1.BinauthzManagementServiceV1/UpdatePolicy",
             ),
-            self.create_attestor: self._wrap_method(
+            self.create_attestor: self._wrap_async_method(
                 self.create_attestor,
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.binaryauthorization.v1.BinauthzManagementServiceV1/CreateAttestor",
             ),
-            self.get_attestor: self._wrap_method(
+            self.get_attestor: self._wrap_async_method(
                 self.get_attestor,
                 default_retry=retries.AsyncRetry(
                     initial=0.1,
@@ -615,8 +671,9 @@ class BinauthzManagementServiceV1GrpcAsyncIOTransport(
                 ),
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.binaryauthorization.v1.BinauthzManagementServiceV1/GetAttestor",
             ),
-            self.update_attestor: self._wrap_method(
+            self.update_attestor: self._wrap_async_method(
                 self.update_attestor,
                 default_retry=retries.AsyncRetry(
                     initial=0.1,
@@ -630,8 +687,9 @@ class BinauthzManagementServiceV1GrpcAsyncIOTransport(
                 ),
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.binaryauthorization.v1.BinauthzManagementServiceV1/UpdateAttestor",
             ),
-            self.list_attestors: self._wrap_method(
+            self.list_attestors: self._wrap_async_method(
                 self.list_attestors,
                 default_retry=retries.AsyncRetry(
                     initial=0.1,
@@ -645,8 +703,9 @@ class BinauthzManagementServiceV1GrpcAsyncIOTransport(
                 ),
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.binaryauthorization.v1.BinauthzManagementServiceV1/ListAttestors",
             ),
-            self.delete_attestor: self._wrap_method(
+            self.delete_attestor: self._wrap_async_method(
                 self.delete_attestor,
                 default_retry=retries.AsyncRetry(
                     initial=0.1,
@@ -660,13 +719,27 @@ class BinauthzManagementServiceV1GrpcAsyncIOTransport(
                 ),
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.binaryauthorization.v1.BinauthzManagementServiceV1/DeleteAttestor",
+            ),
+            self.get_iam_policy: self._wrap_async_method(
+                self.get_iam_policy,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.iam.v1.IAMPolicy/GetIamPolicy",
+            ),
+            self.set_iam_policy: self._wrap_async_method(
+                self.set_iam_policy,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.iam.v1.IAMPolicy/SetIamPolicy",
+            ),
+            self.test_iam_permissions: self._wrap_async_method(
+                self.test_iam_permissions,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.iam.v1.IAMPolicy/TestIamPermissions",
             ),
         }
-
-    def _wrap_method(self, func, *args, **kwargs):
-        if self._wrap_with_kind:  # pragma: NO COVER
-            kwargs["kind"] = self.kind
-        return gapic_v1.method_async.wrap_method(func, *args, **kwargs)
 
     def close(self):
         return self._logged_channel.close()
@@ -674,6 +747,86 @@ class BinauthzManagementServiceV1GrpcAsyncIOTransport(
     @property
     def kind(self) -> str:
         return "grpc_asyncio"
+
+    @property
+    def set_iam_policy(
+        self,
+    ) -> Callable[[iam_policy_pb2.SetIamPolicyRequest], policy_pb2.Policy]:
+        r"""Return a callable for the set iam policy method over gRPC.
+        Sets the IAM access control policy on the specified
+        function. Replaces any existing policy.
+        Returns:
+            Callable[[~.SetIamPolicyRequest],
+                    ~.Policy]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "set_iam_policy" not in self._stubs:
+            self._stubs["set_iam_policy"] = self._logged_channel.unary_unary(
+                "/google.iam.v1.IAMPolicy/SetIamPolicy",
+                request_serializer=iam_policy_pb2.SetIamPolicyRequest.SerializeToString,
+                response_deserializer=policy_pb2.Policy.FromString,
+            )
+        return self._stubs["set_iam_policy"]
+
+    @property
+    def get_iam_policy(
+        self,
+    ) -> Callable[[iam_policy_pb2.GetIamPolicyRequest], policy_pb2.Policy]:
+        r"""Return a callable for the get iam policy method over gRPC.
+        Gets the IAM access control policy for a function.
+        Returns an empty policy if the function exists and does
+        not have a policy set.
+        Returns:
+            Callable[[~.GetIamPolicyRequest],
+                    ~.Policy]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "get_iam_policy" not in self._stubs:
+            self._stubs["get_iam_policy"] = self._logged_channel.unary_unary(
+                "/google.iam.v1.IAMPolicy/GetIamPolicy",
+                request_serializer=iam_policy_pb2.GetIamPolicyRequest.SerializeToString,
+                response_deserializer=policy_pb2.Policy.FromString,
+            )
+        return self._stubs["get_iam_policy"]
+
+    @property
+    def test_iam_permissions(
+        self,
+    ) -> Callable[
+        [iam_policy_pb2.TestIamPermissionsRequest],
+        iam_policy_pb2.TestIamPermissionsResponse,
+    ]:
+        r"""Return a callable for the test iam permissions method over gRPC.
+        Tests the specified permissions against the IAM access control
+        policy for a function. If the function does not exist, this will
+        return an empty set of permissions, not a NOT_FOUND error.
+        Returns:
+            Callable[[~.TestIamPermissionsRequest],
+                    ~.TestIamPermissionsResponse]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "test_iam_permissions" not in self._stubs:
+            self._stubs["test_iam_permissions"] = self._logged_channel.unary_unary(
+                "/google.iam.v1.IAMPolicy/TestIamPermissions",
+                request_serializer=iam_policy_pb2.TestIamPermissionsRequest.SerializeToString,
+                response_deserializer=iam_policy_pb2.TestIamPermissionsResponse.FromString,
+            )
+        return self._stubs["test_iam_permissions"]
 
 
 __all__ = ("BinauthzManagementServiceV1GrpcAsyncIOTransport",)
