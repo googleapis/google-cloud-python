@@ -305,22 +305,26 @@ class Key(object):
         :returns: The protobuf representing the key.
         """
         key = _entity_pb2.Key()
-        key.partition_id.project_id = self.project
+        # Filled on the underlying protobuf message: every field access through
+        # the proto-plus wrapper marshals the value.
+        key_pb = key._pb
+        key_pb.partition_id.project_id = self.project
         if self.database:
-            key.partition_id.database_id = self.database
+            key_pb.partition_id.database_id = self.database
 
         if self.namespace:
-            key.partition_id.namespace_id = self.namespace
+            key_pb.partition_id.namespace_id = self.namespace
 
         for item in self.path:
-            element = key.PathElement()
+            element = key_pb.path.add()
             if "kind" in item:
                 element.kind = item["kind"]
             if "id" in item:
-                element.id = item["id"]
+                # ``bool`` is a valid ID for ``Key``, but not for protobuf.
+                id_ = item["id"]
+                element.id = int(id_) if isinstance(id_, bool) else id_
             if "name" in item:
                 element.name = item["name"]
-            key.path.append(element)
         return key
 
     def to_legacy_urlsafe(self, location_prefix=None):
