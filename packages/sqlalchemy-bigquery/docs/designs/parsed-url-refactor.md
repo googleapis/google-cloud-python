@@ -16,7 +16,7 @@
 
 This design specifies a standalone internal refactor PR (`SQB-2`, `1.M1`) with no dependency lower-bound changes, no new user-facing URL parameters, no new warnings, and no change to eager client creation in `create_engine()` or `dbapi.connect()`. It replaces the 9-tuple with a keyword-only, frozen 9-field `ParsedURL` dataclass (excluding `credentials_base64` from `repr()`), reads `url.query` directly without copying or mutating it, and constructs `QueryJobConfig` only when recognized job-config query keys are parsed.
 
-This refactor is split out of `SQB-5` ([`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md)) primarily to reduce PR review size: migrating `parse_url()` and its test suite off positional 9-tuple unpacking and indexing can be reviewed independently while upstream `google-cloud-bigquery` `gcb-3.M2` gates `SQB-5`'s migration to `cparams`, the flat keyword dictionary returned by `create_connect_args()` for `dbapi.connect()`. It builds directly on the `_core/` package layout introduced by `SQB-1` ([`public-api-extras-and-private-internals.md`](./public-api-extras-and-private-internals.md)).
+This refactor is split out of `SQB-5` ([`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md)) primarily to reduce PR review size: migrating `parse_url()` and its test suite off positional 9-tuple unpacking and indexing can be reviewed independently while upstream `google-cloud-bigquery` `gcb-3.M1` gates `SQB-5`'s migration to `cparams`, the flat keyword dictionary returned by `create_connect_args()` for `dbapi.connect()`. It builds directly on the `_core/` package layout introduced by `SQB-1` ([`public-api-extras-and-private-internals.md`](./public-api-extras-and-private-internals.md)).
 
 ---
 
@@ -137,8 +137,8 @@ class ParsedURL:
 ### Alternative 3: Fold `ParsedURL` Into `SQB-5` (`engine-and-connection-lifecycle.md`)
 
 * **Pros:** Introduces `ParsedURL` once in its `SQB-5` flat-parameter, deeply immutable form; avoids modifying `sqlalchemy_bigquery/_core/parse_url.py`, `sqlalchemy_bigquery/_core/base.py`, and `test_parse_url.py` twice, and avoids shipping a temporary `job_config` field in `1.M1`.
-* **Cons:** `SQB-5` is gated on publishing upstream `google-cloud-bigquery` `gcb-3.M2` and already modifies packaging, dialect lifecycle, test fixtures, docs, and multiple test suites. Folding the 9-tuple-to-`ParsedURL` migration into `SQB-5` increases the `SQB-5` PR diff across `sqlalchemy_bigquery/_core/parse_url.py` and `test_parse_url.py`.
-* **Reason for Rejection:** Splitting this PR out is a PR-review-size and schedule trade-off: reviewers can approve the return-type and test migration independently while `gcb-3.M2` gates `SQB-5`, accepting a second edit to `sqlalchemy_bigquery/_core/parse_url.py`, `sqlalchemy_bigquery/_core/base.py`, and `test_parse_url.py` in `SQB-5`.
+* **Cons:** `SQB-5` is gated on publishing upstream `google-cloud-bigquery` `gcb-3.M1` and already modifies packaging, dialect lifecycle, test fixtures, docs, and multiple test suites. Folding the 9-tuple-to-`ParsedURL` migration into `SQB-5` increases the `SQB-5` PR diff across `sqlalchemy_bigquery/_core/parse_url.py` and `test_parse_url.py`.
+* **Reason for Rejection:** Splitting this PR out is a PR-review-size and schedule trade-off: reviewers can approve the return-type and test migration independently while `gcb-3.M1` gates `SQB-5`, accepting a second edit to `sqlalchemy_bigquery/_core/parse_url.py`, `sqlalchemy_bigquery/_core/base.py`, and `test_parse_url.py` in `SQB-5`.
 
 ### Alternative 4: Pre-Stage Unconsumed Downstream Metadata Fields in `1.M1`
 

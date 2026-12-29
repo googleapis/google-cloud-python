@@ -5,7 +5,7 @@
 * **Date:** 2026-12-29
 * **Audience:** `google-cloud-bigquery` and `sqlalchemy-bigquery` maintainers reviewing upstream DB-API and `bigquery.Client` resource-lifecycle changes.
 * **Baseline:** `google-cloud-bigquery` monorepo `HEAD`, `requires-python = ">=3.11"`; required package floors `google-cloud-core >= 2.4.1`, `google-auth >= 2.14.1`; optional `[bqstorage]` extra floors `google-cloud-bigquery-storage >= 2.44.0`, `grpcio >= 1.59.0` (runtime `_MIN_BQ_STORAGE_VERSION = 2.0.0`).
-* **Roadmap:** Milestone `GCB-1` (`gcb-3.M1`) in [`2.0-roadmap.md`](./2.0-roadmap.md).
+* **Roadmap:** Milestone `GCB-1` (`<= gcb-3.M1`) in [`2.0-roadmap.md`](./2.0-roadmap.md).
 * **Direct Dependencies:** None (runs in parallel with `sqlalchemy-bigquery` prep PRs).
 
 ---
@@ -179,8 +179,8 @@ In [`google/cloud/bigquery/client.py`](../../../google-cloud-bigquery/google/clo
 
 ## Additional Resources
 
-* [`2.0-roadmap.md`](./2.0-roadmap.md) — coordinating roadmap (`GCB-1`, `gcb-3.M1`).
-* [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md) — follow-up design (`GCB-3`, `gcb-3.M2`) expanding `dbapi.connect()` parameters on top of this PR.
+* [`2.0-roadmap.md`](./2.0-roadmap.md) — coordinating roadmap (`GCB-1`, `<= gcb-3.M1`).
+* [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md) — follow-up design (`GCB-3`, `gcb-3.M1`) expanding `dbapi.connect()` parameters on top of this PR.
 * Upstream target files: [`client.py`](../../../google-cloud-bigquery/google/cloud/bigquery/client.py), [`table.py`](../../../google-cloud-bigquery/google/cloud/bigquery/table.py), [`dbapi/connection.py`](../../../google-cloud-bigquery/google/cloud/bigquery/dbapi/connection.py), [`dbapi/cursor.py`](../../../google-cloud-bigquery/google/cloud/bigquery/dbapi/cursor.py), [`noxfile.py`](../../../google-cloud-bigquery/noxfile.py).
 
 ---
