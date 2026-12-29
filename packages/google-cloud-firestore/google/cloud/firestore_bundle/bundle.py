@@ -239,10 +239,11 @@ class FirestoreBundle:
         snapshot: BaseQuery,
         read_time: datetime.datetime,
     ) -> NamedQuery:
+        parent, _ = snapshot._parent._parent_info()
         return NamedQuery(
             name=name,
             bundled_query=BundledQuery(
-                parent=name,
+                parent=parent,
                 structured_query=snapshot._to_protobuf()._pb,
                 limit_type=limit_type_of_query(snapshot),
             ),
