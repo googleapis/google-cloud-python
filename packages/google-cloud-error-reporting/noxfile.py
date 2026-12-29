@@ -60,7 +60,7 @@ MYPY_CONFIG_FILE = next(
 
 if (CURRENT_DIRECTORY / "testing").exists():
     LOWER_BOUND_CONSTRAINTS_FILE = (
-        CURRENT_DIRECTORY / "testing" / "constraints-lowest.txt"
+        CURRENT_DIRECTORY / "testing" / f"constraints-{LOWEST_PYTHON}.txt"
     )
 else:
     LOWER_BOUND_CONSTRAINTS_FILE = CURRENT_DIRECTORY / "constraints.txt"
@@ -277,18 +277,6 @@ def install_unittest_dependencies(session, *constraints):
         session.install("-e", ".", *constraints)
 
 
-def _get_constraints_path(testing_dir, python_version):
-    """Return the constraints file path for the given Python version."""
-    override = testing_dir / f"constraints-override-{python_version}.txt"
-    if override.exists():
-        return str(override)
-    if python_version == ALL_PYTHON[0]:
-        return str(testing_dir / "constraints-lowest.txt")
-    if python_version in (DEFAULT_PYTHON_VERSION, PREVIEW_PYTHON_VERSION):
-        return str(testing_dir / "constraints-latest.txt")
-    return str(testing_dir / "constraints-default.txt")
-
-
 @nox.session(python=ALL_PYTHON)
 @nox.parametrize(
     "protobuf_implementation",
@@ -297,8 +285,8 @@ def _get_constraints_path(testing_dir, python_version):
 def unit(session, protobuf_implementation):
     # Install all test dependencies, then install this package in-place.
 
-    constraints_path = _get_constraints_path(
-        CURRENT_DIRECTORY / "testing", session.python
+    constraints_path = str(
+        CURRENT_DIRECTORY / "testing" / f"constraints-{session.python}.txt"
     )
     install_unittest_dependencies(session, "-c", constraints_path)
 
@@ -354,8 +342,8 @@ def install_systemtest_dependencies(session, *constraints):
 @nox.session(python=SYSTEM_TEST_PYTHON_VERSIONS)
 def system(session):
     """Run the system test suite."""
-    constraints_path = _get_constraints_path(
-        CURRENT_DIRECTORY / "testing", session.python
+    constraints_path = str(
+        CURRENT_DIRECTORY / "testing" / f"constraints-{session.python}.txt"
     )
     system_test_path = os.path.join("tests", "system.py")
     system_test_folder_path = os.path.join("tests", "system")
@@ -512,7 +500,7 @@ def prerelease_deps(session, protobuf_implementation):
     # version, the first version we test with in the unit tests sessions has a
     # constraints file containing all dependencies and extras.
     with open(
-        CURRENT_DIRECTORY / "testing" / "constraints-lowest.txt",
+        CURRENT_DIRECTORY / "testing" / f"constraints-{LOWEST_PYTHON}.txt",
         encoding="utf-8",
     ) as constraints_file:
         constraints_text = constraints_file.read()
@@ -628,7 +616,7 @@ def core_deps_from_source(session, protobuf_implementation):
     # version, the first version we test with in the unit tests sessions has a
     # constraints file containing all dependencies and extras.
     with open(
-        CURRENT_DIRECTORY / "testing" / "constraints-lowest.txt",
+        CURRENT_DIRECTORY / "testing" / f"constraints-{LOWEST_PYTHON}.txt",
         encoding="utf-8",
     ) as constraints_file:
         constraints_text = constraints_file.read()
