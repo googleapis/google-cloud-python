@@ -406,6 +406,28 @@ class TestLogEntry(unittest.TestCase):
         }
         self.assertEqual(entry.to_api_repr(), expected)
 
+    def test_to_api_repr_converts_timestamp_to_utc(self):
+        from datetime import datetime, timedelta, timezone, tzinfo
+
+        class NoOffset(tzinfo):
+            def utcoffset(self, dt):
+                return None
+
+            def dst(self, dt):
+                return None
+
+        for zone, expected in (
+            (timezone(timedelta(hours=5, minutes=30)), "2025-12-31T19:00:00.123456Z"),
+            (timezone(timedelta(hours=-5)), "2026-01-01T05:30:00.123456Z"),
+            (timezone.utc, "2026-01-01T00:30:00.123456Z"),
+            (None, "2026-01-01T00:30:00.123456Z"),
+            (NoOffset(), "2026-01-01T00:30:00.123456Z"),
+        ):
+            with self.subTest(zone=zone):
+                timestamp = datetime(2026, 1, 1, 0, 30, 0, 123456, tzinfo=zone)
+                entry = self._make_one(log_name="test.log", timestamp=timestamp)
+                self.assertEqual(entry.to_api_repr()["timestamp"], expected)
+
     def test_to_api_repr_explicit(self):
         import datetime
 

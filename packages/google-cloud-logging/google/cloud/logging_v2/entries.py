@@ -237,7 +237,9 @@ class LogEntry(_LogEntryTuple):
         if self.http_request is not None:
             info["httpRequest"] = self.http_request
         if self.timestamp is not None:
-            info["timestamp"] = _datetime_to_rfc3339(self.timestamp)
+            info["timestamp"] = _datetime_to_rfc3339(
+                self.timestamp, ignore_zone=self.timestamp.utcoffset() is None
+            )
         if self.trace is not None:
             info["trace"] = self.trace
         if self.span_id is not None:
