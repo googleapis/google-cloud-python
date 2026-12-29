@@ -2039,3 +2039,62 @@ class TestDbapiRetryHelper(MockServerTestBase):
                     connection.close()
 
                 self.assertEqual(len(self._requests_of_type(ExecuteSqlRequest)), 1)
+
+    def test_commit_retry_succeeds_with_matching_nanosecond_timestamp(self):
+        timestamp_sql = "select created_at from events where id = 1"
+        add_single_result(
+            timestamp_sql,
+            "created_at",
+            TypeCode.TIMESTAMP,
+            [("2025-01-02T03:04:05.123456789Z",)],
+        )
+        add_error(
+            SpannerServicer.Commit.__name__,
+            _aborted_status_with_retry_info(nanos=10_000_000, use_status_details=True),
+        )
+
+        with self._open_connection() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(timestamp_sql)
+                rows = cursor.fetchall()
+            self.assertEqual(rows[0][0].nanosecond, 123456789)
+            with self._patch_retry_sleep() as sleep_mock:
+                connection.commit()
+
+        sleep_mock.assert_called_once_with(0.01)
+        self.assertEqual(len(self._requests_of_type(ExecuteSqlRequest)), 2)
+        self.assertEqual(len(self._requests_of_type(CommitRequest)), 2)
+
+    def test_commit_retry_detects_sub_microsecond_timestamp_modification(self):
+        timestamp_sql = "select created_at from events where id = 2"
+        add_single_result(
+            timestamp_sql,
+            "created_at",
+            TypeCode.TIMESTAMP,
+            [("2025-01-02T03:04:05.123456789Z",)],
+        )
+        add_error(
+            SpannerServicer.Commit.__name__,
+            _aborted_status_with_retry_info(nanos=10_000_000, use_status_details=True),
+        )
+
+        with self._open_connection() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(timestamp_sql)
+                rows = cursor.fetchall()
+            self.assertEqual(rows[0][0].nanosecond, 123456789)
+
+            # Simulate a concurrent modification differing by only 1 nanosecond.
+            add_single_result(
+                timestamp_sql,
+                "created_at",
+                TypeCode.TIMESTAMP,
+                [("2025-01-02T03:04:05.123456790Z",)],
+            )
+            with self._patch_retry_sleep() as sleep_mock:
+                with self.assertRaisesRegex(RetryAborted, RETRY_ABORTED_ERROR):
+                    connection.commit()
+
+        sleep_mock.assert_called_once_with(0.01)
+        self.assertEqual(len(self._requests_of_type(ExecuteSqlRequest)), 2)
+        self.assertEqual(len(self._requests_of_type(CommitRequest)), 1)

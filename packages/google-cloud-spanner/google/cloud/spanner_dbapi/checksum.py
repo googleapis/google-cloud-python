@@ -14,12 +14,15 @@
 
 """API to calculate checksums of SQL statements results."""
 
+import datetime
 import hashlib
 import pickle
 from typing import Any, Callable, Iterator, Optional, Tuple
 
 import grpc
+from google.api_core import datetime_helpers as api_core_datetime_helpers
 from google.api_core.exceptions import Aborted, GoogleAPICallError
+from proto import datetime_helpers as proto_datetime_helpers
 
 from google.cloud.spanner_dbapi.exceptions import InterfaceError, RetryAborted
 from google.cloud.spanner_dbapi.utils import _close_iterator
@@ -28,6 +31,40 @@ RETRY_ABORTED_ERROR = (
     "The transaction was aborted and could not be retried due to a concurrent "
     "modification."
 )
+
+
+_UTC = datetime.timezone.utc
+_DATETIME_WITH_NANOSECONDS_TYPES = (
+    api_core_datetime_helpers.DatetimeWithNanoseconds,
+    proto_datetime_helpers.DatetimeWithNanoseconds,
+)
+
+
+class _HashWriter:
+    __slots__ = ("write",)
+
+    def __init__(self, write: Callable[[Any], None]) -> None:
+        self.write = write
+
+
+class _ChecksumPickler(pickle.Pickler):
+    """Streaming pickler producing hash bytes only (not valid for pickle.loads)."""
+
+    def reducer_override(self, obj: Any) -> Any:
+        if isinstance(obj, _DATETIME_WITH_NANOSECONDS_TYPES):
+            datetime_class, args = datetime.datetime.__reduce_ex__(
+                obj, pickle.HIGHEST_PROTOCOL
+            )
+            # datetime.__reduce_ex__ already encodes microseconds in args[0], and
+            # api_core leaves .nanosecond == 0 when constructed with microsecond=,
+            # so taking % 1000 keeps microsecond=5 and nanosecond=5000 equivalent.
+            nanosecond_remainder = obj.nanosecond % 1000
+            if obj.tzinfo is _UTC:
+                # Spanner timestamps are always UTC; skip pickling
+                # datetime.timezone.utc on every timestamp.
+                return (datetime_class, (args[0], nanosecond_remainder, True))
+            return (datetime_class, (*args, nanosecond_remainder))
+        return NotImplemented
 
 
 class ResultsChecksum:
@@ -41,11 +78,20 @@ class ResultsChecksum:
     are equal to the results of the original transaction.
     """
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.checksum = hashlib.sha256()
+        self._pickler = _ChecksumPickler(
+            _HashWriter(self.checksum.update),
+            protocol=pickle.HIGHEST_PROTOCOL,
+        )
+        # By default, pickle tracks previously seen objects and writes back-references
+        # when the same object appears again. Turn that off so equal values always
+        # produce the same bytes regardless of object identity, and so the pickler
+        # does not keep references to earlier rows in memory.
+        self._pickler.fast = True
         self.count = 0  # counter of consumed results
 
-    def __len__(self):
+    def __len__(self) -> int:
         """Return the number of consumed results.
 
         :rtype: :class:`int`
@@ -53,21 +99,26 @@ class ResultsChecksum:
         """
         return self.count
 
-    def __eq__(self, other):
+    def __eq__(self, other: object) -> bool:
         """Check if checksums are equal.
 
-        :type other: :class:`google.cloud.spanner_dbapi.checksum.ResultsChecksum`
-        :param other: Another checksum to compare with this one.
+        :type other: object
+        :param other: Another object to compare with this one.
         """
-        return self.checksum.digest() == other.checksum.digest()
+        if not isinstance(other, ResultsChecksum):
+            return NotImplemented
+        return (
+            self.count == other.count
+            and self.checksum.digest() == other.checksum.digest()
+        )
 
-    def consume_result(self, result):
+    def consume_result(self, result: Any) -> None:
         """Add the given result into the checksum.
 
-        :type result: Union[int, list]
+        :type result: Any
         :param result: Streamed row or row count from an UPDATE operation.
         """
-        self.checksum.update(pickle.dumps(result))
+        self._pickler.dump(result)
         self.count += 1
 
 

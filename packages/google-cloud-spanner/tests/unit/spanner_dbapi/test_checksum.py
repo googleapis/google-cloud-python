@@ -12,10 +12,15 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import datetime
+import re
 import unittest
+from decimal import Decimal
 from unittest import mock
+from uuid import UUID
 
 import grpc
+from google.api_core import datetime_helpers as api_core_datetime_helpers
 from google.api_core.exceptions import (
     Aborted,
     AlreadyExists,
@@ -27,6 +32,7 @@ from google.api_core.exceptions import (
     Unknown,
     from_grpc_error,
 )
+from proto import datetime_helpers as proto_datetime_helpers
 
 from google.cloud.spanner_dbapi.checksum import (
     RETRY_ABORTED_ERROR,
@@ -41,6 +47,7 @@ from google.cloud.spanner_dbapi.exceptions import (
     OperationalError,
     RetryAborted,
 )
+from google.cloud.spanner_v1.data_types import Interval, JsonObject
 from google.cloud.spanner_v1.exceptions import wrap_with_request_id
 
 
@@ -83,6 +90,264 @@ class Test_compare_checksums(unittest.TestCase):
 
         with self.assertRaisesRegex(RetryAborted, RETRY_ABORTED_ERROR):
             _compare_checksums(original, retried)
+
+
+def _checksum_for(*results):
+    checksum = ResultsChecksum()
+    for result in results:
+        checksum.consume_result(result)
+    return checksum
+
+
+class _ApiCoreDatetimeSubclass(api_core_datetime_helpers.DatetimeWithNanoseconds):
+    pass
+
+
+class _ProtoDatetimeSubclass(proto_datetime_helpers.DatetimeWithNanoseconds):
+    pass
+
+
+_DATETIME_WITH_NANOSECONDS_CLASSES = (
+    ("api_core", api_core_datetime_helpers.DatetimeWithNanoseconds),
+    ("proto", proto_datetime_helpers.DatetimeWithNanoseconds),
+)
+
+
+def _make_timestamp(datetime_class, **overrides):
+    defaults = {
+        "year": 2025,
+        "month": 6,
+        "day": 15,
+        "hour": 10,
+        "minute": 20,
+        "second": 30,
+        "nanosecond": 123456789,
+        "tzinfo": datetime.timezone.utc,
+    }
+    defaults.update(overrides)
+    return datetime_class(**defaults)
+
+
+class TestResultsChecksum(unittest.TestCase):
+    def test_equality_with_non_checksum_returns_false(self):
+        checksum = _checksum_for(1)
+        for other in (None, 1, "checksum"):
+            with self.subTest(other=other):
+                self.assertIs(checksum.__eq__(other), NotImplemented)
+                self.assertNotEqual(checksum, other)
+
+    def test_datetime_with_nanoseconds_utc_sub_microsecond_differences(self):
+        for implementation, datetime_class in _DATETIME_WITH_NANOSECONDS_CLASSES:
+            with self.subTest(implementation=implementation):
+                first = _make_timestamp(datetime_class)
+                same = _make_timestamp(datetime_class)
+                plus_one_nanosecond = _make_timestamp(
+                    datetime_class, nanosecond=123456790
+                )
+
+                self.assertEqual(_checksum_for([first]), _checksum_for([same]))
+                self.assertNotEqual(
+                    _checksum_for([first]), _checksum_for([plus_one_nanosecond])
+                )
+
+    def test_datetime_with_nanoseconds_nanosecond_modulo_boundaries(self):
+        edge_values = (0, 1, 100, 256, 500, 501, 999, 1000, 999_999_999)
+        for implementation, datetime_class in _DATETIME_WITH_NANOSECONDS_CLASSES:
+            with self.subTest(implementation=implementation):
+                edge_digests = {
+                    _checksum_for(
+                        [_make_timestamp(datetime_class, nanosecond=nanosecond)]
+                    ).checksum.digest()
+                    for nanosecond in edge_values
+                }
+                self.assertEqual(len(edge_digests), len(edge_values))
+
+    def test_nested_datetime_with_nanoseconds_sub_microsecond_differences(self):
+        for implementation, datetime_class in _DATETIME_WITH_NANOSECONDS_CLASSES:
+            with self.subTest(implementation=implementation):
+                first = _make_timestamp(datetime_class)
+                same = _make_timestamp(datetime_class)
+                plus_one_nanosecond = _make_timestamp(
+                    datetime_class, nanosecond=123456790
+                )
+
+                self.assertEqual(_checksum_for([[first]]), _checksum_for([[same]]))
+                self.assertNotEqual(
+                    _checksum_for([[first]]), _checksum_for([[plus_one_nanosecond]])
+                )
+                self.assertEqual(
+                    _checksum_for([{"nested": [first]}]),
+                    _checksum_for([{"nested": [same]}]),
+                )
+                self.assertNotEqual(
+                    _checksum_for([{"nested": [first]}]),
+                    _checksum_for([{"nested": [plus_one_nanosecond]}]),
+                )
+
+    def test_datetime_with_nanoseconds_non_utc_sub_microsecond_differences(self):
+        plus_two_hours = datetime.timezone(datetime.timedelta(hours=2))
+        for implementation, datetime_class in _DATETIME_WITH_NANOSECONDS_CLASSES:
+            for timezone_label, timezone in (
+                ("naive", None),
+                ("offset", plus_two_hours),
+            ):
+                with self.subTest(
+                    implementation=implementation, timezone=timezone_label
+                ):
+                    first = _make_timestamp(
+                        datetime_class, nanosecond=123456789, tzinfo=timezone
+                    )
+                    second = _make_timestamp(
+                        datetime_class, nanosecond=123456790, tzinfo=timezone
+                    )
+                    self.assertNotEqual(_checksum_for([first]), _checksum_for([second]))
+
+    def test_datetime_with_nanoseconds_microsecond_equivalent_to_nanosecond(self):
+        for implementation, datetime_class in _DATETIME_WITH_NANOSECONDS_CLASSES:
+            with self.subTest(implementation=implementation):
+                microsecond_only = datetime_class(
+                    2025, 6, 15, 10, 20, 30, microsecond=5, tzinfo=datetime.timezone.utc
+                )
+                microsecond_other = datetime_class(
+                    2025, 6, 15, 10, 20, 30, microsecond=6, tzinfo=datetime.timezone.utc
+                )
+                nanosecond_equivalent = _make_timestamp(datetime_class, nanosecond=5000)
+
+                self.assertNotEqual(
+                    _checksum_for([microsecond_only]),
+                    _checksum_for([microsecond_other]),
+                )
+                self.assertEqual(
+                    _checksum_for([microsecond_only]),
+                    _checksum_for([nanosecond_equivalent]),
+                )
+
+    def test_datetime_with_nanoseconds_distinct_from_plain_datetime(self):
+        for implementation, datetime_class in _DATETIME_WITH_NANOSECONDS_CLASSES:
+            with self.subTest(implementation=implementation):
+                nanosecond_value = datetime_class(
+                    2025, 6, 15, 10, 20, 30, microsecond=5, tzinfo=datetime.timezone.utc
+                )
+                plain_datetime = datetime.datetime(
+                    2025, 6, 15, 10, 20, 30, microsecond=5, tzinfo=datetime.timezone.utc
+                )
+                self.assertNotEqual(
+                    _checksum_for([nanosecond_value]),
+                    _checksum_for([plain_datetime]),
+                )
+
+    def test_datetime_with_nanoseconds_single_field_differences(self):
+        field_overrides = (
+            ("year", {"year": 2026}),
+            ("month", {"month": 7}),
+            ("day", {"day": 16}),
+            ("hour", {"hour": 11}),
+            ("minute", {"minute": 21}),
+            ("second", {"second": 31}),
+            ("nanosecond", {"nanosecond": 123456790}),
+            ("fold", {"fold": 1}),
+        )
+        for implementation, datetime_class in _DATETIME_WITH_NANOSECONDS_CLASSES:
+            baseline = _checksum_for([_make_timestamp(datetime_class)])
+            for field_name, overrides in field_overrides:
+                with self.subTest(implementation=implementation, field=field_name):
+                    variant = _make_timestamp(datetime_class, **overrides)
+                    self.assertNotEqual(baseline, _checksum_for([variant]))
+
+    def test_datetime_with_nanoseconds_subclasses_preserve_nanoseconds_and_type(self):
+        for implementation, base_class, subclass in (
+            (
+                "api_core",
+                api_core_datetime_helpers.DatetimeWithNanoseconds,
+                _ApiCoreDatetimeSubclass,
+            ),
+            (
+                "proto",
+                proto_datetime_helpers.DatetimeWithNanoseconds,
+                _ProtoDatetimeSubclass,
+            ),
+        ):
+            with self.subTest(implementation=implementation):
+                base_value = _make_timestamp(base_class, nanosecond=1)
+                subclass_first = _make_timestamp(subclass, nanosecond=1)
+                subclass_second = _make_timestamp(subclass, nanosecond=2)
+                self.assertNotEqual(
+                    _checksum_for([subclass_first]),
+                    _checksum_for([subclass_second]),
+                )
+                self.assertNotEqual(
+                    _checksum_for([subclass_first]),
+                    _checksum_for([base_value]),
+                )
+
+    def test_datetime_with_nanoseconds_api_core_and_proto_distinguished(self):
+        api_core_timestamp = _make_timestamp(
+            api_core_datetime_helpers.DatetimeWithNanoseconds
+        )
+        proto_timestamp = _make_timestamp(
+            proto_datetime_helpers.DatetimeWithNanoseconds
+        )
+        self.assertNotEqual(
+            _checksum_for([api_core_timestamp]), _checksum_for([proto_timestamp])
+        )
+
+    def test_datetime_with_nanoseconds_timezones_distinguished(self):
+        for implementation, datetime_class in _DATETIME_WITH_NANOSECONDS_CLASSES:
+            with self.subTest(implementation=implementation):
+                # Distinct object with offset 0 (equal under ==, not under `is`),
+                # guarding the tzinfo is _UTC optimization branch.
+                utc_distinct_timezone = datetime.timezone(
+                    datetime.timedelta(0), "UTC+0"
+                )
+                self.assertIsNot(utc_distinct_timezone, datetime.timezone.utc)
+
+                distinct_samples = [
+                    _make_timestamp(datetime_class, tzinfo=None),
+                    _make_timestamp(datetime_class, tzinfo=datetime.timezone.utc),
+                    _make_timestamp(datetime_class, tzinfo=utc_distinct_timezone),
+                    _make_timestamp(
+                        datetime_class,
+                        tzinfo=datetime.timezone(datetime.timedelta(hours=2)),
+                    ),
+                ]
+                digests = {
+                    _checksum_for(sample).checksum.digest()
+                    for sample in distinct_samples
+                }
+                self.assertEqual(len(digests), len(distinct_samples))
+
+    def test_copyreg_registered_types_still_supported(self):
+        self.assertEqual(
+            _checksum_for(re.compile("abc")),
+            _checksum_for(re.compile("abc")),
+        )
+        self.assertNotEqual(
+            _checksum_for(re.compile("abc")),
+            _checksum_for(re.compile("def")),
+        )
+
+    def test_shared_object_references_hash_identically_to_equal_distinct_objects(self):
+        first = "repeated value " * 4
+        second = "".join(["repeated value "] * 4)
+        self.assertIsNot(first, second)
+        self.assertEqual(_checksum_for([first, first]), _checksum_for([first, second]))
+
+    def test_large_bytes_multi_chunk_parity_and_differences(self):
+        large_bytes = b"x" * (128 * 1024)
+        large_bytes_copy = bytes(bytearray(large_bytes))
+        self.assertIsNot(large_bytes, large_bytes_copy)
+
+        large_bytes_different_head = b"y" + (b"x" * (128 * 1024 - 1))
+        large_bytes_different_tail = (b"x" * (128 * 1024 - 1)) + b"y"
+        self.assertEqual(
+            _checksum_for([large_bytes]), _checksum_for([large_bytes_copy])
+        )
+        self.assertNotEqual(
+            _checksum_for([large_bytes]), _checksum_for([large_bytes_different_head])
+        )
+        self.assertNotEqual(
+            _checksum_for([large_bytes]), _checksum_for([large_bytes_different_tail])
+        )
 
 
 class TestErrorsEqualForRetry(unittest.TestCase):
@@ -1177,11 +1442,6 @@ class TestChecksumIterator(unittest.TestCase):
         self.assertEqual(len(set(terminal_depths)), 1)
 
     def test_spanner_types_checksum_retry_parity(self):
-        import datetime
-        from decimal import Decimal
-
-        from google.cloud.spanner_v1 import JsonObject
-
         row_non_null = (
             True,
             42,
@@ -1190,12 +1450,24 @@ class TestChecksumIterator(unittest.TestCase):
             "hello",
             b"bytes-1",
             datetime.date(2025, 1, 2),
-            datetime.datetime(2025, 1, 2, 3, 4, 5, tzinfo=datetime.timezone.utc),
+            api_core_datetime_helpers.DatetimeWithNanoseconds(
+                2025,
+                1,
+                2,
+                3,
+                4,
+                5,
+                nanosecond=123456789,
+                tzinfo=datetime.timezone.utc,
+            ),
+            Interval(months=1, days=2, nanos=3),
+            UUID("12345678-1234-5678-1234-567812345678"),
             JsonObject({"color": "red", "count": 1}),
             [True, None, False],
             [1, None, 2],
             ["a", None, "b"],
             [Decimal("1.0"), None, Decimal("2.5")],
+            [1, "x"],
         )
         row_different = (
             False,
@@ -1205,12 +1477,24 @@ class TestChecksumIterator(unittest.TestCase):
             "world",
             b"bytes-2",
             datetime.date(2025, 6, 7),
-            datetime.datetime(2025, 6, 7, 8, 9, 10, tzinfo=datetime.timezone.utc),
+            api_core_datetime_helpers.DatetimeWithNanoseconds(
+                2025,
+                1,
+                2,
+                3,
+                4,
+                5,
+                nanosecond=123456790,
+                tzinfo=datetime.timezone.utc,
+            ),
+            Interval(months=1, days=2, nanos=4),
+            UUID("12345678-1234-5678-1234-567812345679"),
             JsonObject({"color": "blue", "count": 2}),
             [False, None, True],
             [3, None, 4],
             ["c", None, "d"],
             [Decimal("3.0"), None, Decimal("4.5")],
+            [1, "y"],
         )
         row_all_null = tuple(None for _ in row_non_null)
 
