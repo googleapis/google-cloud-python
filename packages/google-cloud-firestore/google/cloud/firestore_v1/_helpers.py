@@ -191,63 +191,78 @@ def encode_value(value) -> types.document.Value:
         ValueError: If a BSON or duck-typed BSON value has an invalid value
             or representation (e.g. invalid ObjectId hex or binary subtype).
     """
+    return document.Value.wrap(_encode_value_pb(value))
+
+
+# The protobuf classes underlying the proto-plus wrappers. Encoding builds them
+# directly, because constructing a proto-plus message for every value costs
+# several times as much as the protobuf message itself.
+_VALUE_PB = document.Value.pb()
+_ARRAY_VALUE_PB = document.ArrayValue.pb()
+_MAP_VALUE_PB = document.MapValue.pb()
+
+
+def _encode_value_pb(value):
+    """Like :func:`encode_value`, but return the underlying protobuf message."""
     if value is None:
-        return document.Value(null_value=struct_pb2.NULL_VALUE)
+        return _VALUE_PB(null_value=struct_pb2.NULL_VALUE)
 
     # Must come before int since ``bool`` is an integer subtype.
     if isinstance(value, bool):
-        return document.Value(boolean_value=value)
+        return _VALUE_PB(boolean_value=value)
 
     if isinstance(value, int):
-        return document.Value(integer_value=value)
+        return _VALUE_PB(integer_value=value)
 
     if isinstance(value, float):
-        return document.Value(double_value=value)
+        return _VALUE_PB(double_value=value)
 
     if isinstance(value, DatetimeWithNanoseconds):
-        return document.Value(timestamp_value=value.timestamp_pb())
+        return _VALUE_PB(timestamp_value=value.timestamp_pb())
 
     if isinstance(value, datetime.datetime):
-        return document.Value(timestamp_value=_datetime_to_pb_timestamp(value))
+        return _VALUE_PB(timestamp_value=_datetime_to_pb_timestamp(value))
 
     if isinstance(value, str):
-        return document.Value(string_value=value)
+        return _VALUE_PB(string_value=value)
 
     if isinstance(value, bytes):
         subtype = getattr(value, "subtype", None)
         if subtype is not None:
-            return encode_value(bson.BSONBinary(value, subtype=subtype)._to_map_value())
-        return document.Value(bytes_value=value)
+            return _encode_value_pb(
+                bson.BSONBinary(value, subtype=subtype)._to_map_value()
+            )
+        return _VALUE_PB(bytes_value=value)
 
     # NOTE: We avoid doing an isinstance() check for a Document
     #       here to avoid import cycles.
     document_path = getattr(value, "_document_path", None)
     if document_path is not None:
-        return document.Value(reference_value=document_path)
+        return _VALUE_PB(reference_value=document_path)
 
     if isinstance(value, BSONType):
-        return encode_value(value._to_map_value())
+        return _encode_value_pb(value._to_map_value())
 
     if isinstance(value, GeoPoint):
-        return document.Value(geo_point_value=value.to_protobuf())
+        return _VALUE_PB(geo_point_value=value.to_protobuf())
 
     if isinstance(value, (list, tuple, set, frozenset)):
-        value_list = tuple(encode_value(element) for element in value)
-        value_pb = document.ArrayValue(values=value_list)
-        return document.Value(array_value=value_pb)
+        value_list = [_encode_value_pb(element) for element in value]
+        value_pb = _ARRAY_VALUE_PB(values=value_list)
+        return _VALUE_PB(array_value=value_pb)
 
     if isinstance(value, Vector):
-        return encode_value(value.to_map_value())
+        return _encode_value_pb(value.to_map_value())
 
     if isinstance(value, dict):
-        value_dict = encode_dict(value)
-        value_pb = document.MapValue(fields=value_dict)
-        return document.Value(map_value=value_pb)
+        value_dict = {key: _encode_value_pb(element) for key, element in value.items()}
+        value_pb = _MAP_VALUE_PB(fields=value_dict)
+        return _VALUE_PB(map_value=value_pb)
 
     # Fallback: Coerce third-party BSON objects (e.g. PyMongo) to Firestore BSON types
     bson_val = _try_duck_type_bson(value)
     if bson_val is not None:
-        return encode_value(bson_val._to_map_value())
+        return _encode_value_pb(bson_val._to_map_value())
 
     raise TypeError(
         "Cannot convert to a Firestore Value", value, "Invalid type", type(value)
