@@ -228,6 +228,15 @@ class CellDataParser:
     """
 
     def to_py(self, resource, field):
+        converter, repeated = self._converter_for(field)
+        if repeated:
+            return [converter(item["v"], field) for item in resource]
+        else:
+            return converter(resource, field)
+
+    def _converter_for(self, field):
+        """Return the converter for ``field``, and whether the field is repeated."""
+
         def default_converter(value, field):
             _warn_unknown_field_type(field)
             return value
@@ -235,10 +244,7 @@ class CellDataParser:
         converter = getattr(
             self, f"{field.field_type.lower()}_to_py", default_converter
         )
-        if field.mode == "REPEATED":
-            return [converter(item["v"], field) for item in resource]
-        else:
-            return converter(resource, field)
+        return converter, field.mode == "REPEATED"
 
     def bool_to_py(self, value, field):
         """Coerce 'value' to a bool, if set or not nullable."""
@@ -559,14 +565,33 @@ def _row_tuple_from_json(row, schema):
     Returns:
         Tuple: A tuple of data converted to native types.
     """
+    return _row_tuple_parser(schema)(row)
+
+
+def _row_tuple_parser(schema):
+    """Return a function that does :func:`_row_tuple_from_json` for ``schema``.
+
+    The converter of each column only depends on the schema, so it is looked up
+    once, rather than for every cell of every row.
+    """
     from google.cloud.bigquery.schema import _to_schema_fields
 
-    schema = _to_schema_fields(schema)
+    columns = [
+        (field, *CELL_DATA_PARSER._converter_for(field))
+        for field in _to_schema_fields(schema)
+    ]
 
-    row_data = []
-    for field, cell in zip(schema, row["f"]):
-        row_data.append(CELL_DATA_PARSER.to_py(cell["v"], field))
-    return tuple(row_data)
+    def parse(row):
+        row_data = []
+        for (field, converter, repeated), cell in zip(columns, row["f"]):
+            value = cell["v"]
+            if repeated:
+                row_data.append([converter(item["v"], field) for item in value])
+            else:
+                row_data.append(converter(value, field))
+        return tuple(row_data)
+
+    return parse
 
 
 def _rows_from_json(values, schema):
@@ -590,7 +615,8 @@ def _rows_from_json(values, schema):
 
     schema = _to_schema_fields(schema)
     field_to_index = _field_to_index_mapping(schema)
-    return [Row(_row_tuple_from_json(r, schema), field_to_index) for r in values]
+    parse = _row_tuple_parser(schema)
+    return [Row(parse(r), field_to_index) for r in values]
 
 
 def _int_to_json(value):

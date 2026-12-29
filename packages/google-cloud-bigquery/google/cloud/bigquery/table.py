@@ -3996,10 +3996,7 @@ def _item_to_row(iterator, resource):
     Returns:
         google.cloud.bigquery.table.Row: The next row in the page.
     """
-    return Row(
-        _helpers._row_tuple_from_json(resource, iterator.schema),
-        iterator._field_to_index,
-    )
+    return Row(iterator._parse_row(resource), iterator._field_to_index)
 
 
 def _row_iterator_page_columns(schema, response):
@@ -4035,6 +4032,8 @@ def _rows_page_start(iterator, page, response):
     # Make a (lazy) copy of the page in column-oriented format for use in data
     # science packages.
     page._columns = _row_iterator_page_columns(iterator._schema, response)
+    # Used by _item_to_row for the rows of this page.
+    iterator._parse_row = _helpers._row_tuple_parser(iterator._schema)
 
     total_rows = response.get("totalRows")
     # Don't reset total_rows if it's not present in the next API response.
