@@ -14,19 +14,24 @@
 
 import asyncio
 import concurrent.futures
+from contextlib import contextmanager
 from io import BytesIO
 from unittest import mock
 from unittest.mock import AsyncMock
 
 import google_crc32c
+import grpc
 import pytest
 from google.api_core import exceptions
+from google.api_core.retry_async import AsyncRetry
 from google.rpc import error_details_pb2, status_pb2
 
 from google.cloud import _storage_v2
 from google.cloud.storage.asyncio import _zero_copy_bidi_read, async_read_object_stream
 from google.cloud.storage.asyncio.async_multi_range_downloader import (
     AsyncMultiRangeDownloader,
+    _is_open_retryable,
+    _is_read_retryable,
 )
 from google.cloud.storage.asyncio.retry import reads_resumption_strategy
 from google.cloud.storage.exceptions import DataCorruption
@@ -1543,10 +1548,6 @@ class TestAsyncMultiRangeDownloader:
 
     def test_is_read_retryable_predicate(self):
         """Tests that _is_read_retryable correctly classifies retryable read errors."""
-        from google.cloud.storage.asyncio.async_multi_range_downloader import (
-            _is_read_retryable,
-        )
-
         # Retryable exceptions
         assert _is_read_retryable(exceptions.Aborted("Idle stream closed")) is True
         assert _is_read_retryable(exceptions.ServiceUnavailable("unavailable")) is True
@@ -1561,6 +1562,336 @@ class TestAsyncMultiRangeDownloader:
         assert _is_read_retryable(exceptions.NotFound("not found")) is False
         assert _is_read_retryable(exceptions.PermissionDenied("denied")) is False
         assert _is_read_retryable(exceptions.InvalidArgument("invalid")) is False
+
+    _FAST_READ = AsyncRetry(
+        predicate=_is_read_retryable, initial=0.0, maximum=0.0, timeout=5.0
+    )
+    _OPEN_METADATA = [("x-open", "1")]
+    _DROP = exceptions.ServiceUnavailable("drop")
+
+    @staticmethod
+    def _with_routing_token(token: str):
+        return [("x-open", "1"), ("x-goog-request-params", f"routing_token={token}")]
+
+    @staticmethod
+    def _redirect(token: str) -> exceptions.Aborted:
+        err = _storage_v2.BidiReadObjectRedirectedError(routing_token=token)
+        return exceptions.Aborted("redirect", errors=[err])
+
+    @staticmethod
+    def _mrd_stream(read_id: int = 1, data: bytes = b"data"):
+        stream = mock.MagicMock(
+            is_stream_open=True,
+            is_finalized=True,
+            read_handle=b"h",
+            open=AsyncMock(),
+            close=AsyncMock(),
+            send=AsyncMock(),
+            recv=AsyncMock(),
+            generation_number=123,
+            persisted_size=len(data),
+            full_obj_server_crc32c=None,
+        )
+        checksummed = _storage_v2.ChecksummedData(
+            content=data, crc32c=google_crc32c.value(data)
+        )
+        read_range = _storage_v2.ReadRange(
+            read_offset=0, read_length=len(data), read_id=read_id
+        )
+        range_data = _storage_v2.ObjectRangeData(
+            checksummed_data=checksummed, range_end=True, read_range=read_range
+        )
+        return stream, _storage_v2.BidiReadObjectResponse(
+            object_data_ranges=[range_data]
+        )
+
+    @staticmethod
+    @contextmanager
+    def _patch_mrd(streams, read_ids):
+        mod = "google.cloud.storage.asyncio.async_multi_range_downloader"
+        with (
+            mock.patch(f"{mod}._AsyncReadObjectStream", side_effect=streams),
+            mock.patch(f"{mod}.generate_random_56_bit_integer", side_effect=read_ids),
+        ):
+            yield mock.MagicMock(grpc_client=mock.AsyncMock())
+
+    @staticmethod
+    def _open_metadata_calls(*streams):
+        return [stream.open.call_args.kwargs["metadata"] for stream in streams]
+
+    @staticmethod
+    def _new_mrd(client, multi_stream_config=None):
+        return AsyncMultiRangeDownloader(
+            client,
+            _TEST_BUCKET_NAME,
+            _TEST_OBJECT_NAME,
+            multi_stream_config=multi_stream_config,
+        )
+
+    @pytest.mark.asyncio
+    async def test_open_retains_routing_token_across_retries_and_clears(self):
+        retry_policy = AsyncRetry(
+            predicate=_is_open_retryable, initial=0.0, maximum=0.0, timeout=5.0
+        )
+        stream, _ = self._mrd_stream()
+        stream.is_stream_open = False
+        stream.open.side_effect = [self._redirect("tok-open"), self._DROP, None]
+
+        with self._patch_mrd([stream] * 3, [1]) as client:
+            mrd = self._new_mrd(client)
+            await mrd.open(retry_policy=retry_policy, metadata=self._OPEN_METADATA)
+
+        assert mrd._routing_token is None
+        assert mrd._metadata == self._OPEN_METADATA
+        assert [call.kwargs["metadata"] for call in stream.open.call_args_list] == [
+            self._OPEN_METADATA,
+            self._with_routing_token("tok-open"),
+            self._with_routing_token("tok-open"),
+        ]
+
+    @pytest.mark.parametrize(
+        "config_kwargs,stream_open_effects",
+        [
+            pytest.param(
+                None,
+                [
+                    [
+                        exceptions.Aborted(
+                            "redirect",
+                            errors=[
+                                _storage_v2.BidiReadObjectRedirectedError(
+                                    routing_token="tok-fail"
+                                )
+                            ],
+                        )
+                    ],
+                    [exceptions.PermissionDenied("denied")],
+                ],
+                id="primary-open-fails",
+            ),
+            pytest.param(
+                {"min_streams": 2, "max_streams": 2},
+                [None, [exceptions.PermissionDenied("denied")]],
+                id="extra-pooled-stream-fails",
+            ),
+        ],
+    )
+    @pytest.mark.asyncio
+    async def test_open_error_does_not_leak_metadata_or_routing_token(
+        self, config_kwargs, stream_open_effects
+    ):
+        from google.cloud.storage.asyncio.async_multi_range_downloader import (
+            MultiStreamConfig,
+        )
+
+        retry_policy = AsyncRetry(
+            predicate=_is_open_retryable, initial=0.0, maximum=0.0, timeout=5.0
+        )
+        streams = []
+        for effects in stream_open_effects:
+            s, _ = self._mrd_stream()
+            s.is_stream_open = False
+            s.open.side_effect = effects
+            streams.append(s)
+        config = MultiStreamConfig(**config_kwargs) if config_kwargs else None
+
+        with self._patch_mrd(streams, [1]) as client:
+            mrd = self._new_mrd(client, multi_stream_config=config)
+            with pytest.raises(exceptions.PermissionDenied):
+                await mrd.open(retry_policy=retry_policy, metadata=[("x-bad", "1")])
+
+        assert mrd._routing_token is None
+        assert mrd._metadata is None
+
+    @pytest.mark.asyncio
+    async def test_pooled_stream_open_and_reconnect_preserve_open_metadata(self):
+        from google.cloud.storage.asyncio.async_multi_range_downloader import (
+            MultiStreamConfig,
+        )
+
+        retry_policy = AsyncRetry(
+            predicate=_is_open_retryable, initial=0.0, maximum=0.0, timeout=5.0
+        )
+        primary, _ = self._mrd_stream()
+        extra_redirect, _ = self._mrd_stream()
+        extra_redirect.open.side_effect = self._redirect("tok-pooled")
+        extra_drop, _ = self._mrd_stream()
+        extra_drop.open.side_effect = self._DROP
+        extra_ok, _ = self._mrd_stream()
+        reconnected_call, _ = self._mrd_stream()
+        reconnected_plain, _ = self._mrd_stream()
+        config = MultiStreamConfig(min_streams=2, max_streams=2)
+
+        with self._patch_mrd(
+            [
+                primary,
+                extra_redirect,
+                extra_drop,
+                extra_ok,
+                reconnected_call,
+                reconnected_plain,
+            ],
+            [1],
+        ) as client:
+            mrd = self._new_mrd(client, multi_stream_config=config)
+            await mrd.open(retry_policy=retry_policy, metadata=self._OPEN_METADATA)
+
+            non_primary = mrd._pool.streams[1]
+            call_factory = mrd._create_stream_factory(
+                {"read_handle": b"h", "routing_token": None},
+                metadata=[("x-call", "2")],
+                pooled_stream=non_primary,
+            )
+            await call_factory()
+
+            plain_factory = mrd._create_stream_factory(
+                {"read_handle": b"h", "routing_token": None},
+                metadata=None,
+                pooled_stream=non_primary,
+            )
+            await plain_factory()
+
+            assert mrd._metadata == self._OPEN_METADATA
+            await mrd.close()
+
+        assert self._open_metadata_calls(
+            primary,
+            extra_redirect,
+            extra_drop,
+            extra_ok,
+            reconnected_call,
+            reconnected_plain,
+        ) == [
+            self._OPEN_METADATA,
+            self._OPEN_METADATA,
+            self._with_routing_token("tok-pooled"),
+            self._with_routing_token("tok-pooled"),
+            [*self._OPEN_METADATA, ("x-call", "2")],
+            self._OPEN_METADATA,
+        ]
+        assert mrd._metadata is None
+
+    @pytest.mark.asyncio
+    async def test_download_ranges_reconnect_preserves_open_metadata_single_hop(self):
+        s0, resp = self._mrd_stream(111, b"data")
+        s1, _ = self._mrd_stream(111, b"data")
+        s2, _ = self._mrd_stream(111, b"data")
+        s3, _ = self._mrd_stream(111, b"data")
+        s0.recv.side_effect = self._redirect("tok-1")
+        s1.open.side_effect = self._DROP
+        s2.recv.side_effect = self._DROP
+        s3.recv.side_effect = [resp]
+        buf = BytesIO()
+
+        with self._patch_mrd([s0, s1, s2, s3], [111]) as client:
+            open_metadata = list(self._OPEN_METADATA)
+            mrd = self._new_mrd(client)
+            await mrd.open(metadata=open_metadata)
+            open_metadata.append(("x-mutated", "bad"))
+            await mrd.download_ranges([(0, 4, buf)], retry_policy=self._FAST_READ)
+
+        tok_metadata = self._with_routing_token("tok-1")
+        assert buf.getvalue() == b"data"
+        assert self._open_metadata_calls(s0, s1, s2, s3) == [
+            self._OPEN_METADATA,
+            tok_metadata,
+            tok_metadata,
+            self._OPEN_METADATA,
+        ]
+
+    @pytest.mark.parametrize(
+        "no_extra_metadata",
+        [
+            pytest.param(None, id="none"),
+            pytest.param([], id="empty-list"),
+        ],
+    )
+    @pytest.mark.asyncio
+    async def test_download_ranges_per_call_metadata_not_persisted(
+        self, no_extra_metadata
+    ):
+        s0, resp0 = self._mrd_stream(100, b"0")
+        s1, resp1 = self._mrd_stream(101, b"a")
+        s2, resp2 = self._mrd_stream(202, b"b")
+        s0.recv.side_effect = [resp0, grpc.aio.EOF, grpc.aio.EOF]
+        s1.recv.side_effect = [resp1, grpc.aio.EOF, grpc.aio.EOF]
+        s2.recv.side_effect = [resp2]
+
+        with self._patch_mrd([s0, s1, s2], [100, 101, 202]) as client:
+            mrd = self._new_mrd(client)
+            await mrd.open(metadata=self._OPEN_METADATA)
+            await mrd.download_ranges(
+                [(0, 1, BytesIO())],
+                retry_policy=self._FAST_READ,
+                metadata=no_extra_metadata,
+            )
+            await mrd.download_ranges(
+                [(0, 1, BytesIO())],
+                retry_policy=self._FAST_READ,
+                metadata=[("x-call", "2")],
+            )
+            await mrd.download_ranges(
+                [(0, 1, BytesIO())],
+                retry_policy=self._FAST_READ,
+                metadata=no_extra_metadata,
+            )
+            await mrd.close()
+
+        assert self._open_metadata_calls(s0, s1, s2) == [
+            self._OPEN_METADATA,
+            [*self._OPEN_METADATA, ("x-call", "2")],
+            self._OPEN_METADATA,
+        ]
+        assert mrd._metadata is None
+
+    @pytest.mark.asyncio
+    async def test_download_ranges_concurrent_redirect_clears_losing_token(self):
+        s0, resp1 = self._mrd_stream(101, b"a")
+        s1, resp2 = self._mrd_stream(202, b"b")
+        s2, _ = self._mrd_stream(202, b"b")
+        both_sent = asyncio.Event()
+        reopened = asyncio.Event()
+        s0.send.side_effect = (
+            lambda _req: both_sent.set() if s0.send.await_count >= 2 else None
+        )
+        s1.open.side_effect = lambda **_kwargs: reopened.set()
+        s1.recv.side_effect = [resp1, self._DROP]
+        s2.recv.side_effect = [resp2]
+
+        async def _s0_recv():
+            await both_sent.wait()
+            raise self._redirect("tok-race")
+
+        real_sleep = asyncio.sleep
+
+        async def _sleep(delay):
+            if delay > 0:
+                await reopened.wait()
+            else:
+                await real_sleep(0)
+
+        s0.recv.side_effect = _s0_recv
+        delayed_retry = AsyncRetry(
+            predicate=_is_read_retryable, initial=0.01, maximum=0.01, timeout=5.0
+        )
+        buf1 = BytesIO()
+        buf2 = BytesIO()
+
+        with self._patch_mrd([s0, s1, s2], [101, 202]) as client:
+            mrd = self._new_mrd(client)
+            await mrd.open(metadata=self._OPEN_METADATA)
+            with mock.patch("asyncio.sleep", _sleep):
+                await asyncio.gather(
+                    mrd.download_ranges([(0, 1, buf1)], retry_policy=self._FAST_READ),
+                    mrd.download_ranges([(0, 1, buf2)], retry_policy=delayed_retry),
+                )
+
+        assert buf1.getvalue() == b"a"
+        assert buf2.getvalue() == b"b"
+        assert self._open_metadata_calls(s1, s2) == [
+            self._with_routing_token("tok-race"),
+            self._OPEN_METADATA,
+        ]
 
     def test_pooled_stream_load(self):
         stream = self._make_dummy_pooled_stream()
