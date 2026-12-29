@@ -112,7 +112,7 @@ setup(
     install_requires=[
         "certifi >= 2026.10.18",
         "cryptography >= 50.0.2",
-        "google-api-core >= 2.25.0, <3.0.0",
+        "google-api-core >= 2.46.2, <3.0.0",
         "google-auth>=2.55.2,<3.0.0",
         "google-cloud-bigquery>=3.20.1,<4.0.0",
         "idna >= 3.15",

@@ -312,6 +312,7 @@ class AsyncAppendableObjectWriter:
             )
         self.bytes_appended_since_last_flush = 0
         self._routing_token: Optional[str] = None
+        self._metadata: Optional[List[Tuple[str, str]]] = None
         self.object_resource: Optional[_storage_v2.Object] = None
         self._flush_count = 0
         self.blob: Optional[Blob] = None
@@ -449,6 +450,8 @@ class AsyncAppendableObjectWriter:
         unusable, so the stream is dropped and the cancellation is re-raised.
         """
         self._is_stream_open = False
+        self._metadata = None
+        self._routing_token = None
         stream = self.write_obj_stream
         if stream is None or not stream.is_stream_open:
             return
@@ -500,12 +503,91 @@ class AsyncAppendableObjectWriter:
                 on_error=combined_on_error,
             )
 
+    async def _open_stream(
+        self,
+        retry_policy: Optional[AsyncRetry] = None,
+        metadata: Optional[List[Tuple[str, str]]] = None,
+    ) -> None:
+        """Opens the underlying bidi-gRPC stream for initial open or reconnect."""
+        open_metadata = list(metadata) if metadata else None
+        retry_policy = self._merge_retry_policy(retry_policy)
+
+        async def _do_open():
+            current_metadata = list(open_metadata) if open_metadata else []
+            creating = not self.generation
+
+            # Cleanup stream from previous failed attempt, if any.
+            if self.write_obj_stream:
+                if self.write_obj_stream.is_stream_open:
+                    try:
+                        await self.write_obj_stream.close()
+                    except Exception as e:
+                        logger.warning(
+                            f"Error closing previous write stream during open retry. Got exception: {e}"
+                        )
+                self.write_obj_stream = None
+                self._is_stream_open = False
+
+            self.write_obj_stream = _AsyncWriteObjectStream(
+                client=self.client.grpc_client,
+                bucket_name=self.bucket_name,
+                object_name=self.object_name,
+                blob=self.blob,
+                generation_number=self.generation,
+                write_handle=self.write_handle,
+                routing_token=self._routing_token,
+                storage_class=self.storage_class,
+                preconditions=(
+                    None if self._created_generation else self.preconditions
+                ),
+            )
+
+            if self._routing_token:
+                current_metadata.append(
+                    (
+                        "x-goog-request-params",
+                        f"routing_token={self._routing_token}",
+                    )
+                )
+
+            await self.write_obj_stream.open(
+                metadata=current_metadata if current_metadata else None
+            )
+
+            if self.write_obj_stream.generation_number:
+                if creating:
+                    self._created_generation = True
+                self.generation = self.write_obj_stream.generation_number
+            if self.write_obj_stream.write_handle:
+                self.write_handle = self.write_obj_stream.write_handle
+            if self.write_obj_stream.persisted_size is not None:
+                self.persisted_size = self.write_obj_stream.persisted_size
+                # set offset while opening
+                self.offset = self.persisted_size
+
+            self._is_stream_open = True
+            self._routing_token = None
+
+        try:
+            await retry_policy(_do_open)()
+        finally:
+            self._routing_token = None
+
     async def open(
         self,
         retry_policy: Optional[AsyncRetry] = None,
         metadata: Optional[List[Tuple[str, str]]] = None,
     ) -> None:
         """Opens the underlying bidi-gRPC stream.
+
+        :type retry_policy: :class:`~google.api_core.retry_async.AsyncRetry`
+        :param retry_policy: (Optional) The retry policy to use for the ``open``
+            operation.
+
+        :type metadata: List[Tuple[str, str]]
+        :param metadata: (Optional) The metadata to be sent with the ``open`` request.
+            A shallow copy is stored on success and reused across internal stream
+            reconnects during ``append()``, ``close()``, and ``finalize()``.
 
         :raises ValueError: If the stream is already open.
         :raises google.api_core.exceptions.FailedPrecondition: If a precondition
@@ -516,65 +598,9 @@ class AsyncAppendableObjectWriter:
             raise ValueError("Underlying bidi-gRPC stream is already open")
 
         async with self._trace_span("Storage.AsyncAppendableObjectWriter.open"):
-            retry_policy = self._merge_retry_policy(retry_policy)
-
-            async def _do_open():
-                current_metadata = list(metadata) if metadata else []
-                creating = not self.generation
-
-                # Cleanup stream from previous failed attempt, if any.
-                if self.write_obj_stream:
-                    if self.write_obj_stream.is_stream_open:
-                        try:
-                            await self.write_obj_stream.close()
-                        except Exception as e:
-                            logger.warning(
-                                f"Error closing previous write stream during open retry. Got exception: {e}"
-                            )
-                    self.write_obj_stream = None
-                    self._is_stream_open = False
-
-                self.write_obj_stream = _AsyncWriteObjectStream(
-                    client=self.client.grpc_client,
-                    bucket_name=self.bucket_name,
-                    object_name=self.object_name,
-                    blob=self.blob,
-                    generation_number=self.generation,
-                    write_handle=self.write_handle,
-                    routing_token=self._routing_token,
-                    storage_class=self.storage_class,
-                    preconditions=(
-                        None if self._created_generation else self.preconditions
-                    ),
-                )
-
-                if self._routing_token:
-                    current_metadata.append(
-                        (
-                            "x-goog-request-params",
-                            f"routing_token={self._routing_token}",
-                        )
-                    )
-
-                await self.write_obj_stream.open(
-                    metadata=current_metadata if current_metadata else None
-                )
-
-                if self.write_obj_stream.generation_number:
-                    if creating:
-                        self._created_generation = True
-                    self.generation = self.write_obj_stream.generation_number
-                if self.write_obj_stream.write_handle:
-                    self.write_handle = self.write_obj_stream.write_handle
-                if self.write_obj_stream.persisted_size is not None:
-                    self.persisted_size = self.write_obj_stream.persisted_size
-                    # set offset while opening
-                    self.offset = self.persisted_size
-
-                self._is_stream_open = True
-                self._routing_token = None
-
-            await retry_policy(_do_open)()
+            open_metadata = list(metadata) if metadata else None
+            await self._open_stream(retry_policy=retry_policy, metadata=open_metadata)
+            self._metadata = open_metadata
 
     async def append(
         self,
@@ -603,7 +629,9 @@ class AsyncAppendableObjectWriter:
         :param retry_policy: (Optional) The retry policy to use for the operation.
 
         :type metadata: List[Tuple[str, str]]
-        :param metadata: (Optional) The metadata to be sent with the request.
+        :param metadata: (Optional) Additional metadata to append to the stored
+            open-time metadata if this call reconnects the stream on retry or
+            redirect. Does not mutate the stored open-time metadata.
 
         :type enable_checksum: bool
         :param enable_checksum: (Optional) If True, calculates and checks checksums for each chunk. Defaults to True.
@@ -647,18 +675,15 @@ class AsyncAppendableObjectWriter:
                             f"Re-opening the stream with attempt_count: {attempt_count}"
                         )
 
-                        current_metadata = list(metadata) if metadata else []
+                        base = list(self._metadata or [])
+                        if metadata:
+                            base.extend(metadata)
+                        reconnect_metadata = base or None
                         if write_state.routing_token:
-                            current_metadata.append(
-                                (
-                                    "x-goog-request-params",
-                                    f"routing_token={write_state.routing_token}",
-                                )
-                            )
                             self._routing_token = write_state.routing_token
 
                         self._is_stream_open = False
-                        await self.open(metadata=current_metadata)
+                        await self._open_stream(metadata=reconnect_metadata)
                         self.bytes_appended_since_last_flush = 0
 
                         if (self.persisted_size or 0) < write_state.initial_offset:
@@ -836,7 +861,6 @@ class AsyncAppendableObjectWriter:
                     full_object_checksum=full_object_checksum,
                     retry_policy=retry_policy,
                 )
-
             retry_policy = self._merge_retry_policy(retry_policy)
 
             attempt_count = 0
@@ -851,7 +875,7 @@ class AsyncAppendableObjectWriter:
                         f"Re-opening the stream for close retry attempt: {attempt_count}"
                     )
                     self._is_stream_open = False
-                    await self.open()
+                    await self._open_stream(metadata=self._metadata)
                     self._raise_if_offset_lost(expected_offset)
 
                 await self.write_obj_stream.close()
@@ -940,7 +964,7 @@ class AsyncAppendableObjectWriter:
                         f"Re-opening the stream for finalize retry attempt: {attempt_count}"
                     )
                     self._is_stream_open = False
-                    await self.open()
+                    await self._open_stream(metadata=self._metadata)
                     self._raise_if_offset_lost(expected_offset)
 
                 await self.write_obj_stream.send(finalize_req)
@@ -956,6 +980,8 @@ class AsyncAppendableObjectWriter:
                 # cancelled finalize can't leave the writer marked open.
                 self._is_stream_open = False
                 self.offset = None
+                self._metadata = None
+                self._routing_token = None
                 if self.write_obj_stream:
                     try:
                         await self.write_obj_stream.close()
