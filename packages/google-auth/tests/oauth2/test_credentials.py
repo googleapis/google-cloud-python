@@ -979,9 +979,9 @@ class TestCredentials(object):
         assert list(creds.__dict__).sort() == list(unpickled.__dict__).sort()
 
         for attr in list(creds.__dict__):
-            # Worker should always be None
+            # The worker is never serialized; unpickling builds a fresh one.
             if attr == "_refresh_worker":
-                assert getattr(unpickled, attr) is None
+                assert getattr(unpickled, attr) is not None
             else:
                 assert getattr(creds, attr) == getattr(unpickled, attr)
 
@@ -1024,11 +1024,30 @@ class TestCredentials(object):
 
         for attr in list(creds.__dict__):
             # For the _refresh_handler property, the unpickled creds should be
-            # set to None.
-            if attr == "_refresh_handler" or attr == "_refresh_worker":
+            # set to None. The refresh worker is never serialized, so the
+            # unpickled creds get a fresh one rather than None.
+            if attr == "_refresh_handler":
                 assert getattr(unpickled, attr) is None
+            elif attr == "_refresh_worker":
+                assert getattr(unpickled, attr) is not None
             else:
                 assert getattr(creds, attr) == getattr(unpickled, attr)
+
+    def test_pickle_and_unpickle_keeps_non_blocking_refresh_usable(self):
+        creds = self.make_credentials()
+        creds._use_non_blocking_refresh = True
+        unpickled = pickle.loads(pickle.dumps(creds))
+
+        def fake_refresh(request=None):
+            unpickled.token = "new-token"
+            unpickled.expiry = _helpers.utcnow() + datetime.timedelta(hours=1)
+
+        unpickled.refresh = fake_refresh
+        # An expired token forces the blocking refresh, which then clears the
+        # background worker's error state. Before the fix this raised
+        # AttributeError: 'NoneType' object has no attribute 'clear_error'.
+        unpickled._non_blocking_refresh(request=mock.Mock())
+        assert unpickled.token == "new-token"
 
     def test_pickle_with_missing_attribute(self):
         creds = self.make_credentials()
