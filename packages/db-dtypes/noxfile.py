@@ -85,12 +85,8 @@ MYPY_CONFIG_FILE = next(
 nox.options.sessions = [
     "lint",
     "unit",
-    "unit_prerelease",
-    "compliance",
-    "compliance_prerelease",
     "cover",
     "lint_setup_py",
-    "blacken",
     "docs",
     "format",
     "prerelease_deps",
@@ -130,24 +126,6 @@ def lint(session):
         *LINT_PATHS,
     )
     session.run("flake8", "db_dtypes", "tests")
-
-
-@nox.session(python=DEFAULT_PYTHON_VERSION)
-def blacken(session):
-    """(Deprecated) Legacy session. Please use 'nox -s format'."""
-    session.log(
-        "WARNING: The 'blacken' session is deprecated and will be removed in a future release. Please use 'nox -s format' in the future."
-    )
-
-    # Just run the ruff formatter (keeping legacy behavior of only formatting, not sorting imports)
-    session.install(RUFF_VERSION)
-    session.run(
-        "ruff",
-        "format",
-        f"--target-version=py{UNIT_TEST_PYTHON_VERSIONS[0].replace('.', '')}",
-        "--line-length=88",
-        *LINT_PATHS,
-    )
 
 
 @nox.session(python=DEFAULT_PYTHON_VERSION)
@@ -249,11 +227,12 @@ def prerelease(session, tests_path):
     )
 
     # PyArrow prerelease packages are published to an alternative PyPI host.
-    # https://arrow.apache.org/docs/python/install.html#installing-nightly-packages
+    # https://arrow.apache.org/docs/developers/python/building.html#installing-nightly-packages
     session.install(
         "--extra-index-url",
-        "https://pypi.fury.io/arrow-nightlies/",
-        "--prefer-binary",
+        "https://pypi.anaconda.org/scientific-python-nightly-wheels/simple",
+        "--only-binary=pyarrow",
+        "--no-deps",
         "--pre",
         "--upgrade",
         "pyarrow",

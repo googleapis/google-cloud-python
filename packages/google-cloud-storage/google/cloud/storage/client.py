@@ -47,6 +47,7 @@ from google.cloud.storage._helpers import (
     _get_environ_project,
     _get_storage_emulator_override,
     _resolve_client_universe,
+    _validate_name,
     _validate_signing_credentials_universe_domain,
     _virtual_hosted_style_base_url,
     create_trace_span_helper,
@@ -2046,6 +2047,10 @@ class Client(ClientWithProject):
         :type access_token: str
         :param access_token: (Optional) Access token for a service account.
 
+        :raises: :exc:`TypeError` when ``bucket_name`` is neither ``None`` nor
+                a string.
+        :raises: :exc:`ValueError` when ``bucket_name`` is ``None``, empty, or
+                is not a valid bucket name.
         :raises: :exc:`ValueError` when mutually exclusive arguments are used.
         :raises: :exc:`ValueError` when ``credentials`` sign the policy, report
                 a non-default universe domain that differs from the universe
@@ -2055,6 +2060,8 @@ class Client(ClientWithProject):
         :rtype: dict
         :returns: Signed POST policy.
         """
+        _validate_name(bucket_name, allow_none=False)
+
         if virtual_hosted_style and bucket_bound_hostname:
             raise ValueError(
                 "Only one of virtual_hosted_style and bucket_bound_hostname "

@@ -60,10 +60,7 @@ nox.options.error_on_missing_interpreters = True
 
 nox.options.sessions = [
     "prerelease_deps",
-    "unit-3.11",
-    "unit-3.12",
-    "unit-3.13",
-    "unit-3.14",
+    "unit",
     "cover",
     "old-emulator-system",
     "emulator-system",
@@ -150,6 +147,7 @@ def prerelease_deps(session, protobuf_implementation):
         "grpcio-status",
         "google-api-core",
         "google-auth",
+        "google-cloud-core",
         "proto-plus",
         "google-cloud-testutils",
         # dependencies of google-cloud-testutils"
@@ -517,6 +515,7 @@ def core_deps_from_source(session, protobuf_implementation):
         "googleapis-common-protos",
         "google-api-core",
         "google-auth",
+        "google-cloud-core",
         "grpc-google-iam-v1",
         "proto-plus",
     ]

@@ -23,6 +23,7 @@ from google.api_core import gapic_v1
 from google.protobuf.struct_pb2 import Struct
 
 from google.cloud.aio._cross_sync import CrossSync
+from google.cloud.spanner_v1._async._retry import execute_unary_rpc
 from google.cloud.spanner_v1._async.batch import _BatchBase
 from google.cloud.spanner_v1._async.snapshot import _SnapshotBase
 from google.cloud.spanner_v1._helpers import (
@@ -190,7 +191,7 @@ class Transaction(_SnapshotBase, _BatchBase):
             ) as span,
             MetricsCapture(self._resource_info),
         ):
-            return await self._execute_unary_rpc(
+            return await execute_unary_rpc(
                 database,
                 api,
                 method_name,
@@ -241,7 +242,7 @@ class Transaction(_SnapshotBase, _BatchBase):
                 ) as span,
                 MetricsCapture(self._resource_info),
             ):
-                await self._execute_unary_rpc(
+                await execute_unary_rpc(
                     database,
                     api,
                     "rollback",
@@ -355,7 +356,7 @@ class Transaction(_SnapshotBase, _BatchBase):
 
             add_span_event(span, "Starting Commit")
 
-            commit_response_pb: CommitResponse = await self._execute_unary_rpc(
+            commit_response_pb: CommitResponse = await execute_unary_rpc(
                 database,
                 api,
                 "commit",
@@ -373,7 +374,7 @@ class Transaction(_SnapshotBase, _BatchBase):
                     precommit_token=commit_response_pb.precommit_token,
                     **common_commit_request_args,
                 )
-                commit_response_pb = await self._execute_unary_rpc(
+                commit_response_pb = await execute_unary_rpc(
                     database,
                     api,
                     "commit",

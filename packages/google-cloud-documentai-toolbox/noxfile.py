@@ -91,10 +91,7 @@ MYPY_CONFIG_FILE = next(
 
 
 nox.options.sessions = [
-    "unit-3.11",
-    "unit-3.12",
-    "unit-3.13",
-    "unit-3.14",
+    "unit",
     "system",
     "cover",
     "lint",
@@ -334,7 +331,7 @@ def cover(session):
     session.run("coverage", "erase")
 
 
-@nox.session(python="3.11")
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def docs(session):
     """Build the docs for this library."""
 
@@ -369,7 +366,7 @@ def docs(session):
     )
 
 
-@nox.session(python="3.11")
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def docfx(session):
     """Build the docfx yaml files for this library."""
 

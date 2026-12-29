@@ -35,6 +35,7 @@ dependencies = [
     "grpc-google-iam-v1 >=0.14.2, <1.0.0dev",
     "grpcio-status >= 1.59.0, < 2.0.0",
 ]
+# version-scanner: ignore-next-line
 extras = {"libcst": "libcst >= 0.3.10"}
 
 
@@ -75,7 +76,7 @@ setuptools.setup(
         "License :: OSI Approved :: Apache Software License",
         "Programming Language :: Python",
         "Programming Language :: Python :: 3",
-        "Programming Language :: Python :: 3.10",
+        "Programming Language :: Python :: 3.11",
         "Operating System :: OS Independent",
         "Topic :: Internet",
     ],
@@ -84,7 +85,7 @@ setuptools.setup(
     namespace_packages=namespaces,
     install_requires=dependencies,
     extras_require=extras,
-    python_requires=">=3.10",
+    python_requires=">=3.11",
     scripts=["scripts/fixup_pubsub_v1_keywords.py"],
     include_package_data=True,
     zip_safe=False,

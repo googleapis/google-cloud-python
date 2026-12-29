@@ -567,6 +567,26 @@ class BigQueryCompiler(vendored_postgresql.PGCompiler, SQLCompiler):
             )
         return binary
 
+    def visit_like_op_binary(self, binary, operator, **kw):
+        return super(BigQueryCompiler, self).visit_like_op_binary(
+            self._maybe_reescape(binary), operator, **kw
+        )
+
+    def visit_not_like_op_binary(self, binary, operator, **kw):
+        return super(BigQueryCompiler, self).visit_not_like_op_binary(
+            self._maybe_reescape(binary), operator, **kw
+        )
+
+    def visit_ilike_op_binary(self, binary, operator, **kw):
+        return super(BigQueryCompiler, self).visit_ilike_op_binary(
+            self._maybe_reescape(binary), operator, **kw
+        )
+
+    def visit_not_ilike_op_binary(self, binary, operator, **kw):
+        return super(BigQueryCompiler, self).visit_not_ilike_op_binary(
+            self._maybe_reescape(binary), operator, **kw
+        )
+
     def visit_contains_op_binary(self, binary, operator, **kw):
         return super(BigQueryCompiler, self).visit_contains_op_binary(
             self._maybe_reescape(binary), operator, **kw
@@ -594,6 +614,36 @@ class BigQueryCompiler(vendored_postgresql.PGCompiler, SQLCompiler):
 
     def visit_not_endswith_op_binary(self, binary, operator, **kw):
         return super(BigQueryCompiler, self).visit_not_endswith_op_binary(
+            self._maybe_reescape(binary), operator, **kw
+        )
+
+    def visit_icontains_op_binary(self, binary, operator, **kw):
+        return super(BigQueryCompiler, self).visit_icontains_op_binary(
+            self._maybe_reescape(binary), operator, **kw
+        )
+
+    def visit_not_icontains_op_binary(self, binary, operator, **kw):
+        return super(BigQueryCompiler, self).visit_not_icontains_op_binary(
+            self._maybe_reescape(binary), operator, **kw
+        )
+
+    def visit_istartswith_op_binary(self, binary, operator, **kw):
+        return super(BigQueryCompiler, self).visit_istartswith_op_binary(
+            self._maybe_reescape(binary), operator, **kw
+        )
+
+    def visit_not_istartswith_op_binary(self, binary, operator, **kw):
+        return super(BigQueryCompiler, self).visit_not_istartswith_op_binary(
+            self._maybe_reescape(binary), operator, **kw
+        )
+
+    def visit_iendswith_op_binary(self, binary, operator, **kw):
+        return super(BigQueryCompiler, self).visit_iendswith_op_binary(
+            self._maybe_reescape(binary), operator, **kw
+        )
+
+    def visit_not_iendswith_op_binary(self, binary, operator, **kw):
+        return super(BigQueryCompiler, self).visit_not_iendswith_op_binary(
             self._maybe_reescape(binary), operator, **kw
         )
 
@@ -1703,8 +1753,9 @@ class BigQueryDialect(DefaultDialect):
         """Checks whether a table exists in BigQuery.
 
         Args:
-            connection (google.cloud.bigquery.client.Client): The client
-                object used to interact with BigQuery.
+            connection (sqlalchemy.engine.Connection or sqlalchemy.engine.Engine):
+                The SQLAlchemy connection or engine used to interact with
+                BigQuery.
             table_name (str): The name of the table to check for.
             schema (str, optional): The name of the schema to which the table
                 belongs. Defaults to the default schema.

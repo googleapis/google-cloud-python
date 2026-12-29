@@ -379,7 +379,7 @@ try:
 
     with urllib.request.urlopen("https://docs.python.org/3/objects.inv", timeout=2):
         intersphinx_mapping["python"] = (
-            "https://python.readthedocs.org/en/latest/",
+            "https://docs.python.org/3/",
             None,
         )
 except Exception:
