@@ -177,6 +177,66 @@ class TestPipelineResult:
         got = instance.get(path)
         assert got == "hello world"
 
+    def test_get_nested_map_from_response(self):
+        from google.cloud.firestore_v1.field_path import FieldPath
+
+        fields = {
+            "address": encode_value({"city": "Paris", "geo.point": {"x": 1}}),
+            "address.city": encode_value("literal"),
+        }
+        response = ExecutePipelineResponse(results=[Document(fields=fields)])
+        wire = ExecutePipelineResponse.serialize(response)
+        result = ExecutePipelineResponse.deserialize(wire).results[0]
+        row = self._make_one(mock.Mock(), result.fields)
+
+        assert row.get("address.city") == "Paris"
+        assert row.get(FieldPath("address", "city")) == "Paris"
+        assert row.get("address.`geo.point`.x") == 1
+        assert row.get(FieldPath("address.city")) == "literal"
+        assert row.get("address") == row.data()["address"]
+        with pytest.raises(KeyError):
+            row.get("address.missing")
+        with pytest.raises(KeyError):
+            row.get("address.city.name")
+        assert "missing" not in row.data()["address"]
+
+    def test_get_nested_does_not_decode_siblings(self):
+        from google.cloud.firestore_v1.types.document import Value
+
+        client = mock.Mock()
+        path = "projects/p/databases/d/documents/items/one"
+        client.document.return_value._document_path = path
+        fields = {"city": encode_value("Paris"), "other": Value(reference_value=path)}
+        row = self._make_one(client, {"address": Value(map_value={"fields": fields})})
+
+        assert row.get("address.city") == "Paris"
+        client.document.assert_not_called()
+
+    def test_get_nested_preserves_scalar_boundaries(self):
+        from google.cloud.firestore_v1.bson import BSONObjectId
+        from google.cloud.firestore_v1.vector import Vector
+
+        data = {
+            "vector": Vector([1, 2]),
+            "id": BSONObjectId("507f191e810c19729de860ea"),
+            "ordinary": {"value": [1, 2]},
+            "invalid": {"__oid__": "not an object ID"},
+        }
+        row = self._make_one(mock.Mock(), {"item": encode_value(data)})
+
+        assert row.get("item.vector") == data["vector"]
+        assert row.get("item.id") == data["id"]
+        assert row.get("item.ordinary.value") == [1, 2]
+        assert row.get("item.invalid.__oid__") == "not an object ID"
+        with pytest.raises(KeyError):
+            row.get("item.vector.value")
+        with pytest.raises(KeyError):
+            row.get("item.id.__oid__")
+
+    def test_get_empty_field_path(self):
+        with pytest.raises(ValueError):
+            self._make_one().get("")
+
     def test_get_failure(self):
         """
         test calling get on value not in data
