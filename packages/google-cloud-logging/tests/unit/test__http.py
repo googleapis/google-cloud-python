@@ -556,6 +556,27 @@ class Test_SinksAPI(unittest.TestCase):
             },
         )
 
+    def test_list_sinks_preserves_parent_across_pages(self):
+        parent = "folders/123"
+        first = {"name": "first", "destination": self.DESTINATION_URI}
+        second = {"name": "second", "destination": self.DESTINATION_URI}
+        conn = _Connection(
+            {"sinks": [first], "nextPageToken": "t"}, {"sinks": [second]}, second
+        )
+        client = _Client(conn)
+        client.project = self.PROJECT
+        client.sinks_api = self._make_one(client)
+
+        sinks = list(client.sinks_api.list_sinks(parent))
+
+        self.assertEqual(
+            [sink.full_name for sink in sinks],
+            [f"{parent}/sinks/first", f"{parent}/sinks/second"],
+        )
+        sinks[1].reload()
+        self.assertEqual(conn._called_with["method"], "GET")
+        self.assertEqual(conn._called_with["path"], f"/{parent}/sinks/second")
+
     def test_sink_create_conflict(self):
         from google.cloud.exceptions import Conflict
 

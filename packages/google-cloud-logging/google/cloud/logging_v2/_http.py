@@ -269,7 +269,7 @@ class _SinksAPI(object):
             client=self._client,
             api_request=self._client._connection.api_request,
             path=path,
-            item_to_value=_item_to_sink,
+            item_to_value=functools.partial(_item_to_sink, parent=parent),
             items_key="sinks",
             page_token=page_token,
             extra_params=extra_params,
@@ -530,18 +530,19 @@ def _item_to_entry(iterator, resource, loggers):
     return entry_from_resource(resource, iterator.client, loggers)
 
 
-def _item_to_sink(iterator, resource):
+def _item_to_sink(iterator, resource, parent):
     """Convert a sink resource to the native object.
 
     Args:
         iterator (google.api_core.page_iterator.Iterator): The iterator that
             is currently in use.
         resource (dict): Sink JSON resource returned from the API.
+        parent (str): Parent resource used to list the sinks.
 
     Returns:
         ~logging_v2.sink.Sink: The next sink in the page.
     """
-    return Sink.from_api_repr(resource, iterator.client)
+    return Sink.from_api_repr(resource, iterator.client, parent=parent)
 
 
 def _item_to_metric(iterator, resource):

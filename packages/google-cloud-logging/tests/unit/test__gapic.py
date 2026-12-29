@@ -265,6 +265,30 @@ class Test_SinksAPI(unittest.TestCase):
         request = call.call_args.args[0]
         assert request.parent == self.PARENT_PATH
 
+    def test_list_sinks_preserves_parent_across_pages(self):
+        api = self.make_sinks_api()
+        api._client.project = PROJECT
+        api._client.sinks_api = api
+        parent = "organizations/123"
+        first = LogSink(name="first", destination=self.DESTINATION_URI)
+        second = LogSink(name="second", destination=self.DESTINATION_URI)
+        with mock.patch.object(
+            type(api._gapic_api.transport.list_sinks), "__call__"
+        ) as call:
+            call.side_effect = [
+                logging_v2.types.ListSinksResponse(sinks=[first], next_page_token="t"),
+                logging_v2.types.ListSinksResponse(sinks=[second]),
+            ]
+            sinks = list(api.list_sinks(parent))
+
+        assert [sink.full_name for sink in sinks] == [
+            f"{parent}/sinks/first",
+            f"{parent}/sinks/second",
+        ]
+        with mock.patch.object(api._gapic_api, "get_sink", return_value=second) as get:
+            sinks[1].reload()
+        get.assert_called_once_with(sink_name=f"{parent}/sinks/second")
+
     def test_list_sinks_with_options(self):
         client = self.make_sinks_api()
 
