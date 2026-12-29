@@ -20,11 +20,9 @@
 import time
 from typing import List, Optional
 
-from google.api_core.exceptions import InternalServerError
 from google.cloud._helpers import _datetime_to_pb_timestamp
 
 from google.cloud.spanner_v1._helpers import (
-    _is_retryable_internal_error,
     _make_list_value_pb,
     _make_list_value_pbs,
     _make_value_pb,
@@ -33,12 +31,12 @@ from google.cloud.spanner_v1._helpers import (
     _merge_Transaction_Options,
     _metadata_with_leader_aware_routing,
     _metadata_with_prefix,
-    _retry,
     _retry_on_aborted_exception,
     _SessionWrapper,
     _validate_client_context,
 )
 from google.cloud.spanner_v1._opentelemetry_tracing import trace_call
+from google.cloud.spanner_v1._retry import execute_unary_rpc
 from google.cloud.spanner_v1.metrics.metrics_capture import MetricsCapture
 from google.cloud.spanner_v1.types.commit_response import CommitResponse
 from google.cloud.spanner_v1.types.mutation import Mutation
@@ -259,6 +257,14 @@ class Batch(_BatchBase):
             request_options = RequestOptions()
         request_options.transaction_tag = self.transaction_tag
         request_options.request_tag = None
+        commit_request = CommitRequest(
+            session=session.name,
+            mutations=mutations,
+            single_use_transaction=txn_options,
+            return_commit_stats=return_commit_stats,
+            max_commit_delay=max_commit_delay,
+            request_options=request_options,
+        )
         with (
             trace_call(
                 name=f"CloudSpanner.{type(self).__name__}.commit",
@@ -270,23 +276,18 @@ class Batch(_BatchBase):
             MetricsCapture(self._resource_info),
         ):
 
-            def wrapped_method():
-                commit_request = CommitRequest(
-                    session=session.name,
-                    mutations=mutations,
-                    single_use_transaction=txn_options,
-                    return_commit_stats=return_commit_stats,
-                    max_commit_delay=max_commit_delay,
-                    request_options=request_options,
+            def commit_rpc():
+                return execute_unary_rpc(
+                    database,
+                    api,
+                    "commit",
+                    commit_request,
+                    metadata=metadata,
+                    span=span,
                 )
-                call_metadata, error_augmenter = database.with_error_augmentation(
-                    getattr(database, "_next_nth_request", 0), 1, metadata, span
-                )
-                with error_augmenter:
-                    return api.commit(request=commit_request, metadata=call_metadata)
 
             response = _retry_on_aborted_exception(
-                wrapped_method,
+                commit_rpc,
                 deadline=time.time() + timeout_secs,
                 default_retry_delay=default_retry_delay,
             )
@@ -379,6 +380,12 @@ class MutationGroups(_SessionWrapper):
         request_options = _merge_request_options(request_options, client_context)
         if request_options is None:
             request_options = RequestOptions()
+        batch_write_request = BatchWriteRequest(
+            session=session.name,
+            mutation_groups=mutation_groups,
+            request_options=request_options,
+            exclude_txn_from_change_streams=exclude_txn_from_change_streams,
+        )
         with (
             trace_call(
                 name="CloudSpanner.batch_write",
@@ -389,29 +396,13 @@ class MutationGroups(_SessionWrapper):
             ) as span,
             MetricsCapture(self._resource_info),
         ):
-            attempt = 0
-            nth_request = getattr(database, "_next_nth_request", 0)
-
-            def wrapped_method():
-                nonlocal attempt
-                attempt += 1
-                batch_write_request = BatchWriteRequest(
-                    session=session.name,
-                    mutation_groups=mutation_groups,
-                    request_options=request_options,
-                    exclude_txn_from_change_streams=exclude_txn_from_change_streams,
-                )
-                return api.batch_write(
-                    request=batch_write_request,
-                    metadata=database.metadata_with_request_id(
-                        nth_request, attempt, metadata, span
-                    ),
-                )
-
-            response = _retry(
-                wrapped_method,
-                allowed_exceptions={InternalServerError: _is_retryable_internal_error},
+            call_metadata, error_augmenter = database.with_error_augmentation(
+                database._next_nth_request, 1, metadata, span
             )
+            with error_augmenter:
+                response = api.batch_write(
+                    request=batch_write_request, metadata=call_metadata, retry=None
+                )
         self.committed = True
         return response
 

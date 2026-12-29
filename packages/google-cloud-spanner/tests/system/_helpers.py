@@ -43,8 +43,10 @@ SKIP_BACKUP_TESTS = os.getenv(SKIP_BACKUP_TESTS_ENVVAR) is not None
 INSTANCE_OPERATION_TIMEOUT_IN_SECONDS = int(
     os.getenv("SPANNER_INSTANCE_OPERATION_TIMEOUT_IN_SECONDS", 560)
 )
+# Async LRO polling caps sleep at 60s without clamping to remaining budget, so
+# the effective wait can be as low as (timeout - 60s).
 DATABASE_OPERATION_TIMEOUT_IN_SECONDS = int(
-    os.getenv("SPANNER_DATABASE_OPERATION_TIMEOUT_IN_SECONDS", 120)
+    os.getenv("SPANNER_DATABASE_OPERATION_TIMEOUT_IN_SECONDS", 240)
 )
 BACKUP_OPERATION_TIMEOUT_IN_SECONDS = int(
     os.getenv("SPANNER_BACKUP_OPERATION_TIMEOUT_IN_SECONDS", 1200)

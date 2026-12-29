@@ -14,6 +14,7 @@
 
 import io
 import logging
+from dataclasses import dataclass
 from io import BufferedReader
 from typing import Dict, List, Optional, Tuple, Union
 
@@ -49,6 +50,7 @@ _DEFAULT_FLUSH_INTERVAL_BYTES = 16 * 1024 * 1024  # 16 MiB
 _BIDI_WRITE_REDIRECTED_TYPE_URL = (
     "type.googleapis.com/google.storage.v2.BidiWriteObjectRedirectedError"
 )
+_marker = object()
 logger = logging.getLogger(__name__)
 
 
@@ -100,6 +102,46 @@ def _is_write_retryable(exc):
     return False
 
 
+@dataclass(frozen=True)
+class Preconditions:
+    """Preconditions for :class:`AsyncAppendableObjectWriter` operations.
+
+    Generation preconditions (``if_generation_match``,
+    ``if_generation_not_match``) apply only when creating or overwriting an
+    object (``WriteObjectSpec``). Metageneration preconditions
+    (``if_metageneration_match``, ``if_metageneration_not_match``) apply to both
+    creating/overwriting (``WriteObjectSpec``) and appending to an existing
+    appendable object (``AppendObjectSpec``). GCS only checks metageneration
+    preconditions when no ``write_handle`` is sent, so they cannot be combined
+    with ``write_handle``.
+
+    :type if_generation_match: Optional[int]
+    :param if_generation_match: (Optional) Makes the operation conditional on
+        whether the object's current generation matches the given value. Setting
+        to ``0`` makes the operation succeed only if there are no live versions
+        of the object.
+
+    :type if_generation_not_match: Optional[int]
+    :param if_generation_not_match: (Optional) Makes the operation conditional
+        on whether the object's current generation does not match the given
+        value. If no live object exists, the precondition fails.
+
+    :type if_metageneration_match: Optional[int]
+    :param if_metageneration_match: (Optional) Makes the operation conditional
+        on whether the object's current metageneration matches the given value.
+
+    :type if_metageneration_not_match: Optional[int]
+    :param if_metageneration_not_match: (Optional) Makes the operation
+        conditional on whether the object's current metageneration does not
+        match the given value.
+    """
+
+    if_generation_match: Optional[int] = None
+    if_generation_not_match: Optional[int] = None
+    if_metageneration_match: Optional[int] = None
+    if_metageneration_not_match: Optional[int] = None
+
+
 class AsyncAppendableObjectWriter:
     """Class for appending data to a GCS Appendable Object asynchronously."""
 
@@ -112,6 +154,7 @@ class AsyncAppendableObjectWriter:
         write_handle: Optional[_storage_v2.BidiWriteHandle] = None,
         writer_options: Optional[dict] = None,
         storage_class: Optional[str] = None,
+        preconditions: Optional[Preconditions] = None,
     ):
         """
         Class for appending data to a GCS Appendable Object.
@@ -165,7 +208,8 @@ class AsyncAppendableObjectWriter:
             object doesn't exist in the bucket (useful for not accidentally
             overwriting existing objects).
 
-            Warning: If `None`, a new object is created. If an object with the
+            Warning: If `None` and no generation precondition is set in
+            `preconditions`, a new object is created. If an object with the
             same name already exists, it will be overwritten the moment
             `writer.open()` is called.
 
@@ -184,14 +228,66 @@ class AsyncAppendableObjectWriter:
         :param storage_class: (Optional) Storage class of the object bytes.
             If specified, it overrides the bucket's `storage_class`. If not, object storage class
             will be the same as bucket's storage_class.
+
+        :type preconditions: Optional[:class:`Preconditions`]
+        :param preconditions: (Optional) Preconditions for the write operation.
+            Generation preconditions (``if_generation_match``,
+            ``if_generation_not_match``) require ``generation`` to be ``None``.
+            Metageneration preconditions (``if_metageneration_match``,
+            ``if_metageneration_not_match``) apply to the existing object: the
+            one being overwritten, or the one being appended to when
+            ``generation > 0``. They cannot be combined with ``write_handle``,
+            because GCS only checks them when ``write_handle`` is empty. A
+            mismatch raises :class:`google.api_core.exceptions.FailedPrecondition`
+            from ``open()``. Preconditions are not re-sent when the writer
+            reconnects to a generation it created.
+
+        :raises TypeError: If ``preconditions`` is not a :class:`Preconditions`
+            instance.
+        :raises ValueError: If ``generation`` is set together with a generation
+            precondition, or ``write_handle`` together with a metageneration
+            precondition, in ``preconditions``.
         """
         _utils.raise_if_no_fast_crc32c()
+        if preconditions is not None and not isinstance(preconditions, Preconditions):
+            raise TypeError("preconditions must be an instance of Preconditions")
+        if (
+            generation is not None
+            and preconditions is not None
+            and (
+                preconditions.if_generation_match is not None
+                or preconditions.if_generation_not_match is not None
+            )
+        ):
+            raise ValueError(
+                "if_generation_match/if_generation_not_match require generation=None; "
+                "generation=0 already means if_generation_match=0 and generation > 0 "
+                "appends to an existing object. To overwrite using a fetched Blob, "
+                "pass generation=None to from_blob."
+            )
+        if (
+            write_handle
+            and preconditions is not None
+            and (
+                preconditions.if_metageneration_match is not None
+                or preconditions.if_metageneration_not_match is not None
+            )
+        ):
+            raise ValueError(
+                "if_metageneration_match/if_metageneration_not_match cannot be "
+                "combined with write_handle: GCS only checks metageneration "
+                "preconditions when write_handle is empty."
+            )
         self.client = client
         self.bucket_name = bucket_name
         self.object_name = object_name
         self.write_handle = write_handle
         self.generation = generation
         self.storage_class = storage_class
+        self.preconditions = preconditions
+        # Set once this writer creates a new generation; `preconditions` then no
+        # longer apply to the object being reconnected to.
+        self._created_generation = False
 
         self.write_obj_stream: Optional[_AsyncWriteObjectStream] = None
         self._is_stream_open: bool = False
@@ -216,9 +312,24 @@ class AsyncAppendableObjectWriter:
             )
         self.bytes_appended_since_last_flush = 0
         self._routing_token: Optional[str] = None
+        self._metadata: Optional[List[Tuple[str, str]]] = None
         self.object_resource: Optional[_storage_v2.Object] = None
         self._flush_count = 0
         self.blob: Optional[Blob] = None
+
+    def _trace_span(
+        self,
+        name: str,
+        attributes: Optional[Dict[str, Union[str, int]]] = None,
+    ):
+        """Creates a T2 OpenTelemetry span only for top-level public API calls."""
+        return _utils.create_top_level_trace_span(
+            self,
+            self.client,
+            self.bucket_name,
+            name,
+            attributes=attributes,
+        )
 
     @classmethod
     def from_blob(
@@ -227,6 +338,8 @@ class AsyncAppendableObjectWriter:
         blob: Blob,
         write_handle: Optional[_storage_v2.BidiWriteHandle] = None,
         writer_options: Optional[dict] = None,
+        preconditions: Optional[Preconditions] = None,
+        generation=_marker,
     ) -> "AsyncAppendableObjectWriter":
         """Creates an AsyncAppendableObjectWriter from an existing Blob object.
 
@@ -259,17 +372,36 @@ class AsyncAppendableObjectWriter:
         :param writer_options: (Optional) Configuration settings for the underlying
             appendable writer.
 
+        :type preconditions: Optional[:class:`Preconditions`]
+        :param preconditions: (Optional) Preconditions for the write operation.
+            Generation preconditions require ``generation`` to be ``None``.
+            Warning: a Blob fetched from GCS has ``blob.generation`` set, so
+            unless ``generation=None`` is passed the writer appends to that
+            generation, including when only metageneration preconditions are
+            given.
+
+        :type generation: Optional[int]
+        :param generation: (Optional) Overrides ``blob.generation``, which is
+            used by default. Pass ``None`` to overwrite the object using a
+            fetched Blob, for example with
+            ``Preconditions(if_generation_match=blob.generation)``.
+
         :rtype: :class:`AsyncAppendableObjectWriter`
         :returns: An initialized writer instance.
+        :raises ValueError: If ``generation`` (``blob.generation`` by default)
+            is set together with a generation precondition, or
+            ``write_handle`` together with a metageneration precondition, in
+            ``preconditions``.
         """
         instance = cls(
             client=client,
             bucket_name=blob.bucket.name,
             object_name=blob.name,
-            generation=blob.generation,
+            generation=blob.generation if generation is _marker else generation,
             write_handle=write_handle,
             writer_options=writer_options,
             storage_class=blob.storage_class,
+            preconditions=preconditions,
         )
         instance.blob = blob
         return instance
@@ -286,14 +418,15 @@ class AsyncAppendableObjectWriter:
         if not self._is_stream_open:
             raise ValueError("Stream is not open. Call open() before state_lookup().")
 
-        await self.write_obj_stream.send(
-            _storage_v2.BidiWriteObjectRequest(
-                state_lookup=True,
+        async with self._trace_span("Storage.AsyncAppendableObjectWriter.stateLookup"):
+            await self.write_obj_stream.send(
+                _storage_v2.BidiWriteObjectRequest(
+                    state_lookup=True,
+                )
             )
-        )
-        response = await self.write_obj_stream.recv()
-        self.persisted_size = response.persisted_size
-        return self.persisted_size
+            response = await self.write_obj_stream.recv()
+            self.persisted_size = response.persisted_size
+            return self.persisted_size
 
     def _on_open_error(self, exc):
         """Extracts routing token and write handle on redirect error during open."""
@@ -304,7 +437,47 @@ class AsyncAppendableObjectWriter:
             if redirect_proto.write_handle:
                 self.write_handle = redirect_proto.write_handle
             if redirect_proto.generation:
+                if not self.generation:
+                    # The redirected create already produced this generation.
+                    self._created_generation = True
                 self.generation = redirect_proto.generation
+
+    async def _abort_stream(self) -> None:
+        """Best-effort close of the current stream, then marks the writer closed.
+
+        The writer is marked closed before the close is awaited, so a cancelled
+        close can't leave it open. A cancelled close also leaves the gRPC call
+        unusable, so the stream is dropped and the cancellation is re-raised.
+        """
+        self._is_stream_open = False
+        self._metadata = None
+        self._routing_token = None
+        stream = self.write_obj_stream
+        if stream is None or not stream.is_stream_open:
+            return
+        try:
+            await stream.close()
+        except Exception as e:
+            logger.debug(f"Closing the write stream resulted in: {e}")
+        except BaseException:
+            self.write_obj_stream = None
+            raise
+
+    def _raise_if_offset_lost(self, expected_offset: Optional[int]) -> None:
+        """Raises DataLoss if a reconnect reports fewer bytes than were sent.
+
+        ``DataLoss`` is not retryable, so ``close()`` and ``finalize()`` fail
+        fast instead of reopening the stream until the retry deadline.
+        """
+        if (
+            self.offset is not None
+            and expected_offset is not None
+            and self.offset != expected_offset
+        ):
+            raise exceptions.DataLoss(
+                f"Unrecoverable data loss during reconnect. "
+                f"Expected offset {expected_offset}, got {self.offset}."
+            )
 
     def _merge_retry_policy(
         self, retry_policy: Optional[AsyncRetry] = None
@@ -330,23 +503,18 @@ class AsyncAppendableObjectWriter:
                 on_error=combined_on_error,
             )
 
-    async def open(
+    async def _open_stream(
         self,
         retry_policy: Optional[AsyncRetry] = None,
         metadata: Optional[List[Tuple[str, str]]] = None,
     ) -> None:
-        """Opens the underlying bidi-gRPC stream.
-
-        :raises ValueError: If the stream is already open.
-
-        """
-        if self._is_stream_open:
-            raise ValueError("Underlying bidi-gRPC stream is already open")
-
+        """Opens the underlying bidi-gRPC stream for initial open or reconnect."""
+        open_metadata = list(metadata) if metadata else None
         retry_policy = self._merge_retry_policy(retry_policy)
 
         async def _do_open():
-            current_metadata = list(metadata) if metadata else []
+            current_metadata = list(open_metadata) if open_metadata else []
+            creating = not self.generation
 
             # Cleanup stream from previous failed attempt, if any.
             if self.write_obj_stream:
@@ -369,11 +537,17 @@ class AsyncAppendableObjectWriter:
                 write_handle=self.write_handle,
                 routing_token=self._routing_token,
                 storage_class=self.storage_class,
+                preconditions=(
+                    None if self._created_generation else self.preconditions
+                ),
             )
 
             if self._routing_token:
                 current_metadata.append(
-                    ("x-goog-request-params", f"routing_token={self._routing_token}")
+                    (
+                        "x-goog-request-params",
+                        f"routing_token={self._routing_token}",
+                    )
                 )
 
             await self.write_obj_stream.open(
@@ -381,6 +555,8 @@ class AsyncAppendableObjectWriter:
             )
 
             if self.write_obj_stream.generation_number:
+                if creating:
+                    self._created_generation = True
                 self.generation = self.write_obj_stream.generation_number
             if self.write_obj_stream.write_handle:
                 self.write_handle = self.write_obj_stream.write_handle
@@ -392,7 +568,39 @@ class AsyncAppendableObjectWriter:
             self._is_stream_open = True
             self._routing_token = None
 
-        await retry_policy(_do_open)()
+        try:
+            await retry_policy(_do_open)()
+        finally:
+            self._routing_token = None
+
+    async def open(
+        self,
+        retry_policy: Optional[AsyncRetry] = None,
+        metadata: Optional[List[Tuple[str, str]]] = None,
+    ) -> None:
+        """Opens the underlying bidi-gRPC stream.
+
+        :type retry_policy: :class:`~google.api_core.retry_async.AsyncRetry`
+        :param retry_policy: (Optional) The retry policy to use for the ``open``
+            operation.
+
+        :type metadata: List[Tuple[str, str]]
+        :param metadata: (Optional) The metadata to be sent with the ``open`` request.
+            A shallow copy is stored on success and reused across internal stream
+            reconnects during ``append()``, ``close()``, and ``finalize()``.
+
+        :raises ValueError: If the stream is already open.
+        :raises google.api_core.exceptions.FailedPrecondition: If a precondition
+            in ``preconditions`` (or ``generation=0``) is not met.
+
+        """
+        if self._is_stream_open:
+            raise ValueError("Underlying bidi-gRPC stream is already open")
+
+        async with self._trace_span("Storage.AsyncAppendableObjectWriter.open"):
+            open_metadata = list(metadata) if metadata else None
+            await self._open_stream(retry_policy=retry_policy, metadata=open_metadata)
+            self._metadata = open_metadata
 
     async def append(
         self,
@@ -406,10 +614,13 @@ class AsyncAppendableObjectWriter:
         calling `self.append` will append bytes at the end of the current size
         ie. `self.offset` bytes relative to the begining of the object.
 
-        This method sends the provided `data` to the GCS server in chunks.
-        and persists data in GCS at every `_DEFAULT_FLUSH_INTERVAL_BYTES` bytes
-        or at the last chunk whichever is earlier. Persisting is done by setting
-        `flush=True` on request.
+        This method sends the provided `data` to the GCS server in chunks and
+        requests persistence (``flush=True``) each time ``flush_interval``
+        bytes have been sent since the last flush. Bytes after the last
+        ``flush_interval`` boundary are only guaranteed durable after
+        ``flush()`` or ``close()``. If the stream breaks before then and the
+        server lost them, a later ``append()`` raises
+        :class:`~google.api_core.exceptions.DataLoss`.
 
         :type data: bytes
         :param data: The bytes to append to the object.
@@ -418,12 +629,17 @@ class AsyncAppendableObjectWriter:
         :param retry_policy: (Optional) The retry policy to use for the operation.
 
         :type metadata: List[Tuple[str, str]]
-        :param metadata: (Optional) The metadata to be sent with the request.
+        :param metadata: (Optional) Additional metadata to append to the stored
+            open-time metadata if this call reconnects the stream on retry or
+            redirect. Does not mutate the stored open-time metadata.
 
         :type enable_checksum: bool
         :param enable_checksum: (Optional) If True, calculates and checks checksums for each chunk. Defaults to True.
 
         :raises ValueError: If the stream is not open.
+        :raises google.api_core.exceptions.DataLoss: If reconnecting after a
+            stream failure reveals that unpersisted bytes from an earlier
+            ``append()`` call were lost.
         """
         if not self._is_stream_open:
             raise ValueError("Stream is not open. Call open() before append().")
@@ -431,99 +647,112 @@ class AsyncAppendableObjectWriter:
             logger.debug("No data provided to append; returning without action.")
             return
 
-        if retry_policy is None:
-            retry_policy = AsyncRetry(predicate=_is_write_retryable)
-
-        strategy = _WriteResumptionStrategy()
-        buffer = io.BytesIO(data)
-        attempt_count = 0
-
-        def send_and_recv_generator(
-            requests: List[BidiWriteObjectRequest],
-            state: Dict[str, _WriteState],
-            metadata: Optional[List[Tuple[str, str]]] = None,
+        async with self._trace_span(
+            "Storage.AsyncAppendableObjectWriter.append",
+            attributes={"gcp.storage.payload.size_bytes": len(data)},
         ):
-            async def generator():
-                nonlocal attempt_count
-                nonlocal requests
-                attempt_count += 1
-                resp = None
-                write_state = state["write_state"]
-                # If this is a retry or redirect, we must re-open the stream
-                if attempt_count > 1 or write_state.routing_token:
-                    logger.info(
-                        f"Re-opening the stream with attempt_count: {attempt_count}"
-                    )
+            if retry_policy is None:
+                retry_policy = AsyncRetry(predicate=_is_write_retryable)
 
-                    current_metadata = list(metadata) if metadata else []
-                    if write_state.routing_token:
-                        # open() adds the routing token header. Adding it here
-                        # too sends a duplicate entry, which GCS rejects.
-                        self._routing_token = write_state.routing_token
-                    if write_state.write_handle:
-                        # Reopen with the write handle from the redirect, if any.
-                        self.write_handle = write_state.write_handle
+            strategy = _WriteResumptionStrategy()
+            buffer = io.BytesIO(data)
+            attempt_count = 0
 
-                    self._is_stream_open = False
-                    await self.open(metadata=current_metadata)
-
-                    write_state.persisted_size = self.persisted_size
-                    write_state.write_handle = self.write_handle
-                    write_state.routing_token = None
-
-                    write_state.user_buffer.seek(write_state.persisted_size)
-                    write_state.bytes_sent = write_state.persisted_size
-                    write_state.bytes_since_last_flush = 0
-                    self.bytes_appended_since_last_flush = 0
-
-                    requests = strategy.generate_requests(state)
-
-                for chunk_req in requests:
-                    await self.write_obj_stream.send(chunk_req)
-                    if chunk_req.flush:
-                        self._flush_count += 1
-
+            def send_and_recv_generator(
+                requests: List[BidiWriteObjectRequest],
+                state: Dict[str, _WriteState],
+                metadata: Optional[List[Tuple[str, str]]] = None,
+            ):
+                async def generator():
+                    nonlocal attempt_count
+                    nonlocal requests
+                    attempt_count += 1
                     resp = None
-                    if chunk_req.state_lookup:
-                        # TODO: if there's error, it'll raise error
-                        # and will be handled by `recover_state_on_failure`
-                        resp = await self.write_obj_stream.recv()
+                    write_state = state["write_state"]
+                    # If this is a retry or redirect, we must re-open the stream
+                    if attempt_count > 1 or write_state.routing_token:
+                        logger.info(
+                            f"Re-opening the stream with attempt_count: {attempt_count}"
+                        )
 
-                    if resp:
-                        if resp.persisted_size is not None:
-                            self.persisted_size = resp.persisted_size
-                            state["write_state"].persisted_size = resp.persisted_size
-                            self.offset = self.persisted_size
-                        if resp.write_handle:
-                            self.write_handle = resp.write_handle
-                            state["write_state"].write_handle = resp.write_handle
+                        base = list(self._metadata or [])
+                        if metadata:
+                            base.extend(metadata)
+                        reconnect_metadata = base or None
+                        if write_state.routing_token:
+                            self._routing_token = write_state.routing_token
+                        if write_state.write_handle:
+                            # Reopen with the write handle from the redirect, if any.
+                            self.write_handle = write_state.write_handle
 
-                    yield resp
+                        self._is_stream_open = False
+                        await self._open_stream(metadata=reconnect_metadata)
+                        self.bytes_appended_since_last_flush = 0
 
-            return generator()
+                        if (self.persisted_size or 0) < write_state.initial_offset:
+                            # Close the reopened stream so a later close() can't
+                            # finalize the truncated object.
+                            await self._abort_stream()
+                            raise exceptions.DataLoss(
+                                f"Unrecoverable data loss during reconnect. "
+                                f"Expected persisted_size >= {write_state.initial_offset}, "
+                                f"got {self.persisted_size}."
+                            )
 
-        # State initialization
-        write_state = _WriteState(
-            _MAX_CHUNK_SIZE_BYTES,
-            buffer,
-            self.flush_interval,
-            enable_checksum=enable_checksum,
-        )
-        write_state.write_handle = self.write_handle
-        write_state.persisted_size = self.persisted_size
-        # offset is set during `open()` call.
-        write_state.bytes_sent = self.offset or 0
-        write_state.bytes_since_last_flush = self.bytes_appended_since_last_flush
+                        write_state.persisted_size = self.persisted_size
+                        write_state.write_handle = self.write_handle
+                        write_state.routing_token = None
+                        write_state.reset_to_persisted()
 
-        retry_manager = _BidiStreamRetryManager(
-            _WriteResumptionStrategy(),
-            lambda r, s: send_and_recv_generator(r, s, metadata),
-        )
-        await retry_manager.execute({"write_state": write_state}, retry_policy)
+                        requests = strategy.generate_requests(state)
 
-        # Sync local markers
-        self.bytes_appended_since_last_flush = write_state.bytes_since_last_flush
-        self.offset = write_state.bytes_sent
+                    for chunk_req in requests:
+                        await self.write_obj_stream.send(chunk_req)
+                        if chunk_req.flush:
+                            self._flush_count += 1
+
+                        resp = None
+                        if chunk_req.state_lookup:
+                            # TODO: if there's error, it'll raise error
+                            # and will be handled by `recover_state_on_failure`
+                            resp = await self.write_obj_stream.recv()
+
+                        if resp:
+                            if resp.persisted_size is not None:
+                                self.persisted_size = resp.persisted_size
+                                state[
+                                    "write_state"
+                                ].persisted_size = resp.persisted_size
+                                self.offset = self.persisted_size
+                            if resp.write_handle:
+                                self.write_handle = resp.write_handle
+                                state["write_state"].write_handle = resp.write_handle
+
+                        yield resp
+
+                return generator()
+
+            # State initialization
+            write_state = _WriteState(
+                _MAX_CHUNK_SIZE_BYTES,
+                buffer,
+                self.flush_interval,
+                enable_checksum=enable_checksum,
+                initial_offset=self.offset or 0,
+            )
+            write_state.write_handle = self.write_handle
+            write_state.persisted_size = self.persisted_size
+            write_state.bytes_since_last_flush = self.bytes_appended_since_last_flush
+
+            retry_manager = _BidiStreamRetryManager(
+                strategy,
+                lambda r, s: send_and_recv_generator(r, s, metadata),
+            )
+            await retry_manager.execute({"write_state": write_state}, retry_policy)
+
+            # Sync local markers
+            self.bytes_appended_since_last_flush = write_state.bytes_since_last_flush
+            self.offset = write_state.bytes_sent
 
     async def simple_flush(self) -> None:
         """Flushes the data to the server.
@@ -537,12 +766,13 @@ class AsyncAppendableObjectWriter:
         if not self._is_stream_open:
             raise ValueError("Stream is not open. Call open() before simple_flush().")
 
-        await self.write_obj_stream.send(
-            _storage_v2.BidiWriteObjectRequest(
-                flush=True,
+        async with self._trace_span("Storage.AsyncAppendableObjectWriter.simpleFlush"):
+            await self.write_obj_stream.send(
+                _storage_v2.BidiWriteObjectRequest(
+                    flush=True,
+                )
             )
-        )
-        self.bytes_appended_since_last_flush = 0
+            self.bytes_appended_since_last_flush = 0
 
     async def flush(self) -> int:
         """Flushes the data to the server.
@@ -556,17 +786,18 @@ class AsyncAppendableObjectWriter:
         if not self._is_stream_open:
             raise ValueError("Stream is not open. Call open() before flush().")
 
-        await self.write_obj_stream.send(
-            _storage_v2.BidiWriteObjectRequest(
-                flush=True,
-                state_lookup=True,
+        async with self._trace_span("Storage.AsyncAppendableObjectWriter.flush"):
+            await self.write_obj_stream.send(
+                _storage_v2.BidiWriteObjectRequest(
+                    flush=True,
+                    state_lookup=True,
+                )
             )
-        )
-        response = await self.write_obj_stream.recv()
-        self.persisted_size = response.persisted_size
-        self.offset = self.persisted_size
-        self.bytes_appended_since_last_flush = 0
-        return self.persisted_size
+            response = await self.write_obj_stream.recv()
+            self.persisted_size = response.persisted_size
+            self.offset = self.persisted_size
+            self.bytes_appended_since_last_flush = 0
+            return self.persisted_size
 
     async def close(
         self,
@@ -597,10 +828,16 @@ class AsyncAppendableObjectWriter:
         :type retry_policy: :class:`~google.api_core.retry_async.AsyncRetry`
         :param retry_policy: (Optional) The retry policy to use for the operation.
 
-        rtype: Union[int, _storage_v2.Object]
-        returns: Updated `self.persisted_size` by default after closing the
-            bidi-gRPC stream. However, if `finalize_on_close=True` is passed,
-            returns the finalized object resource.
+        :rtype: Union[int, _storage_v2.Object]
+        :returns: By default, ``self.persisted_size``. This is the size the
+            server last confirmed as persisted, from the most recent
+            ``flush()``, ``state_lookup()`` or flush inside ``append()``.
+            Closing persists any bytes appended after that, but this value is
+            not refreshed, so it can be smaller than the object size by up to
+            ``flush_interval`` bytes. For the exact size, call ``flush()``
+            before ``close()``, or use ``self.offset``. If
+            ``finalize_on_close=True`` is passed, returns the finalized object
+            resource, whose ``size`` is exact.
 
         :raises ValueError: If the stream is not open (i.e., `open()` has not
             been called).
@@ -609,6 +846,8 @@ class AsyncAppendableObjectWriter:
         :raises google.api_core.exceptions.InvalidArgument: If the provided
             full_object_checksum does not match the checksum computed by the
             server.
+        :raises google.api_core.exceptions.DataLoss: If reconnecting after a
+            stream failure reveals that the server lost appended bytes.
 
         """
         if not self._is_stream_open:
@@ -619,43 +858,37 @@ class AsyncAppendableObjectWriter:
                 "full_object_checksum can only be provided when finalize_on_close is True."
             )
 
-        if finalize_on_close:
-            return await self.finalize(
-                full_object_checksum=full_object_checksum,
-                retry_policy=retry_policy,
-            )
-
-        retry_policy = self._merge_retry_policy(retry_policy)
-
-        attempt_count = 0
-        expected_offset = self.offset
-
-        async def _do_close():
-            nonlocal attempt_count
-            attempt_count += 1
-
-            if attempt_count > 1:
-                logger.info(
-                    f"Re-opening the stream for close retry attempt: {attempt_count}"
+        async with self._trace_span("Storage.AsyncAppendableObjectWriter.close"):
+            if finalize_on_close:
+                return await self.finalize(
+                    full_object_checksum=full_object_checksum,
+                    retry_policy=retry_policy,
                 )
-                self._is_stream_open = False
-                await self.open()
-                if (
-                    self.offset is not None
-                    and expected_offset is not None
-                    and self.offset != expected_offset
-                ):
-                    raise exceptions.InternalServerError(
-                        f"Unrecoverable data loss during reconnect. Expected offset {expected_offset}, got {self.offset}"
+            retry_policy = self._merge_retry_policy(retry_policy)
+
+            attempt_count = 0
+            expected_offset = self.offset
+
+            async def _do_close():
+                nonlocal attempt_count
+                attempt_count += 1
+
+                if attempt_count > 1:
+                    logger.info(
+                        f"Re-opening the stream for close retry attempt: {attempt_count}"
                     )
+                    self._is_stream_open = False
+                    await self._open_stream(metadata=self._metadata)
+                    self._raise_if_offset_lost(expected_offset)
 
-            await self.write_obj_stream.close()
-            return self.persisted_size
+                await self.write_obj_stream.close()
+                return self.persisted_size
 
-        try:
-            return await retry_policy(_do_close)()
-        finally:
-            self._is_stream_open = False
+            try:
+                return await retry_policy(_do_close)()
+            finally:
+                # Closes a stream reopened by a retry that then failed.
+                await self._abort_stream()
 
     async def finalize(
         self,
@@ -697,6 +930,8 @@ class AsyncAppendableObjectWriter:
         :raises google.api_core.exceptions.InvalidArgument: If the provided
             full_object_checksum does not match the checksum computed by the
             server.
+        :raises google.api_core.exceptions.DataLoss: If reconnecting after a
+            stream failure reveals that the server lost appended bytes.
         """
         if not self._is_stream_open:
             raise ValueError("Stream is not open. Call open() before finalize().")
@@ -717,48 +952,50 @@ class AsyncAppendableObjectWriter:
                 ),
             )
 
-        retry_policy = self._merge_retry_policy(retry_policy)
+        async with self._trace_span("Storage.AsyncAppendableObjectWriter.finalize"):
+            retry_policy = self._merge_retry_policy(retry_policy)
 
-        attempt_count = 0
-        expected_offset = self.offset
+            attempt_count = 0
+            expected_offset = self.offset
 
-        async def _do_finalize():
-            nonlocal attempt_count
-            attempt_count += 1
+            async def _do_finalize():
+                nonlocal attempt_count
+                attempt_count += 1
 
-            if attempt_count > 1:
-                logger.info(
-                    f"Re-opening the stream for finalize retry attempt: {attempt_count}"
-                )
+                if attempt_count > 1:
+                    logger.info(
+                        f"Re-opening the stream for finalize retry attempt: {attempt_count}"
+                    )
+                    self._is_stream_open = False
+                    await self._open_stream(metadata=self._metadata)
+                    self._raise_if_offset_lost(expected_offset)
+
+                await self.write_obj_stream.send(finalize_req)
+                response = await self.write_obj_stream.recv()
+                self.object_resource = response.resource
+                self.persisted_size = self.object_resource.size
+                return self.object_resource
+
+            try:
+                return await retry_policy(_do_finalize)()
+            finally:
+                # Clear the writer state before awaiting the stream close, so a
+                # cancelled finalize can't leave the writer marked open.
                 self._is_stream_open = False
-                await self.open()
-                if (
-                    self.offset is not None
-                    and expected_offset is not None
-                    and self.offset != expected_offset
-                ):
-                    raise exceptions.InternalServerError(
-                        f"Unrecoverable data loss during reconnect. Expected offset {expected_offset}, got {self.offset}"
-                    )
-
-            await self.write_obj_stream.send(finalize_req)
-            response = await self.write_obj_stream.recv()
-            self.object_resource = response.resource
-            self.persisted_size = self.object_resource.size
-            return self.object_resource
-
-        try:
-            return await retry_policy(_do_finalize)()
-        finally:
-            if self.write_obj_stream:
-                try:
-                    await self.write_obj_stream.close()
-                except Exception as e:
-                    logger.debug(
-                        f"Stream close during finalize cleanup resulted in: {e}"
-                    )
-            self._is_stream_open = False
-            self.offset = None
+                self.offset = None
+                self._metadata = None
+                self._routing_token = None
+                if self.write_obj_stream:
+                    try:
+                        await self.write_obj_stream.close()
+                    except Exception as e:
+                        logger.debug(
+                            f"Stream close during finalize cleanup resulted in: {e}"
+                        )
+                    except BaseException:
+                        # A cancelled close leaves the gRPC call unusable.
+                        self.write_obj_stream = None
+                        raise
 
     @property
     def is_stream_open(self) -> bool:
@@ -791,5 +1028,8 @@ class AsyncAppendableObjectWriter:
         :param file_obj: A file handle opened in binary mode for reading.
 
         """
-        while block := file_obj.read(block_size):
-            await self.append(block)
+        async with self._trace_span(
+            "Storage.AsyncAppendableObjectWriter.appendFromFile"
+        ):
+            while block := file_obj.read(block_size):
+                await self.append(block)

@@ -23,6 +23,12 @@ import packaging.version
 import pandas
 import pandas.compat.numpy.function
 
+# pandas.core.arraylike.OpsMixin is private, but the related public API
+# "ExtensionScalarOpsMixin" is not sufficient for adding dates to times.
+# It results in unsupported operand type(s) for +: 'datetime.time' and
+# 'datetime.date'
+from pandas.core.arraylike import OpsMixin  # noqa: F401
+
 pandas_release = packaging.version.parse(pandas.__version__).release
 
 # # Create aliases for private methods in case they move in a future version.
@@ -37,38 +43,3 @@ numpy_validate_min = pandas.compat.numpy.function.validate_min
 
 nanmedian = pandas.core.nanops.nanmedian  # type: ignore[attr-defined]
 numpy_validate_median = pandas.compat.numpy.function.validate_median
-
-
-def import_default(module_name, force=False, default=None):
-    """
-    Provide an implementation for a class or function when it can't be imported
-
-    or when force is True.
-
-    This is used to replicate Pandas APIs that are missing or insufficient
-    (thus the force option) in early pandas versions.
-    """
-
-    if default is None:
-        return lambda func_or_class: import_default(module_name, force, func_or_class)
-
-    if force:
-        return default
-
-    name = default.__name__
-    try:
-        module = __import__(module_name, {}, {}, [name])
-    except ModuleNotFoundError:
-        return default
-
-    return getattr(module, name, default)
-
-
-# pandas.core.arraylike.OpsMixin is private, but the related public API
-# "ExtensionScalarOpsMixin" is not sufficient for adding dates to times.
-# It results in unsupported operand type(s) for +: 'datetime.time' and
-# 'datetime.date'
-@import_default("pandas.core.arraylike")
-class OpsMixin:
-    def _cmp_method(self, other, op):  # pragma: NO COVER
-        return NotImplemented

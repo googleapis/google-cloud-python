@@ -34,6 +34,7 @@ RE_SHOW_READ_TIMESTAMP = re.compile(
     r"^\s*(SHOW)\s+(VARIABLE)\s+(READ_TIMESTAMP)\s*$", re.IGNORECASE
 )
 RE_START_BATCH_DML = re.compile(r"^\s*(START)\s+(BATCH)\s+(DML)\s*$", re.IGNORECASE)
+RE_START_BATCH_DDL = re.compile(r"^\s*START\s+BATCH\s+DDL\s*$", re.IGNORECASE)
 RE_RUN_BATCH = re.compile(r"^\s*(RUN)\s+(BATCH)\s*$", re.IGNORECASE)
 RE_ABORT_BATCH = re.compile(r"^\s*(ABORT)\s+(BATCH)\s*$", re.IGNORECASE)
 RE_PARTITION_QUERY = re.compile(r"^\s*(PARTITION)\s+(.+)", re.IGNORECASE)
@@ -86,6 +87,8 @@ def parse_stmt(query):
         client_side_statement_type = ClientSideStatementType.SHOW_AUTO_PARTITION_MODE
     elif RE_START_BATCH_DML.match(query):
         client_side_statement_type = ClientSideStatementType.START_BATCH_DML
+    elif RE_START_BATCH_DDL.match(query):
+        client_side_statement_type = ClientSideStatementType.START_BATCH_DDL
     elif RE_BEGIN.match(query):
         match = re.search(RE_BEGIN, query)
         isolation_level = match.group(1)

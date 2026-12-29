@@ -3172,6 +3172,12 @@ class IAMAsyncClient:
             self._client._transport.list_roles
         ]
 
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("parent", request.parent),)),
+        )
+
         # Validate the universe domain.
         self._client._validate_universe_domain()
 

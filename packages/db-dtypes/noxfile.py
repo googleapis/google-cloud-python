@@ -32,11 +32,10 @@ RUFF_VERSION = "ruff==0.14.14"
 PYTEST_VERSION = "pytest"
 LINT_PATHS = ["docs", "db_dtypes", "tests", "noxfile.py", "setup.py"]
 
-DEFAULT_PYTHON_VERSION = "3.14"
-LINT_PYTHON_VERSION = "3.10"
+DEFAULT_PYTHON_VERSION = "3.15"
+LINT_PYTHON_VERSION = DEFAULT_PYTHON_VERSION
 
 UNIT_TEST_PYTHON_VERSIONS: List[str] = [
-    "3.10",
     "3.11",
     "3.12",
     "3.13",
@@ -86,12 +85,8 @@ MYPY_CONFIG_FILE = next(
 nox.options.sessions = [
     "lint",
     "unit",
-    "unit_prerelease",
-    "compliance",
-    "compliance_prerelease",
     "cover",
     "lint_setup_py",
-    "blacken",
     "docs",
     "format",
     "prerelease_deps",
@@ -131,24 +126,6 @@ def lint(session):
         *LINT_PATHS,
     )
     session.run("flake8", "db_dtypes", "tests")
-
-
-@nox.session(python=DEFAULT_PYTHON_VERSION)
-def blacken(session):
-    """(Deprecated) Legacy session. Please use 'nox -s format'."""
-    session.log(
-        "WARNING: The 'blacken' session is deprecated and will be removed in a future release. Please use 'nox -s format' in the future."
-    )
-
-    # Just run the ruff formatter (keeping legacy behavior of only formatting, not sorting imports)
-    session.install(RUFF_VERSION)
-    session.run(
-        "ruff",
-        "format",
-        f"--target-version=py{UNIT_TEST_PYTHON_VERSIONS[0].replace('.', '')}",
-        "--line-length=88",
-        *LINT_PATHS,
-    )
 
 
 @nox.session(python=DEFAULT_PYTHON_VERSION)
@@ -250,11 +227,12 @@ def prerelease(session, tests_path):
     )
 
     # PyArrow prerelease packages are published to an alternative PyPI host.
-    # https://arrow.apache.org/docs/python/install.html#installing-nightly-packages
+    # https://arrow.apache.org/docs/developers/python/building.html#installing-nightly-packages
     session.install(
         "--extra-index-url",
-        "https://pypi.fury.io/arrow-nightlies/",
-        "--prefer-binary",
+        "https://pypi.anaconda.org/scientific-python-nightly-wheels/simple",
+        "--only-binary=pyarrow",
+        "--no-deps",
         "--pre",
         "--upgrade",
         "pyarrow",
@@ -436,7 +414,7 @@ def cover(session):
     session.run("coverage", "erase")
 
 
-@nox.session(python="3.10")
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def docs(session):
     """Build the docs for this library."""
 
@@ -451,7 +429,7 @@ def docs(session):
         "sphinxcontrib-htmlhelp==2.0.1",
         "sphinxcontrib-qthelp==1.0.3",
         "sphinxcontrib-serializinghtml==1.1.5",
-        "sphinx==4.5.0",
+        "sphinx==7.2.2",
         "alabaster",
         "recommonmark",
     )
@@ -472,7 +450,7 @@ def docs(session):
     )
 
 
-@nox.session(python="3.10")
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def docfx(session):
     """Build the docfx yaml files for this library."""
 

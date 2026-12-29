@@ -191,7 +191,10 @@ class FirestoreBundle:
         if isinstance(query, AsyncQuery):
             import asyncio
 
-            loop = asyncio.get_event_loop()
+            try:
+                loop = asyncio.get_event_loop()
+            except RuntimeError:
+                return asyncio.run(self._process_async_query(query, query_name))
             return loop.run_until_complete(self._process_async_query(query, query_name))
 
         # `query` is now known to be a non-async `BaseQuery`

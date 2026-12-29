@@ -256,7 +256,7 @@ class MockServerTestBase(unittest.TestCase):
     def tearDownClass(cls):
         if MockServerTestBase.server is not None:
             MockServerTestBase.server.stop(grace=None)
-            Client.NTH_CLIENT.reset()
+            Database.NTH_CLIENT.reset()
             MockServerTestBase.server = None
 
     def setUp(self):
@@ -453,9 +453,7 @@ class AsyncMockServerTestBase(unittest.IsolatedAsyncioTestCase):
     def tearDownClass(cls):
         if AsyncMockServerTestBase.server is not None:
             AsyncMockServerTestBase.server.stop(grace=None)
-            from google.cloud.spanner_v1._async.client import Client as AsyncClient
-
-            AsyncClient.NTH_CLIENT.reset()
+            AsyncDatabase.NTH_CLIENT.reset()
             AsyncMockServerTestBase.server = None
 
     async def asyncSetUp(self):

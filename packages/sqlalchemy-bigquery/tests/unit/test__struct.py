@@ -21,6 +21,11 @@ import datetime
 
 import pytest
 import sqlalchemy
+import sqlalchemy.exc
+from sqlalchemy.schema import CreateTable
+
+import sqlalchemy_bigquery
+from sqlalchemy_bigquery import STRUCT
 
 
 def _test_struct():
@@ -36,7 +41,7 @@ def _test_struct():
 
 def test_struct_colspec():
     assert _test_struct().get_col_spec() == (
-        "STRUCT<name STRING, children ARRAY<STRUCT<name STRING, bdate DATE>>>"
+        "STRUCT<`name` STRING, `children` ARRAY<STRUCT<`name` STRING, `bdate` DATE>>>"
     )
 
 
@@ -208,3 +213,201 @@ def test_struct_type_decorator_and_identifier_escaping(faux_conn):
     )
     got = str(sqlalchemy.select(expr).compile(faux_conn.engine))
     assert got == "SELECT `t`.`s`.`a\\`b\\\\c%%d` AS `anon_1` \nFROM `t`"
+
+
+def test_struct_ddl_quotes_and_escapes_field_names():
+    dialect = sqlalchemy_bigquery.BigQueryDialect(paramstyle="pyformat")
+    nested = STRUCT(
+        ("first name", sqlalchemy.String),
+        ("a INT64> NOT NULL #", sqlalchemy.String),
+        ("a`b\\c%d", sqlalchemy.String),
+        (
+            "nested struct",
+            STRUCT(("inner field", sqlalchemy.Integer)),
+        ),
+        (
+            "item list",
+            sqlalchemy.ARRAY(STRUCT(("item name", sqlalchemy.String))),
+        ),
+    )
+    table = sqlalchemy.Table("t", sqlalchemy.MetaData(), sqlalchemy.Column("s", nested))
+
+    ddl = str(CreateTable(table).compile(dialect=dialect)).strip()
+
+    assert ddl == (
+        "CREATE TABLE `t` (\n"
+        "\t`s` STRUCT<"
+        "`first name` STRING, "
+        "`a INT64> NOT NULL #` STRING, "
+        "`a\\`b\\\\c%%d` STRING, "
+        "`nested struct` STRUCT<`inner field` INT64>, "
+        "`item list` ARRAY<STRUCT<`item name` STRING>>>\n"
+        ")"
+    )
+
+
+def test_struct_cast_quotes_field_names():
+    dialect = sqlalchemy_bigquery.BigQueryDialect(paramstyle="pyformat")
+    struct_type = STRUCT(("first name", sqlalchemy.String))
+    stmt = sqlalchemy.select(
+        sqlalchemy.cast(sqlalchemy.literal_column("x"), struct_type)
+    )
+
+    compiled = str(stmt.compile(dialect=dialect))
+
+    assert compiled == "SELECT CAST(x AS STRUCT<`first name` STRING>) AS `x`"
+
+
+def test_struct_ddl_rejects_control_characters_in_field_name():
+    dialect = sqlalchemy_bigquery.BigQueryDialect(paramstyle="pyformat")
+    table = sqlalchemy.Table(
+        "t",
+        sqlalchemy.MetaData(),
+        sqlalchemy.Column("s", STRUCT(("bad\nfield", sqlalchemy.String))),
+    )
+
+    with pytest.raises(
+        sqlalchemy.exc.CompileError,
+        match="Identifier cannot contain control characters",
+    ):
+        CreateTable(table).compile(dialect=dialect)
+
+
+def test_struct_type_decorator_ddl_quotes_field_names():
+    class WrappedStruct(sqlalchemy.types.TypeDecorator):
+        impl = STRUCT(("first name", sqlalchemy.String))
+        cache_ok = True
+
+    dialect = sqlalchemy_bigquery.BigQueryDialect(paramstyle="pyformat")
+    table = sqlalchemy.Table(
+        "t",
+        sqlalchemy.MetaData(),
+        sqlalchemy.Column("s", WrappedStruct()),
+    )
+
+    ddl = str(CreateTable(table).compile(dialect=dialect)).strip()
+
+    assert ddl == "CREATE TABLE `t` (\n\t`s` STRUCT<`first name` STRING>\n)"
+
+
+def test_nested_struct_bindparam_omits_backticks():
+    dialect = sqlalchemy_bigquery.BigQueryDialect(paramstyle="pyformat")
+    table = sqlalchemy.Table(
+        "t",
+        sqlalchemy.MetaData(),
+        sqlalchemy.Column(
+            "outer",
+            STRUCT(("inner", STRUCT(("name", sqlalchemy.String)))),
+        ),
+    )
+    stmt = table.insert().values(outer={"inner": {"name": "alice"}})
+
+    compiled = str(stmt.compile(dialect=dialect))
+
+    assert compiled == (
+        "INSERT INTO `t` (`outer`) VALUES (%(outer:STRUCT<inner STRUCT<name STRING>>)s)"
+    )
+
+
+@pytest.mark.parametrize(
+    "bad_field",
+    [
+        "first name",
+        "x STRING>)s OR 1=1 -- ",
+        "a>b",
+        "a\n",
+        "",
+    ],
+)
+def test_struct_bindparam_rejects_unsafe_field_names(bad_field):
+    dialect = sqlalchemy_bigquery.BigQueryDialect(paramstyle="pyformat")
+    table = sqlalchemy.Table(
+        "t",
+        sqlalchemy.MetaData(),
+        sqlalchemy.Column("s", STRUCT((bad_field, sqlalchemy.String))),
+    )
+    stmt = sqlalchemy.select(table).where(table.c.s == {bad_field: "v"})
+
+    with pytest.raises(
+        sqlalchemy.exc.CompileError,
+        match="Invalid STRUCT field name for query parameter",
+    ):
+        stmt.compile(dialect=dialect)
+
+
+def test_nested_array_struct_bindparam_rejects_unsafe_field_name():
+    dialect = sqlalchemy_bigquery.BigQueryDialect(paramstyle="pyformat")
+    bad_field = "x STRING>)s OR 1=1 -- "
+    table = sqlalchemy.Table(
+        "t",
+        sqlalchemy.MetaData(),
+        sqlalchemy.Column(
+            "items",
+            sqlalchemy.ARRAY(STRUCT((bad_field, sqlalchemy.String))),
+        ),
+    )
+    stmt = table.insert().values(items=[{bad_field: "v"}])
+
+    with pytest.raises(
+        sqlalchemy.exc.CompileError,
+        match="Invalid STRUCT field name for query parameter",
+    ):
+        stmt.compile(dialect=dialect)
+
+
+def test_nested_struct_bindparam_rejects_unsafe_field_name():
+    dialect = sqlalchemy_bigquery.BigQueryDialect(paramstyle="pyformat")
+    bad_field = "x STRING>)s OR 1=1 -- "
+    table = sqlalchemy.Table(
+        "t",
+        sqlalchemy.MetaData(),
+        sqlalchemy.Column(
+            "outer",
+            STRUCT(("inner", STRUCT((bad_field, sqlalchemy.String)))),
+        ),
+    )
+    stmt = table.insert().values(outer={"inner": {bad_field: "v"}})
+
+    with pytest.raises(
+        sqlalchemy.exc.CompileError,
+        match="Invalid STRUCT field name for query parameter",
+    ):
+        stmt.compile(dialect=dialect)
+
+
+def test_struct_type_decorator_bindparam_rejects_unsafe_field_name():
+    class WrappedStruct(sqlalchemy.types.TypeDecorator):
+        impl = STRUCT(("first name", sqlalchemy.String))
+        cache_ok = True
+
+    dialect = sqlalchemy_bigquery.BigQueryDialect(paramstyle="pyformat")
+    table = sqlalchemy.Table(
+        "t",
+        sqlalchemy.MetaData(),
+        sqlalchemy.Column("s", WrappedStruct()),
+    )
+    stmt = sqlalchemy.select(table).where(table.c.s == {"first name": "v"})
+
+    with pytest.raises(
+        sqlalchemy.exc.CompileError,
+        match="Invalid STRUCT field name for query parameter",
+    ):
+        stmt.compile(dialect=dialect)
+
+
+def test_custom_user_defined_type_ignores_internal_bindparam_flag():
+    class StrictCustomType(sqlalchemy.types.UserDefinedType):
+        def get_col_spec(self) -> str:
+            return "STRING"
+
+    dialect = sqlalchemy_bigquery.BigQueryDialect(paramstyle="pyformat")
+    table = sqlalchemy.Table(
+        "t",
+        sqlalchemy.MetaData(),
+        sqlalchemy.Column("c", StrictCustomType()),
+    )
+    stmt = sqlalchemy.select(table).where(table.c.c == "hello")
+
+    compiled = str(stmt.compile(dialect=dialect))
+
+    assert compiled == "SELECT `t`.`c` \nFROM `t` \nWHERE `t`.`c` = %(c_1:STRING)s"

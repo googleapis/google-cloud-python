@@ -14,18 +14,41 @@
 # limitations under the License.
 #
 import abc
+import copy
+import os
+from collections.abc import Mapping
 from typing import Any, Awaitable, Callable, Dict, Optional, Sequence, Union
+
+from google.cloud.compute_v1beta import gapic_version as package_version
+from google.cloud.compute_v1beta._compat import (
+    ASYNC_WRAP_METHOD_SUPPORTS_KIND as _ASYNC_WRAP_METHOD_SUPPORTS_KIND,
+)
+from google.cloud.compute_v1beta._compat import (
+    DEFAULT_UNIVERSE as _DEFAULT_UNIVERSE,
+)
+from google.cloud.compute_v1beta._compat import (
+    SUPPORTS_DEFAULT_HOST as _SUPPORTS_DEFAULT_HOST,
+)
+from google.cloud.compute_v1beta._compat import (
+    WRAP_METHOD_SUPPORTS_TRACING as _WRAP_METHOD_SUPPORTS_TRACING,
+)
+from google.cloud.compute_v1beta._compat import (
+    get_universe_domain as _get_universe_domain,
+)
+
+_ASYNC_WRAP_METHOD_SUPPORTS_TRACING = _WRAP_METHOD_SUPPORTS_TRACING
+_WRAP_METHOD_SUPPORTS_KIND = _WRAP_METHOD_SUPPORTS_TRACING
 
 import google.api_core
 import google.auth  # type: ignore
 import google.protobuf
+from google.api_core import client_options as client_options_lib
 from google.api_core import exceptions as core_exceptions
 from google.api_core import gapic_v1
 from google.api_core import retry as retries
 from google.auth import credentials as ga_credentials  # type: ignore
 from google.oauth2 import service_account  # type: ignore
 
-from google.cloud.compute_v1beta import gapic_version as package_version
 from google.cloud.compute_v1beta.services import zone_operations
 from google.cloud.compute_v1beta.types import compute
 
@@ -33,6 +56,75 @@ DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(
     gapic_version=package_version.__version__
 )
 DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
+
+
+def _inherit_universe_in_client_options(
+    parent_universe: str,
+    client_options: client_options_lib.ClientOptions | Mapping[str, Any] | None = None,
+    *,
+    parent_api_endpoint: str | None = None,
+    clear_credentials: bool = False,
+) -> client_options_lib.ClientOptions | None:
+    """Inherit ``parent_universe`` onto child ``client_options`` when unset.
+
+    Args:
+        parent_universe (str): Resolved universe domain of the parent client.
+        client_options:
+            Optional child ``ClientOptions`` instance or mapping. If ``None``,
+            a new ``ClientOptions`` is created only when propagation is required.
+        parent_api_endpoint (str | None): Optional parent ``api_endpoint``
+            override inherited when both ``api_endpoint`` and ``universe_domain``
+            are unset on ``client_options``. If ``None``, no endpoint is inherited.
+        clear_credentials (bool): Whether to clear ``credentials_file`` and
+            ``api_key`` on the returned copy to avoid duplicate-credential errors.
+
+    Returns:
+        google.api_core.client_options.ClientOptions | None: Updated
+        ``ClientOptions`` copy (never mutating caller inputs), or ``None``
+        when ``client_options`` is ``None`` and default resolution already
+        matches the parent.
+
+    Raises:
+        TypeError: If ``client_options`` is not a ``ClientOptions`` instance,
+            ``Mapping``, or ``None``.
+    """
+    env_universe = os.getenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN")
+    should_propagate = parent_universe != _DEFAULT_UNIVERSE or (
+        env_universe is not None and env_universe.strip() != parent_universe
+    )
+    has_parent_endpoint = bool(parent_api_endpoint)
+    if client_options is None:
+        if should_propagate or has_parent_endpoint:
+            return client_options_lib.ClientOptions(
+                api_endpoint=parent_api_endpoint if has_parent_endpoint else None,
+                universe_domain=parent_universe if should_propagate else None,
+            )
+        return None
+    if isinstance(client_options, Mapping):
+        opts = client_options_lib.from_dict(client_options)
+    elif isinstance(client_options, client_options_lib.ClientOptions):
+        opts = copy.copy(client_options)
+    else:
+        raise TypeError(
+            "client_options must be a ClientOptions instance, Mapping, or None; "
+            f"got {type(client_options).__name__}"
+        )
+    opts_universe = getattr(opts, "universe_domain", None)
+    needs_universe = opts_universe is None and should_propagate
+    needs_endpoint = (
+        has_parent_endpoint and not opts.api_endpoint and opts_universe is None
+    )
+    needs_cred_clear = clear_credentials and bool(
+        getattr(opts, "credentials_file", None) or getattr(opts, "api_key", None)
+    )
+    if needs_universe:
+        opts.universe_domain = parent_universe
+    if needs_endpoint:
+        opts.api_endpoint = parent_api_endpoint
+    if needs_cred_clear:
+        opts.credentials_file = None
+        opts.api_key = None
+    return opts
 
 
 class InstancesTransport(abc.ABC):
@@ -44,6 +136,7 @@ class InstancesTransport(abc.ABC):
     )
 
     DEFAULT_HOST: str = "compute.googleapis.com"
+    _extended_operations_client_options: client_options_lib.ClientOptions | None = None
 
     def __init__(
         self,
@@ -56,6 +149,7 @@ class InstancesTransport(abc.ABC):
         client_info: gapic_v1.client_info.ClientInfo = DEFAULT_CLIENT_INFO,
         always_use_jwt_access: Optional[bool] = False,
         api_audience: Optional[str] = None,
+        client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None,
         **kwargs,
     ) -> None:
         """Instantiate the transport.
@@ -86,6 +180,9 @@ class InstancesTransport(abc.ABC):
                 to the service that will be set when using certain 3rd party
                 authentication flows. Audience is typically a resource identifier.
                 If not set, the host value will be used as a default.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
         """
         self._extended_operations_services: Dict[str, Any] = {}
 
@@ -93,6 +190,8 @@ class InstancesTransport(abc.ABC):
         self._scopes = scopes
         if not hasattr(self, "_ignore_credentials"):
             self._ignore_credentials: bool = False
+        if not hasattr(self, "_user_provided_channel"):
+            self._user_provided_channel: bool = False
 
         # If no credentials are provided, then determine the appropriate
         # defaults.
@@ -136,31 +235,149 @@ class InstancesTransport(abc.ABC):
             host += ":443"
         self._host = host
 
+        self._client_options = client_options
+        # If a pre-constructed gRPC channel was provided to the subclass before
+        # super().__init__, self._host is not used to create the channel and
+        # cannot be trusted as the default span endpoint.
+        self._default_host: Optional[str] = (
+            None if self._user_provided_channel else self._host
+        )
+        self._extended_operations_client_options = None
+        env_universe = os.getenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN")
+        if isinstance(client_options, Mapping):
+            client_universe = client_options.get("universe_domain")
+        else:
+            client_universe = getattr(client_options, "universe_domain", None)
+        if client_universe is not None or env_universe is None or env_universe.strip():
+            extended_ops_universe = _get_universe_domain(
+                client_universe,
+                env_universe,
+                default_universe=_DEFAULT_UNIVERSE,
+            )
+            default_hosts = (
+                self.DEFAULT_HOST,
+                f"{self.DEFAULT_HOST}:443",
+                f"https://{self.DEFAULT_HOST}",
+                f"https://{self.DEFAULT_HOST}:443",
+            )
+            fallback_endpoint = None
+            if self._default_host and self._default_host not in default_hosts:
+                fallback_endpoint = self._default_host
+            self._configure_extended_operations_client_options(
+                extended_ops_universe,
+                client_options,
+                fallback_endpoint=fallback_endpoint,
+            )
         self._wrapped_methods: Dict[Callable, Callable] = {}
 
     @property
     def host(self):
         return self._host
 
+    def _wrap_method(self, func, *args, **kwargs):
+        """Wrap an RPC method with common client-level features.
+
+        Applies retry, timeout, metadata, and tracing wrappers to the
+        underlying RPC method callable. If the runtime `google-api-core`
+        version supports tracing, transport attributes (`client_options` and
+        `kind`) are injected. Otherwise, tracing-specific arguments are
+        stripped for backward compatibility with older `google-api-core`
+        versions.
+        """
+        if _WRAP_METHOD_SUPPORTS_TRACING:
+            kwargs["client_options"] = self._client_options
+            if _SUPPORTS_DEFAULT_HOST:
+                kwargs["default_host"] = self._default_host
+            try:
+                kind = self.kind
+            except NotImplementedError:
+                kind = None
+            if kind:
+                kwargs["kind"] = kind
+            return gapic_v1.method.wrap_method(func, *args, **kwargs)
+        # Fallback for older runtime versions of google-api-core:
+        # - Era 1 (< 2.29.0): Neither tracing args nor `kind` are supported.
+        # - Era 2 (>= 2.29.0, < 2.36.0): `kind` is supported (prevents REST from
+        #   falling back to gRPC wrapping), but tracing args are not.
+        # (These fallbacks can be removed once google-api-core < 2.36.0 is no longer supported.)
+        for k in ["client_options", "method_name", "is_streaming", "default_host"]:
+            kwargs.pop(k, None)
+
+        try:
+            kind = self.kind
+        except NotImplementedError:
+            kind = None
+
+        if _WRAP_METHOD_SUPPORTS_KIND and kind:
+            kwargs["kind"] = kind
+        else:
+            kwargs.pop("kind", None)
+
+        return gapic_v1.method.wrap_method(func, *args, **kwargs)
+
+    def _wrap_async_method(self, func, *args, **kwargs):
+        """Wrap an async RPC method with common client-level features.
+
+        Applies asynchronous retry, timeout, metadata, and tracing wrappers
+        to the underlying RPC method callable. If the runtime `google-api-core`
+        version supports tracing, transport attributes (`client_options` and
+        `kind`) are injected. Otherwise, tracing-specific arguments are
+        stripped for backward compatibility with older `google-api-core`
+        versions.
+        """
+        if _ASYNC_WRAP_METHOD_SUPPORTS_TRACING:
+            kwargs["client_options"] = self._client_options
+            if _SUPPORTS_DEFAULT_HOST:
+                kwargs["default_host"] = self._default_host
+            try:
+                kind = self.kind
+            except NotImplementedError:
+                kind = None
+            if kind:
+                kwargs["kind"] = kind
+            return gapic_v1.method_async.wrap_method(func, *args, **kwargs)
+        # Fallback for older runtime versions of google-api-core:
+        # - Era 1 (< 2.29.0): Neither tracing args nor `kind` are supported.
+        # - Era 2 (>= 2.29.0, < 2.36.0): `kind` is supported (prevents REST from
+        #   falling back to gRPC wrapping), but tracing args are not.
+        # (These fallbacks can be removed once google-api-core < 2.36.0 is no longer supported.)
+        for k in ["client_options", "method_name", "is_streaming", "default_host"]:
+            kwargs.pop(k, None)
+
+        try:
+            kind = self.kind
+        except NotImplementedError:
+            kind = None
+
+        if _ASYNC_WRAP_METHOD_SUPPORTS_KIND and kind:
+            kwargs["kind"] = kind
+        else:
+            kwargs.pop("kind", None)
+
+        return gapic_v1.method_async.wrap_method(func, *args, **kwargs)
+
     def _prep_wrapped_messages(self, client_info):
-        # Precompute the wrapped methods.
+        """Precompute and cache wrapped methods for RPC dispatch."""
         self._wrapped_methods = {
-            self.add_access_config: gapic_v1.method.wrap_method(
+            self.add_access_config: self._wrap_method(
                 self.add_access_config,
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.compute.v1beta.Instances/AddAccessConfig",
             ),
-            self.add_network_interface: gapic_v1.method.wrap_method(
+            self.add_network_interface: self._wrap_method(
                 self.add_network_interface,
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.compute.v1beta.Instances/AddNetworkInterface",
             ),
-            self.add_resource_policies: gapic_v1.method.wrap_method(
+            self.add_resource_policies: self._wrap_method(
                 self.add_resource_policies,
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.compute.v1beta.Instances/AddResourcePolicies",
             ),
-            self.aggregated_list: gapic_v1.method.wrap_method(
+            self.aggregated_list: self._wrap_method(
                 self.aggregated_list,
                 default_retry=retries.Retry(
                     initial=0.1,
@@ -174,38 +391,45 @@ class InstancesTransport(abc.ABC):
                 ),
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.compute.v1beta.Instances/AggregatedList",
             ),
-            self.attach_disk: gapic_v1.method.wrap_method(
+            self.attach_disk: self._wrap_method(
                 self.attach_disk,
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.compute.v1beta.Instances/AttachDisk",
             ),
-            self.bulk_insert: gapic_v1.method.wrap_method(
+            self.bulk_insert: self._wrap_method(
                 self.bulk_insert,
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.compute.v1beta.Instances/BulkInsert",
             ),
-            self.delete: gapic_v1.method.wrap_method(
+            self.delete: self._wrap_method(
                 self.delete,
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.compute.v1beta.Instances/Delete",
             ),
-            self.delete_access_config: gapic_v1.method.wrap_method(
+            self.delete_access_config: self._wrap_method(
                 self.delete_access_config,
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.compute.v1beta.Instances/DeleteAccessConfig",
             ),
-            self.delete_network_interface: gapic_v1.method.wrap_method(
+            self.delete_network_interface: self._wrap_method(
                 self.delete_network_interface,
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.compute.v1beta.Instances/DeleteNetworkInterface",
             ),
-            self.detach_disk: gapic_v1.method.wrap_method(
+            self.detach_disk: self._wrap_method(
                 self.detach_disk,
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.compute.v1beta.Instances/DetachDisk",
             ),
-            self.get: gapic_v1.method.wrap_method(
+            self.get: self._wrap_method(
                 self.get,
                 default_retry=retries.Retry(
                     initial=0.1,
@@ -219,8 +443,9 @@ class InstancesTransport(abc.ABC):
                 ),
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.compute.v1beta.Instances/Get",
             ),
-            self.get_effective_firewalls: gapic_v1.method.wrap_method(
+            self.get_effective_firewalls: self._wrap_method(
                 self.get_effective_firewalls,
                 default_retry=retries.Retry(
                     initial=0.1,
@@ -234,8 +459,9 @@ class InstancesTransport(abc.ABC):
                 ),
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.compute.v1beta.Instances/GetEffectiveFirewalls",
             ),
-            self.get_guest_attributes: gapic_v1.method.wrap_method(
+            self.get_guest_attributes: self._wrap_method(
                 self.get_guest_attributes,
                 default_retry=retries.Retry(
                     initial=0.1,
@@ -249,8 +475,9 @@ class InstancesTransport(abc.ABC):
                 ),
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.compute.v1beta.Instances/GetGuestAttributes",
             ),
-            self.get_iam_policy: gapic_v1.method.wrap_method(
+            self.get_iam_policy: self._wrap_method(
                 self.get_iam_policy,
                 default_retry=retries.Retry(
                     initial=0.1,
@@ -264,8 +491,9 @@ class InstancesTransport(abc.ABC):
                 ),
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.compute.v1beta.Instances/GetIamPolicy",
             ),
-            self.get_partner_metadata: gapic_v1.method.wrap_method(
+            self.get_partner_metadata: self._wrap_method(
                 self.get_partner_metadata,
                 default_retry=retries.Retry(
                     initial=0.1,
@@ -279,8 +507,9 @@ class InstancesTransport(abc.ABC):
                 ),
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.compute.v1beta.Instances/GetPartnerMetadata",
             ),
-            self.get_screenshot: gapic_v1.method.wrap_method(
+            self.get_screenshot: self._wrap_method(
                 self.get_screenshot,
                 default_retry=retries.Retry(
                     initial=0.1,
@@ -294,8 +523,9 @@ class InstancesTransport(abc.ABC):
                 ),
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.compute.v1beta.Instances/GetScreenshot",
             ),
-            self.get_serial_port_output: gapic_v1.method.wrap_method(
+            self.get_serial_port_output: self._wrap_method(
                 self.get_serial_port_output,
                 default_retry=retries.Retry(
                     initial=0.1,
@@ -309,8 +539,9 @@ class InstancesTransport(abc.ABC):
                 ),
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.compute.v1beta.Instances/GetSerialPortOutput",
             ),
-            self.get_shielded_instance_identity: gapic_v1.method.wrap_method(
+            self.get_shielded_instance_identity: self._wrap_method(
                 self.get_shielded_instance_identity,
                 default_retry=retries.Retry(
                     initial=0.1,
@@ -324,8 +555,9 @@ class InstancesTransport(abc.ABC):
                 ),
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.compute.v1beta.Instances/GetShieldedInstanceIdentity",
             ),
-            self.get_shielded_vm_identity: gapic_v1.method.wrap_method(
+            self.get_shielded_vm_identity: self._wrap_method(
                 self.get_shielded_vm_identity,
                 default_retry=retries.Retry(
                     initial=0.1,
@@ -339,8 +571,9 @@ class InstancesTransport(abc.ABC):
                 ),
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.compute.v1beta.Instances/GetShieldedVmIdentity",
             ),
-            self.get_vm_extension_state: gapic_v1.method.wrap_method(
+            self.get_vm_extension_state: self._wrap_method(
                 self.get_vm_extension_state,
                 default_retry=retries.Retry(
                     initial=0.1,
@@ -354,13 +587,15 @@ class InstancesTransport(abc.ABC):
                 ),
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.compute.v1beta.Instances/GetVmExtensionState",
             ),
-            self.insert: gapic_v1.method.wrap_method(
+            self.insert: self._wrap_method(
                 self.insert,
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.compute.v1beta.Instances/Insert",
             ),
-            self.list: gapic_v1.method.wrap_method(
+            self.list: self._wrap_method(
                 self.list,
                 default_retry=retries.Retry(
                     initial=0.1,
@@ -374,8 +609,9 @@ class InstancesTransport(abc.ABC):
                 ),
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.compute.v1beta.Instances/List",
             ),
-            self.list_referrers: gapic_v1.method.wrap_method(
+            self.list_referrers: self._wrap_method(
                 self.list_referrers,
                 default_retry=retries.Retry(
                     initial=0.1,
@@ -389,8 +625,9 @@ class InstancesTransport(abc.ABC):
                 ),
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.compute.v1beta.Instances/ListReferrers",
             ),
-            self.list_vm_extension_states: gapic_v1.method.wrap_method(
+            self.list_vm_extension_states: self._wrap_method(
                 self.list_vm_extension_states,
                 default_retry=retries.Retry(
                     initial=0.1,
@@ -404,176 +641,211 @@ class InstancesTransport(abc.ABC):
                 ),
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.compute.v1beta.Instances/ListVmExtensionStates",
             ),
-            self.patch_partner_metadata: gapic_v1.method.wrap_method(
+            self.patch_partner_metadata: self._wrap_method(
                 self.patch_partner_metadata,
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.compute.v1beta.Instances/PatchPartnerMetadata",
             ),
-            self.perform_maintenance: gapic_v1.method.wrap_method(
+            self.perform_maintenance: self._wrap_method(
                 self.perform_maintenance,
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.compute.v1beta.Instances/PerformMaintenance",
             ),
-            self.remove_resource_policies: gapic_v1.method.wrap_method(
+            self.remove_resource_policies: self._wrap_method(
                 self.remove_resource_policies,
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.compute.v1beta.Instances/RemoveResourcePolicies",
             ),
-            self.report_host_as_faulty: gapic_v1.method.wrap_method(
+            self.report_host_as_faulty: self._wrap_method(
                 self.report_host_as_faulty,
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.compute.v1beta.Instances/ReportHostAsFaulty",
             ),
-            self.reset: gapic_v1.method.wrap_method(
+            self.reset: self._wrap_method(
                 self.reset,
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.compute.v1beta.Instances/Reset",
             ),
-            self.resume: gapic_v1.method.wrap_method(
+            self.resume: self._wrap_method(
                 self.resume,
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.compute.v1beta.Instances/Resume",
             ),
-            self.send_diagnostic_interrupt: gapic_v1.method.wrap_method(
+            self.send_diagnostic_interrupt: self._wrap_method(
                 self.send_diagnostic_interrupt,
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.compute.v1beta.Instances/SendDiagnosticInterrupt",
             ),
-            self.set_deletion_protection: gapic_v1.method.wrap_method(
+            self.set_deletion_protection: self._wrap_method(
                 self.set_deletion_protection,
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.compute.v1beta.Instances/SetDeletionProtection",
             ),
-            self.set_disk_auto_delete: gapic_v1.method.wrap_method(
+            self.set_disk_auto_delete: self._wrap_method(
                 self.set_disk_auto_delete,
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.compute.v1beta.Instances/SetDiskAutoDelete",
             ),
-            self.set_iam_policy: gapic_v1.method.wrap_method(
+            self.set_iam_policy: self._wrap_method(
                 self.set_iam_policy,
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.compute.v1beta.Instances/SetIamPolicy",
             ),
-            self.set_labels: gapic_v1.method.wrap_method(
+            self.set_labels: self._wrap_method(
                 self.set_labels,
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.compute.v1beta.Instances/SetLabels",
             ),
-            self.set_machine_resources: gapic_v1.method.wrap_method(
+            self.set_machine_resources: self._wrap_method(
                 self.set_machine_resources,
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.compute.v1beta.Instances/SetMachineResources",
             ),
-            self.set_machine_type: gapic_v1.method.wrap_method(
+            self.set_machine_type: self._wrap_method(
                 self.set_machine_type,
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.compute.v1beta.Instances/SetMachineType",
             ),
-            self.set_metadata: gapic_v1.method.wrap_method(
+            self.set_metadata: self._wrap_method(
                 self.set_metadata,
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.compute.v1beta.Instances/SetMetadata",
             ),
-            self.set_min_cpu_platform: gapic_v1.method.wrap_method(
+            self.set_min_cpu_platform: self._wrap_method(
                 self.set_min_cpu_platform,
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.compute.v1beta.Instances/SetMinCpuPlatform",
             ),
-            self.set_name: gapic_v1.method.wrap_method(
+            self.set_name: self._wrap_method(
                 self.set_name,
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.compute.v1beta.Instances/SetName",
             ),
-            self.set_scheduling: gapic_v1.method.wrap_method(
+            self.set_scheduling: self._wrap_method(
                 self.set_scheduling,
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.compute.v1beta.Instances/SetScheduling",
             ),
-            self.set_security_policy: gapic_v1.method.wrap_method(
+            self.set_security_policy: self._wrap_method(
                 self.set_security_policy,
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.compute.v1beta.Instances/SetSecurityPolicy",
             ),
-            self.set_service_account: gapic_v1.method.wrap_method(
+            self.set_service_account: self._wrap_method(
                 self.set_service_account,
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.compute.v1beta.Instances/SetServiceAccount",
             ),
-            self.set_shielded_instance_integrity_policy: gapic_v1.method.wrap_method(
+            self.set_shielded_instance_integrity_policy: self._wrap_method(
                 self.set_shielded_instance_integrity_policy,
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.compute.v1beta.Instances/SetShieldedInstanceIntegrityPolicy",
             ),
-            self.set_shielded_vm_integrity_policy: gapic_v1.method.wrap_method(
+            self.set_shielded_vm_integrity_policy: self._wrap_method(
                 self.set_shielded_vm_integrity_policy,
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.compute.v1beta.Instances/SetShieldedVmIntegrityPolicy",
             ),
-            self.set_tags: gapic_v1.method.wrap_method(
+            self.set_tags: self._wrap_method(
                 self.set_tags,
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.compute.v1beta.Instances/SetTags",
             ),
-            self.simulate_maintenance_event: gapic_v1.method.wrap_method(
+            self.simulate_maintenance_event: self._wrap_method(
                 self.simulate_maintenance_event,
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.compute.v1beta.Instances/SimulateMaintenanceEvent",
             ),
-            self.start: gapic_v1.method.wrap_method(
+            self.start: self._wrap_method(
                 self.start,
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.compute.v1beta.Instances/Start",
             ),
-            self.start_with_encryption_key: gapic_v1.method.wrap_method(
+            self.start_with_encryption_key: self._wrap_method(
                 self.start_with_encryption_key,
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.compute.v1beta.Instances/StartWithEncryptionKey",
             ),
-            self.stop: gapic_v1.method.wrap_method(
+            self.stop: self._wrap_method(
                 self.stop,
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.compute.v1beta.Instances/Stop",
             ),
-            self.suspend: gapic_v1.method.wrap_method(
+            self.suspend: self._wrap_method(
                 self.suspend,
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.compute.v1beta.Instances/Suspend",
             ),
-            self.test_iam_permissions: gapic_v1.method.wrap_method(
+            self.test_iam_permissions: self._wrap_method(
                 self.test_iam_permissions,
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.compute.v1beta.Instances/TestIamPermissions",
             ),
-            self.update: gapic_v1.method.wrap_method(
+            self.update: self._wrap_method(
                 self.update,
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.compute.v1beta.Instances/Update",
             ),
-            self.update_access_config: gapic_v1.method.wrap_method(
+            self.update_access_config: self._wrap_method(
                 self.update_access_config,
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.compute.v1beta.Instances/UpdateAccessConfig",
             ),
-            self.update_display_device: gapic_v1.method.wrap_method(
+            self.update_display_device: self._wrap_method(
                 self.update_display_device,
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.compute.v1beta.Instances/UpdateDisplayDevice",
             ),
-            self.update_network_interface: gapic_v1.method.wrap_method(
+            self.update_network_interface: self._wrap_method(
                 self.update_network_interface,
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.compute.v1beta.Instances/UpdateNetworkInterface",
             ),
-            self.update_shielded_instance_config: gapic_v1.method.wrap_method(
+            self.update_shielded_instance_config: self._wrap_method(
                 self.update_shielded_instance_config,
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.compute.v1beta.Instances/UpdateShieldedInstanceConfig",
             ),
-            self.update_shielded_vm_config: gapic_v1.method.wrap_method(
+            self.update_shielded_vm_config: self._wrap_method(
                 self.update_shielded_vm_config,
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.cloud.compute.v1beta.Instances/UpdateShieldedVmConfig",
             ),
         }
 
@@ -1128,6 +1400,35 @@ class InstancesTransport(abc.ABC):
     def kind(self) -> str:
         raise NotImplementedError()
 
+    def _configure_extended_operations_client_options(
+        self,
+        universe_domain: str,
+        client_options: client_options_lib.ClientOptions
+        | Mapping[str, Any]
+        | None = None,
+        *,
+        fallback_endpoint: str | None = None,
+    ) -> None:
+        """Configure ``ClientOptions`` forwarded to extended operations sub-clients.
+
+        Preserves ``fallback_endpoint`` (such as a custom transport ``host``) when
+        ``client_options`` does not set ``api_endpoint``, without mutating caller inputs.
+        """
+        opts = _inherit_universe_in_client_options(
+            universe_domain,
+            client_options,
+            clear_credentials=self._credentials is not None,
+        )
+        if fallback_endpoint:
+            if opts is None:
+                opts = client_options_lib.ClientOptions(api_endpoint=fallback_endpoint)
+            elif not opts.api_endpoint:
+                if opts is client_options:
+                    opts = copy.copy(opts)
+                opts.api_endpoint = fallback_endpoint
+        self._extended_operations_client_options = opts
+        self._extended_operations_services.clear()
+
     @property
     def _zone_operations_client(self) -> zone_operations.ZoneOperationsClient:
         ex_op_service = self._extended_operations_services.get("zone_operations")
@@ -1135,6 +1436,7 @@ class InstancesTransport(abc.ABC):
             ex_op_service = zone_operations.ZoneOperationsClient(
                 credentials=self._credentials,
                 transport=self.kind,
+                client_options=self._extended_operations_client_options,
             )
             self._extended_operations_services["zone_operations"] = ex_op_service
 

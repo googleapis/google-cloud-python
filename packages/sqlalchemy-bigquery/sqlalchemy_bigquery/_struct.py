@@ -17,23 +17,48 @@
 # IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 # CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
+import re
+
+import sqlalchemy.exc
 import sqlalchemy.sql.coercions
 import sqlalchemy.sql.default_comparator
 import sqlalchemy.sql.roles
 import sqlalchemy.sql.sqltypes
 import sqlalchemy.types
 from sqlalchemy.sql import operators
+from sqlalchemy.sql.compiler import IdentifierPreparer
 
-# from . import base  # Moved to _get_subtype_col_spec to break circular import
+# `google.cloud.bigquery.dbapi`'s `_extract_types` and `_parse_type` /
+# `_parse_struct_fields` parsers only accept ASCII word characters for
+# `STRUCT` field names inside `%(name:STRUCT<...>)s` placeholders and do not
+# support backtick-quoted identifiers.
+_BINDPARAM_STRUCT_FIELD_RE = re.compile(r"[A-Za-z0-9_]+")
 
 
-def _get_subtype_col_spec(type_):
-    global _get_subtype_col_spec
-    from . import base
+def _get_default_dialect():
+    # Deferred import to break circular import with base.py.
+    from .base import BigQueryDialect
 
-    type_compiler = base.dialect.type_compiler(base.dialect())
-    _get_subtype_col_spec = type_compiler.process
-    return _get_subtype_col_spec(type_)
+    return BigQueryDialect()
+
+
+def _format_struct_field_name(
+    name: str,
+    *,
+    preparer: IdentifierPreparer,
+    for_bindparam: bool,
+) -> str:
+    # Real BigQuery SQL (DDL, CAST) expects backtick-quoted identifiers.
+    if not for_bindparam:
+        return preparer.quote_identifier(name)
+
+    # DB-API `%(name:STRUCT<...>)s` placeholders do not support backticks, so
+    # keep names unquoted and reject any character outside `[A-Za-z0-9_]+`.
+    if not _BINDPARAM_STRUCT_FIELD_RE.fullmatch(name):
+        raise sqlalchemy.exc.CompileError(
+            f"Invalid STRUCT field name for query parameter: {name!r}"
+        )
+    return name
 
 
 class STRUCT(sqlalchemy.sql.sqltypes.Indexable, sqlalchemy.types.UserDefinedType):
@@ -71,9 +96,15 @@ class STRUCT(sqlalchemy.sql.sqltypes.Indexable, sqlalchemy.types.UserDefinedType
         )
         return f"STRUCT({fields})"
 
-    def get_col_spec(self, **kw):
+    def get_col_spec(self, **kw) -> str:
+        dialect = kw.get("_dialect") or _get_default_dialect()
+        for_bindparam = bool(kw.get("_for_bindparam", False))
+        preparer = dialect.identifier_preparer
+        type_compiler = dialect.type_compiler
+        subtype_kw = {"_for_bindparam": True} if for_bindparam else {}
         fields = ", ".join(
-            f"{name} {_get_subtype_col_spec(type_)}"
+            f"{_format_struct_field_name(name, preparer=preparer, for_bindparam=for_bindparam)} "
+            f"{type_compiler.process(type_, **subtype_kw)}"
             for name, type_ in self._STRUCT_fields
         )
         return f"STRUCT<{fields}>"

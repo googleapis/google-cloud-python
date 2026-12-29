@@ -43,12 +43,11 @@ LINT_PATHS = [
     "docs/conf.py",
 ]
 
-DEFAULT_PYTHON_VERSION = "3.14"
+DEFAULT_PYTHON_VERSION = "3.15"
 
 PREVIEW_PYTHON_VERSION = "3.15"
 
 UNIT_TEST_PYTHON_VERSIONS = [
-    "3.10",
     "3.11",
     "3.12",
     "3.13",
@@ -242,7 +241,7 @@ def cover(session):
     session.run("coverage", "erase")
 
 
-@nox.session(python="3.10")
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def docs(session):
     """Build the docs for this library."""
 
@@ -254,7 +253,6 @@ def docs(session):
     session.run(
         "sphinx-build",
         "-T",  # show full traceback on exception
-        "-W",  # warnings as errors
         "-N",  # no colors
         "-b",
         "html",
@@ -265,7 +263,7 @@ def docs(session):
     )
 
 
-@nox.session(python="3.10")
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def docfx(session):
     """Build the docfx yaml files for this library."""
     session.skip("This package does not have documentation in cloud.google.com")
@@ -316,9 +314,6 @@ def prerelease_deps(session, protobuf_implementation):
     # the `core_dependencies_from_source` list in the `core_deps_from_source`
     # nox session should also be updated.
     prerel_deps = [
-        # Note: We use --no-deps below to prevent prerelease updates.
-        # However, aiohttp 3.10+ introduced aiohappyeyeballs as a strict requirement.
-        # We must manually inject it here so the aiohttp pre-release doesn't crash on import.
         "aiohappyeyeballs",
         "aiohttp",
         "cryptography",

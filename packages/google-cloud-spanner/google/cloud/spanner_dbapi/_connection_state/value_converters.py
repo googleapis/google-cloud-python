@@ -400,16 +400,28 @@ def _parse_duration_nanos(
     return total_nanos
 
 
-def convert_duration_seconds(raw_value: str) -> float:
+def convert_duration_seconds(
+    raw_value: str, *, allow_bare_millis: bool = True
+) -> float:
     """Convert a non-negative Spanner duration string to floating-point seconds.
 
-    Accepts ``s``, ``ms``, ``us``, ``ns`` suffixes or bare milliseconds (such as
-    ``1500``) up to ``315,576,000,000`` seconds (the non-negative
-    ``google.protobuf.Duration`` whole-second maximum). Returns a ``float`` in
-    seconds (subject to IEEE-754 float64 precision for very large nanosecond
-    values).
+    Accepts ``s``, ``ms``, ``us``, and ``ns`` suffixes up to
+    ``315,576,000,000`` seconds (the non-negative
+    ``google.protobuf.Duration`` whole-second maximum). When
+    ``allow_bare_millis`` is ``True`` (default), unitless integer values (such
+    as ``"1500"``) are interpreted as milliseconds; when ``False``, an explicit
+    unit suffix is required. Returns a ``float`` in seconds (subject to
+    IEEE-754 float64 precision for very large nanosecond values).
+
+    Raises:
+        TypeError: If ``raw_value`` is not a ``str`` or ``allow_bare_millis``
+            is not a ``bool``.
+        ProgrammingError: If ``raw_value`` is malformed or exceeds Spanner
+            duration bounds.
     """
-    total_nanos = _parse_duration_nanos(raw_value, allow_bare_millis=True)
+    if not isinstance(allow_bare_millis, bool):
+        raise TypeError("allow_bare_millis must be a bool.")
+    total_nanos = _parse_duration_nanos(raw_value, allow_bare_millis=allow_bare_millis)
     return total_nanos / _NANOS_PER_SECOND
 
 

@@ -21,7 +21,7 @@ from pandas_gbq.core import resource_references
         (
             "google.com:my-project.my_dataset.my_table",
             resource_references.BigQueryTableId(
-                project_id="my-project",
+                project_id="google.com:my-project",
                 dataset_id="my_dataset",
                 table_id="my_table",
             ),
@@ -49,6 +49,15 @@ from pandas_gbq.core import resource_references
                 project="my-project",
                 catalog="my_catalog",
                 namespace=("my_namespace1", "my_namespace2"),
+                table="my_table",
+            ),
+        ),
+        (
+            "google.com:my-project.my_catalog.my_namespace.my_table",
+            resource_references.BigLakeTableId(
+                project="google.com:my-project",
+                catalog="my_catalog",
+                namespace=("my_namespace",),
                 table="my_table",
             ),
         ),

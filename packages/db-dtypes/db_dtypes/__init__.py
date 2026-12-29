@@ -33,7 +33,6 @@ date_dtype_name = "dbdate"
 time_dtype_name = "dbtime"
 _EPOCH = datetime.datetime(1970, 1, 1)
 _NPEPOCH = numpy.datetime64(_EPOCH, "ns")
-_NP_DTYPE = "datetime64[ns]"
 
 # Numpy converts datetime64 scalars to datetime.datetime only if microsecond or
 # smaller precision is used.
@@ -103,11 +102,8 @@ class TimeArray(core.BaseDatetimeArray):
             r"(?::(?P<seconds>\d+)"
             r"(?:\.(?P<fraction>\d*))?)?)?\s*$"
         ).match,
-    ) -> Optional[numpy.datetime64]:
-        if isinstance(scalar, numpy.datetime64):
-            return scalar
-
-        # Convert pyarrow values to datetime.time.
+    ) -> numpy.datetime64 | None:
+        # Convert pyarrow values to pandas.Timestamp (or None for nulls).
         if isinstance(scalar, (pyarrow.Time32Scalar, pyarrow.Time64Scalar)):
             scalar = (
                 scalar.cast(pyarrow.time64("ns"))
@@ -116,9 +112,16 @@ class TimeArray(core.BaseDatetimeArray):
                 .as_py()
             )
 
+        # Check isna before numpy.datetime64 so non-ns NaT values normalize to ns.
         if pandas.isna(scalar):
             return numpy.datetime64("NaT", "ns")
-        if isinstance(scalar, datetime.time):
+        if isinstance(scalar, numpy.datetime64):
+            scalar = pandas.Timestamp(scalar)
+        if isinstance(scalar, (datetime.time, pandas.Timestamp)):
+            # datetime.time lacks .nanosecond; rebuild on 1970-01-01 to strip dates.
+            nanosecond = (
+                scalar.nanosecond if isinstance(scalar, pandas.Timestamp) else 0
+            )
             return pandas.Timestamp(
                 year=1970,
                 month=1,
@@ -127,10 +130,9 @@ class TimeArray(core.BaseDatetimeArray):
                 minute=scalar.minute,
                 second=scalar.second,
                 microsecond=scalar.microsecond,
+                nanosecond=nanosecond,
             ).to_datetime64()
-        elif isinstance(scalar, pandas.Timestamp):
-            return scalar.to_datetime64()
-        elif isinstance(scalar, str):
+        if isinstance(scalar, str):
             # iso string
             parsed = match_fn(scalar)
             if not parsed:
@@ -167,7 +169,7 @@ class TimeArray(core.BaseDatetimeArray):
             )  # Integers are stored with nanosecond precision.
             return x.astype(_NP_BOX_DTYPE).item().time()
 
-    __return_deltas = {"timedelta", "timedelta64", "timedelta64[ns]", "<m8", _NP_DTYPE}
+    __return_deltas = {"timedelta", "timedelta64", "timedelta64[ns]", "<m8", "<m8[ns]"}
 
     def astype(self, dtype, copy=True):
         deltas = self._ndarray - _NPEPOCH
