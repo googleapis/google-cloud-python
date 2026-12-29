@@ -2766,7 +2766,8 @@ class Bucket(_PropertyMixin):
         :returns: A sequence of mappings describing each lifecycle rule.
         """
         info = self._properties.get("lifecycle", {})
-        for rule in info.get("rule", ()):
+        for resource in info.get("rule", ()):
+            rule = copy.deepcopy(resource)
             action_type = rule["action"]["type"]
             if action_type == "Delete":
                 yield LifecycleRuleDelete.from_api_repr(rule)
