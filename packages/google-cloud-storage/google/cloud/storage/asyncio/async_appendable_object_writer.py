@@ -413,12 +413,15 @@ class AsyncAppendableObjectWriter:
         instance.blob = blob
         return instance
 
-    async def state_lookup(self) -> int:
+    async def state_lookup(self, retry_policy: Optional[AsyncRetry] = None) -> int:
         """Returns the persisted_size
 
         If an earlier ``append()`` failed, this first reconnects and resends
         the appended bytes the server dropped. Transient errors are retried
         the same way on a new stream.
+
+        :type retry_policy: :class:`~google.api_core.retry_async.AsyncRetry`
+        :param retry_policy: (Optional) The retry policy to use for the operation.
 
         :rtype: int
         :returns: persisted size.
@@ -436,7 +439,8 @@ class AsyncAppendableObjectWriter:
             response = await self._send_with_reconnect(
                 _storage_v2.BidiWriteObjectRequest(
                     state_lookup=True,
-                )
+                ),
+                retry_policy,
             )
             self.persisted_size = response.persisted_size
             self._trim_tail(self.persisted_size)
@@ -621,7 +625,9 @@ class AsyncAppendableObjectWriter:
             raise
 
     async def _send_with_reconnect(
-        self, request: BidiWriteObjectRequest
+        self,
+        request: BidiWriteObjectRequest,
+        retry_policy: Optional[AsyncRetry] = None,
     ) -> Optional[_storage_v2.BidiWriteObjectResponse]:
         """Sends `request`, and returns its response if it is a state lookup.
 
@@ -629,12 +635,19 @@ class AsyncAppendableObjectWriter:
         the stream at the acknowledged offset, so the retry, or the next call
         once retries run out, reconnects and resends the unflushed tail first.
         """
-        retry_policy = self._merge_retry_policy()
-        deadline_at = time.monotonic() + retry_policy.timeout
+        caller_retry_policy = retry_policy
+        retry_policy = self._merge_retry_policy(retry_policy)
+        deadline_at = (
+            time.monotonic() + retry_policy.timeout
+            if retry_policy.timeout is not None
+            else None
+        )
 
         async def _attempt():
+            if not self._is_stream_open:
+                raise ValueError("Stream was closed while waiting to retry.")
             await self._reconnect_if_dropped(
-                self._remaining_retry_policy(None, deadline_at)
+                self._remaining_retry_policy(caller_retry_policy, deadline_at)
             )
             acknowledged_offset = self.offset
             try:
@@ -642,10 +655,15 @@ class AsyncAppendableObjectWriter:
                 if request.state_lookup:
                     return await self.write_obj_stream.recv()
             except BaseException:
-                await self._drop_stream_after_failed_append(acknowledged_offset)
+                if self._is_stream_open:
+                    await self._drop_stream_after_failed_append(acknowledged_offset)
                 raise
 
-        return await retry_policy(_attempt)()
+        try:
+            return await retry_policy(_attempt)()
+        finally:
+            # A redirect whose retry never reopened must not route later opens.
+            self._routing_token = None
 
     def _raise_if_offset_lost(self, expected_offset: Optional[int]) -> None:
         """Raises DataLoss if a reconnect reports fewer bytes than were sent.
@@ -957,12 +975,17 @@ class AsyncAppendableObjectWriter:
             self.offset = write_state.bytes_sent
             self._record_tail(data, start_offset, write_state.persisted_size or 0)
 
-    async def simple_flush(self) -> None:
+    async def simple_flush(self, retry_policy: Optional[AsyncRetry] = None) -> None:
         """Flushes the data to the server.
         Please note: Unlike `flush` it does not do `state_lookup`
 
         Transient errors are retried on a new stream after resending the
-        appended bytes the server dropped.
+        appended bytes the server dropped. The server doesn't confirm this
+        flush, so a stream that breaks after the request is sent is only
+        noticed by the next call.
+
+        :type retry_policy: :class:`~google.api_core.retry_async.AsyncRetry`
+        :param retry_policy: (Optional) The retry policy to use for the operation.
 
         :rtype: None
 
@@ -978,15 +1001,19 @@ class AsyncAppendableObjectWriter:
             await self._send_with_reconnect(
                 _storage_v2.BidiWriteObjectRequest(
                     flush=True,
-                )
+                ),
+                retry_policy,
             )
             self.bytes_appended_since_last_flush = 0
 
-    async def flush(self) -> int:
+    async def flush(self, retry_policy: Optional[AsyncRetry] = None) -> int:
         """Flushes the data to the server.
 
         Transient errors are retried on a new stream after resending the
         appended bytes the server dropped.
+
+        :type retry_policy: :class:`~google.api_core.retry_async.AsyncRetry`
+        :param retry_policy: (Optional) The retry policy to use for the operation.
 
         :rtype: int
         :returns: The persisted size after flush.
@@ -1004,7 +1031,8 @@ class AsyncAppendableObjectWriter:
                 _storage_v2.BidiWriteObjectRequest(
                     flush=True,
                     state_lookup=True,
-                )
+                ),
+                retry_policy,
             )
             self.persisted_size = response.persisted_size
             self.offset = self.persisted_size

@@ -1517,31 +1517,38 @@ class TestAsyncAppendableObjectWriter:
         assert result.size == len(first)
 
     @staticmethod
-    def _fail_next_flush(mock_stream, failure, fail_on):
-        """Makes the next flush or state lookup fail once, on `send` or `recv`.
+    def _fail_next_flush(mock_stream, failure, fail_on, times=1):
+        """Makes the next `times` flushes or state lookups fail on `send` or `recv`.
 
         Like a real transport error, the stream still reports itself open, so
         the writer must cancel it. The next open keeps only flushed bytes.
+        Returns the flush and state lookup requests the server received.
         """
         server_send = mock_stream.send.side_effect
         server_recv = mock_stream.recv.side_effect
-        pending = [failure]
+        failures_left = [times]
+        received = []
 
         async def send(request):
             is_flush_request = (
                 request.flush or request.state_lookup
             ) and not request.checksummed_data.content
-            if pending and fail_on == "send" and is_flush_request:
-                raise pending.pop()
+            if is_flush_request and fail_on == "send" and failures_left[0] > 0:
+                failures_left[0] -= 1
+                raise failure
+            if is_flush_request:
+                received.append(request)
             await server_send(request)
 
         async def recv():
-            if pending and fail_on == "recv":
-                raise pending.pop()
+            if fail_on == "recv" and failures_left[0] > 0:
+                failures_left[0] -= 1
+                raise failure
             return await server_recv()
 
         mock_stream.send.side_effect = send
         mock_stream.recv.side_effect = recv
+        return received
 
     async def _writer_with_unflushed_tail(self, mock_appendable_writer):
         """Returns a writer that appended 5 MiB, of which the last 1 MiB is unflushed."""
@@ -1561,42 +1568,51 @@ class TestAsyncAppendableObjectWriter:
         return writer, server_bytes, payload
 
     @pytest.mark.parametrize(
-        "method, fail_on",
+        "method, fail_on, expected_result, expected_received",
         [
-            ("flush", "send"),
-            ("flush", "recv"),
-            ("state_lookup", "send"),
-            ("state_lookup", "recv"),
-            ("simple_flush", "send"),
+            ("flush", "send", 5 * MIB, 1),
+            ("flush", "recv", 5 * MIB, 2),
+            ("state_lookup", "send", 4 * MIB, 1),
+            ("state_lookup", "recv", 4 * MIB, 2),
+            ("simple_flush", "send", None, 1),
         ],
     )
     @pytest.mark.asyncio
+    @mock.patch("asyncio.sleep", new_callable=AsyncMock)
     async def test_flush_retries_on_new_stream(
-        self, mock_appendable_writer, method, fail_on
+        self,
+        _mock_sleep,
+        mock_appendable_writer,
+        method,
+        fail_on,
+        expected_result,
+        expected_received,
     ):
         """Verify a 503 during a flush cancels the stream, reconnects, and retries.
 
-        A failed send loses the unflushed tail, so it is replayed. A failed
-        recv comes after the server persisted it, so nothing is resent.
+        Only a flush that failed on recv was persisted first. Otherwise the
+        server drops the unflushed 1 MiB on reconnect, so it is resent.
         """
         writer, server_bytes, payload = await self._writer_with_unflushed_tail(
             mock_appendable_writer
         )
         mock_stream = mock_appendable_writer["mock_stream"]
-        self._fail_next_flush(
+        received = self._fail_next_flush(
             mock_stream, exceptions.ServiceUnavailable("flush 503"), fail_on
         )
+        recv_count = mock_stream.recv.await_count
 
-        await getattr(writer, method)()
+        result = await getattr(writer, method)()
 
+        assert result == expected_result
+        # The retried request reached the server.
+        assert len(received) == expected_received
+        if method == "simple_flush":
+            assert mock_stream.recv.await_count == recv_count
         assert mock_stream.socket_like_rpc.close.await_count == 1
         assert mock_stream.open.await_count == 2
         assert writer.offset == len(payload)
-        result = await writer.close(
-            finalize_on_close=True, retry_policy=self._fast_retry()
-        )
         assert bytes(server_bytes) == payload
-        assert result.size == len(payload)
 
     @pytest.mark.parametrize(
         "failure",
@@ -1626,6 +1642,184 @@ class TestAsyncAppendableObjectWriter:
         )
         assert bytes(server_bytes) == payload
         assert result.size == len(payload)
+
+    @pytest.mark.parametrize("failure_kind", ["503", "redirect"])
+    @pytest.mark.asyncio
+    @mock.patch("asyncio.sleep", new_callable=AsyncMock)
+    async def test_flush_gives_up_within_caller_timeout(
+        self, _mock_sleep, mock_appendable_writer, failure_kind
+    ):
+        """Verify a persistent failure ends in RetryError within the caller's timeout.
+
+        The writer stays dropped for the next call, without a stale routing token.
+        """
+        writer, _, payload = await self._writer_with_unflushed_tail(
+            mock_appendable_writer
+        )
+        failure = (
+            exceptions.ServiceUnavailable("flush 503")
+            if failure_kind == "503"
+            else self._redirect("tok-flush")
+        )
+        self._fail_next_flush(
+            mock_appendable_writer["mock_stream"], failure, "send", times=float("inf")
+        )
+        retry_policy = AsyncRetry(
+            predicate=_is_write_retryable,
+            initial=0.0,
+            maximum=0.0,
+            multiplier=1.0,
+            timeout=0.05,
+        )
+
+        with pytest.raises(exceptions.RetryError):
+            await writer.flush(retry_policy=retry_policy)
+
+        assert writer._routing_token is None
+        assert writer.write_obj_stream is None
+        assert writer.is_stream_open
+        assert writer.offset == len(payload)
+
+    @pytest.mark.asyncio
+    @mock.patch("asyncio.sleep", new_callable=AsyncMock)
+    async def test_flush_redirect_reopens_with_routing_token(
+        self, _mock_sleep, mock_appendable_writer
+    ):
+        """Verify a redirect during a flush reopens with the redirect's routing token."""
+        writer, server_bytes, payload = await self._writer_with_unflushed_tail(
+            mock_appendable_writer
+        )
+        self._fail_next_flush(
+            mock_appendable_writer["mock_stream"], self._redirect("tok-flush"), "send"
+        )
+
+        assert await writer.flush() == len(payload)
+
+        reopen_kwargs = mock_appendable_writer["mock_stream_cls"].call_args.kwargs
+        assert reopen_kwargs["routing_token"] == "tok-flush"
+        assert writer._routing_token is None
+        assert bytes(server_bytes) == payload
+
+    @pytest.mark.parametrize("close_method", ["close", "finalize"])
+    @pytest.mark.asyncio
+    async def test_writer_closed_during_flush_backoff_stays_closed(
+        self, mock_appendable_writer, close_method
+    ):
+        """Verify a close() or finalize() while a flush waits to retry is kept."""
+        writer, server_bytes, payload = await self._writer_with_unflushed_tail(
+            mock_appendable_writer
+        )
+        self._fail_next_flush(
+            mock_appendable_writer["mock_stream"],
+            exceptions.ServiceUnavailable("flush 503"),
+            "send",
+        )
+
+        async def close_during_backoff(_delay):
+            await getattr(writer, close_method)()
+
+        with mock.patch("asyncio.sleep", new=close_during_backoff):
+            with pytest.raises(ValueError, match="closed while waiting to retry"):
+                await writer.flush()
+
+        assert not writer.is_stream_open
+        assert bytes(server_bytes) == payload
+
+    @pytest.mark.asyncio
+    async def test_flush_failing_after_close_keeps_writer_closed(
+        self, mock_appendable_writer
+    ):
+        """Verify a flush that fails after close() finished doesn't reopen."""
+        writer, _, _ = await self._writer_with_unflushed_tail(mock_appendable_writer)
+        mock_stream = mock_appendable_writer["mock_stream"]
+        server_recv = mock_stream.recv.side_effect
+        recv_started = asyncio.Event()
+        fail_recv = asyncio.Event()
+
+        async def blocked_recv():
+            recv_started.set()
+            await fail_recv.wait()
+            raise exceptions.ServiceUnavailable("flush 503")
+
+        mock_stream.recv.side_effect = blocked_recv
+        flush_task = asyncio.create_task(writer.flush(retry_policy=self._fast_retry()))
+        await recv_started.wait()
+        mock_stream.recv.side_effect = server_recv
+        await writer.close()
+        assert not writer.is_stream_open
+
+        fail_recv.set()
+        with pytest.raises(ValueError, match="closed while waiting to retry"):
+            await flush_task
+
+        assert not writer.is_stream_open
+        assert mock_stream.open.await_count == 1
+
+    @pytest.mark.asyncio
+    async def test_flush_reconnect_uses_the_remaining_caller_timeout(
+        self, mock_appendable_writer
+    ):
+        """Verify the reconnect in a flush retry gets only the time left."""
+        writer, server_bytes, payload = await self._writer_with_unflushed_tail(
+            mock_appendable_writer
+        )
+        mock_stream = mock_appendable_writer["mock_stream"]
+        self._fail_next_flush(
+            mock_stream, exceptions.ServiceUnavailable("flush 503"), "send"
+        )
+        failing_send = mock_stream.send.side_effect
+
+        async def slow_send(request):
+            if (
+                request.flush or request.state_lookup
+            ) and not request.checksummed_data.content:
+                await asyncio.sleep(0.2)
+            await failing_send(request)
+
+        mock_stream.send.side_effect = slow_send
+        original_open_stream = writer._open_stream
+        reopen_timeouts = []
+
+        async def recording_open_stream(*args, **kwargs):
+            reopen_timeouts.append(kwargs["retry_policy"].timeout)
+            await original_open_stream(*args, **kwargs)
+
+        writer._open_stream = recording_open_stream
+        retry_policy = AsyncRetry(
+            predicate=_is_write_retryable,
+            initial=0.0,
+            maximum=0.0,
+            multiplier=1.0,
+            timeout=5.0,
+        )
+
+        assert await writer.flush(retry_policy=retry_policy) == len(payload)
+
+        [reopen_timeout] = reopen_timeouts
+        assert reopen_timeout <= 4.85
+        assert bytes(server_bytes) == payload
+
+    @pytest.mark.asyncio
+    @mock.patch("asyncio.sleep", new_callable=AsyncMock)
+    async def test_flush_raises_data_loss_when_tail_cannot_cover_reset(
+        self, _mock_sleep, mock_appendable_writer
+    ):
+        """Verify DataLoss, without retrying, when the server lost untracked bytes."""
+        writer, _, payload = await self._writer_with_unflushed_tail(
+            mock_appendable_writer
+        )
+        mock_stream = mock_appendable_writer["mock_stream"]
+        # As if the tail cap had already dropped the unflushed bytes.
+        writer._trim_tail(len(payload))
+        self._fail_next_flush(
+            mock_stream, exceptions.ServiceUnavailable("flush 503"), "send"
+        )
+
+        with pytest.raises(exceptions.DataLoss, match="Expected offset"):
+            await writer.flush()
+
+        assert mock_stream.open.await_count == 2
+        assert not writer.is_stream_open
 
     @pytest.mark.asyncio
     async def test_finalize_retries_redirect_during_replay_with_caller_policy(
