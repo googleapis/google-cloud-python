@@ -91,7 +91,7 @@ def _get_constraints_path(testing_dir, python_version):
         return str(testing_dir / "constraints-lowest.txt")
     if python_version == DEFAULT_PYTHON_VERSION:
         return str(testing_dir / "constraints-latest.txt")
-    return str(testing_dir / "constraints-default.txt")
+    return str(testing_dir / "constraints-intermediate.txt")
 
 
 def default(session):
