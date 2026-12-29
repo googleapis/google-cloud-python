@@ -524,6 +524,7 @@ class AsyncAppendableObjectWriter:
         self,
         expected_offset: Optional[int],
         retry_policy: Optional[AsyncRetry] = None,
+        metadata: Optional[List[Tuple[str, str]]] = None,
     ) -> None:
         """After a reconnect, resends tail bytes the server lost.
 
@@ -536,7 +537,7 @@ class AsyncAppendableObjectWriter:
         ):
             lost_bytes = bytes(self._tail[self.offset - self._tail_offset :])
             self.bytes_appended_since_last_flush = 0
-            await self.append(lost_bytes, retry_policy=retry_policy)
+            await self.append(lost_bytes, retry_policy=retry_policy, metadata=metadata)
         self._raise_if_offset_lost(expected_offset)
 
     def _remaining_retry_policy(
@@ -569,9 +570,14 @@ class AsyncAppendableObjectWriter:
                 await stream.socket_like_rpc.close()
 
     async def _reconnect_if_dropped(
-        self, retry_policy: Optional[AsyncRetry] = None
+        self,
+        retry_policy: Optional[AsyncRetry] = None,
+        metadata: Optional[List[Tuple[str, str]]] = None,
     ) -> None:
         """Reopens the stream dropped by a failed append() and replays the tail.
+
+        The reopen and the replay share `retry_policy`'s timeout. `metadata` is
+        sent on the reopen after the open-time metadata.
 
         Raises DataLoss, and closes the writer, if the server lost bytes the
         tail no longer holds, or persisted part of the failed append().
@@ -580,15 +586,31 @@ class AsyncAppendableObjectWriter:
             return
         expected_offset = self.offset
         self._is_stream_open = False
+        deadline_at = (
+            time.monotonic() + retry_policy.timeout
+            if retry_policy is not None and retry_policy.timeout is not None
+            else None
+        )
+
+        def remaining_retry_policy():
+            if deadline_at is None:
+                return retry_policy
+            return retry_policy.with_timeout(max(0.0, deadline_at - time.monotonic()))
+
         try:
-            await self._open_stream(retry_policy=retry_policy, metadata=self._metadata)
+            await self._open_stream(
+                retry_policy=remaining_retry_policy(),
+                metadata=[*(self._metadata or []), *(metadata or [])],
+            )
             if (self.persisted_size or 0) > (expected_offset or 0):
                 raise exceptions.DataLoss(
                     f"The server persisted {self.persisted_size} bytes, more than "
                     f"the {expected_offset} bytes acknowledged before append() "
                     f"failed."
                 )
-            await self._replay_lost_tail(expected_offset, retry_policy)
+            await self._replay_lost_tail(
+                expected_offset, remaining_retry_policy(), metadata
+            )
         except exceptions.DataLoss:
             await self._abort_stream()
             raise
@@ -794,7 +816,7 @@ class AsyncAppendableObjectWriter:
                 else None
             )
 
-            await self._reconnect_if_dropped(retry_policy)
+            await self._reconnect_if_dropped(retry_policy, metadata)
             strategy = _WriteResumptionStrategy()
             start_offset = self.offset or 0
             buffer = io.BytesIO(data)
@@ -891,6 +913,11 @@ class AsyncAppendableObjectWriter:
                 lambda r, s: send_and_recv_generator(r, s, metadata),
             )
             try:
+                if deadline_at is not None:
+                    # The reconnect above used part of this call's time.
+                    retry_policy = retry_policy.with_timeout(
+                        max(0.0, deadline_at - time.monotonic())
+                    )
                 await retry_manager.execute({"write_state": write_state}, retry_policy)
             except exceptions.DataLoss:
                 raise
@@ -1041,7 +1068,7 @@ class AsyncAppendableObjectWriter:
             if self.write_obj_stream is None and not self._tail:
                 # A failed append() dropped the stream and left nothing to
                 # replay, so don't open a new stream just to close it.
-                self._is_stream_open = False
+                await self._abort_stream()
                 return self.persisted_size
 
             attempt_count = 0

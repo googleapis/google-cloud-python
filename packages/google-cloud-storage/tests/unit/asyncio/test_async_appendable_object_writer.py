@@ -2369,11 +2369,16 @@ class TestAsyncAppendableObjectWriter:
         # The stream reopened by the retry is closed again, not leaked.
         assert mock_stream.close.await_count == (1 if finalize_on_close else 2)
 
+    @pytest.mark.parametrize("next_call", ["flush", "append", "append-replay-fails"])
     @pytest.mark.asyncio
     async def test_reconnect_after_failed_append_keeps_open_metadata(
-        self, mock_appendable_writer
+        self, mock_appendable_writer, next_call
     ):
-        """Verify the reconnect after a failed append() resends open-time metadata."""
+        """Verify the reconnect after a failed append() resends open-time metadata.
+
+        A reconnect inside append() also sends that call's metadata, including
+        a second reconnect when resending the lost tail fails.
+        """
         writer = self._make_one(
             mock_appendable_writer["mock_client"],
             writer_options={"FLUSH_INTERVAL_BYTES": 4 * MIB},
@@ -2387,11 +2392,99 @@ class TestAsyncAppendableObjectWriter:
         with pytest.raises(exceptions.BadRequest):
             await writer.append(b"B" * MIB, retry_policy=self._fast_retry())
 
-        await writer.flush()
+        if next_call == "flush":
+            await writer.flush()
+            reopen_metadata = self._OPEN_METADATA
+            expected = b"A" * MIB
+        else:
+            if next_call == "append-replay-fails":
+                self._fail_next_data_send(
+                    mock_stream, exceptions.ServiceUnavailable("replay reset")
+                )
+            await writer.append(
+                b"C" * MIB,
+                retry_policy=self._fast_retry(),
+                metadata=[("x-call", "2")],
+            )
+            await writer.flush()
+            reopen_metadata = [*self._OPEN_METADATA, ("x-call", "2")]
+            expected = b"A" * MIB + b"C" * MIB
 
+        reopens = 2 if next_call == "append-replay-fails" else 1
         assert self._open_metadata_calls(mock_stream) == [
             self._OPEN_METADATA,
-            self._OPEN_METADATA,
+            *[reopen_metadata] * reopens,
         ]
         assert writer._metadata == self._OPEN_METADATA
-        assert bytes(server_bytes) == b"A" * MIB
+        assert bytes(server_bytes) == expected
+
+    @pytest.mark.asyncio
+    async def test_close_after_failed_append_without_tail_clears_open_state(
+        self, mock_appendable_writer
+    ):
+        """Verify close() that skips the reconnect still clears open-time state."""
+        writer = self._make_one(
+            mock_appendable_writer["mock_client"],
+            writer_options={"FLUSH_INTERVAL_BYTES": 4 * MIB},
+        )
+        mock_stream = mock_appendable_writer["mock_stream"]
+        self._attach_in_memory_server(
+            mock_stream, 4 * MIB, exceptions.BadRequest("append fails")
+        )
+        await writer.open(metadata=list(self._OPEN_METADATA))
+        await writer.append(b"A" * 4 * MIB, retry_policy=self._fast_retry())
+        with pytest.raises(exceptions.BadRequest):
+            await writer.append(b"B" * MIB, retry_policy=self._fast_retry())
+        assert not writer._tail
+
+        await writer.close()
+
+        assert mock_stream.open.await_count == 1
+        assert not writer.is_stream_open
+        assert writer._metadata is None
+
+    @pytest.mark.asyncio
+    async def test_append_reconnect_shares_the_call_timeout(
+        self, mock_appendable_writer
+    ):
+        """Verify the reopen, replay and resend in one append() share its timeout."""
+        from google.cloud.storage.asyncio.retry.bidi_stream_retry_manager import (
+            _BidiStreamRetryManager,
+        )
+
+        first = self._payload([(b"A", 4 * MIB), (b"a", MIB)])
+        writer, _, server_bytes = await self._dropped_writer(
+            mock_appendable_writer, first
+        )
+        original_open_stream = writer._open_stream
+        reopen_timeouts = []
+
+        async def slow_open_stream(*args, **kwargs):
+            reopen_timeouts.append(kwargs["retry_policy"].timeout)
+            await asyncio.sleep(0.2)
+            await original_open_stream(*args, **kwargs)
+
+        writer._open_stream = slow_open_stream
+        original_execute = _BidiStreamRetryManager.execute
+        execute_timeouts = []
+
+        async def recording_execute(manager, state, retry_policy):
+            execute_timeouts.append(retry_policy.timeout)
+            return await original_execute(manager, state, retry_policy)
+
+        caller_policy = AsyncRetry(
+            predicate=_is_write_retryable,
+            initial=0.0,
+            maximum=0.0,
+            multiplier=1.0,
+            timeout=5.0,
+        )
+        with mock.patch.object(_BidiStreamRetryManager, "execute", recording_execute):
+            await writer.append(b"C" * MIB, retry_policy=caller_policy)
+
+        [reopen_timeout] = reopen_timeouts
+        assert reopen_timeout < 5.0
+        # One for the replay, one for the new bytes, both after the slow reopen.
+        assert len(execute_timeouts) == 2
+        assert all(timeout <= 4.85 for timeout in execute_timeouts)
+        assert bytes(server_bytes) == first + b"C" * MIB
