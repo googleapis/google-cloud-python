@@ -1,7 +1,5 @@
 {% set rest_async_io_enabled = api.all_library_settings[api.naming.proto_package].python_settings.experimental_features.rest_async_io_enabled or api.has_resumable_upload_methods %}
-{% if rest_async_io_enabled %}
-# -*- coding: utf-8 -*-
-{% from '_pypi_packages.j2' import pypi_packages %}
+{% from '_pypi_packages.j2' import core_packages, pypi_packages %}
 # This constraints file is used to check that lower bounds
 # are correct in setup.py
 # List all library dependencies and extras in this file,
@@ -9,15 +7,17 @@
 # For example, if setup.py has "google-cloud-foo >= 1.14.0, < 2.0.0",
 # then this file should have google-cloud-foo==1.14.0
 {% if api.has_resumable_upload_methods %}
-google-api-core==2.41.0
+google-api-core=={{ core_packages["google-api-core"].resumable_lower_bound }}
 {% else %}
-google-api-core==2.28.0
+google-api-core=={{ core_packages["google-api-core"].lower_bound }}
 {% endif %}
-google-auth==2.60.0
+google-auth=={{ core_packages["google-auth"].lower_bound }}
+{% if rest_async_io_enabled %}
 aiohttp==3.8.3
-grpcio==1.59.0
-proto-plus==1.26.1
-protobuf==6.33.5
+{% endif %}
+grpcio=={{ core_packages["grpcio"].lower_bound }}
+proto-plus=={{ core_packages["proto-plus"].lower_bound }}
+protobuf=={{ core_packages["protobuf"].lower_bound }}
 {% for package_tuple, package_info in pypi_packages.items() %}
 {# Quick check to make sure `package_info.package_name` is not the package being generated so we don't circularly include this package in its own constraints file. #}
 {% if api.naming.warehouse_package_name != package_info.package_name %}
@@ -26,4 +26,3 @@ protobuf==6.33.5
 {% endif %}
 {% endif %}
 {% endfor %}
-{% endif %}

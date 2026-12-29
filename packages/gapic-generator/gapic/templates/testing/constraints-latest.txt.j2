@@ -1,4 +1,4 @@
-{% from '_pypi_packages.j2' import pypi_packages %}
+{% from '_pypi_packages.j2' import core_packages, pypi_packages %}
 # We use the constraints file for the latest Python version
 # (currently this file) to check that the latest
 # major versions of dependencies are supported in setup.py.
@@ -6,11 +6,9 @@
 # Require the latest major version be installed for each dependency.
 # e.g., if setup.py has "google-cloud-foo >= 1.14.0, < 2.0.0",
 # Then this file should have google-cloud-foo>=1
-google-api-core>=2
-google-auth>=2
-grpcio>=1
-proto-plus>=1
-protobuf>=7
+{% for pkg_name, pkg_info in core_packages.items() %}
+{{ pkg_name }}>={{ (pkg_info.upper_bound.split(".")[0] | int) - 1 }}
+{% endfor %}
 {% for package_tuple, package_info in pypi_packages.items() %}
 {# Quick check to make sure `package_info.package_name` is not the package being generated so we don't circularly include this package in its own constraints file. #}
 {% if api.naming.warehouse_package_name != package_info.package_name %}
