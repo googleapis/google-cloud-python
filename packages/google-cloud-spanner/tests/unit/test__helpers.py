@@ -4188,3 +4188,169 @@ class Test_lazy_property(unittest.TestCase):
         self.assertIs(holder.value, second_outcome["value"])
         self.assertEqual(signaling_lock.enter_count, 2)
         self.assertEqual(holder.attempts, 2)
+
+
+class TestApiErrorFromStatus(unittest.TestCase):
+    @staticmethod
+    def _pack_detail(message):
+        packed = any_pb2.Any()
+        packed.Pack(message)
+        return packed
+
+    def test_api_error_from_status_unpacks_retry_info_and_error_info_without_raw_any(
+        self,
+    ):
+        retry_info = RetryInfo(retry_delay=Duration(seconds=2))
+        error_info = ErrorInfo(
+            reason="ABORTED",
+            domain="spanner.googleapis.com",
+            metadata={"statement_index": "0"},
+        )
+        status = status_pb2.Status(
+            code=code_pb2.ABORTED,
+            message="transaction aborted",
+            details=[self._pack_detail(retry_info), self._pack_detail(error_info)],
+        )
+
+        api_error = _helpers._api_error_from_status(status)
+
+        self.assertIsInstance(api_error, Aborted)
+        self.assertEqual(api_error.details, [retry_info, error_info])
+        self.assertEqual(api_error.reason, "ABORTED")
+        self.assertEqual(api_error.domain, "spanner.googleapis.com")
+        self.assertEqual(api_error.metadata, {"statement_index": "0"})
+        self.assertNotIn("type_url", str(api_error))
+        self.assertIn("retry_delay", str(api_error))
+
+    def test_api_error_from_status_skips_corrupt_packed_standard_detail(self):
+        corrupt_detail = any_pb2.Any(
+            type_url=f"type.googleapis.com/{RetryInfo.DESCRIPTOR.full_name}",
+            value=b"\xff\xff\xff",
+        )
+        status = status_pb2.Status(
+            code=code_pb2.ABORTED,
+            message="transaction aborted",
+            details=[corrupt_detail],
+        )
+
+        api_error = _helpers._api_error_from_status(status)
+
+        self.assertIsInstance(api_error, Aborted)
+        self.assertEqual(api_error.message, "transaction aborted")
+        self.assertEqual(api_error.details, [])
+        self.assertIsNone(api_error.reason)
+
+    def test_api_error_from_status_unpacks_all_standard_error_details(self):
+        from google.api_core.exceptions import InvalidArgument
+        from google.rpc import error_details_pb2
+
+        standard_details = (
+            error_details_pb2.BadRequest(
+                field_violations=[
+                    error_details_pb2.BadRequest.FieldViolation(
+                        field="statements[0]", description="invalid"
+                    )
+                ]
+            ),
+            error_details_pb2.PreconditionFailure(
+                violations=[
+                    error_details_pb2.PreconditionFailure.Violation(
+                        type="STATE", subject="txn", description="bad state"
+                    )
+                ]
+            ),
+            error_details_pb2.QuotaFailure(
+                violations=[
+                    error_details_pb2.QuotaFailure.Violation(
+                        subject="project", description="limit exceeded"
+                    )
+                ]
+            ),
+            error_details_pb2.ErrorInfo(
+                reason="CONSTRAINT_VIOLATION",
+                domain="spanner.googleapis.com",
+                metadata={"table": "singers"},
+            ),
+            error_details_pb2.RetryInfo(retry_delay=Duration(seconds=3)),
+            error_details_pb2.ResourceInfo(
+                resource_type="spanner.googleapis.com/Database",
+                resource_name="test-db",
+                description="missing",
+            ),
+            error_details_pb2.RequestInfo(request_id="req-123"),
+            error_details_pb2.DebugInfo(detail="stack frame"),
+            error_details_pb2.Help(
+                links=[
+                    error_details_pb2.Help.Link(
+                        description="docs", url="https://example.com"
+                    )
+                ]
+            ),
+            error_details_pb2.LocalizedMessage(locale="en-US", message="Bad statement"),
+        )
+        self.assertEqual(
+            {type(detail) for detail in standard_details},
+            set(_helpers._STANDARD_ERROR_DETAILS.values()),
+        )
+
+        for detail in standard_details:
+            with self.subTest(detail_type=type(detail).__name__):
+                status = status_pb2.Status(
+                    code=code_pb2.INVALID_ARGUMENT,
+                    message="invalid argument",
+                    details=[self._pack_detail(detail)],
+                )
+
+                api_error = _helpers._api_error_from_status(status)
+
+                self.assertIsInstance(api_error, InvalidArgument)
+                self.assertEqual(api_error.details, [detail])
+                if isinstance(detail, error_details_pb2.ErrorInfo):
+                    self.assertEqual(api_error.reason, "CONSTRAINT_VIOLATION")
+                else:
+                    self.assertIsNone(api_error.reason)
+
+    def test_api_error_from_status_preserves_unknown_custom_any_detail(self):
+        from google.api_core.exceptions import FailedPrecondition
+
+        custom_detail = any_pb2.Any(
+            type_url="type.googleapis.com/example.CustomDetail",
+            value=b"abc",
+        )
+        status = status_pb2.Status(
+            code=code_pb2.FAILED_PRECONDITION,
+            message="failed precondition",
+            details=[custom_detail],
+        )
+
+        api_error = _helpers._api_error_from_status(status)
+
+        self.assertIsInstance(api_error, FailedPrecondition)
+        self.assertEqual(len(api_error.details), 1)
+        self.assertIsInstance(api_error.details[0], any_pb2.Any)
+        self.assertEqual(api_error.details[0].type_url, custom_detail.type_url)
+        self.assertEqual(api_error.details[0].value, custom_detail.value)
+
+    def test_api_error_from_status_preserves_slashless_type_url_without_unpacking(
+        self,
+    ):
+        from google.api_core.exceptions import AlreadyExists
+
+        malformed = any_pb2.Any(
+            type_url="google.rpc.ErrorInfo",
+            value=ErrorInfo(reason="X").SerializeToString(),
+        )
+        status = status_pb2.Status(
+            code=code_pb2.ALREADY_EXISTS,
+            message="duplicate key",
+            details=[malformed],
+        )
+
+        api_error = _helpers._api_error_from_status(status)
+
+        self.assertIsInstance(api_error, AlreadyExists)
+        self.assertEqual(len(api_error.details), 1)
+        self.assertIsInstance(api_error.details[0], any_pb2.Any)
+        self.assertEqual(api_error.details[0].type_url, malformed.type_url)
+        self.assertEqual(api_error.details[0].value, malformed.value)
+        self.assertIsNone(api_error.reason)

@@ -601,33 +601,33 @@ class TestDbApi:
         )
         self._insert_row(1)
         self._insert_row(2)
-        with pytest.raises(OperationalError):
+        with pytest.raises(ProgrammingError):
             self._cursor.execute("run batch")
 
         # Test middle statement in batch is invalid
         self._cursor.execute("start batch dml")
-        self._insert_row(1)
+        self._insert_row(3)
         self._cursor.execute(
             """
             INSERT INTO unknown_table (contact_id, first_name, last_name, email)
             VALUES (2, 'first-name', 'last-name', 'test.email@domen.ru')
             """
         )
-        self._insert_row(2)
-        with pytest.raises(OperationalError):
+        self._insert_row(4)
+        with pytest.raises(ProgrammingError):
             self._cursor.execute("run batch")
 
         # Test last statement in batch is invalid
         self._cursor.execute("start batch dml")
-        self._insert_row(1)
-        self._insert_row(2)
+        self._insert_row(5)
+        self._insert_row(6)
         self._cursor.execute(
             """
             INSERT INTO unknown_table (contact_id, first_name, last_name, email)
             VALUES (2, 'first-name', 'last-name', 'test.email@domen.ru')
             """
         )
-        with pytest.raises(OperationalError):
+        with pytest.raises(ProgrammingError):
             self._cursor.execute("run batch")
 
     def test_partitioned_query(self):
