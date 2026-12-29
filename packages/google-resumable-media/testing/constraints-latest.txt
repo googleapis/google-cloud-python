@@ -1,0 +1,4 @@
+aiohttp>=3
+google-auth>=2
+google-crc32c>=1
+requests>=2

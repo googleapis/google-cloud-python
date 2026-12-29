@@ -1,0 +1,4 @@
+db-dtypes>=1
+google-api-core>=2
+google-cloud-bigquery>=3
+google-cloud-bigquery-storage>=2

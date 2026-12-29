@@ -1,0 +1,14 @@
+Shapely>=2
+db-dtypes>=1
+geopandas>=1
+google-api-core>=2
+google-auth>=2
+google-cloud-bigquery-storage>=2
+google-cloud-core>=2
+google-resumable-media>=2
+grpcio>=1
+proto-plus>=1
+protobuf>=7
+python-dateutil>=4
+requests>=2
+tqdm>=4
