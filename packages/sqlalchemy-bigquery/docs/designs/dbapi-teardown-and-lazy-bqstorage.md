@@ -5,7 +5,8 @@
 * **Date:** 2026-12-29
 * **Audience:** `google-cloud-bigquery` and `sqlalchemy-bigquery` maintainers reviewing upstream DB-API and `bigquery.Client` resource-lifecycle changes.
 * **Baseline:** `google-cloud-bigquery` monorepo `HEAD`, `requires-python = ">=3.11"`; required package floors `google-cloud-core >= 2.4.1`, `google-auth >= 2.14.1`; optional `[bqstorage]` extra floors `google-cloud-bigquery-storage >= 2.44.0`, `grpcio >= 1.59.0` (runtime `_MIN_BQ_STORAGE_VERSION = 2.0.0`).
-* **Companion design:** [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md)
+* **Roadmap:** Milestone `GCB-1` (`gcb-3.M1`) in [`2.0-roadmap.md`](./2.0-roadmap.md).
+* **Direct Dependencies:** None (runs in parallel with `sqlalchemy-bigquery` prep PRs).
 
 ---
 
@@ -178,16 +179,17 @@ In [`google/cloud/bigquery/client.py`](../../../google-cloud-bigquery/google/clo
 
 ## Additional Resources
 
-* [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md) — follow-up design expanding `dbapi.connect()` parameters on top of this PR.
+* [`2.0-roadmap.md`](./2.0-roadmap.md) — coordinating roadmap (`GCB-1`, `gcb-3.M1`).
+* [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md) — follow-up design (`GCB-3`, `gcb-3.M2`) expanding `dbapi.connect()` parameters on top of this PR.
 * Upstream target files: [`client.py`](../../../google-cloud-bigquery/google/cloud/bigquery/client.py), [`table.py`](../../../google-cloud-bigquery/google/cloud/bigquery/table.py), [`dbapi/connection.py`](../../../google-cloud-bigquery/google/cloud/bigquery/dbapi/connection.py), [`dbapi/cursor.py`](../../../google-cloud-bigquery/google/cloud/bigquery/dbapi/cursor.py), [`noxfile.py`](../../../google-cloud-bigquery/noxfile.py).
 
 ---
 
 ## Detailed Implementation Plan
 
-All modified files are under `packages/google-cloud-bigquery/` (leaving `packages/google-cloud-core/` and `packages/sqlalchemy-bigquery/` untouched). Work is partitioned into three phases; each phase leaves the package buildable and its targeted test suite passing. Prerequisites: an active Python environment with `pytest` and editable `google-cloud-bigquery` (with extras) for Phases 1–2, plus `nox` and Python `3.11` / `3.15` for Phase 3. Because `noxfile.py` enforces `branch = True` and `--fail-under=100` across both `google/cloud/bigquery` and `tests/unit`, new test code and thread workers must not contain untaken branches.
+All modified files are under `packages/google-cloud-bigquery/` (leaving `packages/google-cloud-core/` and `packages/sqlalchemy-bigquery/` untouched). Work is partitioned into three checkpoints; each checkpoint leaves the package buildable and its targeted test suite passing. Prerequisites: an active Python environment with `pytest` and editable `google-cloud-bigquery` (with extras) for Checkpoints 1–2, plus `nox` and Python `3.11` / `3.15` for Checkpoint 3. Because `noxfile.py` enforces `branch = True` and `--fail-under=100` across both `google/cloud/bigquery` and `tests/unit`, new test code and thread workers must not contain untaken branches.
 
-### Phase 1: Delegated, Isolated `bigquery.Client.close()`
+### Checkpoint 1: Delegated, Isolated `bigquery.Client.close()`
 
 #### 1. [`google/cloud/bigquery/client.py`](../../../google-cloud-bigquery/google/cloud/bigquery/client.py) (Modify)
 
@@ -228,7 +230,7 @@ All modified files are under `packages/google-cloud-bigquery/` (leaving `package
   * Add `test_close_http_error_still_closes_shared_bqstorage_client`: construct `client` with `project=self.PROJECT, credentials=_make_credentials(), _http=http` where `http.close.side_effect = RuntimeError("http close failed")`, patch `client._ensure_bqstorage_client` to return `shared_client = mock.Mock()`, call `client._get_shared_bqstorage_client()`, verify `client.close()` raises `RuntimeError("http close failed")`, and verify `shared_client.transport.close` was called once.
   * Add `test_close_real_authorized_session_ownership`: test `client.close()` with real `google.auth.transport.requests.AuthorizedSession` instances in both modes: (1) default owned `auth_request=None` spying on `session._auth_request_session.close` via `wraps=` to verify it is called once; (2) caller-supplied `auth_request = google.auth.transport.requests.Request(caller_session)` (with `caller_session = requests.Session()`, closed in `try/finally`) spying on `caller_session.close` to verify `client.close()` does not close the caller-owned session.
 
-#### Phase 1 Checkpoint
+#### Checkpoint 1 Verification
 
 Run from `packages/google-cloud-bigquery/`:
 
@@ -239,7 +241,7 @@ nox -s mypy-3.15
 
 ---
 
-### Phase 2: Lazy `BigQueryReadClient` and Thread-Safe, Isolated `Connection.close()`
+### Checkpoint 2: Lazy `BigQueryReadClient` and Thread-Safe, Isolated `Connection.close()`
 
 #### 1. [`google/cloud/bigquery/table.py`](../../../google-cloud-bigquery/google/cloud/bigquery/table.py) (Modify)
 
@@ -440,7 +442,7 @@ nox -s mypy-3.15
   * Add `test_fetchall_small_or_cached_query_skips_bqstorage`: verify zero `_ensure_bqstorage_client()` calls in two sub-cases: (1) inline single-page `query_and_wait()` response (`rows._table is None` via `total_rows == len(rows)`); (2) cached single-page response with a non-`None` table (`self._mock_client(rows=[(1,), (2,)], total_rows=1000)`, populating `_first_page_response` with no next-page token so `rows._is_almost_completely_cached()` returns `True`, verifying REST rows are returned with zero `_ensure_bqstorage_client()` calls).
   * Add `test_fetchall_prefer_bqstorage_client_false_skips_bqstorage`: construct `self._mock_client(rows=[(1,)], total_rows=1000)` (non-`None` `rows` required so `rows._table` is populated and `iter(rows)` is iterable), open `dbapi.connect(client=mock_client, prefer_bqstorage_client=False)`, run `cursor.execute(...)` and `cursor.fetchall()`, and verify REST rows are returned and `_ensure_bqstorage_client` was not called.
 
-#### Phase 2 Checkpoint
+#### Checkpoint 2 Verification
 
 Run from `packages/google-cloud-bigquery/`:
 
@@ -450,7 +452,7 @@ pytest tests/unit/test_table.py tests/unit/test_dbapi_connection.py tests/unit/t
 
 ---
 
-### Phase 3: Full Quality Gates
+### Checkpoint 3: Full Quality Gates
 
 Run from `packages/google-cloud-bigquery/`:
 

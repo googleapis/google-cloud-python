@@ -3,24 +3,20 @@
 These Markdown documents are hosted on GitHub for contributors. They are
 excluded from Sphinx/`googleapis.dev` builds and PyPI distributions.
 
-## Foundational & Low-Controversy Designs
+> **Start here:** For the unifying motivation, cross-package dependency graph,
+> release gates, and milestone sequencing for the configurable OAuth scopes,
+> SQLAlchemy conformance, and `2.0.0` initiative, read the
+> [2.0.0 Roadmap](./2.0-roadmap.md).
 
-These independent designs carry zero breaking changes and zero upstream
-dependency bumps, so each can review and merge ahead of the larger structural
-and `2.0.0` roadmap documents below.
+## Component Design Documents
 
-| Document | Status | Sequencing | Summary |
-| :--- | :--- | :--- | :--- |
-| [`ParsedURL` Refactor](./parsed-url-refactor.md) | Draft | `sqlalchemy-bigquery` `1.19.x` (independent; prerequisite for Lifecycle Stage `1a`) | Converts internal `parse_url()` from a positional 9-tuple to a keyword-only frozen 9-field `ParsedURL` dataclass (excluding `credentials_base64` from `repr()`), marks `parse_url.py` internal via module docstring, reads `url.query` without mutating it, collapses its three return paths into one, and constructs `QueryJobConfig` only when recognized job-config query keys are parsed (dropping obsolete empty `QueryJobConfig()` returns for dataset-only and unknown-key-only URLs). |
-| [Live-Client Reflection, Checkout Cleanup, and `.ini` Scalar Coercion](./live-client-reflection-and-config-coercion.md) | Draft | `sqlalchemy-bigquery` `1.19.x` (independent; prerequisite for Lifecycle Stage `1a`) | Closes unclosed direct-`Engine` reflection checkouts (`BigQueryDialect._reflection_context`), resolves reflection targets (`catalog_project`, `default_dataset`) from live `connection.connection._client` matching BigQuery SQL (with an atomic `1.x` `self._user_supplied_client` URL override), and adds `BigQueryDialect.engine_config_types` coercion for `arraysize` and `list_tables_page_size`. |
-| [Upstream `google-cloud-bigquery` Teardown Isolation and Lazy `BigQueryReadClient`](./dbapi-teardown-and-lazy-bqstorage.md) | Draft | `google-cloud-bigquery` (independent; prerequisite for Lifecycle Order `1`) | Extracts `RowIterator._is_bqstorage_eligible()` in `table.py` and defers `BigQueryReadClient` creation until `Cursor._try_fetch()`, coordinates and isolates `Connection.close()` across cursors, owned `client`, and `transport` (removing redundant `_grpc_channel.close()`), and delegates `bigquery.Client.close()` REST teardown to `super().close()` isolated from `_shared_bqstorage_client.transport.close()` with zero public signature expansion. |
-| [User-Agent Telemetry for `sqlalchemy-bigquery`](./user-agent-telemetry.md) | Draft | `sqlalchemy-bigquery` `1.19.x` (independent) | Appends `sqlalchemy-bigquery/<__version__>` to `google_client_info()`'s default user-agent string (preserving explicit `user_agent` pass-through) using an unconditional absolute `sqlalchemy_bigquery.version` import and exact `test_google_client_info` assertions. |
-| [Documentation Cleanup, Sphinx User Guides, and Standard Doctests](./documentation-and-doctests.md) | Draft | `sqlalchemy-bigquery` `1.19.x` (independent) | Sets `BigQueryDialect.default_paramstyle = "pyformat"`, trims `README.rst` with a copy-pasteable SQLAlchemy 1.4/2.x quickstart and replaces `docs/README.rst` with `.. include:: ../README.rst`, adds Sphinx guides (`connection.rst`, `types_and_sql.rst`, `geography.rst`, `alembic.rst`, `bqstorage.rst`, `reference.rst`), prunes unused `docs/conf.py` extensions/intersphinx and deletes `layout.html`, and adds unit-tested offline compilation doctests plus a `README.rst` quickstart execution test. |
-
-## Structural & Breaking Roadmap Designs
-
-| Document | Status | Sequencing | Summary |
-| :--- | :--- | :--- | :--- |
-| [Public API, Optional Extras, and Private Internals Separation](./public-api-extras-and-private-internals.md) | Draft | `sqlalchemy-bigquery` `1.x` (order-independent with foundational designs) | Defines the three-tier visibility model (Core Public APIs, Optional Extras, Private Internals), relocates private modules under `sqlalchemy_bigquery._core` and `_core/testing/` without shims, documents public import paths in docstrings, removes `"tests"` (`pytz`) from `extras["all"]`, and adds `tests/unit/test_public_api.py`. |
-| [Engine and Connection Lifecycle](./engine-and-connection-lifecycle.md) | Draft | Upstream `Order 0f` + `3.48.0` (after teardown isolation), `Stage 1a` (`1.20.0`, after `ParsedURL` + reflection + docs + `OAuth Scopes Phase 0` + `3.48.0`), `Stage 1b` (`1.20.x`), `Stage 1c` (`1.21.0`, after Superset migration), `Stage 2` (`2.0.0`) | Maps SQLAlchemy's engine and connection APIs into `sqlalchemy-bigquery` and BigQuery's DB-API layer, and defines the `1.x` → `2.0.0` roadmap for 46-parameter flat `dbapi.connect()` / `connect_args`, lazy zero-I/O `create_engine()`, `1.x` transition warnings, a temporary `1.20.0` legacy `Credentials` cache removed in `1.21.0`, and conventional SQLAlchemy pooling. |
-| [Configurable OAuth Scopes](./configurable-oauth-scopes.md) | Draft | Phase 0 (`1.19.x`, standalone `google-api-core>=2.46.2` PR); Phase 1 (`1.20.0`, after Lifecycle Stage `1a`, independent of Stage `1b`); Phase 2 (`2.0.0`) | Upgrades `google-api-core` to `>=2.46.2` (adopting upstream `normalize_client_options()`), emits `DefaultScopesFutureWarning` in `1.20.0` ahead of `2.0.0` narrowing to `bigquery.Client.SCOPE`, and documents OAuth scope configuration and credential-type enforcement. |
+| Document | Target Package | Summary |
+| :--- | :--- | :--- |
+| [Configurable OAuth Scopes](./configurable-oauth-scopes.md) | `sqlalchemy-bigquery` | Adds advance deprecation warnings and user guidance for configuring OAuth scopes ahead of narrowing the default scopes in `2.0.0`. |
+| [Documentation Cleanup, Sphinx User Guides, and Standard Doctests](./documentation-and-doctests.md) | `sqlalchemy-bigquery` | Modernizes the PyPI quickstart, adds Sphinx user guides and an explicit API reference, aligns offline SQL compilation defaults, and adds automated example tests. |
+| [Engine and Connection Lifecycle](./engine-and-connection-lifecycle.md) | `google-cloud-bigquery`, `sqlalchemy-bigquery` | Documents the `1.19.0` baseline connection lifecycle and specifies the migration to flat DB-API connection parameters, lazy engine creation, and standard SQLAlchemy pooling through `2.0.0`. |
+| [Live-Client Reflection, Checkout Cleanup, and `.ini` Scalar Coercion](./live-client-reflection-and-config-coercion.md) | `sqlalchemy-bigquery` | Fixes unclosed direct-engine reflection checkouts, aligns metadata reflection with the active BigQuery client, and coerces integer dialect options loaded from configuration files. |
+| [URL Parser Refactor](./parsed-url-refactor.md) | `sqlalchemy-bigquery` | Refactors internal URL parsing from a positional tuple into an immutable structured result that reads query parameters without mutation and avoids empty job configurations. |
+| [Public API, Optional Extras, and Private Internals Separation](./public-api-extras-and-private-internals.md) | `sqlalchemy-bigquery` | Defines a three-tier visibility model separating public APIs, optional extras, and private internals, and removes test-only dependencies from the all-extras installation target. |
+| [Upstream `google-cloud-bigquery` Teardown Isolation and Lazy Storage Client](./dbapi-teardown-and-lazy-bqstorage.md) | `google-cloud-bigquery` | Defers BigQuery Storage Read API client creation until needed by multi-page fetches and isolates resource teardown across DB-API connections and clients. |
+| [User-Agent Telemetry for `sqlalchemy-bigquery`](./user-agent-telemetry.md) | `sqlalchemy-bigquery` | Adds package version attribution to the default BigQuery API user-agent header while preserving explicit caller overrides. |
