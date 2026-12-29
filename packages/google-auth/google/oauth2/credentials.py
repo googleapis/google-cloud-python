@@ -40,6 +40,7 @@ from datetime import datetime
 from google.auth import (
     _cloud_sdk,
     _helpers,
+    _refresh_worker,
     _regional_access_boundary_utils,
     credentials,
     exceptions,
@@ -204,7 +205,10 @@ class Credentials(
         self._cred_file_path = d.get("_cred_file_path")
         # The refresh_handler setter should be used to repopulate this.
         self._refresh_handler = None
-        self._refresh_worker = None
+        # The refresh worker holds a thread and a lock, so it is never
+        # serialized. A fresh one keeps non-blocking refresh usable after
+        # unpickling instead of leaving a None that the refresh path calls.
+        self._refresh_worker = _refresh_worker.RefreshThreadManager()
         self._use_non_blocking_refresh = d.get("_use_non_blocking_refresh", False)
         self._account = d.get("_account", "")
         self._rab_manager = d.get("_rab_manager") or (
