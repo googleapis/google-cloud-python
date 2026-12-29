@@ -124,6 +124,18 @@ def format(session):
     )
 
 
+def _get_constraints_path(testing_dir, python_version):
+    """Return the constraints file path for the given Python version."""
+    override = os.path.join(testing_dir, f"constraints-override-{python_version}.txt")
+    if os.path.exists(override):
+        return override
+    if python_version == UNIT_TEST_PYTHON_VERSIONS[0]:
+        return os.path.join(testing_dir, "constraints-lowest.txt")
+    if python_version == DEFAULT_PYTHON_VERSION:
+        return os.path.join(testing_dir, "constraints-latest.txt")
+    return os.path.join(testing_dir, "constraints-default.txt")
+
+
 def default(session):
     """Default unit test session.
     This is intended to be run **without** an interpreter set, so
@@ -131,8 +143,8 @@ def default(session):
     Python corresponding to the ``nox`` binary the ``PATH`` can
     run the tests.
     """
-    constraints_path = os.path.join(
-        CURRENT_DIRECTORY, "testing", "constraints-{}.txt".format(session.python)
+    constraints_path = _get_constraints_path(
+        os.path.join(CURRENT_DIRECTORY, "testing"), session.python
     )
 
     # Install all test dependencies, then install local packages in-place.
@@ -278,7 +290,7 @@ def prerelease_deps(session, protobuf_implementation):
     # version, the first version we test with in the unit tests sessions has a
     # constraints file containing all dependencies and extras.
     with open(
-        f"{CURRENT_DIRECTORY}/testing/constraints-{UNIT_TEST_PYTHON_VERSIONS[0]}.txt",
+        f"{CURRENT_DIRECTORY}/testing/constraints-lowest.txt",
         encoding="utf-8",
     ) as constraints_file:
         constraints_text = constraints_file.read()
@@ -365,7 +377,7 @@ def core_deps_from_source(session, protobuf_implementation):
     # version, the first version we test with in the unit tests sessions has a
     # constraints file containing all dependencies and extras.
     with open(
-        f"{CURRENT_DIRECTORY}/testing/constraints-{UNIT_TEST_PYTHON_VERSIONS[0]}.txt",
+        f"{CURRENT_DIRECTORY}/testing/constraints-lowest.txt",
         encoding="utf-8",
     ) as constraints_file:
         constraints_text = constraints_file.read()

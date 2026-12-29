@@ -1,0 +1,4 @@
+google-api-core>=2
+google-auth>=2
+grpcio>=1
+grpcio-status>=1

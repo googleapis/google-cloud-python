@@ -1,0 +1,4 @@
+aiohttp>=3
+grpcio>=1
+requests>=2
+urllib3>=2

@@ -193,6 +193,18 @@ def mypy(session):
     )
 
 
+def _get_constraints_path(testing_dir, python_version):
+    """Return the constraints file path for the given Python version."""
+    override = testing_dir / f"constraints-override-{python_version}.txt"
+    if override.exists():
+        return str(override)
+    if python_version == ALL_PYTHON[0]:
+        return str(testing_dir / "constraints-lowest.txt")
+    if python_version in (DEFAULT_PYTHON_VERSION, PREVIEW_PYTHON_VERSION):
+        return str(testing_dir / "constraints-latest.txt")
+    return str(testing_dir / "constraints-default.txt")
+
+
 @nox.session(python=ALL_PYTHON)
 @nox.parametrize(["install_deprecated_extras"], (True, False))
 def unit(session, install_deprecated_extras):
@@ -205,8 +217,8 @@ def unit(session, install_deprecated_extras):
             f"Extended tests only run on boundary Python versions ({min_py}, {max_py}) to reduce CI load."
         )
 
-    constraints_path = str(
-        CURRENT_DIRECTORY / "testing" / f"constraints-{session.python}.txt"
+    constraints_path = _get_constraints_path(
+        CURRENT_DIRECTORY / "testing", session.python
     )
     extras_str = "testing"
     if install_deprecated_extras:
@@ -294,7 +306,7 @@ def prerelease_deps(session, protobuf_implementation):
     # version, the first version we test with in the unit tests sessions has a
     # constraints file containing all dependencies and extras.
     with open(
-        CURRENT_DIRECTORY / "testing" / f"constraints-{ALL_PYTHON[0]}.txt",
+        CURRENT_DIRECTORY / "testing" / "constraints-lowest.txt",
         encoding="utf-8",
     ) as constraints_file:
         constraints_text = constraints_file.read()
