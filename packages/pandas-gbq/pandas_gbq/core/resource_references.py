@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import dataclasses
 import re
+import unicodedata
 from typing import Union
 
 _TABLE_REFEREENCE_PATTERN = re.compile(
@@ -58,9 +59,15 @@ def parse_table_id(table_id: str) -> Union[BigLakeTableId, BigQueryTableId]:
     # The parsed parts are interpolated into backtick-quoted table references in
     # generated SQL (see core/biglake.py and core/sample.py) and REST URL paths
     # (google-cloud-bigquery TableReference.path). Reject backticks, backslashes,
-    # URL delimiters (/, ?, #), whitespace, and ASCII control characters here as
-    # defense-in-depth.
-    if _INVALID_TABLE_ID_CHARS_PATTERN.search(table_id):
+    # URL delimiters (/, ?, #), whitespace, and ASCII control characters.
+    # BigQuery permits Unicode space separators in the table name only.
+    for match in _INVALID_TABLE_ID_CHARS_PATTERN.finditer(table_id):
+        if (
+            len(inner_parts) == 1
+            and match.start() >= regex_match.start("table")
+            and unicodedata.category(match.group()) == "Zs"
+        ):
+            continue
         raise ValueError(f"Invalid table ID: {table_id}")
 
     legacy_project_domain = regex_match.group("legacy_project_domain") or ""

@@ -68,6 +68,13 @@ def test_parse_table_id_valid(table_id, expected):
     assert result == expected
 
 
+@pytest.mark.parametrize("table", ["my table", "my\N{IDEOGRAPHIC SPACE}table"])
+def test_parse_table_id_bigquery_space_separators(table):
+    assert resource_references.parse_table_id(
+        f"my-project.my_dataset.{table}"
+    ) == resource_references.BigQueryTableId("my-project", "my_dataset", table)
+
+
 @pytest.mark.parametrize(
     "table_id",
     [
@@ -89,7 +96,11 @@ def test_parse_table_id_valid(table_id, expected):
         pytest.param("my-project.my_dataset.`", id="backtick_only_table"),
         pytest.param("my-project.my_dataset.my_table\\", id="trailing_backslash"),
         pytest.param("my-project.my_dataset.my_table\n", id="trailing_newline"),
-        pytest.param("my-project.my_dataset.my table", id="embedded_space"),
+        pytest.param("my-project.my_dataset.my\ttable", id="embedded_tab"),
+        pytest.param("my-project.my_dataset.a b\tc", id="tab_after_space"),
+        pytest.param("my-project.my_dataset.my\u2028table", id="line_separator"),
+        pytest.param("my-project.my dataset.my_table", id="dataset_space"),
+        pytest.param("my-project.catalog.namespace.my table", id="biglake_space"),
         pytest.param("my-project.my_dataset.my_table/extra", id="forward_slash"),
         pytest.param("my-project.my_dataset.my_table?foo=bar", id="question_mark"),
         pytest.param("my-project.my_dataset.my_table#frag", id="hash_fragment"),
