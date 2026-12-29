@@ -496,6 +496,17 @@ def test_compiled_query_literal_binds(
         assert len(result) > 0
 
 
+def test_enum_literal_binds(engine):
+    value = r"\' AS a, 1 AS b #"
+    stmt = select(sqlalchemy.literal(value, sqlalchemy.Enum("a", "b")))
+    compiled = stmt.compile(engine, compile_kwargs={"literal_binds": True})
+
+    with engine.connect() as conn:
+        rows = conn.exec_driver_sql(str(compiled)).fetchall()
+
+    assert rows == [(value,)]
+
+
 @pytest.mark.parametrize(
     ["column", "processed"],
     [

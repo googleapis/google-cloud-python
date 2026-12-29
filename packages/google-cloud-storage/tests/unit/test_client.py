@@ -267,6 +267,139 @@ class TestClient(unittest.TestCase):
         self.assertEqual(client.api_endpoint, expected_api_endpoint)
         self.assertEqual(client.universe_domain, universe_domain)
 
+    def test_ctor_w_enable_metrics(self):
+        PROJECT = "PROJECT"
+        credentials = _make_credentials()
+        client = self._make_one(
+            project=PROJECT, credentials=credentials, enable_metrics=True
+        )
+        self.assertTrue(client._enable_metrics)
+
+    def test_ctor_w_enable_debug_metrics(self):
+        PROJECT = "PROJECT"
+        credentials = _make_credentials()
+        client = self._make_one(
+            project=PROJECT, credentials=credentials, enable_debug_metrics=True
+        )
+        self.assertTrue(client._enable_debug_metrics)
+
+    def test_ctor_w_invalid_enable_metrics_raises_type_error(self):
+        PROJECT = "PROJECT"
+        credentials = _make_credentials()
+        with self.assertRaises(TypeError):
+            self._make_one(
+                project=PROJECT, credentials=credentials, enable_metrics="true"
+            )
+        with self.assertRaises(TypeError):
+            self._make_one(
+                project=PROJECT,
+                credentials=credentials,
+                enable_debug_metrics="true",
+            )
+
+    def test_client_metrics_enabled_property(self):
+        from google.cloud.storage import _opentelemetry_metrics
+
+        PROJECT = "PROJECT"
+        credentials = _make_credentials()
+
+        with mock.patch.multiple(
+            _opentelemetry_metrics,
+            HAS_OPENTELEMETRY_METRICS=True,
+            _ENABLE_METRICS_DEV_GATE=True,
+        ):
+            client = self._make_one(
+                project=PROJECT, credentials=credentials, enable_metrics=True
+            )
+            self.assertTrue(client.metrics_enabled)
+
+        with mock.patch.multiple(
+            _opentelemetry_metrics,
+            HAS_OPENTELEMETRY_METRICS=True,
+            _ENABLE_METRICS_DEV_GATE=False,
+        ):
+            client = self._make_one(
+                project=PROJECT, credentials=credentials, enable_metrics=True
+            )
+            self.assertFalse(client.metrics_enabled)
+
+    def test_client_debug_metrics_enabled_property(self):
+        from google.cloud.storage import _opentelemetry_metrics
+
+        PROJECT = "PROJECT"
+        credentials = _make_credentials()
+
+        with mock.patch.multiple(
+            _opentelemetry_metrics,
+            HAS_OPENTELEMETRY_METRICS=True,
+            _ENABLE_METRICS_DEV_GATE=True,
+        ):
+            client = self._make_one(
+                project=PROJECT,
+                credentials=credentials,
+                enable_metrics=True,
+                enable_debug_metrics=True,
+            )
+            self.assertTrue(client.debug_metrics_enabled)
+
+        with mock.patch.multiple(
+            _opentelemetry_metrics,
+            HAS_OPENTELEMETRY_METRICS=True,
+            _ENABLE_METRICS_DEV_GATE=False,
+        ):
+            client = self._make_one(
+                project=PROJECT,
+                credentials=credentials,
+                enable_metrics=True,
+                enable_debug_metrics=True,
+            )
+            self.assertFalse(client.debug_metrics_enabled)
+
+        # Verify that debug metrics are independent when base metrics are disabled
+        with mock.patch.multiple(
+            _opentelemetry_metrics,
+            HAS_OPENTELEMETRY_METRICS=True,
+            _ENABLE_METRICS_DEV_GATE=True,
+        ):
+            client_disabled_base = self._make_one(
+                project=PROJECT,
+                credentials=credentials,
+                enable_metrics=False,
+                enable_debug_metrics=True,
+            )
+            self.assertFalse(client_disabled_base.metrics_enabled)
+            self.assertTrue(client_disabled_base.debug_metrics_enabled)
+
+    def test_ctor_metrics_defaults_and_env_fallback(self):
+        from google.cloud.storage import _opentelemetry_metrics
+
+        PROJECT = "PROJECT"
+        credentials = _make_credentials()
+
+        with mock.patch.multiple(
+            _opentelemetry_metrics,
+            HAS_OPENTELEMETRY_METRICS=True,
+            _ENABLE_METRICS_DEV_GATE=True,
+        ):
+            with mock.patch.dict("os.environ", {}, clear=True):
+                client = self._make_one(project=PROJECT, credentials=credentials)
+                self.assertIsNone(client._enable_metrics)
+                self.assertIsNone(client._enable_debug_metrics)
+                self.assertFalse(client.metrics_enabled)
+                self.assertFalse(client.debug_metrics_enabled)
+
+            with mock.patch.dict(
+                "os.environ",
+                {
+                    "GCP_STORAGE_PYTHON_ENABLE_OTEL_METRICS": "true",
+                    "GCP_STORAGE_PYTHON_ENABLE_OTEL_DEBUG_METRICS": "true",
+                },
+                clear=True,
+            ):
+                client = self._make_one(project=PROJECT, credentials=credentials)
+                self.assertTrue(client.metrics_enabled)
+                self.assertTrue(client.debug_metrics_enabled)
+
     def test_ctor_w_universe_domain_and_mismatched_credentials(self):
         PROJECT = "PROJECT"
         universe_domain = "example.com"
@@ -3286,6 +3419,29 @@ class TestClient(unittest.TestCase):
                     virtual_hosted_style=True,
                     credentials=_create_signing_credentials(),
                 )
+
+    def test_get_signed_policy_v4_validates_bucket_name(self):
+        import datetime
+
+        credentials = _make_credentials(project="PROJECT")
+        client = self._make_one(credentials=credentials)
+
+        signing_credentials = _create_signing_credentials()
+
+        for bucket_name, message in (
+            (None, "Bucket name cannot be None"),
+            ("", "Bucket names must start and end"),
+            ("example/bucket", "Bucket names must start and end"),
+        ):
+            with self.subTest(bucket_name=bucket_name):
+                with self.assertRaisesRegex(ValueError, message):
+                    client.generate_signed_post_policy_v4(
+                        bucket_name,
+                        "object-name",
+                        expiration=datetime.datetime(2020, 3, 12),
+                        credentials=signing_credentials,
+                    )
+        signing_credentials.sign_bytes.assert_not_called()
 
     def test_get_signed_policy_v4_bucket_bound_hostname_with_scheme(self):
         import datetime

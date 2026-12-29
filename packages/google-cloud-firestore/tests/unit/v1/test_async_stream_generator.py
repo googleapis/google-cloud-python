@@ -48,8 +48,7 @@ async def test_async_stream_generator_anext():
 
     actual_results = []
 
-    # Use inst.__anext__() instead of anext(inst), because built-in anext()
-    # was introduced in Python 3.10.
+    # Call inst.__anext__() directly to advance the async generator.
     actual_results.append(await inst.__anext__())
     actual_results.append(await inst.__anext__())
 
@@ -66,8 +65,7 @@ async def test_async_stream_generator_asend():
 
     actual_results = []
 
-    # Use inst.__anext__() instead of anext(inst), because built-in anext()
-    # was introduced in Python 3.10.
+    # Call inst.__anext__() directly to advance the async generator.
     actual_results.append(await inst.__anext__())
     assert await inst.asend(2) == 2
     actual_results.append(await inst.__anext__())

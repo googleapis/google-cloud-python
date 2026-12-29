@@ -196,10 +196,6 @@ class _BasePipeline:
         value. When ``sort`` is omitted, aggregates evaluate across all documents in the
         partition.
 
-        .. note::
-            This feature is in preview until the backend feature launches and is
-            subject to change.
-
         Example:
             >>> from google.cloud.firestore_v1.pipeline_expressions import Field, Rank
             >>> from google.cloud.firestore_v1.pipeline_types import WindowSpec

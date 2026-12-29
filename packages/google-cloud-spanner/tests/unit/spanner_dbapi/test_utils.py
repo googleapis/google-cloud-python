@@ -118,3 +118,99 @@ class TestUtils(unittest.TestCase):
         self.assertEqual(next(bitr), ("second", 2))
         with self.assertRaises(StopIteration):
             next(bitr)
+
+    @staticmethod
+    def _make_two_row_partials():
+        from google.cloud.spanner_v1._helpers import _make_value_pb
+        from google.cloud.spanner_v1.types.result_set import (
+            PartialResultSet,
+            ResultSetMetadata,
+        )
+        from google.cloud.spanner_v1.types.type import StructType, Type, TypeCode
+
+        metadata = ResultSetMetadata(
+            row_type=StructType(
+                fields=[StructType.Field(name="id", type_=Type(code=TypeCode.INT64))]
+            )
+        )
+        partial_1 = PartialResultSet(metadata=metadata)
+        partial_1.values.append(_make_value_pb(1))
+        partial_2 = PartialResultSet(last=True)
+        partial_2.values.append(_make_value_pb(2))
+        return [partial_1, partial_2]
+
+    def test_PeekIterator_close_closes_streamed_result_set(self):
+        from unittest import mock
+
+        from google.cloud.spanner_dbapi.exceptions import InterfaceError
+        from google.cloud.spanner_dbapi.utils import PeekIterator
+        from google.cloud.spanner_v1.streamed import StreamedResultSet
+
+        partials = self._make_two_row_partials()
+
+        class _ClosableResponses:
+            def __init__(self, items):
+                self._iter = iter(items)
+                self.close = mock.Mock()
+
+            def __iter__(self):
+                return self
+
+            def __next__(self):
+                return next(self._iter)
+
+        responses = _ClosableResponses(partials)
+        result_set = StreamedResultSet(responses)
+        peek_iterator = PeekIterator(result_set)
+
+        self.assertFalse(result_set._closed)
+        self.assertEqual(next(peek_iterator), (1,))
+        self.assertFalse(result_set._closed)
+
+        peek_iterator.close()
+        self.assertTrue(result_set._closed)
+        responses.close.assert_called_once_with()
+
+        # Idempotent close; reading after close raises InterfaceError rather
+        # than silently returning EOF.
+        peek_iterator.close()
+        responses.close.assert_called_once_with()
+        with self.assertRaisesRegex(InterfaceError, "already closed"):
+            next(peek_iterator)
+
+    def test_StreamedManyResultSets_close_closes_all_sub_iterators(self):
+        from unittest import mock
+
+        from google.cloud.spanner_dbapi.exceptions import InterfaceError
+        from google.cloud.spanner_dbapi.utils import (
+            PeekIterator,
+            StreamedManyResultSets,
+        )
+        from google.cloud.spanner_v1.streamed import StreamedResultSet
+
+        result_set_1 = StreamedResultSet(iter(self._make_two_row_partials()))
+        peek_1 = PeekIterator(result_set_1)
+        result_set_2 = StreamedResultSet(iter(self._make_two_row_partials()))
+        peek_2 = PeekIterator(result_set_2)
+        failing_iterator = mock.Mock()
+        failing_iterator.close.side_effect = RuntimeError("close failed")
+
+        many = StreamedManyResultSets()
+        many.add_iter(peek_1)
+        many.add_iter(failing_iterator)
+        many.add_iter(peek_2)
+
+        with self.assertLogs(
+            "google.cloud.spanner_dbapi.utils", level="WARNING"
+        ) as logs:
+            many.close()
+
+        self.assertTrue(result_set_1._closed)
+        self.assertTrue(result_set_2._closed)
+        self.assertIn("Failed to close iterator: close failed", logs.output[0])
+
+        # Idempotent close; reading after close raises InterfaceError rather
+        # than silently returning EOF.
+        many.close()
+        with self.assertRaisesRegex(InterfaceError, "already closed"):
+            next(many)

@@ -11,9 +11,9 @@
 # All configuration values have a default; values that are commented out
 # serve to show the default.
 
-import sys
 import os
 import shlex
+import sys
 
 # If extensions (or modules to document with autodoc) are in another directory,
 # add these directories to sys.path here. If the directory is relative to the
@@ -43,7 +43,7 @@ extensions = [
     "sphinx.ext.todo",
     "sphinx.ext.viewcode",
     "recommonmark",
-    "sphinx.ext.doctest"
+    "sphinx.ext.doctest",
 ]
 
 # autodoc/autosummary flags
@@ -67,9 +67,9 @@ source_suffix = [".rst", ".md"]
 root_doc = "index"
 
 # General information about the project.
-project = u"google-resumable-media"
-copyright = u"2019, Google"
-author = u"Google APIs"
+project = "google-resumable-media"
+copyright = "2019, Google"
+author = "Google APIs"
 
 # The version info for the project you're documenting, acts as replacement for
 # |version| and |release|, also used in various other places throughout the
@@ -85,7 +85,7 @@ version = ".".join(release.split(".")[0:2])
 #
 # This is also used if you do content translation via gettext catalogs.
 # Usually you set "language" from the command line for these cases.
-language = None
+language = "en"
 
 # There are two options for replacing |today|: either, you set today to some
 # non-false value, then it is used:
@@ -268,7 +268,7 @@ latex_documents = [
     (
         root_doc,
         "google-resumable-media.tex",
-        u"google-resumable-media Documentation",
+        "google-resumable-media Documentation",
         author,
         "manual",
     )
@@ -303,7 +303,7 @@ man_pages = [
     (
         root_doc,
         "google-resumable-media",
-        u"google-resumable-media Documentation",
+        "google-resumable-media Documentation",
         [author],
         1,
     )
@@ -322,7 +322,7 @@ texinfo_documents = [
     (
         root_doc,
         "google-resumable-media",
-        u"google-resumable-media Documentation",
+        "google-resumable-media Documentation",
         author,
         "google-resumable-media",
         "google-resumable-media Library",
@@ -352,7 +352,6 @@ intersphinx_mapping = {
         None,
     ),
     "grpc": ("https://grpc.io/grpc/python/", None),
-
 }
 
 

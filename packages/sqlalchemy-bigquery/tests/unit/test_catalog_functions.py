@@ -17,6 +17,8 @@
 # IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 # CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
+from unittest import mock
+
 import pytest
 import sqlalchemy.types
 
@@ -294,3 +296,16 @@ def test_bad_table_argument(faux_conn):
     # with goofy table name, to exercise some error handling
     with pytest.raises(ValueError, match=r"Did not understand table_name: a\.b\.c\.d"):
         faux_conn.dialect.has_table(faux_conn.engine, "a.b.c.d")
+
+
+def test_has_table_without_default_dataset_raises_locally(faux_conn):
+    faux_conn.dialect.dataset_id = None
+    client = faux_conn.connection._client
+
+    with (
+        mock.patch.object(client, "get_table", wraps=client.get_table) as get_table,
+        pytest.raises(ValueError, match="Could not determine dataset_id"),
+    ):
+        faux_conn.dialect.has_table(faux_conn, "foo")
+
+    get_table.assert_not_called()

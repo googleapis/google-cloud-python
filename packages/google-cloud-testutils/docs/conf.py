@@ -23,9 +23,9 @@
 # All configuration values have a default; values that are commented out
 # serve to show the default.
 
-import sys
 import os
 import shlex
+import sys
 
 # If extensions (or modules to document with autodoc) are in another directory,
 # add these directories to sys.path here. If the directory is relative to the
@@ -79,9 +79,9 @@ source_suffix = [".rst", ".md"]
 root_doc = "index"
 
 # General information about the project.
-project = u"google-cloud-testutils"
-copyright = u"2026, Google, LLC"
-author = u"Google APIs"
+project = "google-cloud-testutils"
+copyright = "2026, Google, LLC"
+author = "Google APIs"
 
 # The version info for the project you're documenting, acts as replacement for
 # |version| and |release|, also used in various other places throughout the
@@ -97,7 +97,7 @@ version = ".".join(release.split(".")[0:2])
 #
 # This is also used if you do content translation via gettext catalogs.
 # Usually you set "language" from the command line for these cases.
-language = None
+language = "en"
 
 # There are two options for replacing |today|: either, you set today to some
 # non-false value, then it is used:
@@ -281,7 +281,7 @@ latex_documents = [
     (
         root_doc,
         "google-cloud-testutils.tex",
-        u"google-cloud-testutils Documentation",
+        "google-cloud-testutils Documentation",
         author,
         "manual",
     )

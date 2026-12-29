@@ -149,7 +149,7 @@ replacements:
           "grpcio >= 1.59.0, < 2.0.0",
     count: 1
   - paths: [
-      packages/google-cloud-designcenter/testing/constraints-3.10.txt
+      packages/google-cloud-designcenter/testing/constraints-3.11.txt
     ]
     before: |
       google-api-core==2.28.0
@@ -180,7 +180,7 @@ replacements:
           "grpcio >= 1.59.0, < 2.0.0",
     count: 1
   - paths: [
-      packages/google-cloud-agentregistry/testing/constraints-3.10.txt
+      packages/google-cloud-agentregistry/testing/constraints-3.11.txt
     ]
     before: |
       google-api-core==2.28.0
@@ -210,7 +210,7 @@ replacements:
           "grpcio >= 1.59.0, < 2.0.0",
     count: 1
   - paths: [
-      packages/google-cloud-agentregistryendpoint/testing/constraints-3.10.txt
+      packages/google-cloud-agentregistryendpoint/testing/constraints-3.11.txt
     ]
     before: |
       google-api-core==2.28.0
@@ -240,7 +240,7 @@ replacements:
           "grpcio >= 1.59.0, < 2.0.0",
     count: 1
   - paths: [
-      packages/google-cloud-chronicle/testing/constraints-3.10.txt
+      packages/google-cloud-chronicle/testing/constraints-3.11.txt
     ]
     before: |
       google-api-core==2.28.0

@@ -2686,12 +2686,7 @@ class FunctionExpression(Expression):
 
 
 class WindowFunction(FunctionExpression):
-    """A base class for window functions that operate over a window of documents.
-
-    .. note::
-        This feature is in preview until the backend feature launches and is
-        subject to change.
-    """
+    """A base class for window functions that operate over a window of documents."""
 
 
 class AggregateFunction(FunctionExpression):
@@ -2702,10 +2697,6 @@ class AggregateFunction(FunctionExpression):
         frame: DocumentWindowFrame | RangeWindowFrame,
     ) -> WindowFunction:
         """Evaluates this aggregate function over a specific window frame.
-
-        .. note::
-            This feature is in preview until the backend feature launches and is
-            subject to change.
 
         Cannot be combined with a stage-level `frame` on the enclosing
         `WindowSpec`; the backend rejects stages that set both. Returns a
@@ -3272,10 +3263,6 @@ class Rank(WindowFunction):
 
     Documents with equal sort values receive the same rank, with gaps in the subsequent
     ranking numbers. The window must specify exactly one sort ordering.
-
-    .. note::
-        This feature is in preview until the backend feature launches and is
-        subject to change.
 
     Example:
         >>> # Rank documents by price descending within each category

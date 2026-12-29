@@ -89,6 +89,9 @@ def execute(cursor: "Cursor", parsed_statement: ParsedStatement):
     if statement_type == ClientSideStatementType.START_BATCH_DML:
         connection.start_batch_dml(cursor)
         return None
+    if statement_type == ClientSideStatementType.START_BATCH_DDL:
+        connection.start_batch_ddl()
+        return None
     if statement_type == ClientSideStatementType.RUN_BATCH:
         return connection.run_batch()
     if statement_type == ClientSideStatementType.ABORT_BATCH:

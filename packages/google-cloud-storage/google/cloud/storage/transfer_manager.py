@@ -31,6 +31,15 @@ from google.api_core import exceptions
 
 from google.cloud.storage import Blob, Client
 from google.cloud.storage._media.requests.upload import XMLMPUContainer, XMLMPUPart
+from google.cloud.storage._path_containment import (
+    _ContainedPath,
+    _SkippedFileExists,
+    _SkippedInvalidPath,
+    get_root_identity,
+    makedirs_root_safely,
+    makedirs_within,
+    open_for_write_within,
+)
 from google.cloud.storage.blob import _get_host_name, _quote, _validate_blob_name
 from google.cloud.storage.constants import _DEFAULT_TIMEOUT
 from google.cloud.storage.exceptions import DataCorruption, InvalidPathError
@@ -390,33 +399,49 @@ def download_many(
                 if os.path.isfile(path_or_file):
                     continue
 
-            futures.append(
-                executor.submit(
-                    _call_method_on_maybe_pickled_blob,
-                    _pickle_client(blob) if needs_pickling else blob,
-                    (
-                        "_handle_filename_and_download"
-                        if isinstance(path_or_file, str)
-                        else "_prep_and_do_download"
-                    ),
-                    path_or_file,
-                    **download_kwargs,
+            maybe_pickled_blob = _pickle_client(blob) if needs_pickling else blob
+            if isinstance(path_or_file, _ContainedPath):
+                futures.append(
+                    executor.submit(
+                        _download_to_contained_path,
+                        maybe_pickled_blob,
+                        path_or_file,
+                        **download_kwargs,
+                    )
                 )
-            )
+            else:
+                futures.append(
+                    executor.submit(
+                        _call_method_on_maybe_pickled_blob,
+                        maybe_pickled_blob,
+                        (
+                            "_handle_filename_and_download"
+                            if isinstance(path_or_file, str)
+                            else "_prep_and_do_download"
+                        ),
+                        path_or_file,
+                        **download_kwargs,
+                    )
+                )
         concurrent.futures.wait(
             futures, timeout=deadline, return_when=concurrent.futures.ALL_COMPLETED
         )
 
     results = []
+    first_failed_future = None
     for future in futures:
-        # If raise_exception is False, don't call future.result()
-        if not raise_exception:
-            exp = future.exception()
-            if exp:
-                results.append(exp)
-                continue
-        # Get the real result. If there was an exception, this will raise it.
-        results.append(future.result())
+        exp = future.exception()
+        if exp:
+            if raise_exception and first_failed_future is None:
+                first_failed_future = future
+            results.append(exp)
+            continue
+        result = future.result()
+        if isinstance(result, _SkippedInvalidPath):
+            warnings.warn(result.message)
+        results.append(result)
+    if first_failed_future is not None:
+        first_failed_future.result()
     return results
 
 
@@ -685,6 +710,22 @@ def download_many_to_path(
         "/tmp/my_fav_blob"  downloads to "destination_directory/tmp/my_fav_blob"
 
 
+    Note3:
+    Symbolic links that already exist and resolve inside `destination_directory`
+    are followed as before. Any symbolic link, Windows NTFS junction, or
+    non-regular file (such as a FIFO or device node) encountered on the
+    resolved path afterwards is skipped with a `UserWarning` and will not be
+    downloaded. Hard links at the destination leaf are treated as regular files
+    and downloaded normally. On POSIX platforms without `O_PATH` (such as
+    macOS), traversed directories beneath `destination_directory` require read
+    permission; non-readable search-only directories fail closed with
+    `PermissionError`. On Windows, newly created destination names ending in a
+    dot or space are skipped with a `UserWarning`, concurrent readers without
+    `FILE_SHARE_DELETE` cannot open a destination file while its download is in
+    flight, and the call fails with `PermissionError` if another handle holds
+    `DELETE` access on `destination_directory`.
+
+
 
     :type bucket: :class:`google.cloud.storage.bucket.Bucket`
     :param bucket:
@@ -798,7 +839,9 @@ def download_many_to_path(
     :type skip_if_exists: bool
     :param skip_if_exists:
         Before downloading each blob, check if the file for the filename exists;
-        if it does, skip that blob. This only works for filenames.
+        if it does, skip that blob. This only works for filenames. If multiple
+        entries in `blob_names` resolve to the same destination path, only one
+        downloads and the remaining entries are skipped with a `UserWarning`.
 
     :raises: :exc:`concurrent.futures.TimeoutError` if deadline is exceeded.
 
@@ -813,37 +856,66 @@ def download_many_to_path(
     blob_file_pairs = []
     indices_to_process = []
 
+    root_str = os.path.realpath(destination_directory)
+    root_id = get_root_identity(root_str)
+    root = None
+
     for i, blob_name in enumerate(blob_names):
         full_blob_name = blob_name_prefix + blob_name
         try:
-            resolved_path = _resolve_path(destination_directory, blob_name)
-        except InvalidPathError as e:
+            resolved_path = _resolve_path(root_str, blob_name)
+        except (InvalidPathError, RuntimeError) as e:
             msg = f"The blob {blob_name} will **NOT** be downloaded. {e}"
             warnings.warn(msg)
             results[i] = UserWarning(msg)
             continue
-        if not resolved_path.parent.is_relative_to(
-            Path(destination_directory).resolve()
-        ):
+        if root is None:
+            root = Path(root_str)
+        if not resolved_path.parent.is_relative_to(root):
             msg = (
                 f"The blob {blob_name} will **NOT** be downloaded. "
                 f"The resolved destination_directory - {resolved_path.parent} - is either invalid or "
-                f"escapes user provided {Path(destination_directory).resolve()} . Please download this file separately using `download_to_filename`"
+                f"escapes user provided {root} . Please download this file separately using `download_to_filename`"
             )
             warnings.warn(msg)
             results[i] = UserWarning(msg)
             continue
 
         resolved_path = str(resolved_path)
-        if skip_if_exists and os.path.isfile(resolved_path):
-            msg = f"The blob {blob_name} is skipped because destination file already exists"
-            results[i] = UserWarning(msg)
-            continue
+        if skip_if_exists and not os.path.islink(resolved_path):
+            is_existing_file = os.path.isfile(resolved_path)
+            real_target = os.path.realpath(resolved_path)
+            abs_target = os.path.abspath(resolved_path)
+            norm_real = os.path.normcase(os.path.normpath(real_target))
+            norm_abs = os.path.normcase(os.path.normpath(abs_target))
+            is_canonical = norm_real == norm_abs
+            is_within_root = Path(real_target).is_relative_to(root)
+            if is_existing_file and is_canonical and is_within_root:
+                msg = f"The blob {blob_name} is skipped because destination file already exists"
+                results[i] = UserWarning(msg)
+                continue
 
         if create_directories:
             directory, _ = os.path.split(resolved_path)
-            os.makedirs(directory, exist_ok=True)
-        blob_file_pairs.append((bucket.blob(full_blob_name), resolved_path))
+            try:
+                if root_id is None and not os.path.lexists(root_str):
+                    root_id = makedirs_root_safely(root_str)
+                makedirs_within(root_str, directory, expected_root_id=root_id)
+            except InvalidPathError as e:
+                msg = f"The blob {blob_name} will **NOT** be downloaded. {e}"
+                warnings.warn(msg)
+                results[i] = UserWarning(msg)
+                continue
+
+        contained_path = _ContainedPath(
+            resolved_path,
+            root_str,
+            root_id=root_id,
+            blob_name=blob_name,
+            exclusive=skip_if_exists,
+            create_directories=create_directories,
+        )
+        blob_file_pairs.append((bucket.blob(full_blob_name), contained_path))
         indices_to_process.append(i)
 
     many_results = download_many(
@@ -853,11 +925,16 @@ def download_many_to_path(
         raise_exception=raise_exception,
         worker_type=worker_type,
         max_workers=max_workers,
-        skip_if_exists=False,  # skip_if_exists is handled in the loop above
+        skip_if_exists=False,  # skip_if_exists is handled in the loop and worker
     )
 
     for meta_index, result in zip(indices_to_process, many_results):
-        results[meta_index] = result
+        if isinstance(result, _SkippedInvalidPath):
+            results[meta_index] = UserWarning(result.message)
+        elif isinstance(result, _SkippedFileExists):
+            results[meta_index] = UserWarning(result.message)
+        else:
+            results[meta_index] = result
 
     return results
 
@@ -1356,6 +1433,51 @@ class _ChecksummingSparseFileWrapper:
         self.f.close()
 
 
+def _download_to_contained_path(maybe_pickled_blob, target, *args, **kwargs):
+    """Safely open ``target`` within its root and download ``blob`` into it."""
+    if not isinstance(target, _ContainedPath):
+        raise TypeError(f"Expected _ContainedPath target, got {type(target).__name__}.")
+    if isinstance(maybe_pickled_blob, Blob):
+        blob = maybe_pickled_blob
+    else:
+        blob = pickle.loads(maybe_pickled_blob)
+    try:
+        cm = open_for_write_within(
+            target.destination_root,
+            str(target),
+            exclusive=target.exclusive,
+            create_directories=target.create_directories,
+            expected_root_id=target.root_id,
+        )
+    except InvalidPathError as e:
+        return _SkippedInvalidPath(
+            f"The blob {target.blob_name} will **NOT** be downloaded. {e}"
+        )
+    except FileExistsError:
+        if target.exclusive:
+            return _SkippedFileExists(
+                f"The blob {target.blob_name} is skipped because destination file already exists"
+            )
+        raise
+
+    with cm as contained_file:
+        try:
+            blob._prep_and_do_download(contained_file.file, *args, **kwargs)
+        except (DataCorruption, exceptions.NotFound):
+            contained_file.remove()
+            raise
+
+        # Matches Blob.download_to_filename(): blob.updated is None for
+        # unpopulated bucket.blob() instances unless set by a subclass or hook.
+        updated = getattr(blob, "updated", None)
+        if updated is not None:
+            mtime = updated.timestamp()
+            if isinstance(mtime, (int, float)):
+                contained_file.set_mtime(mtime)
+
+    return None
+
+
 def _call_method_on_maybe_pickled_blob(
     maybe_pickled_blob, method_name, *args, **kwargs
 ):
@@ -1385,6 +1507,8 @@ def _reduce_client(cl):
     client_info = cl._initial_client_info
     client_options = cl._initial_client_options
     extra_headers = getattr(cl, "_extra_headers", {})
+    enable_metrics = getattr(cl, "_enable_metrics", None)
+    enable_debug_metrics = getattr(cl, "_enable_debug_metrics", None)
 
     return _LazyClient, (
         client_object_id,
@@ -1394,6 +1518,8 @@ def _reduce_client(cl):
         client_info,
         client_options,
         extra_headers,
+        enable_metrics,
+        enable_debug_metrics,
     )
 
 
@@ -1455,6 +1581,13 @@ def _digest_ordered_checksum_and_size_pairs(checksum_and_size_pairs):
     return crc_digest
 
 
+# Number of positional Client constructor arguments passed after `id` by
+# `_reduce_client`: (project, credentials, _http, client_info, client_options).
+# Trailing items in `args` correspond to `extra_headers` and keyword-only
+# `enable_metrics` and `enable_debug_metrics` parameters.
+_REDUCE_CLIENT_POS_ARGS = 5
+
+
 class _LazyClient:
     """An object that will transform into either a cached or a new Client"""
 
@@ -1463,6 +1596,17 @@ class _LazyClient:
         if cached_client:
             return cached_client
         else:
+            if len(args) > _REDUCE_CLIENT_POS_ARGS:
+                kwargs.setdefault("extra_headers", args[_REDUCE_CLIENT_POS_ARGS])
+                if len(args) > _REDUCE_CLIENT_POS_ARGS + 1:
+                    kwargs.setdefault(
+                        "enable_metrics", args[_REDUCE_CLIENT_POS_ARGS + 1]
+                    )
+                if len(args) > _REDUCE_CLIENT_POS_ARGS + 2:
+                    kwargs.setdefault(
+                        "enable_debug_metrics", args[_REDUCE_CLIENT_POS_ARGS + 2]
+                    )
+                args = args[:_REDUCE_CLIENT_POS_ARGS]
             cached_client = Client(*args, **kwargs)
             _cached_clients[id] = cached_client
             return cached_client

@@ -68,8 +68,14 @@ class Test_snapshot_coverage(unittest.IsolatedAsyncioTestCase):
         self.patch_trace = mock.patch(
             "google.cloud.spanner_v1._async.snapshot.trace_call"
         )
+        self.patch_sleep = mock.patch(
+            "google.cloud.spanner_v1._async._retry._sleep",
+            new_callable=mock.AsyncMock,
+        )
         self.mock_metrics = self.patch_metrics.start()
         self.mock_trace = self.patch_trace.start()
+        self.mock_sleep = self.patch_sleep.start()
+        self.addCleanup(self.patch_sleep.stop)
         self.mock_metrics.return_value.__enter__.return_value = None
         self.mock_trace.return_value.__enter__.return_value = mock.Mock()
 

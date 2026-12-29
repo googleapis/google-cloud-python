@@ -48,6 +48,9 @@ from google.cloud.bigtable_admin_v2.overlay.types import (
     restore_table,
     wait_for_consistency_request,
 )
+from google.cloud.bigtable_admin_v2.overlay.types.restore_table import (
+    RestoreTableOperation,
+)
 from google.cloud.bigtable_admin_v2.services.bigtable_table_admin import (
     client as base_client,
 )
@@ -138,7 +141,7 @@ class BigtableTableAdminClient(base_client.BaseBigtableTableAdminClient):
         retry: OptionalRetry = gapic_v1.method.DEFAULT,
         timeout: Union[float, object] = gapic_v1.method.DEFAULT,
         metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
-    ) -> restore_table.RestoreTableOperation:
+    ) -> RestoreTableOperation:
         r"""Create a new table by restoring from a completed backup. The
         returned table :class:`long-running operation
         <google.cloud.bigtable_admin_v2.overlay.types.restore_table.RestoreTableOperation>`

@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 language: python
-version: v0.58.0
+version: 0780e192db1304c86a40b6bb6defee0e7132ae70
 repo: googleapis/google-cloud-python
 sources:
   googleapis:
@@ -24,8 +24,8 @@ tools:
       version: 23.7.0
       package: black[jupyter]==23.7.0
     - name: gapic-generator
-      version: 78ff458d055a6104a385dc96990773f02a138f7d
-      package: gapic-generator@git+https://github.com/googleapis/google-cloud-python.git@78ff458d055a6104a385dc96990773f02a138f7d#subdirectory=packages/gapic-generator
+      version: f48b86cb612e10db08bf0fe284e2ac37c58cb2ac
+      package: gapic-generator@git+https://github.com/googleapis/google-cloud-python.git@f48b86cb612e10db08bf0fe284e2ac37c58cb2ac#subdirectory=packages/gapic-generator
     - name: isort
       version: 5.11.0
     - name: nox
@@ -35,8 +35,8 @@ tools:
     - name: ruff
       version: 0.14.14
     - name: synthtool
-      version: e643ce8e20f8fe237a31a1754524ba987de72875
-      package: gcp-synthtool@git+https://github.com/googleapis/synthtool@e643ce8e20f8fe237a31a1754524ba987de72875
+      version: ca4d2eeaa6df032fa6f2f83175db978cc933ccac
+      package: gcp-synthtool@git+https://github.com/googleapis/synthtool@ca4d2eeaa6df032fa6f2f83175db978cc933ccac
   protoc:
     version: "33.5"
     sha256: 24e58fb231d50306ee28491f33a170301e99540f7e29ca461e0e80fd1239f8d1
@@ -80,7 +80,7 @@ default:
     library_type: GAPIC_AUTO
 libraries:
   - name: bigquery-magics
-    version: 0.15.3
+    version: 0.15.4
     python:
       library_type: INTEGRATION
   - name: db-dtypes
@@ -2028,7 +2028,7 @@ libraries:
           - resource-name-alias=backupdr.googleapis.com/Backup:BackupDRBackup
       default_version: v1
   - name: google-cloud-storage
-    version: 3.18.2
+    version: 3.18.1
     apis:
       - path: google/storage/v2
     python:
@@ -2633,7 +2633,7 @@ libraries:
       metadata_name_override: grpc-iam
       default_version: apiVersion
   - name: pandas-gbq
-    version: 0.35.8
+    version: 0.35.7
     python:
       library_type: INTEGRATION
   - name: proto-plus

@@ -14,7 +14,7 @@
 
 # Helpful notes for local usage:
 #   unset PYENV_VERSION
-#   pyenv local 3.14.1 3.13.10 3.12.11 3.11.4 3.10.12
+#   pyenv local 3.14.1 3.13.10 3.12.11 3.11.4
 #   PIP_INDEX_URL=https://pypi.org/simple nox
 
 from __future__ import absolute_import
@@ -23,6 +23,7 @@ import os
 import shutil
 import sys
 import tempfile
+import textwrap
 import typing
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -34,7 +35,7 @@ import nox  # type: ignore
 nox.options.error_on_missing_interpreters = True
 
 
-showcase_version = os.environ.get("SHOWCASE_VERSION", "0.44.2")
+showcase_version = os.environ.get("SHOWCASE_VERSION", "0.45.0")
 ADS_TEMPLATES = path.join(path.dirname(__file__), "gapic", "ads-templates")
 CURRENT_DIRECTORY = Path(__file__).parent.absolute()
 # Path to the centralized mypy configuration file at the repository root.
@@ -56,20 +57,19 @@ LINT_PATHS = ["docs", "gapic", "tests", "test_utils", "noxfile.py", "setup.py"]
 # .*pb2.py -> *pb2.py
 RUFF_EXCLUDES = "*golden*,*pb2.py,*pb2.pyi"
 
-DEFAULT_PYTHON_VERSION = "3.14"
-ALL_PYTHON = (
-    "3.10",
+ALL_PYTHON_VERSIONS = [
     "3.11",
     "3.12",
     "3.13",
     "3.14",
     "3.15",
-)
+]
+LOWEST_PYTHON_VERSION = ALL_PYTHON_VERSIONS[0]
+DEFAULT_PYTHON_VERSION = "3.15"
+PREVIEW_PYTHON_VERSION = "3.15"
 
-NEWEST_PYTHON = ALL_PYTHON[-2]
 
-
-@nox.session(python=ALL_PYTHON)
+@nox.session(python=ALL_PYTHON_VERSIONS)
 def unit(session):
     """Run the unit test suite."""
     session.install(
@@ -183,7 +183,7 @@ class FragTester:
             return "".join(outputs)
 
 
-@nox.session(python=ALL_PYTHON)
+@nox.session(python=ALL_PYTHON_VERSIONS)
 def fragment(session, use_ads_templates=False):
     session.install(
         "coverage",
@@ -212,7 +212,7 @@ def fragment(session, use_ads_templates=False):
             session.log(tester(frag))
 
 
-@nox.session(python=ALL_PYTHON)
+@nox.session(python=ALL_PYTHON_VERSIONS)
 def fragment_alternative_templates(session):
     fragment(session, use_ads_templates=True)
 
@@ -281,13 +281,6 @@ def showcase_library(
 
     # Install grpcio-tools for protoc and pypandoc-binary for bundled pandoc
     session.install("grpcio-tools", PYPANDOC_BINARY_VERSION)
-
-    # TODO(https://github.com/googleapis/gapic-generator-python/issues/2473):
-    # Warnings emitted from google-api-core starting in 2.28
-    # appear to cause issues when running protoc.
-    # The specific failure is `Plugin output is unparseable`
-    if session.python == "3.10":
-        session.install("google-api-core<2.28")
 
     # Install a client library for Showcase.
     with tempfile.TemporaryDirectory() as tmp_dir:
@@ -427,7 +420,7 @@ def showcase_library(
         yield tmp_dir
 
 
-@nox.session(python=ALL_PYTHON)
+@nox.session(python=ALL_PYTHON_VERSIONS)
 @nox.parametrize("install_async_rest_extra", [False, True])
 def showcase(
     session,
@@ -483,7 +476,7 @@ def showcase(
         )
 
 
-@nox.session(python=ALL_PYTHON)
+@nox.session(python=ALL_PYTHON_VERSIONS)
 def showcase_w_rest_async(
     session,
     templates="DEFAULT",
@@ -534,7 +527,7 @@ def showcase_w_rest_async(
         )
 
 
-@nox.session(python=NEWEST_PYTHON)
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def showcase_mtls(
     session,
     templates="DEFAULT",
@@ -565,7 +558,7 @@ def showcase_mtls(
 
 # TODO(https://github.com/googleapis/google-cloud-python/issues/17752):
 # Remove showcase_pqc once grpcio >= 1.83.0 is enforced by default.
-@nox.session(python=NEWEST_PYTHON)
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def showcase_pqc(
     session,
     templates="DEFAULT",
@@ -583,6 +576,36 @@ def showcase_pqc(
             *(session.posargs or ["tests/system/test_pqc.py"]),
             env=env,
         )
+
+        # OpenSSL reads OPENSSL_CONF once at library initialization, so run the
+        # ML-KEM-1024 (0x0202) REST opt-in test in a separate pytest invocation.
+        with tempfile.TemporaryDirectory(prefix="pqc_openssl_") as tmp_dir:
+            openssl_conf = Path(tmp_dir) / "openssl_mlkem1024.cnf"
+            openssl_conf.write_text(
+                textwrap.dedent(
+                    """\
+                    openssl_conf = openssl_init
+
+                    [openssl_init]
+                    ssl_conf = ssl_module
+
+                    [ssl_module]
+                    system_default = tls_system_default
+
+                    [tls_system_default]
+                    Groups = MLKEM1024
+                    """
+                ),
+                encoding="utf-8",
+            )
+            opt_in_env = {**(env or {}), "OPENSSL_CONF": str(openssl_conf)}
+            session.run(
+                "py.test",
+                "--quiet",
+                "--tls",
+                "tests/system/test_pqc.py::test_pqc_rest_mlkem1024_opt_in",
+                env=opt_in_env,
+            )
 
 
 def run_showcase_unit_tests(
@@ -648,7 +671,7 @@ def run_showcase_unit_tests(
     )
 
 
-@nox.session(python=ALL_PYTHON)
+@nox.session(python=ALL_PYTHON_VERSIONS)
 @nox.parametrize(
     "install_async_rest_extra,transport",
     [
@@ -682,7 +705,7 @@ def showcase_unit(
 # TODO: `showcase_unit_w_rest_async` nox session runs showcase unit tests with the
 # experimental async rest transport and must be removed once support for async rest is GA.
 # See related issue: https://github.com/googleapis/gapic-generator-python/issues/2121.
-@nox.session(python=ALL_PYTHON)
+@nox.session(python=ALL_PYTHON_VERSIONS)
 def showcase_unit_w_rest_async(
     session,
     templates="DEFAULT",
@@ -696,7 +719,7 @@ def showcase_unit_w_rest_async(
         run_showcase_unit_tests(session, rest_async_io_enabled=True)
 
 
-@nox.session(python=ALL_PYTHON)
+@nox.session(python=ALL_PYTHON_VERSIONS)
 def showcase_unit_alternative_templates(session):
     with showcase_library(
         session, templates=ADS_TEMPLATES, other_opts=("old-naming",)
@@ -705,21 +728,21 @@ def showcase_unit_alternative_templates(session):
         run_showcase_unit_tests(session)
 
 
-@nox.session(python=NEWEST_PYTHON)
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def showcase_unit_add_iam_methods(session):
     with showcase_library(session, other_opts=("add-iam-methods",)) as lib:
         session.chdir(lib)
         run_showcase_unit_tests(session, fail_under=100)
 
 
-@nox.session(python=ALL_PYTHON)
+@nox.session(python=ALL_PYTHON_VERSIONS)
 def showcase_unit_mixins(session):
     with showcase_library(session, include_service_yaml=True) as lib:
         session.chdir(lib)
         run_showcase_unit_tests(session)
 
 
-@nox.session(python=ALL_PYTHON)
+@nox.session(python=ALL_PYTHON_VERSIONS)
 def showcase_unit_alternative_templates_mixins(session):
     with showcase_library(
         session,
@@ -731,7 +754,7 @@ def showcase_unit_alternative_templates_mixins(session):
         run_showcase_unit_tests(session)
 
 
-@nox.session(python=NEWEST_PYTHON)
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def showcase_mypy(
     session,
     templates="DEFAULT",
@@ -768,12 +791,12 @@ def showcase_mypy(
         session.run("mypy", "-p", "google", "--check-untyped-defs")
 
 
-@nox.session(python=NEWEST_PYTHON)
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def showcase_mypy_alternative_templates(session):
     showcase_mypy(session, templates=ADS_TEMPLATES, other_opts=("old-naming",))
 
 
-@nox.session(python=NEWEST_PYTHON)
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def snippetgen(session):
     # Clone googleapis/api-common-protos which are referenced by the snippet
     # protos
@@ -802,7 +825,7 @@ def snippetgen(session):
     session.run("py.test", "-vv", "tests/snippetgen")
 
 
-@nox.session(python="3.10")
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def docs(session):
     """Build the docs for this generator."""
 
@@ -818,7 +841,7 @@ def docs(session):
         "sphinxcontrib-htmlhelp==2.0.1",
         "sphinxcontrib-qthelp==1.0.3",
         "sphinxcontrib-serializinghtml==1.1.5",
-        "sphinx==4.5.0",
+        "sphinx==7.2.2",
         "sphinx-rtd-theme",
     )
 
@@ -838,7 +861,7 @@ def docs(session):
     )
 
 
-@nox.session(python="3.10")
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def docfx(session):
     """Build the docfx yaml files for this library."""
 
@@ -899,7 +922,7 @@ def mypy(session):
     session.run("mypy", f"--config-file={MYPY_CONFIG_FILE}", "-p", "gapic")
 
 
-@nox.session(python=NEWEST_PYTHON)
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def lint(session):
     """Run linters.
 
@@ -946,7 +969,7 @@ def lint(session):
     )
 
 
-@nox.session(python=NEWEST_PYTHON)
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def lint_setup_py(session):
     # TODO(https://github.com/googleapis/google-cloud-python/issues/16186):
     # SKIP: This session was not enforced in the standalone (split) repo
@@ -956,7 +979,7 @@ def lint_setup_py(session):
     )
 
 
-@nox.session(python="3.10")
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def blacken(session):
     """Run ruff format.
 
@@ -981,7 +1004,7 @@ def blacken(session):
     )
 
 
-@nox.session(python=NEWEST_PYTHON)
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def format(session):
     """
     Run ruff to sort imports and format code.
@@ -1116,7 +1139,7 @@ def google_ads_library(session):
         yield sdk_dir
 
 
-@nox.session(python=ALL_PYTHON)
+@nox.session(python=ALL_PYTHON_VERSIONS)
 def system(session):
     """Run the system test suite."""
     with google_ads_library(session):
@@ -1127,7 +1150,7 @@ def system(session):
         )
 
 
-@nox.session(python=NEWEST_PYTHON)
+@nox.session(python=PREVIEW_PYTHON_VERSION)
 @nox.parametrize(
     "protobuf_implementation",
     ["python", "upb"],
@@ -1143,7 +1166,7 @@ def prerelease_deps(session, protobuf_implementation):
     )
 
 
-@nox.session(python=NEWEST_PYTHON)
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 @nox.parametrize(
     "protobuf_implementation",
     ["python", "upb"],

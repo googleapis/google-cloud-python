@@ -19,6 +19,7 @@ import pytest
 
 pd = pytest.importorskip("pandas")
 np = pytest.importorskip("numpy")
+db_dtypes = pytest.importorskip("db_dtypes")
 
 SAMPLE_RAW_VALUES = dict(
     dbdate=(datetime.date(2021, 2, 2), "2021-2-3", pd.NaT),
@@ -495,6 +496,13 @@ def test_asdatetime(dtype, same):
         assert pd.isna(b[2]) and str(b[2]) == "NaT"
 
 
+@pytest.mark.parametrize("dtype", ["datetime64[ns]", np.dtype("datetime64[ns]")])
+def test_timearray_astype_datetime64(dtype):
+    arr = _cls("dbtime")(["12:34:56"])
+    with pytest.raises((TypeError, ValueError)):
+        arr.astype(dtype)
+
+
 @pytest.mark.parametrize(
     "dtype",
     [
@@ -736,3 +744,30 @@ def test_cast_pointwise_result(dtype):
     ):
         fallback = a._cast_pointwise_result(SAMPLE_RAW_VALUES[dtype])
         assert fallback is not None
+
+
+@pytest.mark.parametrize(
+    ("array_cls", "bad_dtype"),
+    [
+        pytest.param(
+            db_dtypes.DateArray,
+            db_dtypes.TimeDtype(),
+            id="date-array-with-time-dtype",
+        ),
+        pytest.param(
+            db_dtypes.TimeArray,
+            db_dtypes.DateDtype(),
+            id="time-array-with-date-dtype",
+        ),
+    ],
+)
+def test_from_sequence_mismatched_dtype_raises(array_cls, bad_dtype):
+    values = SAMPLE_RAW_VALUES[array_cls.dtype.name]
+    expected_msg = (
+        f"Cannot construct '{array_cls.__name__}' with dtype "
+        f"'{type(bad_dtype).__name__}', expected "
+        f"'{array_cls.dtype.__class__.__name__}'."
+    )
+
+    with pytest.raises(TypeError, match=expected_msg):
+        array_cls._from_sequence(values, dtype=bad_dtype)

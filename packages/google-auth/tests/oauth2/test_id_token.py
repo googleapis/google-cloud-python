@@ -576,6 +576,28 @@ def test_fetch_id_token_credentials_from_impersonated_cred_json_file(
     assert cred._target_audience == ID_TOKEN_AUDIENCE
 
 
+def test_fetch_id_token_credentials_from_impersonated_cred_json_file_universe_domain(
+    monkeypatch, tmp_path
+):
+    with open(IMPERSONATED_SERVICE_ACCOUNT_FILE, "r") as fh:
+        info = json.load(fh)
+    info["universe_domain"] = "example.com"
+    info["service_account_impersonation_url"] = (
+        "https://iamcredentials.example.com/v1/projects/-/"
+        "serviceAccounts/service-account-target@example.com:generateAccessToken"
+    )
+    cred_file = tmp_path / "impersonated_custom_universe.json"
+    cred_file.write_text(json.dumps(info))
+    monkeypatch.setenv(environment_vars.CREDENTIALS, str(cred_file))
+
+    cred = id_token.fetch_id_token_credentials(ID_TOKEN_AUDIENCE)
+
+    assert isinstance(cred, impersonated_credentials.IDTokenCredentials)
+    assert cred._target_audience == ID_TOKEN_AUDIENCE
+    assert cred.universe_domain == "example.com"
+    assert cred._universe_domain == "example.com"
+
+
 def test_fetch_id_token_credentials_no_cred_exists(monkeypatch):
     monkeypatch.delenv(environment_vars.CREDENTIALS, raising=False)
 
