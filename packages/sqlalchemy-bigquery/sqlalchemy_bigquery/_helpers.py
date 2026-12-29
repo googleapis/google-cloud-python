@@ -5,7 +5,6 @@
 # https://opensource.org/licenses/MIT.
 
 import base64
-import copy
 import functools
 import json
 import re
@@ -38,40 +37,6 @@ def google_client_info(
     if user_agent is None:
         user_agent = USER_AGENT_TEMPLATE.format(sqlalchemy.__version__)
     return client_info.ClientInfo(user_agent=user_agent)
-
-
-# TODO(https://github.com/googleapis/google-cloud-python/issues/19297): Replace with
-# google.api_core.client_options.normalize_client_options once available and
-# minimum allowed google-api-core version exceeds that release.
-def _normalize_client_options(
-    client_options: client_options_lib.ClientOptions | Mapping[str, Any] | None,
-) -> client_options_lib.ClientOptions | None:
-    """Normalize ``client_options`` to a fresh ``ClientOptions`` copy or ``None``.
-
-    Args:
-        client_options: Optional ``ClientOptions`` instance, ``Mapping``, or
-            ``None``.
-
-    Returns:
-        A fresh ``ClientOptions`` copy, or ``None`` if ``client_options`` is
-        ``None``.
-
-    Raises:
-        TypeError: If ``client_options`` is not a ``ClientOptions`` instance,
-            ``Mapping``, or ``None``.
-        ValueError: If ``client_options`` is a ``Mapping`` containing an
-            unrecognized option name.
-    """
-    if client_options is None:
-        return None
-    if isinstance(client_options, Mapping):
-        return client_options_lib.from_dict(client_options)
-    if isinstance(client_options, client_options_lib.ClientOptions):
-        return copy.copy(client_options)
-    raise TypeError(
-        "client_options must be a ClientOptions instance, Mapping, or None; "
-        f"got {type(client_options).__name__}"
-    )
 
 
 def create_bigquery_client(
@@ -132,7 +97,7 @@ def create_bigquery_client(
         project_id = default_project
 
     client_info = google_client_info(user_agent=user_agent)
-    client_options = _normalize_client_options(client_options)
+    client_options = client_options_lib.normalize_client_options(client_options)
 
     return bigquery.Client(
         client_info=client_info,
