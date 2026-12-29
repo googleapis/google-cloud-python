@@ -6,14 +6,16 @@
 # pinning their versions to their lower bounds.
 # For example, if setup.py has "google-cloud-foo >= 1.14.0, < 2.0.0",
 # then this file should have google-cloud-foo==1.14.0
-{% if api.has_resumable_upload_methods %}
+{% if api.has_resumable_upload_methods or rest_async_io_enabled %}
 google-api-core=={{ core_packages["google-api-core"].resumable_lower_bound }}
 {% else %}
 google-api-core=={{ core_packages["google-api-core"].lower_bound }}
 {% endif %}
-google-auth=={{ core_packages["google-auth"].lower_bound }}
 {% if rest_async_io_enabled %}
+google-auth=={{ core_packages["google-auth"].async_rest_lower_bound }}
 aiohttp==3.8.3
+{% else %}
+google-auth=={{ core_packages["google-auth"].lower_bound }}
 {% endif %}
 grpcio=={{ core_packages["grpcio"].lower_bound }}
 proto-plus=={{ core_packages["proto-plus"].lower_bound }}
