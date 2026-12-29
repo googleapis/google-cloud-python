@@ -310,6 +310,18 @@ def install_unittest_dependencies(session, *constraints):
         session.install("-e", ".", *constraints)
 
 
+def _get_constraints_path(testing_dir, python_version):
+    """Return the constraints file path for the given Python version."""
+    override = testing_dir / f"constraints-override-{python_version}.txt"
+    if override.exists():
+        return str(override)
+    if python_version == UNIT_TEST_PYTHON_VERSIONS[0]:
+        return str(testing_dir / "constraints-lowest.txt")
+    if python_version == DEFAULT_PYTHON_VERSION:
+        return str(testing_dir / "constraints-latest.txt")
+    return str(testing_dir / "constraints-intermediate.txt")
+
+
 @nox.session(python=ALL_PYTHON, venv_backend=VENV_BACKEND)
 @nox.parametrize(
     "protobuf_implementation",
@@ -321,8 +333,8 @@ def unit(session, protobuf_implementation, install_extras=True):
     if session.python not in UNIT_TEST_PYTHON_VERSIONS:
         session.skip(f"Python {session.python} is not supported.")
 
-    constraints_path = str(
-        CURRENT_DIRECTORY / "testing" / f"constraints-{session.python}.txt"
+    constraints_path = _get_constraints_path(
+        CURRENT_DIRECTORY / "testing", session.python
     )
     install_unittest_dependencies(session, "-c", constraints_path)
 
@@ -391,8 +403,8 @@ def _run_system_test_logic(session, test_type):
     if session.python not in SYSTEM_TEST_PYTHON_VERSIONS:
         session.skip(f"Python {session.python} is not supported.")
 
-    constraints_path = str(
-        CURRENT_DIRECTORY / "testing" / f"constraints-{session.python}.txt"
+    constraints_path = _get_constraints_path(
+        CURRENT_DIRECTORY / "testing", session.python
     )
 
     if test_type == "compliance":
@@ -622,9 +634,7 @@ def prerelease_deps(session, protobuf_implementation):
     # version, the first version we test with in the unit tests sessions has a
     # constraints file containing all dependencies and extras.
     with open(
-        CURRENT_DIRECTORY
-        / "testing"
-        / f"constraints-{UNIT_TEST_PYTHON_VERSIONS[0]}.txt",
+        CURRENT_DIRECTORY / "testing" / "constraints-lowest.txt",
         encoding="utf-8",
     ) as constraints_file:
         constraints_text = constraints_file.read()
@@ -734,8 +744,8 @@ def core_deps_from_source(session, protobuf_implementation):
     """Run all tests with core dependencies installed from source
     rather than pulling the dependencies from PyPI.
     """
-    constraints_path = str(
-        CURRENT_DIRECTORY / "testing" / f"constraints-{session.python}.txt"
+    constraints_path = _get_constraints_path(
+        CURRENT_DIRECTORY / "testing", session.python
     )
     install_unittest_dependencies(session, "-c", constraints_path)
 

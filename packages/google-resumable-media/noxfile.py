@@ -53,12 +53,24 @@ nox.options.sessions = [
 ]
 
 
+def _get_constraints_path(testing_dir, python_version):
+    """Return the constraints file path for the given Python version."""
+    override = testing_dir / f"constraints-override-{python_version}.txt"
+    if override.exists():
+        return str(override)
+    if python_version == UNIT_TEST_PYTHON_VERSIONS[0]:
+        return str(testing_dir / "constraints-lowest.txt")
+    if python_version == DEFAULT_PYTHON_VERSION:
+        return str(testing_dir / "constraints-latest.txt")
+    return str(testing_dir / "constraints-intermediate.txt")
+
+
 @nox.session(python=UNIT_TEST_PYTHON_VERSIONS)
 def unit(session):
     """Run the unit test suite."""
 
-    constraints_path = str(
-        CURRENT_DIRECTORY / "testing" / f"constraints-{session.python}.txt"
+    constraints_path = _get_constraints_path(
+        CURRENT_DIRECTORY / "testing", session.python
     )
 
     # Install all test dependencies, then install this package in-place.
@@ -333,8 +345,8 @@ def mypy(session):
 def system(session):
     """Run the system test suite."""
 
-    constraints_path = str(
-        CURRENT_DIRECTORY / "testing" / f"constraints-{session.python}.txt"
+    constraints_path = _get_constraints_path(
+        CURRENT_DIRECTORY / "testing", session.python
     )
 
     # Environment check: environment variables are set.
@@ -394,9 +406,7 @@ def prerelease_deps(session):
     # version, the first version we test with in the unit tests sessions has a
     # constraints file containing all dependencies and extras.
     with open(
-        CURRENT_DIRECTORY
-        / "testing"
-        / f"constraints-{UNIT_TEST_PYTHON_VERSIONS[0]}.txt",
+        CURRENT_DIRECTORY / "testing" / "constraints-lowest.txt",
         encoding="utf-8",
     ) as constraints_file:
         constraints_text = constraints_file.read()
@@ -477,9 +487,7 @@ def core_deps_from_source(session):
     # version, the first version we test with in the unit tests sessions has a
     # constraints file containing all dependencies and extras.
     with open(
-        CURRENT_DIRECTORY
-        / "testing"
-        / f"constraints-{UNIT_TEST_PYTHON_VERSIONS[0]}.txt",
+        CURRENT_DIRECTORY / "testing" / "constraints-lowest.txt",
         encoding="utf-8",
     ) as constraints_file:
         constraints_text = constraints_file.read()

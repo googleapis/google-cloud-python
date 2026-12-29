@@ -184,12 +184,24 @@ def mockserver(session, django):
     default(session, django_version=django)
 
 
+def _get_constraints_path(testing_dir, python_version):
+    """Return the constraints file path for the given Python version."""
+    override = testing_dir / f"constraints-override-{python_version}.txt"
+    if override.exists():
+        return str(override)
+    if python_version == UNIT_TEST_PYTHON_VERSIONS[0]:
+        return str(testing_dir / "constraints-lowest.txt")
+    if python_version == DEFAULT_PYTHON_VERSION:
+        return str(testing_dir / "constraints-latest.txt")
+    return str(testing_dir / "constraints-intermediate.txt")
+
+
 def system_test(session, django_version="5.2"):
     """Run the system test suite."""
     django_dep = _resolve_django_dependency(session, django_version)
 
-    constraints_path = str(
-        CURRENT_DIRECTORY / "testing" / f"constraints-{session.python}.txt"
+    constraints_path = _get_constraints_path(
+        CURRENT_DIRECTORY / "testing", session.python
     )
     system_test_path = os.path.join("tests", "system.py")
     system_test_folder_path = os.path.join("tests", "system")

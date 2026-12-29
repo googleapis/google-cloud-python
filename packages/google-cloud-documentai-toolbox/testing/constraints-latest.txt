@@ -1,0 +1,12 @@
+Jinja2>=3
+Pillow>=13
+google-api-core>=2
+google-cloud-bigquery>=3
+google-cloud-documentai>=3
+google-cloud-storage>=3
+google-cloud-vision>=3
+immutabledict>=4
+numpy>=2
+pandas>=3
+pikepdf>=10
+proto-plus>=1
