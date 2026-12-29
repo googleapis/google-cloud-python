@@ -358,7 +358,7 @@ class StreamedResultSet(object):
     @CrossSync.convert(sync_name="__iter__")
     async def __aiter__(self):
         if self._error is not None:
-            raise self._error
+            raise self._error.with_traceback(None)
         try:
             while True:
                 if self._closed:
@@ -373,6 +373,10 @@ class StreamedResultSet(object):
                         self._done = True
                         self._validate_stream_termination()
                         return
+                    except Exception as error:
+                        self._error = error
+                        self._done = True
+                        raise
                 iter_rows, self._rows = self._rows, []
                 for row in iter_rows:
                     if self._closed:
@@ -445,7 +449,7 @@ class StreamedResultSet(object):
             )
 
         if self._error is not None:
-            raise self._error
+            raise self._error.with_traceback(None)
         if self._closed:
             return None
 
@@ -456,6 +460,10 @@ class StreamedResultSet(object):
                 except StopAsyncIteration:
                     self._done = True
                     break
+                except Exception as error:
+                    self._error = error
+                    self._done = True
+                    raise
 
             if self._done:
                 self._validate_stream_termination()

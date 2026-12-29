@@ -17,6 +17,8 @@ import unittest
 
 import mock
 
+from tests._helpers import traceback_depth
+
 
 class TestStreamedResultSet(unittest.TestCase):
     def _getTargetClass(self):
@@ -3429,6 +3431,105 @@ class TestStreamedResultSet(unittest.TestCase):
             failing_result_set.to_dict_list()
         self.assertEqual(generator_closed, [True])
         self.assertTrue(failing_result_set._closed)
+
+    def test_mid_stream_error_sticky_across_repeated_iterations(self):
+        first_partial = self._make_int_partial([1], with_metadata=True, last=False)
+
+        def failing_generator():
+            yield first_partial
+            raise RuntimeError("mid-stream boom")
+
+        result_set = self._make_one(failing_generator())
+        collected = []
+        depths = []
+        try:
+            for row in result_set:
+                collected.append(row)
+            self.fail("Expected RuntimeError")
+        except RuntimeError as error:
+            self.assertIn("mid-stream boom", str(error))
+            depths.append(traceback_depth(error))
+        self.assertEqual(collected, [[1]])
+        self.assertTrue(result_set._closed)
+        self.assertTrue(result_set._done)
+
+        for _ in range(4):
+            try:
+                list(result_set)
+                self.fail("Expected RuntimeError")
+            except RuntimeError as error:
+                self.assertIn("mid-stream boom", str(error))
+                depths.append(traceback_depth(error))
+
+        self.assertGreater(depths[1], 0)
+        self.assertEqual(len(set(depths[1:])), 1)
+        self.assertLessEqual(depths[-1], depths[0])
+
+        with self.assertRaisesRegex(RuntimeError, "mid-stream boom"):
+            result_set.to_dict_list()
+
+    def test_one_or_none_error_before_metadata_is_sticky(self):
+        def before_metadata_generator():
+            raise RuntimeError("before metadata")
+            yield  # pragma: NO COVER
+
+        result_set = self._make_one(before_metadata_generator())
+        depths = []
+        for _ in range(4):
+            try:
+                result_set.one_or_none()
+                self.fail("Expected RuntimeError")
+            except RuntimeError as error:
+                self.assertIn("before metadata", str(error))
+                depths.append(traceback_depth(error))
+
+        self.assertTrue(result_set._closed)
+        self.assertTrue(result_set._done)
+        self.assertGreater(depths[1], 0)
+        self.assertEqual(len(set(depths[1:])), 1)
+        self.assertLessEqual(depths[-1], depths[0])
+        with self.assertRaisesRegex(RuntimeError, "before metadata"):
+            list(result_set)
+
+    def test_one_or_none_error_after_metadata_is_sticky(self):
+        first_partial = self._make_int_partial([1], with_metadata=True, last=False)
+
+        def after_metadata_generator():
+            yield first_partial
+            raise RuntimeError("after metadata")
+
+        result_set = self._make_one(after_metadata_generator())
+        with self.assertRaisesRegex(RuntimeError, "after metadata"):
+            result_set.one_or_none()
+        self.assertTrue(result_set._closed)
+        self.assertTrue(result_set._done)
+
+        with self.assertRaisesRegex(RuntimeError, "after metadata"):
+            list(result_set)
+        with self.assertRaisesRegex(RuntimeError, "after metadata"):
+            result_set.to_dict_list()
+        with self.assertRaisesRegex(
+            RuntimeError,
+            "Can not call `.one` or `.one_or_none` after stream consumption has already started.",
+        ):
+            result_set.one_or_none()
+
+    def test_early_break_does_not_record_sticky_error(self):
+        first_partial = self._make_int_partial([1], with_metadata=True, last=False)
+        second_partial = self._make_int_partial([2], last=True)
+
+        def generator():
+            yield first_partial
+            yield second_partial
+
+        result_set = self._make_one(generator())
+        for row in result_set:
+            self.assertEqual(row, [1])
+            break
+
+        self.assertTrue(result_set._closed)
+        self.assertIsNone(result_set._error)
+        self.assertEqual(list(result_set), [])
 
 
 class _MockCancellableIterator(object):

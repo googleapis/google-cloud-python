@@ -23,17 +23,19 @@ from google.api_core.exceptions import (
     Aborted,
     FailedPrecondition,
     InternalServerError,
+    InvalidArgument,
 )
 from google.protobuf import any_pb2
 from google.protobuf.duration_pb2 import Duration
 from google.rpc import code_pb2, status_pb2
-from google.rpc.error_details_pb2 import RetryInfo
+from google.rpc.error_details_pb2 import ErrorInfo, RetryInfo
 from grpc_status._common import code_to_grpc_status_code
 from grpc_status.rpc_status import _Status
 
 from google.cloud.spanner_dbapi import Connection, transaction_helper
 from google.cloud.spanner_dbapi.checksum import RETRY_ABORTED_ERROR
 from google.cloud.spanner_dbapi.exceptions import (
+    IntegrityError,
     InterfaceError,
     OperationalError,
     ProgrammingError,
@@ -102,6 +104,24 @@ def _aborted_status_with_retry_info(
 
 def _rpc_status(code: code_pb2.Code, message: str) -> _Status:
     error = status_pb2.Status(code=code, message=message)
+    return _Status(
+        code=code_to_grpc_status_code(error.code),
+        details=error.message,
+        trailing_metadata=(("grpc-status-details-bin", error.SerializeToString()),),
+    )
+
+
+def _rpc_status_with_error_info(
+    code: code_pb2.Code,
+    message: str,
+    *,
+    reason: str,
+    domain: str,
+    metadata: dict[str, str],
+) -> _Status:
+    packed_detail = any_pb2.Any()
+    packed_detail.Pack(ErrorInfo(reason=reason, domain=domain, metadata=metadata))
+    error = status_pb2.Status(code=code, message=message, details=[packed_detail])
     return _Status(
         code=code_to_grpc_status_code(error.code),
         details=error.message,
@@ -1207,8 +1227,11 @@ class TestDbapiRetryHelper(MockServerTestBase):
             with connection.cursor() as cursor:
                 cursor.execute(_SELECT_SQL)
                 self.assertEqual(cursor.fetchone(), ("Row1",))
-                with self.assertRaisesRegex(InternalServerError, "mid-stream boom"):
+                with self.assertRaisesRegex(
+                    OperationalError, "mid-stream boom"
+                ) as raised:
                     cursor.fetchone()
+                self.assertIsInstance(raised.exception.__cause__, InternalServerError)
 
             add_execute_streaming_sql_error(_SELECT_SQL, 1, boom_status)
             add_error(SpannerServicer.Commit.__name__, aborted_status())
@@ -1227,8 +1250,11 @@ class TestDbapiRetryHelper(MockServerTestBase):
             with connection.cursor() as cursor:
                 cursor.execute(_SELECT_SQL)
                 self.assertEqual(cursor.fetchone(), ("Row1",))
-                with self.assertRaisesRegex(InternalServerError, "mid-stream boom"):
+                with self.assertRaisesRegex(
+                    OperationalError, "mid-stream boom"
+                ) as raised:
                     cursor.fetchone()
+                self.assertIsInstance(raised.exception.__cause__, InternalServerError)
 
             add_single_result(
                 _SELECT_SQL, "name", TypeCode.STRING, [("ChangedRow1",), ("Row2",)]
@@ -1253,8 +1279,11 @@ class TestDbapiRetryHelper(MockServerTestBase):
             with connection.cursor() as cursor:
                 cursor.execute(_SELECT_SQL)
                 self.assertEqual(cursor.fetchone(), ("Row1",))
-                with self.assertRaisesRegex(InternalServerError, "mid-stream boom"):
+                with self.assertRaisesRegex(
+                    OperationalError, "mid-stream boom"
+                ) as raised:
                     cursor.fetchone()
+                self.assertIsInstance(raised.exception.__cause__, InternalServerError)
 
             add_error(SpannerServicer.Commit.__name__, aborted_status())
             with self._patch_retry_sleep():
@@ -2038,4 +2067,139 @@ class TestDbapiRetryHelper(MockServerTestBase):
                 finally:
                     connection.close()
 
+                self.assertEqual(len(self._requests_of_type(ExecuteSqlRequest)), 1)
+
+    def test_execute_translates_grpc_error_with_error_info_metadata(self):
+        """Verifies Cursor.execute translates gRPC errors with full message text
+        and ErrorInfo metadata.
+        """
+        status = _rpc_status_with_error_info(
+            code_pb2.INVALID_ARGUMENT,
+            "Syntax error near token",
+            reason="INVALID_SQL",
+            domain="spanner.googleapis.com",
+            metadata={"query": _SELECT_SQL},
+        )
+        add_error(SpannerServicer.ExecuteStreamingSql.__name__, status)
+        connection = Connection(self.instance, self.database)
+        connection.autocommit = True
+        try:
+            with connection.cursor() as cursor:
+                with self.assertRaises(ProgrammingError) as raised:
+                    cursor.execute(_SELECT_SQL)
+            self.assertIn("Syntax error near token", str(raised.exception))
+            self.assertIsInstance(raised.exception.__cause__, InvalidArgument)
+            self.assertEqual(raised.exception.reason, "INVALID_SQL")
+            self.assertEqual(raised.exception.domain, "spanner.googleapis.com")
+            self.assertEqual(raised.exception.metadata, {"query": _SELECT_SQL})
+            self.assertEqual(len(raised.exception.details), 1)
+        finally:
+            connection.close()
+
+    def test_execute_translates_plain_grpc_error_with_empty_details(self):
+        """Verifies Cursor.execute translates plain gRPC errors with empty
+        details using the formatted error message rather than rendering '[]'.
+        """
+        status = _rpc_status(code_pb2.INVALID_ARGUMENT, "Syntax error without details")
+        add_error(SpannerServicer.ExecuteStreamingSql.__name__, status)
+        connection = Connection(self.instance, self.database)
+        connection.autocommit = True
+        try:
+            with connection.cursor() as cursor:
+                with self.assertRaises(ProgrammingError) as raised:
+                    cursor.execute(_SELECT_SQL)
+            self.assertNotEqual(str(raised.exception), "[]")
+            self.assertIn("Syntax error without details", str(raised.exception))
+            self.assertEqual(raised.exception.details, [])
+            self.assertIsInstance(raised.exception.__cause__, InvalidArgument)
+        finally:
+            connection.close()
+
+    def test_midstream_fetch_translates_grpc_error_with_error_info_metadata(self):
+        """Verifies mid-stream gRPC errors during fetch translate consistently
+        with Cursor.execute and forward ErrorInfo metadata.
+        """
+        status = _rpc_status_with_error_info(
+            code_pb2.FAILED_PRECONDITION,
+            "Foreign key check failed mid-stream",
+            reason="FOREIGN_KEY_VIOLATION",
+            domain="spanner.googleapis.com",
+            metadata={"constraint": "fk_singers"},
+        )
+        add_single_result(_SELECT_SQL, "name", TypeCode.STRING, [("Row1",), ("Row2",)])
+        add_execute_streaming_sql_error(_SELECT_SQL, 1, status)
+        connection = Connection(self.instance, self.database)
+        connection.autocommit = True
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute(_SELECT_SQL)
+                self.assertEqual(cursor.fetchone(), ("Row1",))
+                with self.assertRaises(IntegrityError) as raised:
+                    cursor.fetchone()
+            self.assertIn("Foreign key check failed mid-stream", str(raised.exception))
+            self.assertIsInstance(raised.exception.__cause__, FailedPrecondition)
+            self.assertEqual(raised.exception.reason, "FOREIGN_KEY_VIOLATION")
+            self.assertEqual(raised.exception.domain, "spanner.googleapis.com")
+            self.assertEqual(raised.exception.metadata, {"constraint": "fk_singers"})
+            self.assertEqual(len(raised.exception.details), 1)
+        finally:
+            connection.close()
+
+    def test_executemany_dml_translates_grpc_error_on_batch_dml_rpc(self):
+        """Verifies Cursor.executemany translates gRPC errors raised from the
+        ExecuteBatchDml RPC with full message text and __cause__.
+        """
+        status = _rpc_status(code_pb2.INVALID_ARGUMENT, "Invalid batch DML statement")
+        add_error(SpannerServicer.ExecuteBatchDml.__name__, status)
+        connection = Connection(self.instance, self.database)
+        connection.autocommit = True
+        try:
+            with connection.cursor() as cursor:
+                with self.assertRaises(ProgrammingError) as raised:
+                    cursor.executemany(
+                        "insert into singers (id) values (%s)", [(1,), (2,)]
+                    )
+            self.assertNotEqual(str(raised.exception), "[]")
+            self.assertIn("Invalid batch DML statement", str(raised.exception))
+            self.assertEqual(raised.exception.details, [])
+            self.assertIsInstance(raised.exception.__cause__, InvalidArgument)
+        finally:
+            connection.close()
+
+    def test_non_rw_sticky_midstream_error_issues_no_extra_rpcs(self):
+        """Verifies repeated fetches after a mid-stream gRPC error in autocommit
+        and read-only modes keep raising without issuing additional SQL RPCs.
+        """
+        boom_status = _rpc_status(code_pb2.INTERNAL, "mid-stream internal failure")
+        for mode, autocommit, read_only in (
+            ("autocommit", True, False),
+            ("read_only", False, True),
+        ):
+            with self.subTest(mode=mode):
+                self.spanner_service.clear_requests()
+                add_single_result(
+                    _SELECT_SQL, "name", TypeCode.STRING, [("Row1",), ("Row2",)]
+                )
+                add_execute_streaming_sql_error(_SELECT_SQL, 1, boom_status)
+                connection = Connection(self.instance, self.database)
+                connection.autocommit = autocommit
+                connection.read_only = read_only
+                try:
+                    with connection.cursor() as cursor:
+                        cursor.execute(_SELECT_SQL)
+                        self.assertEqual(cursor.fetchone(), ("Row1",))
+                        for fetch_call in (
+                            cursor.fetchone,
+                            cursor.fetchone,
+                            cursor.fetchall,
+                        ):
+                            with self.assertRaisesRegex(
+                                OperationalError, "mid-stream internal failure"
+                            ) as raised:
+                                fetch_call()
+                            self.assertIsInstance(
+                                raised.exception.__cause__, InternalServerError
+                            )
+                finally:
+                    connection.close()
                 self.assertEqual(len(self._requests_of_type(ExecuteSqlRequest)), 1)

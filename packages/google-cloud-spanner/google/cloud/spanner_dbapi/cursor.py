@@ -17,17 +17,10 @@
 from collections import namedtuple
 from dataclasses import replace
 from itertools import islice
-from typing import Any, Optional, Sequence
+from typing import Any, List, Optional, Sequence
 
 import sqlparse
-from google.api_core.exceptions import (
-    Aborted,
-    AlreadyExists,
-    FailedPrecondition,
-    InternalServerError,
-    InvalidArgument,
-    OutOfRange,
-)
+from google.api_core.exceptions import Aborted
 
 from google.cloud import spanner_v1 as spanner
 from google.cloud.spanner_dbapi import (
@@ -40,10 +33,10 @@ from google.cloud.spanner_dbapi._helpers import CODE_TO_DISPLAY_SIZE, ColumnInfo
 from google.cloud.spanner_dbapi.batch_dml_executor import BatchMode
 from google.cloud.spanner_dbapi.checksum import ChecksumIterator
 from google.cloud.spanner_dbapi.exceptions import (
-    IntegrityError,
+    _TRANSLATABLE_API_ERRORS,
     InterfaceError,
-    OperationalError,
     ProgrammingError,
+    _translate_api_error,
 )
 from google.cloud.spanner_dbapi.parse_utils import get_param_types
 from google.cloud.spanner_dbapi.parsed_statement import (
@@ -62,6 +55,32 @@ from google.cloud.spanner_v1 import RequestOptions
 from google.cloud.spanner_v1.merged_result_set import MergedResultSet
 
 ColumnDetails = namedtuple("column_details", ["null_ok", "spanner_type"])
+
+
+class _TranslatingIterator:
+    """Iterator wrapper that translates Spanner API errors to DB-API errors.
+
+    Binds to the underlying result iterator active when ``iter(cursor)``
+    was called so re-executing on the cursor does not silently redirect a
+    held iterator to a new result set.
+    """
+
+    __slots__ = ("_iterator",)
+
+    def __init__(self, iterator: Any) -> None:
+        self._iterator = iterator
+
+    def __iter__(self) -> "_TranslatingIterator":
+        return self
+
+    def __next__(self) -> Any:
+        try:
+            return next(self._iterator)
+        except _TRANSLATABLE_API_ERRORS as error:
+            raise _translate_api_error(error) from error
+
+    def close(self) -> None:
+        _close_iterator(self._iterator)
 
 
 def _ensure_where_clause(parsed_statement: ParsedStatement) -> ParsedStatement:
@@ -396,20 +415,11 @@ class Cursor(object):
                         sql, args, call_from_execute_many
                     )
 
-        except (AlreadyExists, FailedPrecondition, OutOfRange) as e:
-            exception = IntegrityError(getattr(e, "details", e))
-            exception.__cause__ = e
-            raise exception
-        except InvalidArgument as e:
-            exception = ProgrammingError(getattr(e, "details", e))
-            exception.__cause__ = e
-            raise exception
-        except InternalServerError as e:
-            exception = OperationalError(getattr(e, "details", e))
-            exception.__cause__ = e
-            raise exception
-        except Exception as e:
-            exception = e
+        except _TRANSLATABLE_API_ERRORS as error:
+            exception = _translate_api_error(error)
+            raise exception from error
+        except Exception as error:
+            exception = error
             raise
 
         finally:
@@ -608,20 +618,11 @@ class Cursor(object):
 
                 self._result_set = many_result_set
                 self._itr = many_result_set
-        except (AlreadyExists, FailedPrecondition, OutOfRange) as e:
-            exception = IntegrityError(getattr(e, "details", e))
-            exception.__cause__ = e
-            raise exception
-        except InvalidArgument as e:
-            exception = ProgrammingError(getattr(e, "details", e))
-            exception.__cause__ = e
-            raise exception
-        except InternalServerError as e:
-            exception = OperationalError(getattr(e, "details", e))
-            exception.__cause__ = e
-            raise exception
-        except Exception as e:
-            exception = e
+        except _TRANSLATABLE_API_ERRORS as error:
+            exception = _translate_api_error(error)
+            raise exception from error
+        except Exception as error:
+            exception = error
             raise
         finally:
             if not self._in_retry_mode:
@@ -636,23 +637,32 @@ class Cursor(object):
                 self.connection._spanner_transaction_started = False
 
     @check_not_closed
-    def fetchone(self):
+    def fetchone(self) -> Any:
         """Fetch the next row of a query result set, returning a single
         sequence, or None when no more data is available."""
+        if self._itr is None:
+            raise ProgrammingError("no results to return")
         try:
-            return next(self)
+            return next(self._itr)
         except StopIteration:
             return None
+        except _TRANSLATABLE_API_ERRORS as error:
+            raise _translate_api_error(error) from error
 
     @check_not_closed
-    def fetchall(self):
+    def fetchall(self) -> List[Any]:
         """Fetch all (remaining) rows of a query result, returning them as
         a sequence of sequences.
         """
-        return list(self)
+        if self._itr is None:
+            raise ProgrammingError("no results to return")
+        try:
+            return list(self._itr)
+        except _TRANSLATABLE_API_ERRORS as error:
+            raise _translate_api_error(error) from error
 
     @check_not_closed
-    def fetchmany(self, size=None):
+    def fetchmany(self, size: Optional[int] = None) -> List[Any]:
         """Fetch the next set of rows of a query result, returning a sequence
         of sequences. An empty sequence is returned when no more rows are available.
 
@@ -663,9 +673,14 @@ class Cursor(object):
             if the previous call to .execute*() did not produce any result set
             or if no call was issued yet.
         """
+        if self._itr is None:
+            raise ProgrammingError("no results to return")
         if size is None:
             size = self.arraysize
-        return list(islice(self, max(size, 0)))
+        try:
+            return list(islice(self._itr, max(size, 0)))
+        except _TRANSLATABLE_API_ERRORS as error:
+            raise _translate_api_error(error) from error
 
     def _is_in_rw_transaction(self) -> bool:
         """Return whether the cursor is in a retryable read-write transaction."""
@@ -764,16 +779,19 @@ class Cursor(object):
         self.close()
 
     @check_not_closed
-    def __next__(self):
+    def __next__(self) -> Any:
         if self._itr is None:
             raise ProgrammingError("no results to return")
-        return next(self._itr)
+        try:
+            return next(self._itr)
+        except _TRANSLATABLE_API_ERRORS as error:
+            raise _translate_api_error(error) from error
 
     @check_not_closed
-    def __iter__(self):
+    def __iter__(self) -> _TranslatingIterator:
         if self._itr is None:
             raise ProgrammingError("no results to return")
-        return self._itr
+        return _TranslatingIterator(self._itr)
 
     def list_tables(self, schema_name="", include_views=True):
         """List the tables of the linked Database.

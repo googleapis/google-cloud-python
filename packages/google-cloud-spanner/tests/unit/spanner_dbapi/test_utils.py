@@ -14,6 +14,8 @@
 
 import unittest
 
+from tests._helpers import traceback_depth
+
 
 class TestUtils(unittest.TestCase):
     def test_PeekIterator(self):
@@ -214,3 +216,213 @@ class TestUtils(unittest.TestCase):
         many.close()
         with self.assertRaisesRegex(InterfaceError, "already closed"):
             next(many)
+
+    def test_PeekIterator_midstream_error_closes_and_is_sticky_with_bounded_traceback(
+        self,
+    ):
+        from google.cloud.spanner_dbapi.utils import PeekIterator
+
+        closed = []
+
+        class _FailingIterator:
+            def __init__(self):
+                self._yielded_head = False
+
+            def __iter__(self):
+                return self
+
+            def __next__(self):
+                if not self._yielded_head:
+                    self._yielded_head = True
+                    return ["row-1"]
+                raise RuntimeError("peek mid-stream failure")
+
+            def close(self):
+                closed.append(True)
+
+        peek_iterator = PeekIterator(_FailingIterator())
+        self.assertEqual(next(peek_iterator), ("row-1",))
+
+        depths = []
+        for _ in range(5):
+            try:
+                next(peek_iterator)
+                self.fail("Expected RuntimeError")
+            except RuntimeError as error:
+                self.assertIn("peek mid-stream failure", str(error))
+                depths.append(traceback_depth(error))
+
+        self.assertEqual(closed, [True])
+        self.assertGreater(depths[1], 0)
+        self.assertEqual(len(set(depths[1:])), 1)
+        self.assertLessEqual(depths[-1], depths[0])
+
+    def test_PeekIterator_close_after_error_clears_error_and_raises_interface_error(
+        self,
+    ):
+        from google.cloud.spanner_dbapi.exceptions import InterfaceError
+        from google.cloud.spanner_dbapi.utils import PeekIterator
+
+        class _FailingIterator:
+            def __init__(self):
+                self._yielded_head = False
+
+            def __iter__(self):
+                return self
+
+            def __next__(self):
+                if not self._yielded_head:
+                    self._yielded_head = True
+                    return ["row-1"]
+                raise RuntimeError("peek mid-stream failure")
+
+        peek_iterator = PeekIterator(_FailingIterator())
+        self.assertEqual(next(peek_iterator), ("row-1",))
+        with self.assertRaisesRegex(RuntimeError, "peek mid-stream failure"):
+            next(peek_iterator)
+        self.assertIsNotNone(peek_iterator._PeekIterator__error)
+
+        peek_iterator.close()
+        self.assertIsNone(peek_iterator._PeekIterator__error)
+        with self.assertRaisesRegex(InterfaceError, "already closed"):
+            next(peek_iterator)
+
+    def test_StreamedManyResultSets_midstream_error_closes_remaining_and_is_sticky(
+        self,
+    ):
+        from unittest import mock
+
+        from google.cloud.spanner_dbapi.utils import StreamedManyResultSets
+
+        class _FailingSubIterator:
+            def __init__(self):
+                self._yielded = False
+                self.close = mock.Mock()
+
+            def __iter__(self):
+                return self
+
+            def __next__(self):
+                if not self._yielded:
+                    self._yielded = True
+                    return ("row-1",)
+                raise RuntimeError("many mid-stream failure")
+
+        remaining_sub_iterator = mock.Mock()
+        failing_sub_iterator = _FailingSubIterator()
+
+        many_result_sets = StreamedManyResultSets()
+        many_result_sets.add_iter(failing_sub_iterator)
+        many_result_sets.add_iter(remaining_sub_iterator)
+
+        self.assertEqual(next(many_result_sets), ("row-1",))
+        depths = []
+        for _ in range(5):
+            try:
+                next(many_result_sets)
+                self.fail("Expected RuntimeError")
+            except RuntimeError as error:
+                self.assertIn("many mid-stream failure", str(error))
+                depths.append(traceback_depth(error))
+
+        failing_sub_iterator.close.assert_called_once_with()
+        remaining_sub_iterator.close.assert_called_once_with()
+        self.assertGreater(depths[1], 0)
+        self.assertEqual(len(set(depths[1:])), 1)
+        self.assertLessEqual(depths[-1], depths[0])
+
+    def test_StreamedManyResultSets_close_after_error_clears_error_and_raises_interface_error(
+        self,
+    ):
+        from google.cloud.spanner_dbapi.exceptions import InterfaceError
+        from google.cloud.spanner_dbapi.utils import StreamedManyResultSets
+
+        class _FailingSubIterator:
+            def __init__(self):
+                self._yielded = False
+
+            def __iter__(self):
+                return self
+
+            def __next__(self):
+                if not self._yielded:
+                    self._yielded = True
+                    return ("row-1",)
+                raise RuntimeError("many mid-stream failure")
+
+        many_result_sets = StreamedManyResultSets()
+        many_result_sets.add_iter(_FailingSubIterator())
+        self.assertEqual(next(many_result_sets), ("row-1",))
+        with self.assertRaisesRegex(RuntimeError, "many mid-stream failure"):
+            next(many_result_sets)
+        self.assertIsNotNone(many_result_sets._error)
+
+        many_result_sets.close()
+        self.assertIsNone(many_result_sets._error)
+        with self.assertRaisesRegex(InterfaceError, "already closed"):
+            next(many_result_sets)
+
+    def test_StreamedManyResultSets_error_on_second_iterator_after_first_eof(self):
+        from unittest import mock
+
+        from google.cloud.spanner_dbapi.utils import StreamedManyResultSets
+
+        first_iterator = iter([("row-1",)])
+
+        class _FailingSecondIterator:
+            def __iter__(self):
+                return self
+
+            def __next__(self):
+                raise RuntimeError("second sub-iterator failed")
+
+        third_iterator = mock.Mock()
+        many_result_sets = StreamedManyResultSets()
+        many_result_sets.add_iter(first_iterator)
+        many_result_sets.add_iter(_FailingSecondIterator())
+        many_result_sets.add_iter(third_iterator)
+
+        self.assertEqual(next(many_result_sets), ("row-1",))
+        with self.assertRaisesRegex(RuntimeError, "second sub-iterator failed"):
+            next(many_result_sets)
+        third_iterator.close.assert_called_once_with()
+        with self.assertRaisesRegex(RuntimeError, "second sub-iterator failed"):
+            next(many_result_sets)
+
+    def test_StreamedManyResultSets_index_error_from_sub_iterator_propagates_and_is_sticky(
+        self,
+    ):
+        from unittest import mock
+
+        from google.cloud.spanner_dbapi.utils import StreamedManyResultSets
+
+        class _IndexErrorIterator:
+            def __iter__(self):
+                return self
+
+            def __next__(self):
+                raise IndexError("sub-iterator index bug")
+
+        remaining_iterator = mock.Mock()
+        many_result_sets = StreamedManyResultSets()
+        many_result_sets.add_iter(_IndexErrorIterator())
+        many_result_sets.add_iter(remaining_iterator)
+
+        with self.assertRaisesRegex(IndexError, "sub-iterator index bug"):
+            next(many_result_sets)
+        remaining_iterator.close.assert_called_once_with()
+        with self.assertRaisesRegex(IndexError, "sub-iterator index bug"):
+            next(many_result_sets)
+
+    def test_StreamedManyResultSets_many_empty_iterators_avoid_recursion_limit(self):
+        import sys
+
+        from google.cloud.spanner_dbapi.utils import StreamedManyResultSets
+
+        many_result_sets = StreamedManyResultSets()
+        empty_count = sys.getrecursionlimit() + 50
+        for _ in range(empty_count):
+            many_result_sets.add_iter(iter(()))
+
+        self.assertEqual(list(many_result_sets), [])
+        self.assertEqual(many_result_sets._iterators, [None] * empty_count)

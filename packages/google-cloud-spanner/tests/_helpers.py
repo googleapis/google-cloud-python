@@ -176,3 +176,13 @@ class OpenTelemetryBase(IsolatedAsyncioTestCase):
                 got_all_events.append((event.name, evt_attributes))
 
         return got_all_events
+
+
+def traceback_depth(error: BaseException) -> int:
+    """Return the frame depth of ``error.__traceback__``."""
+    depth = 0
+    current_traceback = error.__traceback__
+    while current_traceback is not None:
+        depth += 1
+        current_traceback = current_traceback.tb_next
+    return depth

@@ -506,66 +506,99 @@ class TestCursor(unittest.TestCase):
 
     def test_execute_integrity_error(self):
         from google.api_core import exceptions
+        from google.rpc.error_details_pb2 import ErrorInfo
 
         from google.cloud.spanner_dbapi.exceptions import IntegrityError
 
-        connection = self._make_connection(self.INSTANCE, mock.MagicMock())
-        cursor = self._make_one(connection)
-
-        with mock.patch(
-            "google.cloud.spanner_dbapi.parse_utils.classify_statement",
-            side_effect=exceptions.AlreadyExists("message"),
+        for error_class in (
+            exceptions.AlreadyExists,
+            exceptions.FailedPrecondition,
+            exceptions.OutOfRange,
         ):
-            with self.assertRaises(IntegrityError):
-                cursor.execute(sql="sql")
+            with self.subTest(error=error_class.__name__):
+                error_info = ErrorInfo(
+                    reason="CONSTRAINT_VIOLATION",
+                    domain="spanner.googleapis.com",
+                    metadata={"table": "Singers"},
+                )
+                api_error = error_class(
+                    f"{error_class.__name__} message",
+                    details=[error_info],
+                    error_info=error_info,
+                )
+                connection = self._make_connection(self.INSTANCE, mock.MagicMock())
+                cursor = self._make_one(connection)
+                connection.run_statement = mock.Mock(side_effect=api_error)
 
-        connection = self._make_connection(self.INSTANCE, mock.MagicMock())
-        cursor = self._make_one(connection)
-        with mock.patch(
-            "google.cloud.spanner_dbapi.parse_utils.classify_statement",
-            side_effect=exceptions.FailedPrecondition("message"),
-        ):
-            with self.assertRaises(IntegrityError):
-                cursor.execute(sql="sql")
+                with self.assertRaises(IntegrityError) as raised:
+                    cursor.execute(sql="SELECT 1")
 
-        connection = self._make_connection(self.INSTANCE, mock.MagicMock())
-        cursor = self._make_one(connection)
-        with mock.patch(
-            "google.cloud.spanner_dbapi.parse_utils.classify_statement",
-            side_effect=exceptions.OutOfRange("message"),
-        ):
-            with self.assertRaises(IntegrityError):
-                cursor.execute("sql")
+                self.assertEqual(str(raised.exception), str(api_error))
+                self.assertIs(raised.exception.__cause__, api_error)
+                self.assertEqual(raised.exception.reason, "CONSTRAINT_VIOLATION")
+                self.assertEqual(raised.exception.domain, "spanner.googleapis.com")
+                self.assertEqual(raised.exception.metadata, {"table": "Singers"})
+                self.assertEqual(raised.exception.details, [error_info])
 
     def test_execute_invalid_argument(self):
         from google.api_core import exceptions
+        from google.rpc.error_details_pb2 import ErrorInfo
 
         from google.cloud.spanner_dbapi.exceptions import ProgrammingError
 
+        error_info = ErrorInfo(
+            reason="BAD_SQL",
+            domain="spanner.googleapis.com",
+            metadata={"statement": "SELECT"},
+        )
+        api_error = exceptions.InvalidArgument(
+            "Invalid SQL syntax",
+            details=[error_info],
+            error_info=error_info,
+        )
         connection = self._make_connection(self.INSTANCE, mock.MagicMock())
         cursor = self._make_one(connection)
+        connection.run_statement = mock.Mock(side_effect=api_error)
 
-        with mock.patch(
-            "google.cloud.spanner_dbapi.parse_utils.classify_statement",
-            side_effect=exceptions.InvalidArgument("message"),
-        ):
-            with self.assertRaises(ProgrammingError):
-                cursor.execute(sql="sql")
+        with self.assertRaises(ProgrammingError) as raised:
+            cursor.execute(sql="SELECT 1")
+
+        self.assertEqual(str(raised.exception), str(api_error))
+        self.assertIs(raised.exception.__cause__, api_error)
+        self.assertEqual(raised.exception.reason, "BAD_SQL")
+        self.assertEqual(raised.exception.domain, "spanner.googleapis.com")
+        self.assertEqual(raised.exception.metadata, {"statement": "SELECT"})
+        self.assertEqual(raised.exception.details, [error_info])
 
     def test_execute_internal_server_error(self):
         from google.api_core import exceptions
+        from google.rpc.error_details_pb2 import ErrorInfo
 
         from google.cloud.spanner_dbapi.exceptions import OperationalError
 
+        error_info = ErrorInfo(
+            reason="INTERNAL_FAILURE",
+            domain="spanner.googleapis.com",
+            metadata={"zone": "us-central1-a"},
+        )
+        api_error = exceptions.InternalServerError(
+            "Backend failure",
+            details=[error_info],
+            error_info=error_info,
+        )
         connection = self._make_connection(self.INSTANCE, mock.MagicMock())
         cursor = self._make_one(connection)
+        connection.run_statement = mock.Mock(side_effect=api_error)
 
-        with mock.patch(
-            "google.cloud.spanner_dbapi.parse_utils.classify_statement",
-            side_effect=exceptions.InternalServerError("message"),
-        ):
-            with self.assertRaises(OperationalError):
-                cursor.execute(sql="sql")
+        with self.assertRaises(OperationalError) as raised:
+            cursor.execute(sql="SELECT 1")
+
+        self.assertEqual(str(raised.exception), str(api_error))
+        self.assertIs(raised.exception.__cause__, api_error)
+        self.assertEqual(raised.exception.reason, "INTERNAL_FAILURE")
+        self.assertEqual(raised.exception.domain, "spanner.googleapis.com")
+        self.assertEqual(raised.exception.metadata, {"zone": "us-central1-a"})
+        self.assertEqual(raised.exception.details, [error_info])
 
     def test_cursor_ddl_batch_execute_and_run(self):
         mock_database = mock.MagicMock()
@@ -1166,6 +1199,17 @@ class TestCursor(unittest.TestCase):
         cursor._itr = iter(lst)
         self.assertEqual(cursor.fetchall(), lst)
 
+    def test_fetchone_and_fetchall_without_result_set_raise_programming_error(self):
+        from google.cloud.spanner_dbapi.exceptions import ProgrammingError
+
+        connection = self._make_connection(self.INSTANCE, mock.MagicMock())
+        cursor = self._make_one(connection)
+
+        with self.assertRaisesRegex(ProgrammingError, "no results to return"):
+            cursor.fetchone()
+        with self.assertRaisesRegex(ProgrammingError, "no results to return"):
+            cursor.fetchall()
+
     def test_fetchmany_without_result_set_raises_programming_error(self):
         from google.cloud.spanner_dbapi.exceptions import ProgrammingError
 
@@ -1443,7 +1487,9 @@ class TestCursor(unittest.TestCase):
 
         iterator = iter([(1,), (2,), (3,)])
         cursor._itr = iterator
-        self.assertEqual(iter(cursor), iterator)
+        row_iterator = iter(cursor)
+        self.assertIs(iter(row_iterator), row_iterator)
+        self.assertEqual(list(row_iterator), [(1,), (2,), (3,)])
 
     def test_list_tables(self):
         from google.cloud.spanner_dbapi import _helpers
@@ -1601,6 +1647,8 @@ class TestCursor(unittest.TestCase):
             retry_spy.assert_not_called()
 
     def test_fetchmany_midstream_non_aborted_error_raises(self):
+        from google.cloud.spanner_dbapi.exceptions import OperationalError
+
         mock_database = mock.MagicMock()
         connection = self._make_connection(self.INSTANCE, mock_database)
         cursor = self._make_one(connection)
@@ -1612,8 +1660,11 @@ class TestCursor(unittest.TestCase):
         )
 
         cursor.execute("SELECT id FROM table_name")
-        with self.assertRaisesRegex(InternalServerError, "Internal error mid-stream"):
+        with self.assertRaisesRegex(
+            OperationalError, "Internal error mid-stream"
+        ) as raised:
             cursor.fetchmany(5)
+        self.assertIsInstance(raised.exception.__cause__, InternalServerError)
 
     def test_fetchone_midstream_non_aborted_error_raises(self):
         mock_database = mock.MagicMock()
@@ -2094,6 +2145,8 @@ class TestCursor(unittest.TestCase):
         self.assertTrue(stream_2._closed)
 
     def test_executemany_query_midstream_error_closes_remaining_sub_streams(self):
+        from google.cloud.spanner_dbapi.exceptions import OperationalError
+
         connection = self._make_connection(self.INSTANCE, mock.MagicMock())
         cursor = self._make_one(connection)
 
@@ -2106,8 +2159,9 @@ class TestCursor(unittest.TestCase):
         cursor.executemany("SELECT id FROM table_name WHERE id = %s", [(1,), (2,)])
         self.assertEqual(cursor.fetchone(), (1,))
 
-        with self.assertRaisesRegex(InternalServerError, "mid-stream failure"):
+        with self.assertRaisesRegex(OperationalError, "mid-stream failure") as raised:
             cursor.fetchone()
+        self.assertIsInstance(raised.exception.__cause__, InternalServerError)
 
         self.assertTrue(stream_1._closed)
         self.assertTrue(stream_2._closed)
@@ -3078,3 +3132,257 @@ class TestCursor(unittest.TestCase):
 
         self.assertEqual(observed_tags, ["ddl-tag"])
         self.assertIsNone(connection._connection_state.get_value(STATEMENT_TAG))
+
+    def _make_cursor_for_streamed_result(self, result_set, *, autocommit=False):
+        database = mock.MagicMock()
+        connection = self._make_connection(self.INSTANCE, database)
+        connection.autocommit = autocommit
+        if autocommit:
+            mock_snapshot = mock.MagicMock()
+            mock_snapshot.execute_sql.return_value = result_set
+            database.snapshot.return_value.__enter__.return_value = mock_snapshot
+        else:
+            connection.run_statement = mock.Mock(return_value=result_set)
+        cursor = self._make_one(connection)
+        cursor.execute("SELECT id FROM table_name")
+        return cursor
+
+    def test_executemany_dml_translates_api_error_and_records_for_retry(self):
+        from google.api_core.exceptions import InvalidArgument
+
+        from google.cloud.spanner_dbapi.exceptions import ProgrammingError
+        from google.cloud.spanner_dbapi.transaction_helper import (
+            ExecuteStatement,
+            ResultType,
+        )
+
+        api_error = InvalidArgument("Bad DML syntax")
+        connection = self._make_connection(self.INSTANCE, mock.MagicMock())
+        cursor = self._make_one(connection)
+        with mock.patch(
+            "google.cloud.spanner_dbapi.batch_dml_executor.run_batch_dml",
+            side_effect=api_error,
+        ):
+            with self.assertRaises(ProgrammingError) as raised:
+                cursor.executemany("INSERT INTO singers (id) VALUES (%s)", [(1,), (2,)])
+
+        self.assertEqual(str(raised.exception), str(api_error))
+        self.assertIs(raised.exception.__cause__, api_error)
+        recorded = cursor.transaction_helper._statement_result_details_list
+        self.assertEqual(len(recorded), 1)
+        self.assertIsInstance(recorded[0], ExecuteStatement)
+        self.assertEqual(recorded[0].result_type, ResultType.EXCEPTION)
+        self.assertIs(recorded[0].result_details, raised.exception)
+
+    def test_executemany_dml_leaves_non_translatable_api_error_unwrapped(self):
+        api_error = DeadlineExceeded("Timed out during batch DML")
+        connection = self._make_connection(self.INSTANCE, mock.MagicMock())
+        connection.autocommit = True
+        cursor = self._make_one(connection)
+        with mock.patch(
+            "google.cloud.spanner_dbapi.batch_dml_executor.run_batch_dml",
+            side_effect=api_error,
+        ):
+            with self.assertRaises(DeadlineExceeded) as raised:
+                cursor.executemany("INSERT INTO singers (id) VALUES (%s)", [(1,)])
+
+        self.assertIs(raised.exception, api_error)
+
+    def test_execute_leaves_non_translatable_api_errors_unwrapped(self):
+        from google.api_core.exceptions import (
+            Cancelled,
+            NotFound,
+            PermissionDenied,
+            ResourceExhausted,
+        )
+
+        unwrapped_errors = (
+            DeadlineExceeded("Timed out"),
+            Aborted("Aborted"),
+            ResourceExhausted("Quota exceeded"),
+            Cancelled("Cancelled"),
+            NotFound("Table not found"),
+            PermissionDenied("Permission denied"),
+        )
+        for api_error in unwrapped_errors:
+            with self.subTest(error=type(api_error).__name__):
+                connection = self._make_connection(self.INSTANCE, mock.MagicMock())
+                connection.autocommit = True
+                cursor = self._make_one(connection)
+                mock_snapshot = mock.MagicMock()
+                mock_snapshot.execute_sql.side_effect = api_error
+                connection.database.snapshot.return_value.__enter__.return_value = (
+                    mock_snapshot
+                )
+                with self.assertRaises(type(api_error)) as raised:
+                    cursor.execute("SELECT id FROM table_name")
+                self.assertIs(raised.exception, api_error)
+
+    def test_midstream_error_translation_across_all_fetch_entry_points(self):
+        from google.api_core.exceptions import InvalidArgument
+        from google.rpc.error_details_pb2 import ErrorInfo
+
+        from google.cloud.spanner_dbapi.exceptions import ProgrammingError
+
+        error_info = ErrorInfo(
+            reason="STREAM_CONSTRAINT",
+            domain="spanner.googleapis.com",
+            metadata={"column": "id"},
+        )
+        fetch_operations = (
+            ("fetchone", lambda cursor: cursor.fetchone()),
+            ("fetchmany", lambda cursor: cursor.fetchmany(2)),
+            ("fetchall", lambda cursor: cursor.fetchall()),
+            ("next", lambda cursor: next(cursor)),
+            ("iter", lambda cursor: [row for row in cursor]),
+        )
+        for operation_name, fetch_operation in fetch_operations:
+            with self.subTest(operation=operation_name, kind="translated"):
+                api_error = InvalidArgument(
+                    "Invalid argument mid-stream",
+                    details=[error_info],
+                    error_info=error_info,
+                )
+                result_set = self._make_streamed_result_set([1], error=api_error)
+                cursor = self._make_cursor_for_streamed_result(result_set)
+                self.assertEqual(cursor.fetchone(), (1,))
+                with self.assertRaises(ProgrammingError) as raised:
+                    fetch_operation(cursor)
+                self.assertEqual(str(raised.exception), str(api_error))
+                self.assertIs(raised.exception.__cause__, api_error)
+                self.assertEqual(raised.exception.reason, "STREAM_CONSTRAINT")
+                self.assertEqual(raised.exception.domain, "spanner.googleapis.com")
+                self.assertEqual(raised.exception.metadata, {"column": "id"})
+                self.assertEqual(raised.exception.details, [error_info])
+
+            with self.subTest(operation=operation_name, kind="unwrapped"):
+                timeout_error = DeadlineExceeded("Deadline exceeded mid-stream")
+                result_set = self._make_streamed_result_set([1], error=timeout_error)
+                cursor = self._make_cursor_for_streamed_result(
+                    result_set, autocommit=True
+                )
+                self.assertEqual(cursor.fetchone(), (1,))
+                with self.assertRaises(DeadlineExceeded) as raised:
+                    fetch_operation(cursor)
+                self.assertIs(raised.exception, timeout_error)
+
+    def test_midstream_stream_termination_error_translates_to_operational_error_and_is_sticky(
+        self,
+    ):
+        from google.cloud.exceptions import InternalServerError as CloudInternalError
+        from google.protobuf.struct_pb2 import Value
+
+        from google.cloud.spanner_dbapi.exceptions import OperationalError
+        from google.cloud.spanner_v1.streamed import StreamedResultSet
+        from google.cloud.spanner_v1.types.result_set import (
+            PartialResultSet,
+            ResultSetMetadata,
+        )
+        from google.cloud.spanner_v1.types.type import StructType, Type, TypeCode
+
+        metadata = ResultSetMetadata(
+            row_type=StructType(
+                fields=[StructType.Field(name="name", type_=Type(code=TypeCode.STRING))]
+            )
+        )
+        partial_1 = PartialResultSet(metadata=metadata)
+        partial_1.values.append(Value(string_value="row-1"))
+        partial_2 = PartialResultSet(chunked_value=True, last=False)
+        partial_2.values.append(Value(string_value="partial-"))
+
+        result_set = StreamedResultSet(iter([partial_1, partial_2]))
+        cursor = self._make_cursor_for_streamed_result(result_set, autocommit=True)
+        self.assertEqual(cursor.fetchone(), ("row-1",))
+
+        with self.assertRaisesRegex(
+            OperationalError, "continuation of chunked value"
+        ) as raised:
+            cursor.fetchone()
+        self.assertIsInstance(raised.exception.__cause__, CloudInternalError)
+
+        with self.assertRaisesRegex(OperationalError, "continuation of chunked value"):
+            cursor.fetchone()
+
+    def test_held_cursor_iterator_translates_and_stays_sticky(self):
+        from google.api_core.exceptions import InvalidArgument
+
+        from google.cloud.spanner_dbapi.exceptions import ProgrammingError
+
+        api_error = InvalidArgument("Invalid argument mid-stream")
+        result_set = self._make_streamed_result_set([1], error=api_error)
+        cursor = self._make_cursor_for_streamed_result(result_set, autocommit=True)
+        row_iterator = iter(cursor)
+
+        self.assertEqual(next(row_iterator), (1,))
+        for _ in range(2):
+            with self.assertRaises(ProgrammingError) as raised:
+                next(row_iterator)
+            self.assertEqual(str(raised.exception), str(api_error))
+            self.assertIs(raised.exception.__cause__, api_error)
+
+    def test_held_cursor_iterator_close_closes_stream_and_rejects_next(self):
+        from google.cloud.spanner_dbapi.exceptions import InterfaceError
+
+        stream = self._make_streamed_result_set([1, 2])
+        cursor = self._make_cursor_for_streamed_result(stream, autocommit=True)
+        row_iterator = iter(cursor)
+        self.assertEqual(next(row_iterator), (1,))
+        row_iterator.close()
+        self.assertTrue(stream._closed)
+        with self.assertRaisesRegex(InterfaceError, "already closed"):
+            next(row_iterator)
+
+    def test_held_cursor_iterator_raises_interface_error_after_reexecute(self):
+        from google.api_core.exceptions import InvalidArgument
+
+        from google.cloud.spanner_dbapi.exceptions import (
+            InterfaceError,
+            ProgrammingError,
+        )
+
+        api_error = InvalidArgument("Invalid argument mid-stream")
+        failing_stream = self._make_streamed_result_set([1], error=api_error)
+        replacement_stream = self._make_streamed_result_set([3, 4])
+        mock_snapshot = mock.MagicMock()
+        mock_snapshot.execute_sql.side_effect = [failing_stream, replacement_stream]
+        connection = self._make_connection(self.INSTANCE, mock.MagicMock())
+        connection.autocommit = True
+        connection.database.snapshot.return_value.__enter__.return_value = mock_snapshot
+
+        cursor = self._make_one(connection)
+        cursor.execute("SELECT id FROM table_name")
+        held_iterator = iter(cursor)
+        self.assertEqual(next(held_iterator), (1,))
+        with self.assertRaises(ProgrammingError):
+            next(held_iterator)
+
+        cursor.execute("SELECT id FROM table_name")
+        with self.assertRaisesRegex(InterfaceError, "already closed"):
+            next(held_iterator)
+
+    def test_executemany_select_repeated_fetches_after_midstream_error_keep_raising(
+        self,
+    ):
+        from google.cloud.spanner_dbapi.exceptions import OperationalError
+
+        connection = self._make_connection(self.INSTANCE, mock.MagicMock())
+        connection.autocommit = True
+
+        stream_1 = self._make_streamed_result_set(
+            [1], error=InternalServerError("many mid-stream boom")
+        )
+        stream_2 = self._make_streamed_result_set([2, 3])
+        mock_snapshot = mock.MagicMock()
+        mock_snapshot.execute_sql.side_effect = [stream_1, stream_2]
+        connection.database.snapshot.return_value.__enter__.return_value = mock_snapshot
+
+        cursor = self._make_one(connection)
+        cursor.executemany("SELECT id FROM table_name WHERE id = %s", [(1,), (2,)])
+        self.assertEqual(cursor.fetchone(), (1,))
+
+        with self.assertRaisesRegex(OperationalError, "many mid-stream boom"):
+            cursor.fetchone()
+        with self.assertRaisesRegex(OperationalError, "many mid-stream boom"):
+            cursor.fetchone()
+        self.assertTrue(stream_1._closed)
+        self.assertTrue(stream_2._closed)
