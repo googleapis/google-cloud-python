@@ -1233,34 +1233,37 @@ class BaseQuery(object):
         orderBys = list(_orders)
 
         order_pb = query.StructuredQuery.Order(
-            field=query.StructuredQuery.FieldReference(field_path="id"),
+            field=query.StructuredQuery.FieldReference(field_path="__name__"),
             direction=_enum_from_direction(lastDirection),
         )
         orderBys.append(order_pb)
 
         for orderBy in orderBys:
-            if orderBy.field.field_path == "id":
+            if orderBy.field.field_path == "__name__":
                 # If ordering by document id, compare resource paths.
                 comp = Order()._compare_to(doc1.reference._path, doc2.reference._path)
             else:
-                if (
-                    orderBy.field.field_path not in doc1._data
-                    or orderBy.field.field_path not in doc2._data
-                ):
+                try:
+                    v1 = field_path_module.get_nested_value(
+                        orderBy.field.field_path, doc1._data
+                    )
+                    v2 = field_path_module.get_nested_value(
+                        orderBy.field.field_path, doc2._data
+                    )
+                except KeyError:
                     raise ValueError(
                         "Can only compare fields that exist in the "
                         "DocumentSnapshot. Please include the fields you are "
                         "ordering on in your select() call."
                     )
-                v1 = doc1._data[orderBy.field.field_path]
-                v2 = doc2._data[orderBy.field.field_path]
                 encoded_v1 = _helpers.encode_value(v1)
                 encoded_v2 = _helpers.encode_value(v2)
                 comp = Order().compare(encoded_v1, encoded_v2)
 
             if comp != 0:
-                # 1 == Ascending, -1 == Descending
-                return orderBy.direction * comp
+                if orderBy.direction == StructuredQuery.Direction.DESCENDING:
+                    return -comp
+                return comp
 
         return 0
 

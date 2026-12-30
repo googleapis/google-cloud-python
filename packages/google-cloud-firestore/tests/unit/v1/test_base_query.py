@@ -1675,7 +1675,7 @@ def test_basequery_comparator_ordering_descending():
     query = _make_base_query(mock.sentinel.parent)
     orderByMock = mock.Mock()
     orderByMock.field.field_path = "last"
-    orderByMock.direction = -1  # descending
+    orderByMock.direction = 2  # descending
     query._orders = [orderByMock]
 
     doc1 = mock.Mock()
@@ -1717,6 +1717,53 @@ def test_basequery_comparator_missing_order_by_field_in_data_raises():
 
     (message,) = exc_info.value.args
     assert message.startswith("Can only compare fields ")
+
+
+@pytest.mark.parametrize(
+    "field_path, data, expected",
+    [
+        # A field called "id" is not the document ID.
+        ("id", {"a": {"id": 3}, "b": {"id": 1}, "c": {"id": 2}}, ["b", "c", "a"]),
+        ("__name__", {"c": {"id": 1}, "a": {"id": 2}, "b": {}}, ["a", "b", "c"]),
+        (
+            "address.city",
+            {"a": {"address": {"city": "Zurich"}}, "b": {"address": {"city": "Bern"}}},
+            ["b", "a"],
+        ),
+        (
+            "`first-name`",
+            {"a": {"first-name": "Z"}, "b": {"first-name": "B"}},
+            ["b", "a"],
+        ),
+    ],
+)
+@pytest.mark.parametrize("direction", ["ASCENDING", "DESCENDING"])
+def test_basequery_comparator_field_paths(field_path, data, expected, direction):
+    import functools
+
+    from google.cloud.firestore_v1.base_document import DocumentSnapshot
+
+    collection = make_client().collection("col")
+    query = collection.order_by(field_path, direction=direction)
+    docs = [
+        DocumentSnapshot(collection.document(name), fields, True, None, None, None)
+        for name, fields in data.items()
+    ]
+
+    ordered = sorted(docs, key=functools.cmp_to_key(query._comparator))
+
+    if direction == "DESCENDING":
+        expected = expected[::-1]
+    assert [doc.id for doc in ordered] == expected
+
+
+def test_basequery_comparator_missing_nested_field_raises():
+    query = _make_base_query(mock.sentinel.parent).order_by("address.city")
+    doc1 = mock.Mock(_data={"address": {"city": "Bern"}})
+    doc2 = mock.Mock(_data={"address": {}})
+
+    with pytest.raises(ValueError, match="Can only compare fields "):
+        query._comparator(doc1, doc2)
 
 
 def test_basequery_recursive_multiple():
