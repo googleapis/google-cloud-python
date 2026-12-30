@@ -114,6 +114,9 @@ exclude_patterns = [
     "samples/AUTHORING_GUIDE.md",
     "samples/CONTRIBUTING.md",
     "samples/snippets/README.rst",
+    # GitHub-only Markdown and Mermaid design documents, excluded from
+    # Sphinx/recommonmark parsing and googleapis.dev publishing.
+    "designs",
 ]
 
 # The reST default role (used for this markup: `text`) to use for all
