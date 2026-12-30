@@ -932,7 +932,8 @@ class BaseQuery(object):
 
         order_keys = [order.field.field_path for order in orders]
 
-        if isinstance(document_fields, document.DocumentSnapshot):
+        is_snapshot = isinstance(document_fields, document.DocumentSnapshot)
+        if is_snapshot:
             snapshot = document_fields
             document_fields = copy.deepcopy(snapshot._data)
             document_fields["__name__"] = snapshot.reference
@@ -942,11 +943,13 @@ class BaseQuery(object):
             values = []
             data = document_fields
 
-            # It isn't required that all order by have a cursor.
-            # However, we need to be sure they are specified in order without gaps
-            for order_key in order_keys[: len(data)]:
+            # A dict can specify a prefix. A snapshot must cover every order,
+            # even when several nested fields share a single top-level key.
+            cursor_keys = order_keys if is_snapshot else order_keys[: len(data)]
+            for order_key in cursor_keys:
                 try:
-                    if order_key in data:
+                    # Only explicit dict cursors accept dotted keys as shorthand.
+                    if not is_snapshot and order_key in data:
                         values.append(data[order_key])
                     else:
                         values.append(

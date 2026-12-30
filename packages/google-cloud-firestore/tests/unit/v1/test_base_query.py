@@ -1401,6 +1401,48 @@ def test_basequery__normalize_cursor_as_snapshot_hit():
     assert query._normalize_cursor(cursor, query._orders) == ([1], True)
 
 
+@pytest.mark.parametrize("extra", [{}, {"unrelated": True}])
+def test_snapshot_cursor_with_nested_orders_keeps_document_reference(extra):
+    collection = make_client().collection("items")
+    ref = collection.document("a")
+    snapshot = _make_snapshot(ref, {"edition": {"year": 2025, "number": 1}, **extra})
+    query = collection.order_by("edition.year").order_by("edition.number")
+
+    start = query.start_after(snapshot)._to_protobuf().start_at
+    end = query.end_before(snapshot)._to_protobuf().end_at
+
+    assert not start.before
+    assert end.before
+    for cursor in (start, end):
+        year, number, name = cursor.values
+        assert year.integer_value == 2025
+        assert number.integer_value == 1
+        assert name.reference_value == ref._document_path
+
+
+def test_snapshot_cursor_distinguishes_nested_and_literal_dotted_fields():
+    collection = make_client().collection("items")
+    ref = collection.document("a")
+    snapshot = _make_snapshot(ref, {"a": {"x": 1, "y": 2, "z": 3, "n": 4}, "a.n": 9})
+    query = collection.order_by("a.x").order_by("a.y").order_by("a.z").order_by("a.n")
+
+    cursor = query.start_after(snapshot)._to_protobuf().start_at
+    assert [v.integer_value for v in cursor.values[:-1]] == [1, 2, 3, 4]
+    assert cursor.values[-1].reference_value == ref._document_path
+
+    literal = collection.order_by("`a.n`").start_after(snapshot)._to_protobuf()
+    assert literal.start_at.values[0].integer_value == 9
+
+
+def test_snapshot_cursor_rejects_missing_nested_order_field():
+    collection = make_client().collection("items")
+    snapshot = _make_snapshot(collection.document("a"), {"a": {"x": 1, "y": 2}})
+    query = collection.order_by("a.x").order_by("a.y").order_by("a.z")
+
+    with pytest.raises(ValueError, match=r"'a\.z' is not present"):
+        query.start_after(snapshot)._to_protobuf()
+
+
 def test_basequery__normalize_cursor_non_existant_snapshot():
     from google.cloud.firestore_v1 import document
 
