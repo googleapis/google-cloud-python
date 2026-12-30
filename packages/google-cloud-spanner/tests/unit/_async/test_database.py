@@ -3019,45 +3019,59 @@ class TestDatabase(_BaseTest):
         database._sessions_manager.close.assert_called_once()
 
     @CrossSync.pytest
-    @mock.patch("google.cloud.spanner_v1._async.database.MergedResultSet")
-    async def test_run_partitioned_query(self, mock_merged_result_set):
-        from google.cloud.spanner_v1.types import Partition, PartitionResponse
+    async def test_run_partitioned_query(self):
+        from google.cloud.spanner_v1._async.database import BatchSnapshot
+        from google.cloud.spanner_v1._async.merged_result_set import MergedResultSet
+        from google.cloud.spanner_v1.types import (
+            Partition,
+            PartitionResponse,
+            ResultSetMetadata,
+            StructType,
+            Type,
+            TypeCode,
+        )
+        from google.cloud.spanner_v1.types import Transaction as TransactionPB
 
         api = build_spanner_api()
         instance = _Instance(self.INSTANCE_NAME)
         database = await self._make_one(self.DATABASE_ID, instance)
-        database._spanner_api = api
+        try:
+            database._spanner_api = api
+            batch_snapshot = BatchSnapshot(database)
 
-        from google.cloud.spanner_v1._async.database import BatchSnapshot
+            # Mock begin_transaction
+            api.begin_transaction = mock.AsyncMock(
+                return_value=TransactionPB(id=self.TRANSACTION_ID)
+            )
 
-        batch_snapshot = BatchSnapshot(database)
+            # Mock partition_query
+            token = b"token"
+            response = PartitionResponse(partitions=[Partition(partition_token=token)])
+            api.partition_query = mock.AsyncMock(return_value=response)
 
-        # Mock begin_transaction
-        from google.cloud.spanner_v1.types import Transaction as TransactionPB
+            partial_result_set = PartialResultSet(
+                metadata=ResultSetMetadata(
+                    row_type=StructType(
+                        fields=[
+                            StructType.Field(
+                                name="col", type_=Type(code=TypeCode.INT64)
+                            )
+                        ]
+                    )
+                ),
+            )
+            partial_result_set.values.append("1")
+            iterator = _MockIterator(partial_result_set)
+            api.execute_streaming_sql = mock.AsyncMock(return_value=iterator)
 
-        api.begin_transaction = mock.AsyncMock(
-            return_value=TransactionPB(id=self.TRANSACTION_ID)
-        )
-
-        # Mock partition_query
-        token = b"token"
-        response = PartitionResponse(partitions=[Partition(partition_token=token)])
-        api.partition_query = mock.AsyncMock(return_value=response)
-
-        # Mock execute_streaming_sql for each partition
-        # No PartialResultSet import needed anymore
-
-        iterator = _MockIterator(PartialResultSet())
-        api.execute_streaming_sql = mock.Mock(return_value=iterator)
-
-        # Mock MergedResultSet to be an async iterable for the test
-        mock_merged_result_set.return_value = _MockIterator("result")
-
-        # Use batch_snapshot to avoid possible collision with fixtures or locals
-        merged_result = await batch_snapshot.run_partitioned_query("SELECT 1")
-        self.assertIsNotNone(merged_result)
-        async for item in merged_result:
-            self.assertEqual(item, "result")
+            merged_result = await batch_snapshot.run_partitioned_query("SELECT 1")
+            self.assertIsInstance(merged_result, MergedResultSet)
+            items = [item async for item in merged_result]
+            self.assertEqual(items, [[1]])
+            self.assertIsNotNone(merged_result.metadata)
+            self.assertEqual(merged_result.metadata.row_type.fields[0].name, "col")
+        finally:
+            await database.close()
 
     @CrossSync.pytest
     async def test_spanner_api_experimental_host(self):

@@ -1907,8 +1907,8 @@ class BatchSnapshot(object):
         data_boost_enabled=False,
         lazy_decode=False,
     ):
-        """Start a partitioned query operation to get list of partitions and
-        then executes each partition on a separate thread"""
+        """Start a partitioned query operation to get a list of partitions and
+        execute them concurrently."""
         with (
             trace_call(
                 f"CloudSpanner.${type(self).__name__}.run_partitioned_query",

@@ -61,6 +61,7 @@ from google.cloud.spanner_v1._async.database_sessions_manager import (
     DatabaseSessionsManager,
     TransactionType,
 )
+from google.cloud.spanner_v1._async.merged_result_set import MergedResultSet
 from google.cloud.spanner_v1._async.pool import BurstyPool
 from google.cloud.spanner_v1._async.session import Session
 from google.cloud.spanner_v1._async.snapshot import Snapshot, _restart_on_unavailable
@@ -76,7 +77,6 @@ from google.cloud.spanner_v1._helpers import (
     _metadata_with_prefix,
 )
 from google.cloud.spanner_v1.keyset import KeySet
-from google.cloud.spanner_v1.merged_result_set import MergedResultSet
 from google.cloud.spanner_v1.request_id_header import (
     REQ_CHANNEL_ID,
     REQ_ID_HEADER_KEY,
@@ -2138,7 +2138,15 @@ class BatchSnapshot(object):
                 timeout=timeout,
             )
 
-    @CrossSync.convert
+    @CrossSync.convert(
+        docstring_format_vars={
+            "close_note": (
+                " Use ``async with`` or call ``await results.close()`` if stopping"
+                " iteration early so background partition tasks are cancelled.",
+                "",
+            )
+        }
+    )
     async def run_partitioned_query(
         self,
         sql,
@@ -2150,8 +2158,8 @@ class BatchSnapshot(object):
         data_boost_enabled=False,
         lazy_decode=False,
     ):
-        """Start a partitioned query operation to get list of partitions and
-        then executes each partition on a separate thread
+        """Start a partitioned query operation to get a list of partitions and
+        execute them concurrently.{close_note}
         """
         with (
             trace_call(
