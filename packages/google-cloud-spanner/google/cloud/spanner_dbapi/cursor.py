@@ -447,6 +447,16 @@ class Cursor(object):
                         statement, self.request_options, self.timeout
                     )
                     self._itr = PeekIterator(self._result_set)
+                    # Record exact row count on plain DML statements (no result
+                    # columns) so TransactionRetryHelper verifies row-count parity
+                    # if the read-write transaction aborts and retries.
+                    stats = getattr(self._result_set, "stats", None)
+                    if (
+                        self.description is None
+                        and stats is not None
+                        and "row_count_exact" in stats
+                    ):
+                        self._row_count = stats.row_count_exact
                     return
                 except Aborted:
                     # We are raising it so it could be handled in transaction_helper.py and is retried
