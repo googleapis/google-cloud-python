@@ -330,14 +330,26 @@ def test_time_to_py_w_string_value(object_under_test):
     assert coerced == datetime.time(12, 12, 27)
 
 
-def test_time_to_py_w_subsecond_string_value(object_under_test):
-    coerced = object_under_test.time_to_py("12:12:27.123456", object())
-    assert coerced == datetime.time(12, 12, 27, 123456)
+@pytest.mark.parametrize(
+    "fraction, microseconds",
+    [
+        ("1", 100000),
+        ("01", 10000),
+        ("123", 123000),
+        ("1234", 123400),
+        ("12345", 123450),
+        ("123456", 123456),
+    ],
+)
+def test_time_to_py_w_subsecond_string_value(object_under_test, fraction, microseconds):
+    coerced = object_under_test.time_to_py(f"12:12:27.{fraction}", object())
+    assert coerced == datetime.time(12, 12, 27, microseconds)
 
 
-def test_time_to_py_w_bogus_string_value(object_under_test):
+@pytest.mark.parametrize("value", ["12:12:27.", "12:12:27.1234567", "12:12:27.abc"])
+def test_time_to_py_w_bogus_string_value(object_under_test, value):
     with pytest.raises(ValueError):
-        object_under_test.time_to_py("12:12:27.123", object())
+        object_under_test.time_to_py(value, object())
 
 
 def test_range_to_py_w_wrong_format(object_under_test):
