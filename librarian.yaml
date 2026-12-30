@@ -783,7 +783,7 @@ libraries:
   - name: google-cloud-compute
     version: 1.59.0
     preview:
-      version: 1.56.0-preview.3
+      version: 1.56.0-preview.4
       apis:
         - path: google/cloud/compute/v1
     apis:
