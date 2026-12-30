@@ -17,6 +17,8 @@ import io
 from unittest import mock
 
 import pytest  # type: ignore
+import requests
+import urllib3
 
 from google.cloud.storage._media import _helpers
 from google.cloud.storage._media.requests import _request_helpers
@@ -566,6 +568,26 @@ class TestDownload(object):
         download._bytes_downloaded = offset
         with pytest.raises(Exception):
             download.consume(transport)
+
+
+@pytest.mark.parametrize(
+    "download_class", [download_mod.Download, download_mod.RawDownload]
+)
+def test_consume_large_body_in_few_writes(download_class):
+    body = bytes(range(256)) * 4096  # 1 MiB
+    response = requests.Response()
+    response.status_code = int(http.client.OK)
+    response.raw = urllib3.HTTPResponse(io.BytesIO(body), preload_content=False)
+    transport = mock.Mock(spec=["request"])
+    transport.request.return_value = response
+    stream = mock.Mock(spec=["write"])
+
+    download = download_class(EXAMPLE_URL, stream=stream, checksum=None)
+    download.consume(transport)
+
+    writes = [call.args[0] for call in stream.write.call_args_list]
+    assert b"".join(writes) == body
+    assert len(writes) == 16
 
 
 class TestRawDownload(object):

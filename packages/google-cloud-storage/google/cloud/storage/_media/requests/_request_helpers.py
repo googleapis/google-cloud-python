@@ -17,7 +17,10 @@
 This utilities are explicitly catered to ``requests``-like transports.
 """
 
-_SINGLE_GET_CHUNK_SIZE = 8192
+# The number of bytes to read from a response at a time. Each read has a fixed
+# cost, so small reads make fast downloads slower. If the connection breaks
+# during a read, the bytes of that read may have to be downloaded again.
+_SINGLE_GET_CHUNK_SIZE = 64 * 1024
 # The number of seconds to wait to establish a connection
 # (connect() call on socket). Avoid setting this to a multiple of 3 to not
 # Align with TCP Retransmission timing. (typically 2.5-3s)
