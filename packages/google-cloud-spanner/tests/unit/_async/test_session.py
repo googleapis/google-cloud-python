@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import datetime
 import threading
 from datetime import timezone
@@ -32,6 +33,7 @@ from google.cloud.spanner_v1 import (
     ExecuteSqlRequest,
     GetSessionRequest,
     RequestOptions,
+    RollbackRequest,
     SpannerClient,
     TransactionOptions,
     TypeCode,
@@ -1361,11 +1363,7 @@ class TestSession(OpenTelemetryBase):
             ["phred@exammple.com", "Phred", "Phlyntstone", 32],
             ["bharney@example.com", "Bharney", "Rhubble", 31],
         ]
-        TRANSACTION_ID = b"FACEDACE"
-        transaction_pb = TransactionPB(id=TRANSACTION_ID)
         gax_api = self._make_spanner_api()
-        gax_api.begin_transaction.return_value = transaction_pb
-        gax_api.rollback.return_value = None
         database = self._make_database()
         database.spanner_api = gax_api
         session = self._make_one(database)
@@ -1378,18 +1376,21 @@ class TestSession(OpenTelemetryBase):
             txn.insert(TABLE_NAME, COLUMNS, VALUES)
             raise Cancelled("error")
 
-        with pytest.raises(Cancelled):
+        with pytest.raises(Cancelled, match="error"):
             await session.run_in_transaction(unit_of_work)
 
         self.assertEqual(len(called_with), 1)
         txn, args, kw = called_with[0]
         self.assertIsInstance(txn, Transaction)
         self.assertIsNone(txn.committed)
-        self.assertFalse(txn.rolled_back)
+        self.assertTrue(txn.rolled_back)
         self.assertEqual(args, ())
         self.assertEqual(kw, {})
 
+        # Transaction only buffered mutations and never started on the server,
+        # so cleanup marks it rolled back locally without sending Rollback RPC.
         gax_api.rollback.assert_not_called()
+        gax_api.begin_transaction.assert_not_called()
 
     @CrossSync.pytest
     async def test_run_in_transaction_retry_callback_raises_abort(self):
@@ -3474,16 +3475,9 @@ class TestSession(OpenTelemetryBase):
         tracer_provider.add_span_processor(SimpleSpanProcessor(trace_exporter))
         return tracer_provider.get_tracer("test"), trace_exporter
 
-    @mock.patch(
-        "google.cloud.spanner_v1._opentelemetry_tracing._get_cloud_region",
-        return_value="global",
-    )
-    @CrossSync.pytest
-    async def test_run_in_transaction_callback_raises_retry_error_skips_rollback(
-        self, mock_region
-    ):
+    @contextlib.contextmanager
+    def _run_in_transaction_tracing_context(self):
         tracer, trace_exporter = self._create_test_tracer()
-
         transaction_pb = TransactionPB(id=TRANSACTION_ID)
         gax_api = self._make_spanner_api()
         gax_api.begin_transaction.return_value = transaction_pb
@@ -3493,6 +3487,22 @@ class TestSession(OpenTelemetryBase):
         session = self._make_one(database)
         session._session_id = self.SESSION_ID
 
+        with (
+            mock.patch(
+                "google.cloud.spanner_v1._opentelemetry_tracing._get_cloud_region",
+                return_value="global",
+            ),
+            mock.patch(
+                "google.cloud.spanner_v1.metrics.spanner_metrics_tracer_factory._get_cloud_region",
+                return_value="global",
+            ),
+        ):
+            yield tracer, trace_exporter, gax_api, session
+
+    @CrossSync.pytest
+    async def test_run_in_transaction_callback_raises_retry_error_rolls_back_best_effort(
+        self,
+    ):
         retry_error = RetryError("Deadline exceeded", ServiceUnavailable("down"))
         seen_transactions = []
 
@@ -3501,53 +3511,232 @@ class TestSession(OpenTelemetryBase):
             await transaction.begin()
             raise retry_error
 
-        with tracer.start_as_current_span("ParentSpan"):
-            with pytest.raises(RetryError) as raised_context:
-                await session.run_in_transaction(unit_of_work)
+        with self._run_in_transaction_tracing_context() as (
+            tracer,
+            trace_exporter,
+            gax_api,
+            session,
+        ):
+            with tracer.start_as_current_span("ParentSpan"):
+                with pytest.raises(RetryError) as raised_context:
+                    await session.run_in_transaction(unit_of_work)
 
         self.assertIs(raised_context.value, retry_error)
         self.assertEqual(len(seen_transactions), 1)
-        self.assertFalse(seen_transactions[0].rolled_back)
-        gax_api.rollback.assert_not_called()
+        self.assertTrue(seen_transactions[0].rolled_back)
+        self.assertEqual(gax_api.rollback.call_count, 1)
+        rollback_kwargs = gax_api.rollback.call_args.kwargs
+        self.assertEqual(
+            rollback_kwargs["request"],
+            RollbackRequest(session=session.name, transaction_id=TRANSACTION_ID),
+        )
+        self.assertIsNotNone(rollback_kwargs["timeout"])
+        self.assertAlmostEqual(rollback_kwargs["timeout"], 10.0, delta=1.0)
         gax_api.commit.assert_not_called()
 
         finished_spans = trace_exporter.get_finished_spans()
         self.assertEqual(len(finished_spans), 1)
-        matching_events = [
-            event
-            for event in finished_spans[0].events
-            if event.name == "User operation failed due to RetryError, not retrying"
-        ]
-        self.assertEqual(len(matching_events), 1)
-        self.assertEqual(matching_events[0].attributes.get("attempt"), 1)
+        events = finished_spans[0].events
+        self.assertEqual(
+            [event.name for event in events],
+            ["User operation failed. Invoking Transaction.rollback(), not retrying"],
+        )
+        self.assertEqual(events[0].attributes.get("attempt"), 1)
 
-    @mock.patch(
-        "google.cloud.spanner_v1._opentelemetry_tracing._get_cloud_region",
-        return_value="global",
-    )
     @CrossSync.pytest
-    async def test_run_in_transaction_commit_raises_retry_error(self, mock_region):
-        tracer, trace_exporter = self._create_test_tracer()
+    async def test_run_in_transaction_callback_rollback_failure_preserves_original_error(
+        self,
+    ):
+        original_error = ValueError("callback failed")
+        seen_transactions = []
 
-        transaction_pb = TransactionPB(id=TRANSACTION_ID)
+        async def unit_of_work(transaction):
+            seen_transactions.append(transaction)
+            await transaction.begin()
+            raise original_error
+
+        with self._run_in_transaction_tracing_context() as (
+            tracer,
+            trace_exporter,
+            gax_api,
+            session,
+        ):
+            gax_api.rollback.side_effect = Unknown("rollback failed")
+            with tracer.start_as_current_span("ParentSpan"):
+                with pytest.raises(ValueError) as raised_context:
+                    await session.run_in_transaction(unit_of_work)
+
+        self.assertIs(raised_context.value, original_error)
+        self.assertEqual(len(seen_transactions), 1)
+        self.assertFalse(seen_transactions[0].rolled_back)
+        self.assertEqual(gax_api.rollback.call_count, 1)
+        gax_api.commit.assert_not_called()
+
+        finished_spans = trace_exporter.get_finished_spans()
+        self.assertEqual(len(finished_spans), 1)
+        events = finished_spans[0].events
+        self.assertEqual(
+            [event.name for event in events],
+            [
+                "User operation failed. Invoking Transaction.rollback(), not retrying",
+                "Transaction.rollback() failed during cleanup",
+            ],
+        )
+        self.assertEqual(events[0].attributes.get("attempt"), 1)
+        self.assertEqual(events[1].attributes.get("attempt"), 1)
+        self.assertIn("rollback failed", events[1].attributes.get("cause"))
+
+    @CrossSync.pytest
+    async def test_run_in_transaction_callback_already_rolled_back_skips_second_rollback(
+        self,
+    ):
+        original_error = ValueError("after manual rollback")
+
+        async def unit_of_work(transaction):
+            await transaction.begin()
+            await transaction.rollback()
+            raise original_error
+
+        with self._run_in_transaction_tracing_context() as (
+            tracer,
+            trace_exporter,
+            gax_api,
+            session,
+        ):
+            with tracer.start_as_current_span("ParentSpan"):
+                with pytest.raises(ValueError) as raised_context:
+                    await session.run_in_transaction(unit_of_work)
+
+        self.assertIs(raised_context.value, original_error)
+        self.assertEqual(gax_api.rollback.call_count, 1)
+        gax_api.commit.assert_not_called()
+
+        finished_spans = trace_exporter.get_finished_spans()
+        self.assertEqual(len(finished_spans), 1)
+        events = finished_spans[0].events
+        self.assertEqual(
+            [event.name for event in events],
+            ["User operation failed, not retrying"],
+        )
+        self.assertEqual(events[0].attributes.get("attempt"), 1)
+
+    @CrossSync.pytest
+    async def test_run_in_transaction_callback_already_committed_skips_rollback(
+        self,
+    ):
+        now = datetime.datetime.now(timezone.utc)
+        commit_response = CommitResponse(
+            commit_timestamp=_datetime_to_pb_timestamp(now)
+        )
+        original_error = ValueError("after manual commit")
+
+        async def unit_of_work(transaction):
+            await transaction.begin()
+            await transaction.commit()
+            raise original_error
+
+        with self._run_in_transaction_tracing_context() as (
+            tracer,
+            trace_exporter,
+            gax_api,
+            session,
+        ):
+            gax_api.commit.return_value = commit_response
+            with tracer.start_as_current_span("ParentSpan"):
+                with pytest.raises(ValueError) as raised_context:
+                    await session.run_in_transaction(unit_of_work)
+
+        self.assertIs(raised_context.value, original_error)
+        self.assertEqual(gax_api.commit.call_count, 1)
+        gax_api.rollback.assert_not_called()
+
+        finished_spans = trace_exporter.get_finished_spans()
+        self.assertEqual(len(finished_spans), 1)
+        events = finished_spans[0].events
+        self.assertEqual(
+            [event.name for event in events],
+            ["User operation failed, not retrying"],
+        )
+        self.assertEqual(events[0].attributes.get("attempt"), 1)
+
+    @CrossSync.pytest
+    async def test_run_in_transaction_callback_failure_after_aborted_retry_rolls_back_attempt_two(
+        self,
+    ):
+        first_transaction_id = b"TXN_ATTEMPT_1"
+        second_transaction_id = b"TXN_ATTEMPT_2"
+        original_error = ValueError("attempt 2 failure")
+        seen_transactions = []
+
+        async def unit_of_work(transaction):
+            seen_transactions.append(transaction)
+            await transaction.begin()
+            if len(seen_transactions) == 1:
+                raise Aborted("aborted on attempt 1")
+            raise original_error
+
+        with self._run_in_transaction_tracing_context() as (
+            tracer,
+            trace_exporter,
+            gax_api,
+            session,
+        ):
+            gax_api.begin_transaction.side_effect = [
+                TransactionPB(id=first_transaction_id),
+                TransactionPB(id=second_transaction_id),
+            ]
+            with tracer.start_as_current_span("ParentSpan"):
+                with pytest.raises(ValueError) as raised_context:
+                    await session.run_in_transaction(
+                        unit_of_work, default_retry_delay=0
+                    )
+
+        self.assertIs(raised_context.value, original_error)
+        self.assertEqual(len(seen_transactions), 2)
+        self.assertFalse(seen_transactions[0].rolled_back)
+        self.assertTrue(seen_transactions[1].rolled_back)
+        self.assertEqual(gax_api.rollback.call_count, 1)
+        rollback_kwargs = gax_api.rollback.call_args.kwargs
+        self.assertEqual(
+            rollback_kwargs["request"],
+            RollbackRequest(session=session.name, transaction_id=second_transaction_id),
+        )
+        self.assertIsNotNone(rollback_kwargs["timeout"])
+        self.assertAlmostEqual(rollback_kwargs["timeout"], 10.0, delta=1.0)
+        gax_api.commit.assert_not_called()
+
+        finished_spans = trace_exporter.get_finished_spans()
+        self.assertEqual(len(finished_spans), 1)
+        events = finished_spans[0].events
+        self.assertEqual(
+            [event.name for event in events],
+            [
+                "Transaction was aborted in user operation, retrying",
+                "User operation failed. Invoking Transaction.rollback(), not retrying",
+            ],
+        )
+        self.assertEqual(events[0].attributes.get("attempt"), 1)
+        self.assertEqual(events[1].attributes.get("attempt"), 2)
+
+    @CrossSync.pytest
+    async def test_run_in_transaction_commit_raises_retry_error(self):
         retry_error = RetryError("Deadline exceeded", ServiceUnavailable("down"))
-        gax_api = self._make_spanner_api()
-        gax_api.begin_transaction.return_value = transaction_pb
-        gax_api.commit.side_effect = retry_error
-        database = self._make_database()
-        database.spanner_api = gax_api
-        session = self._make_one(database)
-        session._session_id = self.SESSION_ID
-
         seen_transactions = []
 
         async def unit_of_work(transaction):
             seen_transactions.append(transaction)
             transaction.insert(TABLE_NAME, COLUMNS, VALUES)
 
-        with tracer.start_as_current_span("ParentSpan"):
-            with pytest.raises(RetryError) as raised_context:
-                await session.run_in_transaction(unit_of_work)
+        with self._run_in_transaction_tracing_context() as (
+            tracer,
+            trace_exporter,
+            gax_api,
+            session,
+        ):
+            gax_api.commit.side_effect = retry_error
+            with tracer.start_as_current_span("ParentSpan"):
+                with pytest.raises(RetryError) as raised_context:
+                    await session.run_in_transaction(unit_of_work)
 
         self.assertIs(raised_context.value, retry_error)
         self.assertEqual(len(seen_transactions), 1)
@@ -3556,10 +3745,9 @@ class TestSession(OpenTelemetryBase):
 
         finished_spans = trace_exporter.get_finished_spans()
         self.assertEqual(len(finished_spans), 1)
-        matching_events = [
-            event
-            for event in finished_spans[0].events
-            if event.name == "Transaction.commit failed due to RetryError, not retrying"
-        ]
-        self.assertEqual(len(matching_events), 1)
-        self.assertEqual(matching_events[0].attributes.get("attempt"), 1)
+        events = finished_spans[0].events
+        self.assertEqual(
+            [event.name for event in events],
+            ["Transaction.commit failed due to RetryError, not retrying"],
+        )
+        self.assertEqual(events[0].attributes.get("attempt"), 1)

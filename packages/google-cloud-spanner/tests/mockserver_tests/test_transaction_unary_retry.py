@@ -380,6 +380,100 @@ class TestTransactionUnaryRetry(_UnaryRetryAssertionsMixin, MockServerTestBase):
             self.database, "/Rollback", 0, raised_context.exception, sleep_mock
         )
 
+    def test_rollback_retry_disabled_does_not_retry(self) -> None:
+        with (
+            _patch_sync_retry_sleep() as sleep_mock,
+            self._checkout_transaction() as transaction,
+        ):
+            transaction.begin()
+            for disabled_retry in (None, False):
+                with self.subTest(retry=disabled_retry):
+                    count_before = len(self._segments_for_method("/Rollback"))
+                    add_error(SpannerServicer.Rollback.__name__, unavailable_status())
+                    with self.assertRaisesRegex(
+                        ServiceUnavailable, "Service unavailable"
+                    ) as raised_context:
+                        transaction.rollback(retry=disabled_retry)
+                    self.assertFalse(transaction.rolled_back)
+                    self._assert_single_failed_attempt(
+                        self.database,
+                        "/Rollback",
+                        count_before,
+                        raised_context.exception,
+                        sleep_mock,
+                    )
+
+    def test_rollback_custom_retry_does_not_inherit_default_transient_retries(
+        self,
+    ) -> None:
+        custom_retry = Retry(
+            predicate=if_exception_type(InvalidArgument), initial=0.01, maximum=0.01
+        )
+        with (
+            _patch_sync_retry_sleep() as sleep_mock,
+            self._checkout_transaction() as transaction,
+        ):
+            transaction.begin()
+            for error_status, exception_type, pattern in (
+                (unavailable_status(), ServiceUnavailable, "Service unavailable"),
+                (
+                    internal_server_error_status("RST_STREAM"),
+                    InternalServerError,
+                    "RST_STREAM",
+                ),
+            ):
+                with self.subTest(error=pattern):
+                    count_before = len(self._segments_for_method("/Rollback"))
+                    add_error(SpannerServicer.Rollback.__name__, error_status)
+                    with self.assertRaisesRegex(
+                        exception_type, pattern
+                    ) as raised_context:
+                        transaction.rollback(retry=custom_retry)
+                    self.assertFalse(transaction.rolled_back)
+                    self._assert_single_failed_attempt(
+                        self.database,
+                        "/Rollback",
+                        count_before,
+                        raised_context.exception,
+                        sleep_mock,
+                    )
+
+    def test_rollback_custom_retry_and_explicit_timeout(self) -> None:
+        custom_retry = Retry(
+            predicate=if_exception_type(InvalidArgument), initial=0.01, maximum=0.01
+        )
+        add_error(SpannerServicer.Rollback.__name__, invalid_argument_status())
+
+        with (
+            _patch_sync_retry_sleep(clock_step_seconds=2.0) as sleep_mock,
+            self._checkout_transaction() as transaction,
+        ):
+            transaction.begin()
+            transaction.rollback(retry=custom_retry, timeout=5.0)
+            self.assertTrue(transaction.rolled_back)
+
+        sleep_mock.assert_called_once()
+        self._assert_same_request_incrementing_attempts(
+            self.database, "/Rollback", expected_attempts=2
+        )
+        self.assertEqual(self._timeouts_for_method("/Rollback"), [5.0, 3.0])
+
+    def test_rollback_timeout_disabled_sends_no_deadline(self) -> None:
+        with _patch_sync_retry_sleep() as sleep_mock:
+            for disabled_timeout in (None, False):
+                with (
+                    self.subTest(timeout=disabled_timeout),
+                    self._checkout_transaction() as transaction,
+                ):
+                    transaction.begin()
+                    count_before = len(self._timeouts_for_method("/Rollback"))
+                    transaction.rollback(timeout=disabled_timeout)
+                    self.assertTrue(transaction.rolled_back)
+                    sleep_mock.assert_not_called()
+                    self.assertEqual(
+                        self._timeouts_for_method("/Rollback")[count_before:], [None]
+                    )
+
     def test_commit_retries_transient_errors_and_shrinks_timeout(self) -> None:
         initial_precommit_token = MultiplexedSessionPrecommitToken(
             precommit_token=b"initial-token", seq_num=1
@@ -950,6 +1044,99 @@ class TestTransactionUnaryRetryAsync(
         self._assert_single_failed_attempt(
             database, "/Rollback", 0, raised_context.exception, sleep_mock
         )
+
+    async def test_async_rollback_retry_disabled_does_not_retry(self) -> None:
+        database = await self.get_database()
+        with _patch_async_retry_sleep() as sleep_mock:
+            async with self._checkout_transaction(database) as transaction:
+                await transaction.begin()
+                for disabled_retry in (None, False):
+                    with self.subTest(retry=disabled_retry):
+                        count_before = len(self._segments_for_method("/Rollback"))
+                        add_error(
+                            SpannerServicer.Rollback.__name__, unavailable_status()
+                        )
+                        with self.assertRaisesRegex(
+                            ServiceUnavailable, "Service unavailable"
+                        ) as raised_context:
+                            await transaction.rollback(retry=disabled_retry)
+                        self.assertFalse(transaction.rolled_back)
+                        self._assert_single_failed_attempt(
+                            database,
+                            "/Rollback",
+                            count_before,
+                            raised_context.exception,
+                            sleep_mock,
+                        )
+
+    async def test_async_rollback_custom_retry_does_not_inherit_default_transient_retries(
+        self,
+    ) -> None:
+        custom_retry = AsyncRetry(
+            predicate=if_exception_type(InvalidArgument), initial=0.01, maximum=0.01
+        )
+        database = await self.get_database()
+        with _patch_async_retry_sleep() as sleep_mock:
+            async with self._checkout_transaction(database) as transaction:
+                await transaction.begin()
+                for error_status, exception_type, pattern in (
+                    (unavailable_status(), ServiceUnavailable, "Service unavailable"),
+                    (
+                        internal_server_error_status("RST_STREAM"),
+                        InternalServerError,
+                        "RST_STREAM",
+                    ),
+                ):
+                    with self.subTest(error=pattern):
+                        count_before = len(self._segments_for_method("/Rollback"))
+                        add_error(SpannerServicer.Rollback.__name__, error_status)
+                        with self.assertRaisesRegex(
+                            exception_type, pattern
+                        ) as raised_context:
+                            await transaction.rollback(retry=custom_retry)
+                        self.assertFalse(transaction.rolled_back)
+                        self._assert_single_failed_attempt(
+                            database,
+                            "/Rollback",
+                            count_before,
+                            raised_context.exception,
+                            sleep_mock,
+                        )
+
+    async def test_async_rollback_custom_retry_and_explicit_timeout(self) -> None:
+        custom_retry = AsyncRetry(
+            predicate=if_exception_type(InvalidArgument), initial=0.01, maximum=0.01
+        )
+        add_error(SpannerServicer.Rollback.__name__, invalid_argument_status())
+        database = await self.get_database()
+
+        with _patch_async_retry_sleep(clock_step_seconds=2.0) as sleep_mock:
+            async with self._checkout_transaction(database) as transaction:
+                await transaction.begin()
+                await transaction.rollback(retry=custom_retry, timeout=5.0)
+                self.assertTrue(transaction.rolled_back)
+
+        sleep_mock.assert_called_once()
+        self._assert_same_request_incrementing_attempts(
+            database, "/Rollback", expected_attempts=2
+        )
+        self.assertEqual(self._timeouts_for_method("/Rollback"), [5.0, 3.0])
+
+    async def test_async_rollback_timeout_disabled_sends_no_deadline(self) -> None:
+        database = await self.get_database()
+        with _patch_async_retry_sleep() as sleep_mock:
+            for disabled_timeout in (None, False):
+                with self.subTest(timeout=disabled_timeout):
+                    async with self._checkout_transaction(database) as transaction:
+                        await transaction.begin()
+                        count_before = len(self._timeouts_for_method("/Rollback"))
+                        await transaction.rollback(timeout=disabled_timeout)
+                        self.assertTrue(transaction.rolled_back)
+                        sleep_mock.assert_not_called()
+                        self.assertEqual(
+                            self._timeouts_for_method("/Rollback")[count_before:],
+                            [None],
+                        )
 
     async def test_async_commit_retries_transient_errors_and_shrinks_timeout(
         self,

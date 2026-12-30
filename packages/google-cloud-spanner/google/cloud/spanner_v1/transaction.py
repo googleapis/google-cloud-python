@@ -178,8 +178,19 @@ class Transaction(_SnapshotBase, _BatchBase):
                 timeout=timeout,
             )
 
-    def rollback(self) -> None:
+    def rollback(
+        self,
+        *,
+        retry: Any = gapic_v1.method.DEFAULT,
+        timeout: Any = gapic_v1.method.DEFAULT,
+    ) -> None:
         """Roll back a transaction on the database.
+
+        :type retry: :class:`~google.api_core.retry.Retry`
+        :param retry: (Optional) The retry settings for this request.
+
+        :type timeout: float
+        :param timeout: (Optional) The timeout for this request.
 
         :raises: ValueError: if the transaction is not ready to roll back."""
         if self.committed is not None:
@@ -189,7 +200,6 @@ class Transaction(_SnapshotBase, _BatchBase):
         if self._transaction_id is not None:
             session = self._session
             database = session._database
-            api = database.spanner_api
             metadata = _metadata_with_prefix(database.name)
             if database._route_to_leader_enabled:
                 metadata.append(
@@ -200,24 +210,14 @@ class Transaction(_SnapshotBase, _BatchBase):
             rollback_request = RollbackRequest(
                 session=session.name, transaction_id=self._transaction_id
             )
-            observability_options = getattr(database, "observability_options", None)
-            with (
-                trace_call(
-                    f"CloudSpanner.{type(self).__name__}.rollback",
-                    session,
-                    observability_options=observability_options,
-                    metadata=metadata,
-                ) as span,
-                MetricsCapture(self._resource_info),
-            ):
-                execute_unary_rpc(
-                    database,
-                    api,
-                    "rollback",
-                    rollback_request,
-                    metadata=metadata,
-                    span=span,
-                )
+            self._execute_request(
+                "rollback",
+                rollback_request,
+                metadata,
+                f"CloudSpanner.{type(self).__name__}.rollback",
+                retry=retry,
+                timeout=timeout,
+            )
         self.rolled_back = True
 
     def _reset_and_begin(self):
