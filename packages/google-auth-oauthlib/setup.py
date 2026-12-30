@@ -30,7 +30,7 @@ with io.open("README.rst", "r") as fh:
     long_description = fh.read()
 
 
-version = "1.6.0"
+version = "1.6.1"
 
 setup(
     name="google-auth-oauthlib",
