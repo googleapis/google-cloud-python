@@ -398,6 +398,31 @@ class TestAsyncBundle(_CollectionQueryMixin):
             asyncio.set_event_loop(previous_loop)
 
 
+@pytest.mark.parametrize("factory", [TestBundle, TestAsyncBundle])
+@pytest.mark.parametrize(
+    "path, parent", [("items", ""), ("teams/one/items", "/teams/one")]
+)
+def test_named_query_parent(factory, path, parent):
+    from google.cloud.firestore_bundle import FirestoreBundle
+
+    client = factory.get_client()
+    api = factory.get_internal_client_mock()
+    api.run_query.return_value = factory.build_results_iterable([])
+    client._firestore_api_internal = api
+    query = client.collection(path).limit(10)
+
+    loop = asyncio.new_event_loop()
+    try:
+        with mock.patch("asyncio.get_event_loop", return_value=loop):
+            bundle = FirestoreBundle("test").add_named_query("popular", query)
+    finally:
+        loop.close()
+
+    named = bundle.named_queries["popular"]
+    assert named.name == "popular"
+    assert named.bundled_query.parent == f"{client._database_string}/documents{parent}"
+
+
 class TestBundleBuilder(_CollectionQueryMixin):
     @staticmethod
     def build_results_iterable(items):
