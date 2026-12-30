@@ -414,6 +414,42 @@ class TestBlobWriterBinary(unittest.TestCase, _BlobWriterBase):
         with self.assertRaises(ValueError):
             writer.write(TEST_BINARY_DATA)
 
+    def test_close_fails(self):
+        blob = mock.Mock(chunk_size=None)
+
+        upload = mock.Mock()
+        upload.transmit_next_chunk.side_effect = RuntimeError("upload failed")
+        transport = mock.Mock()
+
+        blob._initiate_resumable_upload.return_value = (upload, transport)
+
+        writer = self._make_blob_writer(blob)
+        writer.write(TEST_BINARY_DATA)
+
+        with self.assertRaises(RuntimeError):
+            writer.close()
+
+        self.assertTrue(writer.closed)
+        # A second close, such as the one IOBase.__del__ makes, does nothing.
+        writer.close()
+        upload.transmit_next_chunk.assert_called_once()
+
+    def test_close_fails_in_context_mgr(self):
+        blob = mock.Mock(chunk_size=None)
+
+        upload = mock.Mock()
+        upload.transmit_next_chunk.side_effect = RuntimeError("upload failed")
+        transport = mock.Mock()
+
+        blob._initiate_resumable_upload.return_value = (upload, transport)
+
+        with self.assertRaises(RuntimeError):
+            with self._make_blob_writer(blob) as writer:
+                writer.write(TEST_BINARY_DATA)
+
+        self.assertTrue(writer.closed)
+        upload.transmit_next_chunk.assert_called_once()
+
     def test_terminate_after_initiate(self):
         blob = mock.Mock()
 
