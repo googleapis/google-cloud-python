@@ -35,13 +35,15 @@ LINT_PATHS = ["docs", "db_dtypes", "tests", "noxfile.py", "setup.py"]
 DEFAULT_PYTHON_VERSION = "3.15"
 LINT_PYTHON_VERSION = DEFAULT_PYTHON_VERSION
 
-UNIT_TEST_PYTHON_VERSIONS: List[str] = [
+ALL_PYTHON_VERSIONS: List[str] = [
     "3.11",
     "3.12",
     "3.13",
     "3.14",
     "3.15",
 ]
+
+LOWEST_PYTHON_VERSION = ALL_PYTHON_VERSIONS[0]
 
 UNIT_TEST_STANDARD_DEPENDENCIES = [
     "mock",
@@ -56,7 +58,7 @@ UNIT_TEST_DEPENDENCIES: List[str] = []
 UNIT_TEST_EXTRAS: List[str] = []
 UNIT_TEST_EXTRAS_BY_PYTHON: Dict[str, List[str]] = {}
 
-SYSTEM_TEST_PYTHON_VERSIONS: List[str] = ["3.12"]
+SYSTEM_TEST_PYTHON_VERSIONS: List[str] = ALL_PYTHON_VERSIONS
 SYSTEM_TEST_STANDARD_DEPENDENCIES: List[str] = [
     "mock",
     PYTEST_VERSION,
@@ -112,7 +114,7 @@ def lint(session):
         "check",
         "--select",
         "I",
-        f"--target-version=py{UNIT_TEST_PYTHON_VERSIONS[0].replace('.', '')}",
+        f"--target-version=py{LOWEST_PYTHON_VERSION.replace('.', '')}",
         "--line-length=88",
         *LINT_PATHS,
     )
@@ -121,7 +123,7 @@ def lint(session):
         "ruff",
         "format",
         "--check",
-        f"--target-version=py{UNIT_TEST_PYTHON_VERSIONS[0].replace('.', '')}",
+        f"--target-version=py{LOWEST_PYTHON_VERSION.replace('.', '')}",
         "--line-length=88",
         *LINT_PATHS,
     )
@@ -143,7 +145,7 @@ def format(session):
         "--select",
         "I",
         "--fix",
-        f"--target-version=py{UNIT_TEST_PYTHON_VERSIONS[0].replace('.', '')}",
+        f"--target-version=py{LOWEST_PYTHON_VERSION.replace('.', '')}",
         "--line-length=88",
         *LINT_PATHS,
     )
@@ -152,7 +154,7 @@ def format(session):
     session.run(
         "ruff",
         "format",
-        f"--target-version=py{UNIT_TEST_PYTHON_VERSIONS[0].replace('.', '')}",
+        f"--target-version=py{LOWEST_PYTHON_VERSION.replace('.', '')}",
         "--line-length=88",
         *LINT_PATHS,
     )
@@ -262,9 +264,7 @@ def prerelease(session, tests_path):
     # version, the first version we test with in the unit tests sessions has a
     # constraints file containing all dependencies and extras.
     with open(
-        CURRENT_DIRECTORY
-        / "testing"
-        / f"constraints-{UNIT_TEST_PYTHON_VERSIONS[0]}.txt",
+        CURRENT_DIRECTORY / "testing" / f"constraints-{LOWEST_PYTHON_VERSION}.txt",
         encoding="utf-8",
     ) as constraints_file:
         constraints_text = constraints_file.read()
@@ -302,7 +302,7 @@ def prerelease(session, tests_path):
     )
 
 
-@nox.session(python=UNIT_TEST_PYTHON_VERSIONS)
+@nox.session(python=ALL_PYTHON_VERSIONS)
 @nox.parametrize("test_type", ["unit", "compliance"])
 def unit(session, test_type):
     """Run the unit test suite."""
@@ -315,7 +315,7 @@ def unit(session, test_type):
     default(session, os.path.join("tests", test_type))
 
 
-@nox.session(python=UNIT_TEST_PYTHON_VERSIONS[-1])
+@nox.session(python=ALL_PYTHON_VERSIONS[-1])
 @nox.parametrize("test_type", ["unit", "compliance"])
 def prerelease_deps(session, test_type):
     """Run the unit test suite with prerelease dependencies."""

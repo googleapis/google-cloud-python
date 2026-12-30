@@ -681,16 +681,16 @@ replacements:
           if shutil.which("python3.12")
           else f"{sys.version_info.major}.{sys.version_info.minor}",
       )
-      SYSTEM_TEST_PYTHON_VERSIONS: List[str] = ["3.12"]
-
-      ALL_PYTHON: List[str] = [
+      ALL_PYTHON_VERSIONS: List[str] = [
           "3.11",
           "3.12",
           "3.13",
           "3.14",
           "3.15",
       ]
-      LOWEST_PYTHON = ALL_PYTHON[0]
+      LOWEST_PYTHON_VERSION = ALL_PYTHON_VERSIONS[0]
+
+      SYSTEM_TEST_PYTHON_VERSIONS: List[str] = ALL_PYTHON_VERSIONS
       UNIT_TEST_STANDARD_DEPENDENCIES = [
           "mock",
           "asyncmock",
@@ -761,7 +761,7 @@ replacements:
               "check",
               "--select",
               "I",
-              f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+              f"--target-version=py{LOWEST_PYTHON_VERSION.replace('.', '')}",
               "--line-length=88",
               *LINT_PATHS,
           )
@@ -771,7 +771,7 @@ replacements:
               "ruff",
               "format",
               "--check",
-              f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+              f"--target-version=py{LOWEST_PYTHON_VERSION.replace('.', '')}",
               "--line-length=88",
               *LINT_PATHS,
           )
@@ -793,7 +793,7 @@ replacements:
           session.run(
               "ruff",
               "format",
-              f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+              f"--target-version=py{LOWEST_PYTHON_VERSION.replace('.', '')}",
               "--line-length=88",
               *LINT_PATHS,
           )
@@ -816,7 +816,7 @@ replacements:
               "--select",
               "I",
               "--fix",
-              f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+              f"--target-version=py{LOWEST_PYTHON_VERSION.replace('.', '')}",
               "--line-length=88",  # Standard Black line length
               *LINT_PATHS,
           )
@@ -825,7 +825,7 @@ replacements:
           session.run(
               "ruff",
               "format",
-              f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+              f"--target-version=py{LOWEST_PYTHON_VERSION.replace('.', '')}",
               "--line-length=88",  # Standard Black line length
               *LINT_PATHS,
           )
@@ -875,7 +875,7 @@ replacements:
           session.run("pip", "list")
 
 
-      @nox.session(python=ALL_PYTHON)
+      @nox.session(python=ALL_PYTHON_VERSIONS)
       @nox.parametrize(
           "protobuf_implementation",
           ["python", "upb"],
@@ -1209,7 +1209,7 @@ replacements:
           # version, the first version we test with in the unit tests sessions has a
           # constraints file containing all dependencies and extras.
           with open(
-              CURRENT_DIRECTORY / "testing" / f"constraints-{ALL_PYTHON[0]}.txt",
+              CURRENT_DIRECTORY / "testing" / f"constraints-{LOWEST_PYTHON_VERSION}.txt",
               encoding="utf-8",
           ) as constraints_file:
               constraints_text = constraints_file.read()
@@ -1402,6 +1402,12 @@ replacements:
       )
       def core_deps_from_source(session, protobuf_implementation):
           """Run all tests with core dependencies installed from source,
+    count: 1
+  - paths: [
+      packages/google-cloud-spanner/noxfile.py,
+    ]
+    before: 'constraints-\{LOWEST_PYTHON\}\.txt'
+    after: 'constraints-{LOWEST_PYTHON_VERSION}.txt'
     count: 1
   - paths: [packages/google-cloud-spanner/testing/constraints-3.11.txt]
     before: '(?s)protobuf==6.33.5\n(?!google-cloud-core)'

@@ -33,7 +33,7 @@ LINT_PATHS = ["docs", "pandas_gbq", "tests", "noxfile.py", "setup.py"]
 
 DEFAULT_PYTHON_VERSION = "3.15"
 
-ALL_PYTHON = [
+ALL_PYTHON_VERSIONS = [
     "3.11",
     "3.12",
     "3.13",
@@ -41,13 +41,8 @@ ALL_PYTHON = [
     "3.15",
 ]
 
-UNIT_TEST_PYTHON_VERSIONS = [
-    "3.11",
-    "3.12",
-    "3.13",
-    "3.14",
-    "3.15",
-]
+LOWEST_PYTHON_VERSION = ALL_PYTHON_VERSIONS[0]
+
 
 UNIT_TEST_STANDARD_DEPENDENCIES = [
     "mock",
@@ -70,7 +65,7 @@ UNIT_TEST_EXTRAS_BY_PYTHON = {
     "3.11": [],  # We need at least one "no extras" Python to test against.
 }
 
-SYSTEM_TEST_PYTHON_VERSIONS = ["3.12"]
+SYSTEM_TEST_PYTHON_VERSIONS = ALL_PYTHON_VERSIONS
 SYSTEM_TEST_STANDARD_DEPENDENCIES = [
     "mock",
     "pytest",
@@ -151,7 +146,7 @@ def lint(session):
         "check",
         "--select",
         "I",
-        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+        f"--target-version=py{LOWEST_PYTHON_VERSION.replace('.', '')}",
         "--line-length=88",
         *LINT_PATHS,
     )
@@ -160,7 +155,7 @@ def lint(session):
         "ruff",
         "format",
         "--check",
-        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+        f"--target-version=py{LOWEST_PYTHON_VERSION.replace('.', '')}",
         "--line-length=88",
         *LINT_PATHS,
     )
@@ -180,7 +175,7 @@ def blacken(session):
     session.run(
         "ruff",
         "format",
-        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+        f"--target-version=py{LOWEST_PYTHON_VERSION.replace('.', '')}",
         "--line-length=88",
         *LINT_PATHS,
     )
@@ -202,7 +197,7 @@ def format(session):
         "--select",
         "I",
         "--fix",
-        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+        f"--target-version=py{LOWEST_PYTHON_VERSION.replace('.', '')}",
         "--line-length=88",
         *LINT_PATHS,
     )
@@ -211,7 +206,7 @@ def format(session):
     session.run(
         "ruff",
         "format",
-        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+        f"--target-version=py{LOWEST_PYTHON_VERSION.replace('.', '')}",
         "--line-length=88",
         *LINT_PATHS,
     )
@@ -280,11 +275,11 @@ def default(session):
     )
 
 
-@nox.session(python=ALL_PYTHON)
+@nox.session(python=ALL_PYTHON_VERSIONS)
 @_calculate_duration
 def unit(session):
     """Run the unit test suite."""
-    if session.python not in UNIT_TEST_PYTHON_VERSIONS:
+    if session.python not in ALL_PYTHON_VERSIONS:
         session.skip(f"Python {session.python} is not supported.")
     default(session)
 
@@ -419,9 +414,7 @@ def prerelease_deps(session):
     # version, the first version we test with in the unit tests sessions has a
     # constraints file containing all dependencies and extras.
     with open(
-        CURRENT_DIRECTORY
-        / "testing"
-        / f"constraints-{UNIT_TEST_PYTHON_VERSIONS[0]}.txt",
+        CURRENT_DIRECTORY / "testing" / f"constraints-{LOWEST_PYTHON_VERSION}.txt",
         encoding="utf-8",
     ) as constraints_file:
         constraints_text = constraints_file.read()
