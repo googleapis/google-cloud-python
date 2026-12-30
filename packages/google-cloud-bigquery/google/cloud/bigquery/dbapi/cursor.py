@@ -191,6 +191,8 @@ class Cursor(object):
 
             job_config (google.cloud.bigquery.job.QueryJobConfig):
                 (Optional) Extra configuration options for the query job.
+                If ``parameters`` is omitted, the query uses the parameters in
+                ``job_config``. Explicit ``parameters`` override them for this call.
         """
         formatted_operation, parameter_types = _format_operation(operation, parameters)
         self._execute(
@@ -208,10 +210,13 @@ class Cursor(object):
         # query parameters was not one of the standard options. Convert both
         # the query and the parameters to the format expected by the client
         # libraries.
-        query_parameters = _helpers.to_query_parameters(parameters, parameter_types)
-
-        config = job_config or job.QueryJobConfig()
-        config.query_parameters = query_parameters
+        config = job.QueryJobConfig()
+        if parameters is not None or job_config is None:
+            config.query_parameters = _helpers.to_query_parameters(
+                parameters, parameter_types
+            )
+        if job_config is not None:
+            config = config._fill_from_default(job_config)
 
         # Start the query and wait for the query to finish.
         try:
