@@ -2273,6 +2273,7 @@ class RowIterator(HTTPIterator):
         if self._query_results_format == QueryResultsFormat.ARROW.value:
             return self._download_arrow_from_job_id(
                 bqstorage_client=bqstorage_client,
+                max_stream_count=max_stream_count,
                 timeout=timeout,
             )
 
@@ -2305,13 +2306,16 @@ class RowIterator(HTTPIterator):
         self,
         bqstorage_client: Optional["bigquery_storage.BigQueryReadClient"] = None,
         timeout: Optional[float] = None,
+        max_stream_count: Optional[int] = None,
     ) -> Iterator["pyarrow.RecordBatch"]:
         """Yield Arrow record batches for query results formatted as ARROW.
 
         First processes inline Arrow data in the initial page response (if present),
         updating row offset and total row counts. If more rows remain, streams
         remaining batches using the BigQuery Read API default job stream
-        (``projects/.../locations/.../jobs/.../streams/_default``).
+        (``projects/.../locations/.../jobs/.../streams/_default``) or a read
+        session for an explicit destination. Unordered destinations use up
+        to eight concurrent readers, with one response per active stream.
 
         Args:
             bqstorage_client (Optional[bigquery_storage.BigQueryReadClient]):
@@ -2319,12 +2323,17 @@ class RowIterator(HTTPIterator):
                 Storage client that the BigQuery client shares is used.
             timeout (Optional[float]):
                 Timeout in seconds for read operations.
+            max_stream_count (Optional[int]):
+                Maximum streams for an unordered, explicit destination table.
 
         Yields:
             pyarrow.RecordBatch: Record batches generated from the query result.
         """
         return _arrow_query.download_arrow_from_job(
-            self, bqstorage_client=bqstorage_client, timeout=timeout
+            self,
+            bqstorage_client=bqstorage_client,
+            timeout=timeout,
+            max_stream_count=max_stream_count,
         )
 
     # If changing the signature of this method, make sure to apply the same

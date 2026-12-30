@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import base64
+import concurrent.futures
 from typing import TYPE_CHECKING, Any, Dict, Iterator, Optional, Sequence, Tuple
 
 from google.cloud.bigquery import _versions_helpers, enums, exceptions
@@ -181,17 +182,58 @@ def _open_job_stream(
     )
 
 
+def _read_destination_streams(client, streams, timeout):
+    """Read at most one response ahead per active stream."""
+    max_readers = min(8, len(streams))
+    streams = iter(streams)
+    pending = {}
+    active = []
+
+    def start_stream():
+        stream = next(streams, None)
+        if stream is None:
+            return
+        reader = client.read_rows(stream.name, offset=0, timeout=timeout)
+        active.append(reader)
+        responses = iter(reader)
+        pending[pool.submit(next, responses, None)] = reader, responses
+
+    # Bound the number of live RPCs even when the service returns many streams.
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max_readers) as pool:
+        try:
+            for _ in range(max_readers):
+                start_stream()
+            while pending:
+                done, _ = concurrent.futures.wait(
+                    pending, return_when=concurrent.futures.FIRST_COMPLETED
+                )
+                for future in done:
+                    reader, responses = pending.pop(future)
+                    response = future.result()
+                    if response is None:
+                        active.remove(reader)
+                        start_stream()
+                    else:
+                        yield response
+                        pending[pool.submit(next, responses, None)] = reader, responses
+        finally:
+            # Cancel reads before waiting for worker threads on early exit.
+            for reader in active:
+                reader.cancel()
+
+
 def _open_destination_stream(
     row_iterator: "RowIterator",
     bqstorage_client: "bigquery_storage.BigQueryReadClient",
     timeout: Optional[float],
     pa_schema: Optional["pyarrow.Schema"],
+    max_stream_count: Optional[int],
 ):
     """Open a read session on the query's explicit destination table.
 
     The default job stream rejects jobs with an explicit destination table
     ("This API does not support explicitly-specified destination tables"), so
-    read the table instead. One stream keeps the rows in order, and the
+    read the table instead. Ordered queries use one stream. The
     session's read options carry the same serialization options as
     ``jobs.query``. Explicit destinations always go through ``jobs.insert``,
     so there's no first page and the stream starts at row 0.
@@ -200,6 +242,7 @@ def _open_destination_stream(
     table is empty and the session has no streams.
     """
     from google.cloud import bigquery_storage
+    from google.cloud.bigquery._pandas_helpers import determine_requested_streams
 
     session = bqstorage_client.create_read_session(
         parent=f"projects/{row_iterator._billing_project}",
@@ -212,7 +255,9 @@ def _open_destination_stream(
                 )
             ),
         ),
-        max_stream_count=1,
+        max_stream_count=determine_requested_streams(
+            row_iterator._preserve_order, max_stream_count
+        ),
         timeout=timeout,
     )
     if pa_schema is None and session.arrow_schema.serialized_schema:
@@ -221,6 +266,11 @@ def _open_destination_stream(
         )
     if not session.streams:
         return None, pa_schema
+    if len(session.streams) > 1:
+        return (
+            _read_destination_streams(bqstorage_client, session.streams, timeout),
+            pa_schema,
+        )
     return (
         bqstorage_client.read_rows(session.streams[0].name, offset=0, timeout=timeout),
         pa_schema,
@@ -231,6 +281,7 @@ def download_arrow_from_job(
     row_iterator: "RowIterator",
     bqstorage_client: Optional["bigquery_storage.BigQueryReadClient"] = None,
     timeout: Optional[float] = None,
+    max_stream_count: Optional[int] = None,
 ) -> Iterator["pyarrow.RecordBatch"]:
     """Yield Arrow record batches for ``row_iterator``'s ARROW query results.
 
@@ -313,7 +364,7 @@ def download_arrow_from_job(
             )
     if row_iterator._explicit_destination and row_iterator._table is not None:
         reader, pa_schema = _open_destination_stream(
-            row_iterator, bqstorage_client, timeout, pa_schema
+            row_iterator, bqstorage_client, timeout, pa_schema, max_stream_count
         )
     else:
         reader = _open_job_stream(row_iterator, bqstorage_client, offset, timeout)
@@ -355,6 +406,9 @@ def download_arrow_from_job(
         # Stop the stream if reading ends before it does: at max_results, on
         # an error, or when the caller closes the iterator.
         if not finished:
-            reader.cancel()
+            if hasattr(reader, "cancel"):
+                reader.cancel()
+            else:
+                reader.close()
     if not yielded:
         yield _empty_batch(pa_schema, row_iterator._schema)
