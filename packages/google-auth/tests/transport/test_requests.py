@@ -252,19 +252,27 @@ class TestRequestResponse(compliance.RequestResponseTests):
         mock_get_cert.assert_called_once()
 
     @pytest.mark.parametrize(
-        "cert_bytes,expected_cause",
+        "cert_bytes,expected_cause,expected_sleeps",
         [
-            (None, FileNotFoundError),
-            (b"invalid", exceptions.ClientCertError),
+            (None, FileNotFoundError, [mock.call(0.1), mock.call(0.1)]),
+            (b"invalid", exceptions.ClientCertError, [mock.call(0.1), mock.call(0.1)]),
             (
                 b"-----BEGIN CERTIFICATE-----\ninvalid\n-----END CERTIFICATE-----\n",
                 exceptions.MutualTLSChannelError,
+                [],
             ),
         ],
     )
+    @mock.patch("google.auth.transport._mtls_helper.time.sleep", autospec=True)
     @mock.patch.object(requests.adapters.HTTPAdapter, "send", autospec=True)
     def test_mtls_cert_error_raises_transport_error_and_recovers(
-        self, mock_send, cert_bytes, expected_cause, workload_cert_config
+        self,
+        mock_send,
+        mock_sleep,
+        cert_bytes,
+        expected_cause,
+        expected_sleeps,
+        workload_cert_config,
     ):
         mock_send.return_value = make_response()
         if cert_bytes is None:
@@ -277,6 +285,7 @@ class TestRequestResponse(compliance.RequestResponseTests):
             request("https://iamcredentials.mtls.googleapis.com/v1/token")
         assert isinstance(exc_info.value.__cause__, expected_cause)
         assert request._mtls_unavailable is False
+        assert mock_sleep.call_args_list == expected_sleeps
 
         workload_cert_config.write_binary(pytest.public_cert_bytes)
         request("https://iamcredentials.mtls.googleapis.com/v1/token")
@@ -1694,6 +1703,46 @@ class TestAuthorizedSession(object):
         assert result.status_code == http_client.OK
         assert not authed_session._mtls_reauth_lock.locked()
 
+    @mock.patch.object(google.auth.transport.requests._LOGGER, "warning", autospec=True)
+    @mock.patch("google.auth.transport._mtls_helper.time.sleep", autospec=True)
+    def test_unauthorized_persistent_cert_key_mismatch_proceeds_to_token_refresh(
+        self, mock_sleep, mock_warning, workload_cert_config
+    ):
+        with open(os.path.join(pytest.data_dir, "other_cert.pem"), "rb") as fh:
+            workload_cert_config.write_binary(fh.read())
+
+        credentials = mock.Mock(wraps=CredentialsStub())
+        adapter = AdapterStub(
+            [
+                make_response(status=http_client.UNAUTHORIZED),
+                make_response(status=http_client.OK),
+            ]
+        )
+        authed_session = google.auth.transport.requests.AuthorizedSession(credentials)
+        authed_session.mount(self.MTLS_TEST_URL, adapter)
+        authed_session._is_mtls = True
+        authed_session._cached_cert = pytest.public_cert_bytes
+        https_adapter = authed_session.adapters["https://"]
+        auth_https_adapter = authed_session._auth_request_session.adapters["https://"]
+
+        result = authed_session.request("GET", self.MTLS_TEST_URL)
+
+        assert result.status_code == http_client.OK
+        credentials.refresh.assert_called_once()
+        assert authed_session._cached_cert == pytest.public_cert_bytes
+        assert authed_session.get_adapter(self.MTLS_TEST_URL) is adapter
+        assert authed_session.adapters["https://"] is https_adapter
+        assert (
+            authed_session._auth_request_session.adapters["https://"]
+            is auth_https_adapter
+        )
+        assert mock_sleep.call_args_list == [mock.call(0.1), mock.call(0.1)]
+        mock_warning.assert_called_once()
+        assert "do not match after 3 attempts" in (
+            mock_warning.call_args[0][0] % mock_warning.call_args[0][1:]
+        )
+        assert not authed_session._mtls_reauth_lock.locked()
+
     def test_cert_check_skipped_when_cert_rotated_during_request(self):
         """
         Tests that a request that receives a 401 response does not read the
@@ -1844,6 +1893,87 @@ class TestAuthorizedSession(object):
         assert new_adapter is not old_adapter
         assert new_auth_adapter is not old_auth_adapter
         assert not authed_session._mtls_reauth_lock.locked()
+
+    @pytest.mark.parametrize(
+        "check_outcome",
+        ["failed_check", "unchanged_cert"],
+    )
+    @mock.patch.object(requests.adapters.HTTPAdapter, "send", autospec=True)
+    def test_concurrent_unauthorized_responses_non_rotating_cert_check_runs_once(
+        self, mock_send, check_outcome
+    ):
+        num_threads = 5
+        old_cert = b"old_cert"
+        all_queued = threading.Event()
+        entered = 0
+        entered_lock = threading.Lock()
+
+        authed_session = google.auth.transport.requests.AuthorizedSession(
+            CredentialsStub(), refresh_timeout=60
+        )
+        authed_session._is_mtls = True
+        authed_session._cached_cert = old_cert
+        real_lock = authed_session._mtls_reauth_lock
+
+        class _TrackingLock:
+            def __enter__(self):
+                nonlocal entered
+                with entered_lock:
+                    entered += 1
+                    if entered == num_threads:
+                        all_queued.set()
+                real_lock.acquire()
+                return self
+
+            def __exit__(self, *args):
+                real_lock.release()
+
+        authed_session._mtls_reauth_lock = _TrackingLock()
+
+        def send(adapter, request, **kwargs):
+            if request.headers.get("authorization") == "token":
+                return make_response(status=http_client.UNAUTHORIZED)
+            return make_response(status=http_client.OK)
+
+        mock_send.side_effect = send
+
+        def check_params(cached_cert):
+            assert all_queued.wait(timeout=10)
+            if check_outcome == "failed_check":
+                raise exceptions.ClientCertError("Certificate and key do not match")
+            return (old_cert, b"old_key", "same_fp", "same_fp")
+
+        results = []
+        errors = []
+
+        def make_request():
+            try:
+                results.append(authed_session.request("GET", self.MTLS_TEST_URL))
+            except Exception as exc:  # pragma: NO COVER
+                errors.append(exc)
+
+        with mock.patch.object(
+            google.auth.transport._mtls_helper,
+            "check_parameters_for_unauthorized_response",
+            side_effect=check_params,
+        ) as mock_check_params:
+            threads = [
+                threading.Thread(target=make_request) for _ in range(num_threads)
+            ]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(timeout=30)
+
+            assert errors == []
+            assert [r.status_code for r in results] == [http_client.OK] * num_threads
+            mock_check_params.assert_called_once()
+
+            # A subsequent 401 after the burst still re-checks.
+            authed_session._reconfigure_mtls_channel_if_cert_changed(old_cert)
+            assert mock_check_params.call_count == 2
+
+        assert not real_lock.locked()
 
     @mock.patch(
         "google.auth.transport._mtls_helper.get_client_cert_and_key", autospec=True

@@ -1109,3 +1109,84 @@ class TestAuthorizedHttp(object):
         # Token refreshes use the new pool manager too.
         assert authed_http._request.http is authed_http.http
         assert not authed_http._mtls_reauth_lock.locked()
+
+    @pytest.mark.parametrize(
+        "check_outcome",
+        ["failed_check", "unchanged_cert"],
+    )
+    @mock.patch.object(urllib3.PoolManager, "urlopen", autospec=True)
+    def test_concurrent_unauthorized_responses_non_rotating_cert_check_runs_once(
+        self, mock_urlopen, check_outcome
+    ):
+        num_threads = 5
+        old_cert = b"old_cert"
+        all_queued = threading.Event()
+        entered = 0
+        entered_lock = threading.Lock()
+
+        authed_http = google.auth.transport.urllib3.AuthorizedHttp(CredentialsStub())
+        authed_http._is_mtls = True
+        authed_http._cached_cert = old_cert
+        real_lock = authed_http._mtls_reauth_lock
+
+        class _TrackingLock:
+            def __enter__(self):
+                nonlocal entered
+                with entered_lock:
+                    entered += 1
+                    if entered == num_threads:
+                        all_queued.set()
+                real_lock.acquire()
+                return self
+
+            def __exit__(self, *args):
+                real_lock.release()
+
+        authed_http._mtls_reauth_lock = _TrackingLock()
+
+        def urlopen(pool_manager, method, url, body=None, headers=None, **kwargs):
+            if headers.get("authorization") == "token":
+                return ResponseStub(status=http_client.UNAUTHORIZED)
+            return ResponseStub(status=http_client.OK)
+
+        mock_urlopen.side_effect = urlopen
+
+        def check_params(cached_cert):
+            assert all_queued.wait(timeout=10)
+            if check_outcome == "failed_check":
+                raise exceptions.ClientCertError("Certificate and key do not match")
+            return (old_cert, b"old_key", "same_fp", "same_fp")
+
+        results = []
+        errors = []
+
+        def make_request():
+            try:
+                results.append(
+                    authed_http.urlopen("GET", "https://example.mtls.googleapis.com")
+                )
+            except Exception as exc:  # pragma: NO COVER
+                errors.append(exc)
+
+        with mock.patch.object(
+            google.auth.transport._mtls_helper,
+            "check_parameters_for_unauthorized_response",
+            side_effect=check_params,
+        ) as mock_check_params:
+            threads = [
+                threading.Thread(target=make_request) for _ in range(num_threads)
+            ]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(timeout=30)
+
+            assert errors == []
+            assert [r.status for r in results] == [http_client.OK] * num_threads
+            mock_check_params.assert_called_once()
+
+            # A subsequent 401 after the burst still re-checks.
+            authed_http._reconfigure_mtls_channel_if_cert_changed(old_cert)
+            assert mock_check_params.call_count == 2
+
+        assert not real_lock.locked()

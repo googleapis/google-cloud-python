@@ -15,6 +15,8 @@
 """Helper functions for getting mTLS cert and key."""
 
 import contextlib
+import functools
+import inspect
 import json
 import logging
 import os
@@ -29,6 +31,10 @@ from typing import Generator, List, Optional, Tuple, Union, cast
 from urllib.parse import urlsplit
 
 from google.auth import _agent_identity_utils, _cloud_sdk, environment_vars, exceptions
+
+# Keep cryptography imports lazy inside helper functions rather than at module
+# top level: callers such as gcloud import _mtls_helper on startup in
+# environments where cryptography is optional.
 
 CONTEXT_AWARE_METADATA_PATH = "~/.secureConnect/context_aware_metadata.json"
 
@@ -52,6 +58,11 @@ _KEY_REGEX = re.compile(
 
 _LOGGER = logging.getLogger(__name__)
 
+# Separate cert and key files are read up to 3 times, 100ms apart, to ride out
+# mid-rotation updates where a file is briefly missing or incomplete or the pair
+# does not yet match.
+_CERT_KEY_MATCH_MAX_ATTEMPTS = 3
+_CERT_KEY_MATCH_RETRY_INTERVAL = 0.1
 
 _PASSPHRASE_REGEX = re.compile(
     b"-----BEGIN PASSPHRASE-----(.+)-----END PASSPHRASE-----", re.DOTALL
@@ -164,7 +175,7 @@ def _encrypt_key_if_plaintext(
     """
     import secrets
 
-    import cryptography
+    from cryptography.exceptions import UnsupportedAlgorithm
     from cryptography.hazmat.primitives import serialization
 
     try:
@@ -184,7 +195,7 @@ def _encrypt_key_if_plaintext(
             ),
         )
         return encrypted_content, target_passphrase
-    except (ValueError, TypeError, cryptography.exceptions.UnsupportedAlgorithm):
+    except (ValueError, TypeError, UnsupportedAlgorithm):
         # Likely already encrypted, invalid, or unsupported algorithm, return as-is.
         return key_bytes, passphrase
 
@@ -697,11 +708,124 @@ def _read_credential_bundle_file(bundle_path):
     )
 
 
-def _read_cert_and_key_files(cert_path, key_path):
-    cert_data = _read_cert_file(cert_path)
-    key_data = _read_key_file(key_path)
+def _is_same_file(path_a, path_b):
+    if path_a == path_b:
+        return True
+    try:
+        return os.path.samefile(path_a, path_b)
+    except OSError:
+        return False
 
-    return cert_data, key_data
+
+def _read_cert_and_key_files(cert_path, key_path):
+    """Reads the certificate chain and private key from the configured files.
+
+    A rotation on disk can briefly leave a file missing or incomplete, or one
+    file updated before the other, so both files are retried if a file read,
+    PEM extraction, or the public-key match check fails.
+
+    Args:
+        cert_path (str): The certificate chain file path.
+        key_path (str): The private key file path.
+
+    Returns:
+        Tuple[bytes, bytes]: The certificate chain and private key bytes in
+            PEM format.
+
+    Raises:
+        OSError: If either file still cannot be read after all attempts.
+        google.auth.exceptions.ClientCertError: If either file is still not in
+            a valid PEM format, or the private key still does not match the
+            certificate, after all attempts.
+    """
+    for attempt in range(_CERT_KEY_MATCH_MAX_ATTEMPTS):
+        if attempt:
+            time.sleep(_CERT_KEY_MATCH_RETRY_INTERVAL)
+        try:
+            if _is_same_file(cert_path, key_path):
+                cert_data, key_data = _read_credential_bundle_file(cert_path)
+            else:
+                cert_data = _read_cert_file(cert_path)
+                key_data = _read_key_file(key_path)
+        except (OSError, exceptions.ClientCertError) as exc:
+            _LOGGER.debug(
+                "Failed to read certificate %s or private key %s (attempt %d of %d): %s",
+                cert_path,
+                key_path,
+                attempt + 1,
+                _CERT_KEY_MATCH_MAX_ATTEMPTS,
+                exc,
+            )
+            if attempt + 1 == _CERT_KEY_MATCH_MAX_ATTEMPTS:
+                raise
+            continue
+        if not _has_cert_key_mismatch(cert_data, key_data):
+            return cert_data, key_data
+        _LOGGER.debug(
+            "Private key %s does not match certificate %s (attempt %d of %d)",
+            key_path,
+            cert_path,
+            attempt + 1,
+            _CERT_KEY_MATCH_MAX_ATTEMPTS,
+        )
+
+    raise exceptions.ClientCertError(
+        "Certificate {} and private key {} do not match after {} attempts".format(
+            cert_path, key_path, _CERT_KEY_MATCH_MAX_ATTEMPTS
+        )
+    )
+
+
+@functools.lru_cache(maxsize=1)
+def _get_key_match_load_kwargs():
+    # Only the public half is compared, so skip RSA private-key validation
+    # where supported (cryptography >= 39.0.0); it is slow and the TLS layer
+    # does not perform it either.
+    from cryptography.hazmat.primitives import serialization
+
+    try:
+        if (
+            "unsafe_skip_rsa_key_validation"
+            in inspect.signature(serialization.load_pem_private_key).parameters
+        ):
+            return {"unsafe_skip_rsa_key_validation": True}
+    except (TypeError, ValueError):
+        pass
+    return {}
+
+
+def _has_cert_key_mismatch(cert_chain, key):
+    """Checks whether the private key does not belong to the leaf certificate.
+
+    Returns False when cryptography is unavailable or either value cannot be
+    parsed (for example, a passphrase-encrypted key) because no mismatch can be
+    detected, leaving validation to the TLS layer as before.
+    """
+    try:
+        from cryptography import x509
+        from cryptography.exceptions import InternalError, UnsupportedAlgorithm
+        from cryptography.hazmat.primitives import serialization
+    except ImportError:
+        return False
+
+    try:
+        cert_public_key = x509.load_pem_x509_certificate(cert_chain).public_key()
+        key_public_key = serialization.load_pem_private_key(
+            key, password=None, **_get_key_match_load_kwargs()
+        ).public_key()
+        return cert_public_key.public_bytes(
+            serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
+        ) != key_public_key.public_bytes(
+            serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
+        )
+    except (
+        ValueError,
+        TypeError,
+        InternalError,
+        UnsupportedAlgorithm,
+        x509.InvalidVersion,
+    ):
+        return False
 
 
 def _join_cert_chain(cert_match):

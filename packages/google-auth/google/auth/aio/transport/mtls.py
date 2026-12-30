@@ -165,7 +165,10 @@ async def get_client_cert_and_key(client_cert_callback=None):
     Args:
         client_cert_callback (Optional[Callable[[], (bytes, bytes)]]): An
             optional callback which returns client certificate bytes and private
-            key bytes both in PEM format.
+            key bytes both in PEM format. Coroutine functions are awaited on
+            the event loop; synchronous callbacks run in a worker thread so
+            they do not block the event loop and must be safe to call from a
+            worker thread.
 
     Returns:
         Tuple[bool, bytes, bytes]:
@@ -177,11 +180,18 @@ async def get_client_cert_and_key(client_cert_callback=None):
             the cert and key.
     """
     if client_cert_callback:
-        result = client_cert_callback()
-        if inspect.isawaitable(result):
-            cert, key = await result
+        if inspect.iscoroutinefunction(
+            client_cert_callback
+        ) or inspect.iscoroutinefunction(
+            getattr(client_cert_callback, "__call__", None)
+        ):
+            cert, key = await client_cert_callback()
         else:
-            cert, key = result
+            result = await _run_in_executor(client_cert_callback)
+            if inspect.isawaitable(result):
+                cert, key = await result
+            else:
+                cert, key = result
         return True, cert, key
 
     has_cert, cert, key, _ = await get_client_ssl_credentials()

@@ -15,6 +15,7 @@
 import json
 import os
 import ssl
+import threading
 from unittest import mock
 
 import pytest
@@ -265,16 +266,56 @@ class TestMTLS:
 
     @pytest.mark.asyncio
     async def test_get_client_cert_and_key_callback_sync(self):
-        """Tests that a sync callback is handled via the TypeError fallback."""
-        callback = mock.Mock(return_value=(CERT_DATA, KEY_DATA))
+        """Tests that a sync callback runs off the event loop in an executor."""
+        loop_thread_id = threading.get_ident()
+        callback_thread_ids = []
+
+        def callback():
+            callback_thread_ids.append(threading.get_ident())
+            return CERT_DATA, KEY_DATA
 
         success, cert, key = await mtls.get_client_cert_and_key(callback)
 
         assert success is True
         assert cert == CERT_DATA
-        # Note: In the source, the first 'await' will call the function.
-        # When it fails to await, the exception handler uses the result already obtained.
-        assert callback.call_count == 1
+        assert key == KEY_DATA
+        assert len(callback_thread_ids) == 1
+        assert callback_thread_ids[0] != loop_thread_id
+
+    @pytest.mark.asyncio
+    async def test_get_client_cert_and_key_callback_async_callable_object(self):
+        """Tests that a callable object with async __call__ runs on the event loop."""
+        loop_thread_id = threading.get_ident()
+        callback_thread_ids = []
+
+        class AsyncCertProvider:
+            async def __call__(self):
+                callback_thread_ids.append(threading.get_ident())
+                return CERT_DATA, KEY_DATA
+
+        with mock.patch.object(
+            mtls, "_run_in_executor", wraps=mtls._run_in_executor
+        ) as mock_executor:
+            success, cert, key = await mtls.get_client_cert_and_key(AsyncCertProvider())
+
+        assert success is True
+        assert cert == CERT_DATA
+        assert key == KEY_DATA
+        assert callback_thread_ids == [loop_thread_id]
+        mock_executor.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_get_client_cert_and_key_callback_sync_returning_awaitable(self):
+        """Tests that a sync wrapper returning a coroutine is awaited."""
+
+        async def fetch():
+            return CERT_DATA, KEY_DATA
+
+        success, cert, key = await mtls.get_client_cert_and_key(lambda: fetch())
+
+        assert success is True
+        assert cert == CERT_DATA
+        assert key == KEY_DATA
 
     @pytest.mark.asyncio
     @mock.patch("google.auth.transport._mtls_helper._get_workload_cert_and_key")

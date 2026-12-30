@@ -310,6 +310,7 @@ class AuthorizedHttp(RequestMethods):  # type: ignore
         self._request = Request(self.http)
         self._is_mtls = False
         self._mtls_reauth_lock = threading.Lock()
+        self._mtls_check_counter = 0
 
         # https://google.aip.dev/auth/4111
         # Attempt to use self-signed JWTs when a service account is used.
@@ -483,8 +484,10 @@ class AuthorizedHttp(RequestMethods):  # type: ignore
         response. The certificate check and the channel reconfiguration run
         while holding ``_mtls_reauth_lock``. When several threads receive a 401
         response at the same time, only the first one reads the current
-        certificate and replaces the pool manager. The other threads see that
-        the channel has already been reconfigured and reuse it.
+        certificate and replaces the pool manager. Waiting threads reuse the
+        reconfigured channel or skip the check if another thread already ran
+        it while they waited (including when that check failed or found no
+        certificate change).
 
         Args:
             cert_at_request (Optional[bytes]): The cached client certificate at
@@ -495,6 +498,7 @@ class AuthorizedHttp(RequestMethods):  # type: ignore
                 certificate has changed but the mTLS channel could not be
                 reconfigured.
         """
+        check_counter = self._mtls_check_counter
         with self._mtls_reauth_lock:
             if not self.is_mtls:
                 # mTLS was disabled by another thread while this one waited.
@@ -504,6 +508,13 @@ class AuthorizedHttp(RequestMethods):  # type: ignore
                 _LOGGER.info(
                     "Skipping reconfiguration of mTLS channel because it has already"
                     " been reconfigured with a new client certificate."
+                )
+                return
+
+            if self._mtls_check_counter > check_counter:
+                _LOGGER.info(
+                    "Skipping certificate check because another thread already"
+                    " checked the client certificate."
                 )
                 return
 
@@ -520,6 +531,7 @@ class AuthorizedHttp(RequestMethods):  # type: ignore
                 # Failing to load the current certificate (for example, because
                 # the certificate file is missing or the certificate provider
                 # failed) must not prevent the token refresh that follows.
+                self._mtls_check_counter += 1
                 _LOGGER.warning(
                     "Failed to check whether the client certificate has changed: %s",
                     e,
@@ -527,6 +539,7 @@ class AuthorizedHttp(RequestMethods):  # type: ignore
                 return
 
             if cached_fingerprint == current_cert_fingerprint:
+                self._mtls_check_counter += 1
                 _LOGGER.info(
                     "Skipping reconfiguration of mTLS channel because the "
                     "client certificate has not changed."
@@ -545,6 +558,7 @@ class AuthorizedHttp(RequestMethods):  # type: ignore
                 raise exceptions.MutualTLSChannelError(
                     "Failed to reconfigure mTLS channel"
                 ) from e
+            self._mtls_check_counter += 1
 
     # Proxy methods for compliance with the urllib3.PoolManager interface
 
