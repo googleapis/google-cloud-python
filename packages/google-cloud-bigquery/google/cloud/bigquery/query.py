@@ -682,14 +682,17 @@ class ArrayQueryParameter(_AbstractQueryParameter):
     @classmethod
     def _from_api_repr_struct(cls, resource):
         name = resource.get("name")
+        array_type = resource["parameterType"]["arrayType"]
+        array_values = (resource.get("parameterValue") or {}).get("arrayValues")
+        if not array_values:
+            # With no elements to infer the schema from, keep the declared type.
+            return cls(name, StructQueryParameterType.from_api_repr(array_type), [])
+
         converted = []
         # We need to flatten the array to use the StructQueryParameter
         # parse code.
-        resource_template = {
-            # The arrayType includes all the types of the fields of the STRUCT
-            "parameterType": resource["parameterType"]["arrayType"]
-        }
-        for array_value in resource["parameterValue"]["arrayValues"]:
+        resource_template = {"parameterType": array_type}
+        for array_value in array_values:
             struct_resource = copy.deepcopy(resource_template)
             struct_resource["parameterValue"] = array_value
             struct_value = StructQueryParameter.from_api_repr(struct_resource)
