@@ -113,10 +113,8 @@ def _overwrite_golden_impl(ctx):
     # Overwrite the goldens.
     golden_update_script_content = """
     cd ${{BUILD_WORKSPACE_DIRECTORY}}
-    # Filename pattern-based removal is needed to preserve the BUILD.bazel file.
-    find tests/integration/goldens/{api_name}/ -name \\*.py -type f -delete
-    find tests/integration/goldens/{api_name}/ -name \\*.json -type f -delete
-    find tests/integration/goldens/{api_name}/ -name \\*.ini -type f -delete
+    # Remove all previously generated files while preserving BUILD.bazel.
+    if [ -d tests/integration/goldens/{api_name}/ ]; then find tests/integration/goldens/{api_name}/ -type f ! -name BUILD.bazel -delete; fi
     unzip -ao {goldens_output_zip} -d tests/integration/goldens/{api_name}
     """.format(
         goldens_output_zip = goldens_output_zip.path,
