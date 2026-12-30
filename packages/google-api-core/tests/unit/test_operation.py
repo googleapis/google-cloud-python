@@ -250,6 +250,23 @@ def test__refresh_grpc():
     operations_stub.GetOperation.assert_called_once_with(expected_request)
 
 
+@pytest.mark.parametrize("metadata", [[("x-goog-request-params", "foo=bar")], []])
+def test__refresh_grpc_w_metadata(metadata):
+    operations_stub = mock.Mock(spec=["GetOperation"])
+    expected_result = make_operation_proto(done=True)
+    operations_stub.GetOperation.return_value = expected_result
+
+    result = operation._refresh_grpc(
+        operations_stub, TEST_OPERATION_NAME, metadata=metadata
+    )
+
+    assert result == expected_result
+    expected_request = operations_pb2.GetOperationRequest(name=TEST_OPERATION_NAME)
+    operations_stub.GetOperation.assert_called_once_with(
+        expected_request, metadata=metadata
+    )
+
+
 def test__refresh_grpc_w_retry():
     operations_stub = mock.Mock(spec=["GetOperation"])
     expected_result = make_operation_proto(done=True)
@@ -265,6 +282,27 @@ def test__refresh_grpc_w_retry():
     retry.return_value.assert_called_once_with(expected_request)
 
 
+def test__refresh_grpc_w_retry_and_metadata():
+    operations_stub = mock.Mock(spec=["GetOperation"])
+    expected_result = make_operation_proto(done=True)
+    mock_retry = mock.Mock()
+    mock_retry.return_value.return_value = expected_result
+    metadata = [("x-goog-request-params", "foo=bar")]
+
+    result = operation._refresh_grpc(
+        operations_stub,
+        TEST_OPERATION_NAME,
+        retry=mock_retry,
+        metadata=metadata,
+    )
+
+    assert result == expected_result
+    expected_request = operations_pb2.GetOperationRequest(name=TEST_OPERATION_NAME)
+    operations_stub.GetOperation.assert_not_called()
+    mock_retry.assert_called_once_with(operations_stub.GetOperation)
+    mock_retry.return_value.assert_called_once_with(expected_request, metadata=metadata)
+
+
 def test__cancel_grpc():
     operations_stub = mock.Mock(spec=["CancelOperation"])
 
@@ -272,6 +310,18 @@ def test__cancel_grpc():
 
     expected_request = operations_pb2.CancelOperationRequest(name=TEST_OPERATION_NAME)
     operations_stub.CancelOperation.assert_called_once_with(expected_request)
+
+
+@pytest.mark.parametrize("metadata", [[("x-goog-request-params", "foo=bar")], []])
+def test__cancel_grpc_w_metadata(metadata):
+    operations_stub = mock.Mock(spec=["CancelOperation"])
+
+    operation._cancel_grpc(operations_stub, TEST_OPERATION_NAME, metadata=metadata)
+
+    expected_request = operations_pb2.CancelOperationRequest(name=TEST_OPERATION_NAME)
+    operations_stub.CancelOperation.assert_called_once_with(
+        expected_request, metadata=metadata
+    )
 
 
 def test_from_grpc():
@@ -292,6 +342,86 @@ def test_from_grpc():
     assert future.done
     assert future._refresh.keywords["metadata"] == [("x-goog-request-params", "foo")]
     assert future._cancel.keywords["metadata"] == [("x-goog-request-params", "foo")]
+
+
+def test_from_grpc_refresh_and_result_w_metadata():
+    operation_proto = make_operation_proto(done=False)
+    expected_result = struct_pb2.Struct()
+    metadata = [("x-goog-request-params", "foo=bar")]
+    operations_stub = mock.Mock(spec=["GetOperation", "CancelOperation"])
+    operations_stub.GetOperation.side_effect = [
+        make_operation_proto(done=False),
+        make_operation_proto(done=True, response=expected_result),
+    ]
+
+    future = operation.from_grpc(
+        operation_proto,
+        operations_stub,
+        struct_pb2.Struct,
+        metadata_type=struct_pb2.Struct,
+        grpc_metadata=metadata,
+    )
+
+    test_retry = retry.Retry(
+        predicate=retry.if_exception_type(exceptions.TooManyRequests)
+    )
+    assert future.done(retry=test_retry) is False
+    assert future.result() == expected_result
+    assert future.done() is True
+
+    expected_request = operations_pb2.GetOperationRequest(name=TEST_OPERATION_NAME)
+    assert operations_stub.GetOperation.call_args_list == [
+        mock.call(expected_request, metadata=metadata),
+        mock.call(expected_request, metadata=metadata),
+    ]
+
+
+def test_from_grpc_cancel_w_metadata():
+    operation_proto = make_operation_proto(done=False)
+    metadata = [("x-goog-request-params", "foo=bar")]
+    operations_stub = mock.Mock(spec=["GetOperation", "CancelOperation"])
+    operations_stub.GetOperation.return_value = make_operation_proto(done=False)
+
+    future = operation.from_grpc(
+        operation_proto,
+        operations_stub,
+        struct_pb2.Struct,
+        grpc_metadata=metadata,
+    )
+
+    assert future.cancel() is True
+
+    expected_get = operations_pb2.GetOperationRequest(name=TEST_OPERATION_NAME)
+    expected_cancel = operations_pb2.CancelOperationRequest(name=TEST_OPERATION_NAME)
+    operations_stub.GetOperation.assert_called_once_with(
+        expected_get, metadata=metadata
+    )
+    operations_stub.CancelOperation.assert_called_once_with(
+        expected_cancel, metadata=metadata
+    )
+
+
+def test_from_grpc_default_metadata():
+    operation_proto = make_operation_proto(done=False)
+    operations_stub = mock.Mock(spec=["GetOperation", "CancelOperation"])
+    operations_stub.GetOperation.return_value = make_operation_proto(done=False)
+
+    future = operation.from_grpc(
+        operation_proto,
+        operations_stub,
+        struct_pb2.Struct,
+    )
+
+    assert future.done() is False
+    assert future.cancel() is True
+
+    expected_get = operations_pb2.GetOperationRequest(name=TEST_OPERATION_NAME)
+    expected_cancel = operations_pb2.CancelOperationRequest(name=TEST_OPERATION_NAME)
+    assert operations_stub.GetOperation.call_args_list == [
+        mock.call(expected_get),
+        mock.call(expected_get),
+    ]
+    operations_stub.CancelOperation.assert_called_once_with(expected_cancel)
 
 
 def test_from_gapic():
