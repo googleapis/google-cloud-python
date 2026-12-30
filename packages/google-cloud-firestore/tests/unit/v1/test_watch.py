@@ -13,6 +13,10 @@
 # limitations under the License.
 
 import datetime
+import logging
+import queue
+import threading
+import time
 
 import mock
 import pytest
@@ -636,6 +640,243 @@ def test_watch_on_snapshot_filter_update_no_size_change():
     reset.assert_not_called()
 
 
+def test_watch_filter_mismatch_restart_from_consumer_thread(snapshots, caplog):
+    from proto.datetime_helpers import DatetimeWithNanoseconds
+
+    from google.cloud.firestore_v1.types import firestore as firestore_pb
+    from google.cloud.firestore_v1.watch import WATCH_TARGET_ID, Watch
+
+    q1 = queue.Queue()
+    q2 = queue.Queue()
+    queues = [q1, q2]
+    calls = []
+    requests = []
+    stream2_recv_started = threading.Event()
+    snapshot_received = threading.Event()
+
+    def listen(request_iter, metadata=None):
+        requests.append(next(request_iter))
+        recv_started = stream2_recv_started if len(calls) == 1 else None
+        call = _FakeBidiCall(queues[len(calls)], recv_started=recv_started)
+        calls.append(call)
+        return call
+
+    def snapshot_callback(*args):
+        snapshots.append(args)
+        snapshot_received.set()
+
+    client = DummyFirestore()
+    client._firestore_api = DummyFirestoreClient()
+    client._firestore_api._transport.listen = listen
+    target = {"documents": {"documents": ["/"]}, "target_id": WATCH_TARGET_ID}
+
+    with caplog.at_level(logging.WARNING, logger="google.api_core.bidi"):
+        inst = Watch(
+            document_reference=DummyDocumentReference(client=client),
+            firestore=client,
+            target=target,
+            comparator=_document_watch_comparator,
+            snapshot_callback=snapshot_callback,
+            document_snapshot_cls=DummyDocumentSnapshot,
+        )
+        inst.resume_token = b"stale-token"
+        first_thread = inst._consumer._thread
+
+        start = time.monotonic()
+        q1.put(_make_filter_mismatch_response(count=999))
+        assert stream2_recv_started.wait(timeout=2.0)
+        elapsed = time.monotonic() - start
+
+        # Old consumer thread exits cleanly without 1.0s mutual-join stall.
+        first_thread.join(timeout=1.0)
+        assert not first_thread.is_alive()
+        assert elapsed < 0.8
+        assert "Background thread did not exit." not in caplog.text
+        assert calls[0].cancelled
+        assert not calls[0].is_active()
+        assert calls[1].is_active()
+        assert requests[1].add_target.resume_token == b""
+
+        # Callback and open state are preserved across filter-mismatch restart.
+        assert inst._snapshot_callback is snapshot_callback
+        assert not inst._closed
+
+        # Subsequent snapshots on the restarted stream reach the callback.
+        current_resp = _make_listen_response()
+        current_resp.target_change.target_change_type = (
+            firestore_pb.TargetChange.TargetChangeType.CURRENT
+        )
+        read_time = DatetimeWithNanoseconds(
+            1970, 1, 1, 0, 0, 0, tzinfo=datetime.timezone.utc
+        )
+        no_change_resp = _make_listen_response()
+        no_change_resp.target_change.read_time = read_time
+        no_change_resp.target_change.resume_token = b"fresh-token"
+        q2.put(current_resp)
+        q2.put(no_change_resp)
+
+        assert snapshot_received.wait(timeout=2.0)
+        assert snapshots == [([], [], read_time)]
+
+        # Watch remains closeable and cleanly shuts down the restarted stream.
+        second_thread = inst._consumer._thread
+        inst.unsubscribe()
+        second_thread.join(timeout=1.0)
+        assert not second_thread.is_alive()
+        assert inst.resume_token == b"fresh-token"
+        assert inst._closed
+        assert inst._consumer is None
+        assert inst._rpc is None
+        assert calls[1].cancelled
+
+
+def test_watch_filter_mismatch_concurrent_close_prevents_zombie_stream():
+    from google.cloud.firestore_v1.watch import WATCH_TARGET_ID, Watch
+
+    # Case 1: _closing already held by close() -> _restart_stream returns immediately.
+    inst = _make_watch()
+    inst._reset_docs = mock.Mock()
+    inst._init_stream = mock.Mock()
+    with inst._closing:
+        inst._restart_stream()
+    inst._reset_docs.assert_not_called()
+    inst._init_stream.assert_not_called()
+
+    # Case 2: already closed -> filter mismatch does not reopen a zombie stream.
+    inst = _make_watch()
+    inst.close()
+    inst._reset_docs = mock.Mock()
+    inst._init_stream = mock.Mock()
+    inst.on_snapshot(_make_filter_mismatch_response(count=999))
+    assert inst._closed
+    assert inst._consumer is None
+    assert inst._rpc is None
+    inst._reset_docs.assert_not_called()
+    inst._init_stream.assert_not_called()
+
+    # Case 3: external close() races with an in-flight filter-mismatch restart.
+    queues = [queue.Queue(), queue.Queue()]
+    calls = []
+    stream2_recv_started = threading.Event()
+    in_reset = threading.Event()
+    close_started = threading.Event()
+    allow_restart_finish = threading.Event()
+
+    def listen(request_iter, metadata=None):
+        next(request_iter)
+        recv_started = stream2_recv_started if len(calls) == 1 else None
+        call = _FakeBidiCall(queues[len(calls)], recv_started=recv_started)
+        calls.append(call)
+        return call
+
+    client = DummyFirestore()
+    client._firestore_api = DummyFirestoreClient()
+    client._firestore_api._transport.listen = listen
+    target = {"documents": {"documents": ["/"]}, "target_id": WATCH_TARGET_ID}
+
+    inst = Watch(
+        document_reference=DummyDocumentReference(client=client),
+        firestore=client,
+        target=target,
+        comparator=_document_watch_comparator,
+        snapshot_callback=mock.Mock(),
+        document_snapshot_cls=DummyDocumentSnapshot,
+    )
+    first_thread = inst._consumer._thread
+    orig_reset = inst._reset_docs
+    orig_init = inst._init_stream
+
+    def blocked_reset():
+        orig_reset()
+        in_reset.set()
+        allow_restart_finish.wait(timeout=2.0)
+
+    def init_and_wait():
+        orig_init()
+        assert stream2_recv_started.wait(timeout=2.0)
+
+    inst._reset_docs = blocked_reset
+    inst._init_stream = init_and_wait
+
+    def close_watch():
+        close_started.set()
+        inst.close()
+
+    queues[0].put(_make_filter_mismatch_response(count=999))
+    assert in_reset.wait(timeout=2.0)
+
+    close_thread = threading.Thread(target=close_watch)
+    close_thread.start()
+    assert close_started.wait(timeout=2.0)
+    allow_restart_finish.set()
+    close_thread.join(timeout=2.0)
+    assert not close_thread.is_alive()
+
+    first_thread.join(timeout=1.0)
+    assert not first_thread.is_alive()
+    assert inst._closed
+    assert inst._consumer is None
+    assert inst._rpc is None
+    assert len(calls) == 2
+    assert all(call.cancelled for call in calls)
+
+
+def test_watch_on_snapshot_not_dropped_while_restarting():
+    from google.cloud.firestore_v1.types import firestore
+
+    inst = _make_watch()
+    inst.current = False
+    proto = _make_listen_response()
+    proto.target_change.target_change_type = (
+        firestore.TargetChange.TargetChangeType.CURRENT
+    )
+    inst._restarting = True
+    try:
+        with inst._closing:
+            inst.on_snapshot(proto)
+    finally:
+        inst._restarting = False
+
+    assert inst.current
+
+
+def test_watch_close_from_consumer_thread_avoids_self_join():
+    from google.cloud.firestore_v1.watch import WATCH_TARGET_ID, Watch
+
+    responses = queue.Queue()
+    calls = []
+    recv_started = threading.Event()
+
+    def listen(request_iter, metadata=None):
+        next(request_iter)
+        call = _FakeBidiCall(responses, recv_started=recv_started)
+        calls.append(call)
+        return call
+
+    client = DummyFirestore()
+    client._firestore_api = DummyFirestoreClient()
+    client._firestore_api._transport.listen = listen
+    target = {"documents": {"documents": ["/"]}, "target_id": WATCH_TARGET_ID}
+
+    inst = Watch(
+        document_reference=DummyDocumentReference(client=client),
+        firestore=client,
+        target=target,
+        comparator=_document_watch_comparator,
+        snapshot_callback=mock.Mock(),
+        document_snapshot_cls=DummyDocumentSnapshot,
+    )
+    consumer_thread = inst._consumer._thread
+    assert recv_started.wait(timeout=2.0)
+    responses.put(None)
+    consumer_thread.join(timeout=2.0)
+    assert not consumer_thread.is_alive()
+    assert inst._closed
+    assert inst._consumer is None
+    assert inst._rpc is None
+    assert calls[0].cancelled
+
+
 def test_watch_on_snapshot_unknown_listen_type():
     inst = _make_watch()
     proto = _make_listen_response()
@@ -1043,3 +1284,42 @@ class DummyProto(object):
     def WhichOneof(self, oneof_name):
         assert oneof_name == "response_type"
         return "target_change"
+
+
+def _make_filter_mismatch_response(count=999):
+    proto = _make_listen_response()
+    proto.target_change = None
+    proto.document_change = None
+    proto.document_remove = None
+    proto.document_delete = None
+    proto.filter.count = count
+    return proto
+
+
+class _FakeBidiCall(object):
+    def __init__(self, responses, recv_started=None):
+        self._responses = responses
+        self._recv_started = recv_started
+        self._active = True
+        self.cancelled = False
+
+    def is_active(self):
+        return self._active
+
+    def add_done_callback(self, callback):
+        pass
+
+    def cancel(self):
+        from google.api_core import exceptions
+
+        self.cancelled = True
+        self._active = False
+        self._responses.put(exceptions.Cancelled("cancelled"))
+
+    def __next__(self):
+        if self._recv_started is not None:
+            self._recv_started.set()
+        item = self._responses.get()
+        if isinstance(item, BaseException):
+            raise item
+        return item
