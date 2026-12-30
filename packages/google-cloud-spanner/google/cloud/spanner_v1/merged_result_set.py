@@ -134,7 +134,7 @@ class MergedResultSet:
 
     def __next__(self):
         if self._exception is not None:
-            raise self._exception
+            raise self._exception.with_traceback(None)
         while True:
             partition_result = self._queue.get()
             if partition_result.is_last:

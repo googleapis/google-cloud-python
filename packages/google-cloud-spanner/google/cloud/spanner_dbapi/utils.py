@@ -14,7 +14,7 @@
 
 
 import logging
-from typing import Any
+from typing import Any, Optional
 
 from google.cloud.spanner_dbapi.exceptions import InterfaceError
 
@@ -72,12 +72,13 @@ class PeekIterator:
     :param source: A list of source for the Iterator.
     """
 
-    def __init__(self, source):
+    def __init__(self, source: Any) -> None:
         itr_src = iter(source)
 
         self.__iters = []
         self.__index = 0
         self.__closed = False
+        self.__error: Optional[Exception] = None
 
         try:
             head = next(itr_src)
@@ -86,33 +87,41 @@ class PeekIterator:
         except StopIteration:
             pass
 
-    def __next__(self):
-        if self.__closed:
-            raise InterfaceError("Iterator is already closed.")
-        if self.__index >= len(self.__iters):
-            raise StopIteration
-
-        iterator = self.__iters[self.__index]
-        try:
-            head = next(iterator)
-        except StopIteration:
-            # That iterator has been exhausted, try with the next one.
-            self.__index += 1
-            return self.__next__()
-        else:
-            return tuple(head) if isinstance(head, list) else head
-
-    def __iter__(self):
-        return self
-
-    def close(self) -> None:
-        """Close underlying iterators, if closeable, and mark this iterator closed."""
-        self.__closed = True
+    def _close_underlying_iterators(self) -> None:
         iterators = self.__iters
         self.__iters = []
         self.__index = 0
         for iterator in iterators:
             _close_iterator(iterator)
+
+    def __next__(self) -> Any:
+        if self.__closed:
+            raise InterfaceError("Iterator is already closed.")
+        if self.__error is not None:
+            raise self.__error.with_traceback(None)
+        while self.__index < len(self.__iters):
+            iterator = self.__iters[self.__index]
+            try:
+                head = next(iterator)
+            except StopIteration:
+                # That iterator has been exhausted, try with the next one.
+                self.__index += 1
+                continue
+            except Exception as error:
+                self.__error = error
+                self._close_underlying_iterators()
+                raise
+            return tuple(head) if isinstance(head, list) else head
+        raise StopIteration
+
+    def __iter__(self) -> "PeekIterator":
+        return self
+
+    def close(self) -> None:
+        """Close underlying iterators, if closeable, and mark this iterator closed."""
+        self.__closed = True
+        self.__error = None
+        self._close_underlying_iterators()
 
 
 class StreamedManyResultSets:
@@ -122,19 +131,27 @@ class StreamedManyResultSets:
     iterators like they all are merged into single iterator.
     """
 
-    def __init__(self):
+    def __init__(self) -> None:
         self._iterators = []
         self._index = 0
         self._closed = False
+        self._error: Optional[Exception] = None
 
-    def add_iter(self, iterator):
+    def _close_underlying_iterators(self) -> None:
+        iterators = self._iterators
+        self._iterators = []
+        self._index = 0
+        for iterator in iterators:
+            _close_iterator(iterator)
+
+    def add_iter(self, iterator: Any) -> None:
         """Add new iterator into this one.
         :type iterator: :class:`google.cloud.spanner_v1.streamed.StreamedResultSet`
         :param iterator: Iterator to merge into this one.
         """
         self._iterators.append(iterator)
 
-    def __next__(self):
+    def __next__(self) -> Any:
         """Return the next value from the currently streamed iterator.
         If the current iterator is streamed to the end,
         start to stream the next one.
@@ -143,24 +160,26 @@ class StreamedManyResultSets:
         """
         if self._closed:
             raise InterfaceError("Iterator is already closed.")
-        try:
-            res = next(self._iterators[self._index])
-        except StopIteration:
-            self._index += 1
-            res = self.__next__()
-        except IndexError:
-            raise StopIteration
+        if self._error is not None:
+            raise self._error.with_traceback(None)
+        while self._index < len(self._iterators):
+            try:
+                return next(self._iterators[self._index])
+            except StopIteration:
+                self._iterators[self._index] = None
+                self._index += 1
+                continue
+            except Exception as error:
+                self._error = error
+                self._close_underlying_iterators()
+                raise
+        raise StopIteration
 
-        return res
-
-    def __iter__(self):
+    def __iter__(self) -> "StreamedManyResultSets":
         return self
 
     def close(self) -> None:
         """Close all wrapped iterators and mark this iterator closed."""
         self._closed = True
-        iterators = self._iterators
-        self._iterators = []
-        self._index = 0
-        for iterator in iterators:
-            _close_iterator(iterator)
+        self._error = None
+        self._close_underlying_iterators()

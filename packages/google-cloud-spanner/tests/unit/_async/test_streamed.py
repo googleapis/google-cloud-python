@@ -5,6 +5,7 @@ import mock
 import pytest
 
 from google.cloud.aio._cross_sync import CrossSync
+from tests._helpers import traceback_depth
 
 # Copyright 2016 Google LLC All rights reserved.
 #
@@ -3641,6 +3642,118 @@ class TestStreamedResultSet(IsolatedAsyncioTestCase):
             await failing_result_set.to_dict_list()
         self.assertEqual(generator_closed, [True])
         self.assertTrue(failing_result_set._closed)
+
+    @CrossSync.pytest
+    async def test_mid_stream_error_sticky_across_repeated_iterations(self):
+        first_partial = self._make_int_partial([1], with_metadata=True, last=False)
+
+        async def failing_generator():
+            yield first_partial
+            raise RuntimeError("mid-stream boom")
+
+        result_set = self._make_one(failing_generator())
+        collected = []
+        depths = []
+        try:
+            async for row in result_set:
+                collected.append(row)
+            self.fail("Expected RuntimeError")
+        except RuntimeError as error:
+            self.assertIn("mid-stream boom", str(error))
+            depths.append(traceback_depth(error))
+        self.assertEqual(collected, [[1]])
+        self.assertTrue(result_set._closed)
+        self.assertTrue(result_set._done)
+
+        for _ in range(4):
+            try:
+                _ = [row async for row in result_set]
+                self.fail("Expected RuntimeError")
+            except RuntimeError as error:
+                self.assertIn("mid-stream boom", str(error))
+                depths.append(traceback_depth(error))
+
+        self.assertGreater(depths[1], 0)
+        self.assertEqual(len(set(depths[1:])), 1)
+        self.assertLessEqual(depths[-1], depths[0])
+
+        with pytest.raises(RuntimeError, match="mid-stream boom"):
+            await result_set.to_dict_list()
+
+    @CrossSync.pytest
+    async def test_one_or_none_error_before_metadata_is_sticky(self):
+        async def before_metadata_generator():
+            raise RuntimeError("before metadata")
+            yield  # pragma: NO COVER
+
+        result_set = self._make_one(before_metadata_generator())
+        depths = []
+        for _ in range(4):
+            try:
+                await result_set.one_or_none()
+                self.fail("Expected RuntimeError")
+            except RuntimeError as error:
+                self.assertIn("before metadata", str(error))
+                depths.append(traceback_depth(error))
+
+        self.assertTrue(result_set._closed)
+        self.assertTrue(result_set._done)
+        self.assertGreater(depths[1], 0)
+        self.assertEqual(len(set(depths[1:])), 1)
+        self.assertLessEqual(depths[-1], depths[0])
+        with pytest.raises(RuntimeError, match="before metadata"):
+            _ = [row async for row in result_set]
+
+    @CrossSync.pytest
+    async def test_one_or_none_error_after_metadata_is_sticky(self):
+        first_partial = self._make_int_partial([1], with_metadata=True, last=False)
+
+        async def after_metadata_generator():
+            yield first_partial
+            raise RuntimeError("after metadata")
+
+        result_set = self._make_one(after_metadata_generator())
+        with pytest.raises(RuntimeError, match="after metadata"):
+            await result_set.one_or_none()
+        self.assertTrue(result_set._closed)
+        self.assertTrue(result_set._done)
+
+        with pytest.raises(RuntimeError, match="after metadata"):
+            _ = [row async for row in result_set]
+        with pytest.raises(RuntimeError, match="after metadata"):
+            await result_set.to_dict_list()
+        with pytest.raises(
+            RuntimeError,
+            match="Can not call `.one` or `.one_or_none` after stream consumption has already started.",
+        ):
+            await result_set.one_or_none()
+
+    @CrossSync.pytest
+    async def test_early_break_does_not_record_sticky_error(self):
+        first_partial = self._make_int_partial([1], with_metadata=True, last=False)
+        second_partial = self._make_int_partial([2], last=True)
+
+        async def generator():
+            yield first_partial
+            yield second_partial
+
+        result_set = self._make_one(generator())
+        if CrossSync.is_async:
+            rows = result_set.__aiter__()
+            try:
+                async for row in rows:
+                    self.assertEqual(row, [1])
+                    break
+            finally:
+                await rows.aclose()
+        else:
+            for row in result_set:
+                self.assertEqual(row, [1])
+                break
+
+        self.assertTrue(result_set._closed)
+        self.assertIsNone(result_set._error)
+        self.assertEqual([row async for row in result_set], [])
 
 
 class _MockCancellableIterator(object):

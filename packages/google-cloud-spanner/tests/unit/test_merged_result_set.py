@@ -16,7 +16,9 @@ import unittest
 
 import mock
 
+from google.cloud.spanner_v1.merged_result_set import PartitionExecutorResult
 from google.cloud.spanner_v1.streamed import StreamedResultSet
+from tests._helpers import traceback_depth
 
 
 class TestMergedResultSet(unittest.TestCase):
@@ -116,3 +118,27 @@ class TestMergedResultSet(unittest.TestCase):
 
         with self.assertRaises(TypeError):
             merged.decode_column("not a list", 0)
+
+    def test_next_sticky_exception_preserves_bounded_traceback(self):
+        from queue import Queue
+
+        merged = self._make_one()
+        merged._exception = None
+        merged._finished_count_down_latch = 1
+        merged._queue = Queue()
+        merged._queue.put(
+            PartitionExecutorResult(exception=RuntimeError("partition failed"))
+        )
+
+        depths = []
+        for _ in range(5):
+            try:
+                next(merged)
+                self.fail("Expected RuntimeError")
+            except RuntimeError as error:
+                self.assertIn("partition failed", str(error))
+                depths.append(traceback_depth(error))
+
+        self.assertGreater(depths[1], 0)
+        self.assertEqual(len(set(depths[1:])), 1)
+        self.assertLessEqual(depths[-1], depths[0])
