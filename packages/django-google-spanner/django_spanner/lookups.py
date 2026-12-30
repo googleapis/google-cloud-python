@@ -10,6 +10,7 @@ from django.db.models.fields.json import (
     HasKeyLookup,
     KeyTextTransform,
     KeyTransform,
+    KeyTransformExact,
     KeyTransformIExact,
 )
 from django.db.models.lookups import (
@@ -29,6 +30,8 @@ from django.db.models.lookups import (
     Regex,
     StartsWith,
 )
+
+from .operations import _JsonString
 
 if TYPE_CHECKING:
     from django.db.backends.base.base import BaseDatabaseWrapper
@@ -271,6 +274,29 @@ def has_key_lookup_as_spanner(self, compiler, connection):
     return self._combine_sql_parts(sql_parts), tuple(params)
 
 
+def key_transform_exact_as_spanner(self, compiler, connection):
+    """Compare JSON values extracted by a key transform.
+
+    GoogleSQL does not define equality for the JSON type, so both sides are
+    normalized with TO_JSON_STRING() and compared as strings. A missing key
+    yields SQL NULL, which TO_JSON_STRING() renders as "null", so the left
+    side is also required to be non-NULL to keep ``key=None`` from matching
+    rows that do not have the key.
+    """
+    lhs, lhs_params = self.process_lhs(compiler, connection)
+    rhs, rhs_params = self.process_rhs(compiler, connection)
+    # JSONExact turns a None lookup value into the plain string "null"; bind
+    # it as a JSON null so it compares equal to a JSON null value.
+    rhs_params = [
+        _JsonString("null") if isinstance(p, str) and p == "null" else p
+        for p in rhs_params
+    ]
+    return (
+        f"({lhs} IS NOT NULL AND TO_JSON_STRING({lhs}) = TO_JSON_STRING({rhs}))",
+        (*lhs_params, *lhs_params, *rhs_params),
+    )
+
+
 def register_lookups():
     """Registers the above methods with the corersponding Django classes."""
     Contains.as_spanner = contains
@@ -289,4 +315,5 @@ def register_lookups():
     LessThanOrEqual.as_spanner = cast_param_to_float
     KeyTransform.as_spanner = key_transform_as_spanner
     KeyTextTransform.as_spanner = key_text_transform_as_spanner
+    KeyTransformExact.as_spanner = key_transform_exact_as_spanner
     HasKeyLookup.as_spanner = has_key_lookup_as_spanner
