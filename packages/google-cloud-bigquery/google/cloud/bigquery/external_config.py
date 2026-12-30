@@ -473,7 +473,9 @@ class CSVOptions(object):
 
     @skip_leading_rows.setter
     def skip_leading_rows(self, value):
-        self._properties["skipLeadingRows"] = str(value)
+        if value is not None:
+            value = str(value)
+        self._properties["skipLeadingRows"] = value
 
     @property
     def source_column_match(self) -> Optional[SourceColumnMatch]:
@@ -577,7 +579,9 @@ class GoogleSheetsOptions(object):
 
     @skip_leading_rows.setter
     def skip_leading_rows(self, value):
-        self._properties["skipLeadingRows"] = str(value)
+        if value is not None:
+            value = str(value)
+        self._properties["skipLeadingRows"] = value
 
     @property
     def range(self):

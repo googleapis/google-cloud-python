@@ -911,6 +911,13 @@ class BigtableOptions(unittest.TestCase):
 class TestCSVOptions(unittest.TestCase):
     SOURCE_COLUMN_MATCH = SourceColumnMatch.NAME
 
+    def test_skip_leading_rows_setter_w_none(self):
+        options = external_config.CSVOptions()
+        options.skip_leading_rows = 1
+        options.skip_leading_rows = None
+        self.assertIsNone(options.skip_leading_rows)
+        self.assertIsNone(options.to_api_repr()["skipLeadingRows"])
+
     def test_to_api_repr(self):
         options = external_config.CSVOptions()
         options.field_delimiter = "\t"
@@ -967,6 +974,13 @@ class TestCSVOptions(unittest.TestCase):
 
 
 class TestGoogleSheetsOptions(unittest.TestCase):
+    def test_skip_leading_rows_setter_w_none(self):
+        options = external_config.GoogleSheetsOptions()
+        options.skip_leading_rows = 1
+        options.skip_leading_rows = None
+        self.assertIsNone(options.skip_leading_rows)
+        self.assertIsNone(options.to_api_repr()["skipLeadingRows"])
+
     def test_to_api_repr(self):
         options = external_config.GoogleSheetsOptions()
         options.range = "sheet1!A1:B20"
