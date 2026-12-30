@@ -1,20 +1,20 @@
 # User-Agent Telemetry for `sqlalchemy-bigquery`
 
 * **Author:** Tim Sweña
-* **Status:** Draft
-* **Date:** 2026-12-28
+* **Status:** In Review ([`googleapis/google-cloud-python#19802`](https://github.com/googleapis/google-cloud-python/pull/19802))
+* **Date:** 2026-12-30
 * **Audience:** `sqlalchemy-bigquery` maintainers and contributors adding package-version attribution to BigQuery API user-agent headers.
 * **Baseline:** `sqlalchemy-bigquery==1.19.0`, `sqlalchemy>=1.4.41,<3.0.0`, `google-cloud-bigquery>=3.20.1,<4.0.0`, `python_requires=">=3.11"`.
-* **Roadmap:** Milestone `IND-1` (`1.M1+`, off the `2.0.0` critical path) in [`2.0-roadmap.md`](./2.0-roadmap.md).
-* **Direct Dependencies:** `SQB-1` ([`public-api-extras-and-private-internals.md`](./public-api-extras-and-private-internals.md)) for the `_core/` file layout only.
+* **Scope:** Standalone `1.x` PR ([`googleapis/google-cloud-python#19802`](https://github.com/googleapis/google-cloud-python/pull/19802)) outside the [`2.0-roadmap.md`](./2.0-roadmap.md) milestone sequence.
+* **Direct Dependencies:** None (targets `sqlalchemy_bigquery/_helpers.py` directly on `HEAD`).
 
 ---
 
 ## Overview
 
-`google_client_info()` in `sqlalchemy_bigquery/_core/helpers.py` constructs the [`google.api_core.client_info.ClientInfo`](../../../google-api-core/google/api_core/client_info.py) attached to dialect-created BigQuery clients. It records only the installed `sqlalchemy` version (`sqlalchemy/<sqlalchemy.__version__>`), omitting `sqlalchemy_bigquery.__version__`.
+`google_client_info()` in [`sqlalchemy_bigquery/_helpers.py`](../../sqlalchemy_bigquery/_helpers.py) constructs the [`google.api_core.client_info.ClientInfo`](../../../google-api-core/google/api_core/client_info.py) attached to dialect-created BigQuery clients. It records only the installed `sqlalchemy` version (`sqlalchemy/<sqlalchemy.__version__>`), omitting `sqlalchemy_bigquery.__version__`.
 
-This standalone `1.M1+` design (`IND-1`, off the `2.0.0` critical path) appends `sqlalchemy-bigquery/<sqlalchemy_bigquery.__version__>` to the default `ClientInfo.user_agent` string when `user_agent is None`, while leaving explicit `user_agent="..."` values unmodified. It introduces no dependency changes, no public signature changes, and no other runtime behavior changes. It builds on the `_core/` file layout from `SQB-1` ([`public-api-extras-and-private-internals.md`](./public-api-extras-and-private-internals.md)) and requires no changes in `SQB-5` or `SQB-9` ([`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md), which retains `google_client_info()` in `cparams["client_info"]` through `2.0.0`).
+This standalone `1.x` PR ([`googleapis/google-cloud-python#19802`](https://github.com/googleapis/google-cloud-python/pull/19802), outside the [`2.0-roadmap.md`](./2.0-roadmap.md) scope) appends `sqlalchemy-bigquery/<sqlalchemy_bigquery.__version__>` to the default `ClientInfo.user_agent` string when `user_agent is None`, while leaving explicit `user_agent="..."` values unmodified. It introduces no dependency changes, no public signature changes, and no other runtime behavior changes. It targets `HEAD` directly with no dependency on `_core/` relocation ([`public-api-extras-and-private-internals.md`](./public-api-extras-and-private-internals.md)) and requires no changes in `SQB-5` or `SQB-9` ([`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md), which retains `google_client_info()` in `cparams["client_info"]` through `2.0.0`).
 
 ---
 
@@ -68,11 +68,11 @@ This standalone `1.M1+` design (`IND-1`, off the `2.0.0` critical path) appends 
 
 ### Design Decisions
 
-In `sqlalchemy_bigquery/_core/helpers.py`:
+In [`sqlalchemy_bigquery/_helpers.py`](../../sqlalchemy_bigquery/_helpers.py):
 
 * **Default token format and naming:** When `user_agent is None`, emit `sqlalchemy/<sqlalchemy.__version__> sqlalchemy-bigquery/<sqlalchemy_bigquery.__version__>`. Space-separated tokens follow sibling BigQuery library precedent ([`bigquery_magics/core.py`](../../../bigquery-magics/bigquery_magics/core.py) emitting `ipython-<ver> bigquery-magics/<ver>` and [`google/cloud/bigquery/client.py`](../../../google-cloud-bigquery/google/cloud/bigquery/client.py) emitting `legacy-gcb/<ver> pandas-gbq/<ver>`), using the PyPI distribution name `sqlalchemy-bigquery/` alongside `sqlalchemy/`.
 * **Explicit pass-through:** Pass non-`None` `user_agent` values through unchanged.
-* **Version sourcing:** Read `__version__` from the root zero-import leaf module [`sqlalchemy_bigquery/version.py`](../../sqlalchemy_bigquery/version.py). Reading directly from `sqlalchemy_bigquery.version` avoids a circular `ImportError` (because [`sqlalchemy_bigquery/__init__.py`](../../sqlalchemy_bigquery/__init__.py) imports `._core.base` → `.helpers` before `.version`).
+* **Version sourcing:** Read `__version__` via the absolute import `from sqlalchemy_bigquery.version import __version__` from the root zero-import leaf module [`sqlalchemy_bigquery/version.py`](../../sqlalchemy_bigquery/version.py). Reading directly from `sqlalchemy_bigquery.version` avoids a circular `ImportError` (because [`sqlalchemy_bigquery/__init__.py`](../../sqlalchemy_bigquery/__init__.py) imports `.base` → `._helpers` before `.version`) and requires no import change if `SQB-1` later relocates `_helpers.py` under `_core/`.
 
 ---
 
@@ -104,16 +104,15 @@ In `sqlalchemy_bigquery/_core/helpers.py`:
 | Risk or Limit | Impact | Mitigation |
 | :--- | :--- | :--- |
 | **Unattributed telemetry paths (caller-supplied clients, Storage Read API)** | Requests sent via caller-supplied clients (`connect_args={"client": my_client}`, custom `creator=`, or `pool=`) or auto-created `BigQueryReadClient` instances (BigQuery Storage Read API) do not emit `sqlalchemy-bigquery/<sqlalchemy_bigquery.__version__>`, so BigQuery telemetry under-counts total dialect usage. | Account for these unattributed paths when evaluating `2.0.0` migration metrics; Storage Read API `client_info` attribution is tracked as an upstream follow-up in [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md#future-improvements). |
-| **BigQuery telemetry dashboard parsing of multi-token `user_agent`** | If BigQuery's internal telemetry pipeline extracts only the first token or existing `sqlalchemy/` dashboards group by the full substring before `gl-python/`, `sqlalchemy-bigquery/<sqlalchemy_bigquery.__version__>` may go unparsed or split existing `sqlalchemy/` groupings. | Follow sibling BigQuery multi-token precedent (`bigquery-magics/`, `pandas-gbq/`), keep `sqlalchemy/<sqlalchemy.__version__>` first, and verify both `sqlalchemy/` continuity and `sqlalchemy-bigquery/` version extraction in BigQuery metrics after the first `1.M1+` release containing `IND-1`. |
+| **BigQuery telemetry dashboard parsing of multi-token `user_agent`** | If BigQuery's internal telemetry pipeline extracts only the first token or existing `sqlalchemy/` dashboards group by the full substring before `gl-python/`, `sqlalchemy-bigquery/<sqlalchemy_bigquery.__version__>` may go unparsed or split existing `sqlalchemy/` groupings. | Follow sibling BigQuery multi-token precedent (`bigquery-magics/`, `pandas-gbq/`), keep `sqlalchemy/<sqlalchemy.__version__>` first, and verify both `sqlalchemy/` continuity and `sqlalchemy-bigquery/` version extraction in BigQuery metrics after the release containing [`#19802`](https://github.com/googleapis/google-cloud-python/pull/19802). |
 | **Downstream exact-match tests on `user_agent`** | External test suites asserting `client_info.user_agent == "sqlalchemy/<sqlalchemy.__version__>"` will observe the appended `sqlalchemy-bigquery/<sqlalchemy_bigquery.__version__>` token. | Keep `sqlalchemy/<sqlalchemy.__version__>` as the leading token so prefix checks remain compatible, and note the added token in the PR release notes. |
 
 ---
 
 ## Additional Resources
 
-* **Coordinating roadmap:** [`2.0-roadmap.md`](./2.0-roadmap.md) (`IND-1`, `1.M1+`, off critical path).
-* **Direct dependency:** `SQB-1` ([`public-api-extras-and-private-internals.md`](./public-api-extras-and-private-internals.md)) — `_core/` file layout.
-* **Implementation and tests:** `sqlalchemy_bigquery/_core/helpers.py`, [`sqlalchemy_bigquery/version.py`](../../sqlalchemy_bigquery/version.py), [`tests/unit/test_helpers.py`](../../tests/unit/test_helpers.py), [`tests/system/test_helpers.py`](../../tests/system/test_helpers.py).
+* **Implementation PR:** [`googleapis/google-cloud-python#19802`](https://github.com/googleapis/google-cloud-python/pull/19802) (standalone `1.x` PR outside [`2.0-roadmap.md`](./2.0-roadmap.md)).
+* **Implementation and tests:** [`sqlalchemy_bigquery/_helpers.py`](../../sqlalchemy_bigquery/_helpers.py), [`sqlalchemy_bigquery/version.py`](../../sqlalchemy_bigquery/version.py), [`tests/unit/test_helpers.py`](../../tests/unit/test_helpers.py), [`tests/system/test_helpers.py`](../../tests/system/test_helpers.py).
 * **Upstream references:** [`google.api_core.client_info.ClientInfo`](../../../google-api-core/google/api_core/client_info.py), [`google.cloud.bigquery._http.Connection`](../../../google-cloud-bigquery/google/cloud/bigquery/_http.py).
 
 ---
@@ -126,11 +125,11 @@ In `sqlalchemy_bigquery/_core/helpers.py`:
 
 ## Detailed Implementation Plan
 
-Both items below land together in a single PR (`IND-1`, `1.M1+`) on top of `SQB-1`'s `sqlalchemy_bigquery/_core/` layout.
+Both items below ship together in standalone PR [`googleapis/google-cloud-python#19802`](https://github.com/googleapis/google-cloud-python/pull/19802) directly on `HEAD`. Use a `feat:` Conventional Commit prefix so Librarian opens a release PR and records the added user-agent token in `CHANGELOG.md`.
 
 ### Target Files
 
-#### 1. `sqlalchemy_bigquery/_core/helpers.py` (Modify)
+#### 1. [`sqlalchemy_bigquery/_helpers.py`](../../sqlalchemy_bigquery/_helpers.py) (Modify)
 
 * **Type / Scope:** BigQuery `ClientInfo` user-agent construction.
 * **Proposed Changes:**
@@ -146,9 +145,9 @@ Both items below land together in a single PR (`IND-1`, `1.M1+`) on top of `SQB-
 
 * **Type / Scope:** Unit tests for `google_client_info()`.
 * **Proposed Changes:**
-  * Add `import sqlalchemy_bigquery` immediately before `from sqlalchemy_bigquery._core import helpers` (satisfying `ruff check --select I`).
+  * Add `import sqlalchemy_bigquery` immediately before `from sqlalchemy_bigquery import _helpers` (satisfying `ruff check --select I`).
   * Update parametrized `test_google_client_info`:
-    * For `user_agent=None`, expect `f"sqlalchemy/{helpers.sqlalchemy.__version__} sqlalchemy-bigquery/{sqlalchemy_bigquery.__version__}"`.
+    * For `user_agent=None`, expect `f"sqlalchemy/{_helpers.sqlalchemy.__version__} sqlalchemy-bigquery/{sqlalchemy_bigquery.__version__}"`.
     * For `user_agent="my-user-agent"`, expect `"my-user-agent"`.
     * Assert `client_info.user_agent == expected_user_agent` and `client_info.to_user_agent().startswith(f"{expected_user_agent} ")`.
 

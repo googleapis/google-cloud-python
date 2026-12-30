@@ -2,12 +2,12 @@
 
 * **Author:** Tim Sweña
 * **Status:** Draft
-* **Date:** 2026-12-29
+* **Date:** 2026-12-30
 * **Audience:** `sqlalchemy-bigquery` maintainers and contributors implementing or reviewing `DefaultScopesFutureWarning`, OAuth scope documentation, and the `2.0.0` default-scope narrowing.
 * **Tracking:** Google-internal secondary context `b/581920240`; prerequisite `google-api-core >= 2.46.2` upgrade completed in [`googleapis/google-cloud-python#19781`](https://github.com/googleapis/google-cloud-python/pull/19781) (closing [`googleapis/google-cloud-python#19297`](https://github.com/googleapis/google-cloud-python/issues/19297)).
 * **Baseline:** `sqlalchemy-bigquery==1.19.0`, `sqlalchemy>=1.4.41,<3.0.0`, `google-api-core>=2.46.2,<3.0.0` (via [`googleapis/google-cloud-python#19781`](https://github.com/googleapis/google-cloud-python/pull/19781)), `google-cloud-bigquery>=3.20.1,<4.0.0`, `python_requires=">=3.11"`. *(Sibling-package notes reflect `googleapis/google-cloud-python` monorepo `HEAD` unless stated otherwise.)*
-* **Roadmap:** Milestones `SQB-6` (`1.M2`, co-release preferred with `SQB-5`) and `SQB-9` (`2.0.0`) in [`2.0-roadmap.md`](./2.0-roadmap.md).
-* **Direct Dependencies:** `SQB-5` ([`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md)) and [`googleapis/google-cloud-python#19781`](https://github.com/googleapis/google-cloud-python/pull/19781).
+* **Roadmap:** Co-delivered inside Milestone `SQB-5` (`1.M2`, combined with [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md) into one atomically releasable PR) and narrowed in `SQB-9` (`2.0.0`) in [`2.0-roadmap.md`](./2.0-roadmap.md).
+* **Direct Dependencies:** Lifecycle mechanics in `SQB-5` ([`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md)) and [`googleapis/google-cloud-python#19781`](https://github.com/googleapis/google-cloud-python/pull/19781).
 
 ---
 
@@ -15,16 +15,16 @@
 
 `sqlalchemy-bigquery` requests three hardcoded OAuth scopes—`bigquery`, `cloud-platform`, and `drive`—for every dialect-created BigQuery client, and `1.19.0` ignores `client_options.scopes` passed to `create_engine()`. *(Throughout this document, shorthand scope names omit the `https://www.googleapis.com/auth/` prefix; `bigquery` is covered by `cloud-platform`.)*
 
-This design specifies **`SQB-6` (`1.M2`)** ahead of **`SQB-9` (`2.0.0`, Google-internal secondary context `b/581920240`)**, when the default narrows to `https://www.googleapis.com/auth/cloud-platform` (matching `google.cloud.bigquery.Client.SCOPE`):
+This design specifies the OAuth scopes contract **co-delivered inside `SQB-5` (`1.M2`)** ahead of **`SQB-9` (`2.0.0`, public soak criteria in [`2.0-roadmap.md`](./2.0-roadmap.md) Gate 4; Google-internal secondary context `b/581920240`)**, when the default narrows to `https://www.googleapis.com/auth/cloud-platform` (matching `google.cloud.bigquery.Client.SCOPE`):
 
-* **`SQB-6` (focused PR targeting `1.M2`, immediately after `SQB-5`):** Add `DefaultScopesFutureWarning` to `sqlalchemy_bigquery.exceptions`, add `used_default_scopes` tracking in `BigQueryDialect.connect()` across Shim 2 (temporary legacy `Credentials` cache) and Shim 3 (`helpers.SCOPES` fallback) and emit `DefaultScopesFutureWarning` after `super().connect()` succeeds (closing the opened connection if emitting the warning raises), and publish the **OAuth Scopes** guide in `docs/connection.rst`.
+* **Co-delivered in `SQB-5` (`1.M2`):** Add `DefaultScopesFutureWarning` to `sqlalchemy_bigquery.exceptions`, add `used_default_scopes` tracking in `BigQueryDialect.connect()` across Shim 2 (temporary legacy `Credentials` cache) and Shim 3 (`helpers.SCOPES` fallback) and emit `DefaultScopesFutureWarning` after `super().connect()` succeeds (closing the opened connection if emitting the warning raises), and publish the **OAuth Scopes** guide inside `docs/connection.rst`.
 
-**Direct prerequisites for `SQB-6` (not delivered by this design):**
+**Prerequisite infrastructure (owned by other designs/PRs):**
 
 * **`google-api-core >= 2.46.2` ([`googleapis/google-cloud-python#19781`](https://github.com/googleapis/google-cloud-python/pull/19781)):** Raises `google-api-core` to `>=2.46.2,<3.0.0`, pins its transitive lower bounds (`opentelemetry-api`, `googleapis-common-protos`, `proto-plus`, `grpcio-status`), and adopts `google.api_core.client_options.normalize_client_options()`.
-* **Lifecycle `SQB-5` ([`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md), `1.M2`, building on `SQB-1`–`SQB-3`, `#19781`, and PyPI `google-cloud-bigquery >= gcb-3.M1`):** Delivers flat `?client_options_scopes=...` URL parsing, `connect_args={"client_options_scopes": (...)}`, upstream RFC 6749 §3.3 scope validation in `google.cloud.bigquery.dbapi.connect()`, `sqlalchemy_bigquery.exceptions`, `helpers._find_caller_stacklevel()`, initial `docs/connection.rst`, and the 3-shim `1.x` `BigQueryDialect.connect()` override.
+* **Lifecycle mechanics in `SQB-5` ([`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md), `1.M2`, building on `SQB-1`–`SQB-3`, `#19781`, and PyPI `google-cloud-bigquery >= gcb-3.M1`):** Delivers flat `?client_options_scopes=...` URL parsing, `connect_args={"client_options_scopes": (...)}`, upstream RFC 6749 §3.3 scope validation in `google.cloud.bigquery.dbapi.connect()`, `sqlalchemy_bigquery.exceptions`, `helpers._find_caller_stacklevel()`, `docs/connection.rst`, and the 3-shim `1.x` `BigQueryDialect.connect()` override.
 
-Preferring to ship `SQB-6` in `1.M2` alongside `SQB-5` (see Gate 3 in [`2.0-roadmap.md`](./2.0-roadmap.md)) gives callers a single minimum-version floor (`sqlalchemy-bigquery >= <1.M2>` and `google-cloud-bigquery >= <gcb-3.M1>`) for narrowed scopes, OAuth scope documentation, and importing `DefaultScopesFutureWarning` (if `SQB-5` releases first, `SQB-6` ships in the next `1.x` minor release and sets the warning-import floor accordingly).
+Shipping `DefaultScopesFutureWarning` and the OAuth scopes section of `docs/connection.rst` inside the same `SQB-5` (`1.M2`) PR makes `1.M2` atomically releasable on PyPI—giving callers one minimum-version floor (`sqlalchemy-bigquery >= <1.M2>` and `google-cloud-bigquery >= <gcb-3.M1>`) without requiring a manual Librarian release-PR hold.
 
 ## The Problem
 
@@ -37,14 +37,14 @@ Callers at `1.19.0` cannot drop the Google Drive OAuth scope or prepare for a na
 
 ## Goals
 
-* **`SQB-6` — advance warning:** Preserve the `1.x` 3-scope default when scopes are omitted on dialect-created clients and emit `sqlalchemy_bigquery.exceptions.DefaultScopesFutureWarning` at the caller's frame (Python 3.11-compatible) once connection setup succeeds whenever `used_default_scopes` is `True` (across both Shim 2's temporary legacy `Credentials` cache and Shim 3's `helpers.SCOPES` fallback), closing the connection if emitting the warning raises (for example, under `-W error`). Skip default-scope injection and the warning when a caller supplies `client`, explicit `client_options_scopes`, `client_options_api_key`, or pre-scoped / non-scoped `credentials`.
-* **`SQB-6` — documentation & verification:** Publish scope configuration, credential-type enforcement, downgrade pins, and troubleshooting documentation in `docs/connection.rst`, verify `DefaultScopesFutureWarning` renders in the Sphinx API reference, and maintain 100% branch coverage across Python `>=3.11` and SQLAlchemy `>=1.4.41,<3.0.0`.
+* **`SQB-5` (`1.M2`) — advance warning:** Preserve the `1.x` 3-scope default when scopes are omitted on dialect-created clients and emit `sqlalchemy_bigquery.exceptions.DefaultScopesFutureWarning` at the caller's frame (Python 3.11-compatible) once connection setup succeeds whenever `used_default_scopes` is `True` (across both Shim 2's temporary legacy `Credentials` cache and Shim 3's `helpers.SCOPES` fallback), closing the connection if emitting the warning raises (for example, under `-W error`). Skip default-scope injection and the warning when a caller supplies `client`, explicit `client_options_scopes`, `client_options_api_key`, or pre-scoped / non-scoped `credentials`.
+* **`SQB-5` (`1.M2`) — documentation & verification:** Publish scope configuration, credential-type enforcement, downgrade pins, and troubleshooting documentation in `docs/connection.rst`, verify `DefaultScopesFutureWarning` renders in the Sphinx API reference, and maintain 100% branch coverage across Python `>=3.11` and SQLAlchemy `>=1.4.41,<3.0.0`.
 
 ## Non-Goals
 
-* Narrowing the default scopes (dropping `drive` and `bigquery`) in `1.x`; that happens in `SQB-9` (`2.0.0`, Google-internal secondary context `b/581920240`).
+* Narrowing the default scopes (dropping `drive` and `bigquery`) in `1.x`; that happens in `SQB-9` (`2.0.0`, Gate 4 in [`2.0-roadmap.md`](./2.0-roadmap.md)).
 * Upgrading `google-api-core` to `>=2.46.2` and adopting `normalize_client_options()` — completed in standalone PR [`googleapis/google-cloud-python#19781`](https://github.com/googleapis/google-cloud-python/pull/19781).
-* Re-implementing URL `?client_options_scopes=` parsing, `connect_args` merging, or `dbapi.connect()` scope validation in `SQB-6`; those are owned by `SQB-5` and upstream `google-cloud-bigquery` `GCB-3` / `gcb-3.M1` ([`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md#architectural-contracts)).
+* Re-specifying URL `?client_options_scopes=` parsing, `connect_args` merging, or `dbapi.connect()` scope validation here; those contracts are owned by [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md#architectural-contracts) (`SQB-5` and upstream `google-cloud-bigquery` `GCB-3` / `gcb-3.M1`).
 * Preserving `1.x` external-caller behavior or scope handling in private helper `sqlalchemy_bigquery._core.helpers.create_bigquery_client()` (relocated by `SQB-1` and deleted in `SQB-9` / `2.0.0`).
 * Adding an additive `extra_scopes` parameter, an exported `DEFAULT_SCOPES` constant, or proactive `credentials.refresh()`; or raising `ValueError` or warnings when explicit `client_options_scopes` is paired with pre-scoped or non-scoped `connect_args={"credentials": ...}`.
 
@@ -82,15 +82,15 @@ This design builds directly on [`engine-and-connection-lifecycle.md`](./engine-a
 
 * **URL and `connect_args` parameter propagation (owned by `SQB-5` and `GCB-3` / `gcb-3.M1`):** `create_connect_args(url)` emits flat `cparams` (such as `client_options_scopes`, `credentials_path`, `credentials_info`, and `client_options_api_key`) with zero I/O; SQLAlchemy merges `connect_args` over URL `cparams` via shallow `.union()`; and `google.cloud.bigquery.dbapi.connect()` builds `bigquery.Client` and applies `client_options_scopes` via `google-cloud-core` (`Client.__init__` → `google.auth.default()` / `with_scopes_if_required()`).
 * **Shared URL and `connect_args` scope validation (owned by `SQB-5` and `GCB-3` / `gcb-3.M1`):** Both URL `?client_options_scopes=...` (`SQB-5` `sqlalchemy_bigquery/_core/parse_url.py`) and Python `connect_args={"client_options_scopes": ...}` (upstream `dbapi.connect()`) enforce identical container/element `TypeError`, non-empty `ValueError`, [RFC 6749 §3.3](https://datatracker.ietf.org/doc/html/rfc6749#section-3.3) `scope-token` (plus `,` exclusion to prevent delimiter splitting in `google-auth`, which joins scopes with `" "` for SA/STS and `","` for metadata tokens), order-preserving deduplication, and redacted error messages. See [`engine-and-connection-lifecycle.md` Contracts §1–§2](./engine-and-connection-lifecycle.md#architectural-contracts) for exact parsing, ASCII-space trimming, and SQLAlchemy `make_url(keep_blank_values=False)` blank-value rules.
-* **3-shim `BigQueryDialect.connect()` integration (`SQB-5` + `SQB-6`):** `SQB-5` implements the 3-shim temporary `1.x` `BigQueryDialect.connect()` override (Shim 1: `?user_supplied_client=true` `client` check; Shim 2: temporary fork-safe lazy `Credentials` cache for deprecated `_LegacyInitConfig` credentials, removed in `SQB-8` / `1.M3` or `SQB-9` / `2.0.0`; Shim 3: `1.x` `helpers.SCOPES` fallback). `SQB-6` introduces `used_default_scopes` across both Shim 2 and Shim 3 and keys `DefaultScopesFutureWarning` off it so unmigrated callers hitting Shim 2 still receive the warning (and `SQB-5` avoids unread local variables under `flake8`).
+* **3-shim `BigQueryDialect.connect()` integration (co-delivered in `SQB-5`):** `SQB-5` implements the 3-shim temporary `1.x` `BigQueryDialect.connect()` override (Shim 1: `?user_supplied_client=true` `client` check; Shim 2: temporary fork-safe lazy `Credentials` cache for deprecated `_LegacyInitConfig` credentials, removed in `SQB-8` / `1.M3` or absorbed into `SQB-9` / `2.0.0`; Shim 3: `1.x` `helpers.SCOPES` fallback), tracking `used_default_scopes` across both Shim 2 and Shim 3 and keying `DefaultScopesFutureWarning` off it so unmigrated callers hitting Shim 2 still receive the warning.
 
 ### Component Overview & Checkout Warning Flow
 
 | Milestone | Component | Module / File | Role |
 | :--- | :--- | :--- | :--- |
-| `SQB-6` (`1.M2`) | `DefaultScopesFutureWarning` | `sqlalchemy_bigquery/exceptions.py` | Public `FutureWarning` subclass exported in `exceptions.__all__` (rendered automatically in [`docs/reference.rst`](../reference.rst) via `SQB-5`'s `:members:`). |
-| `SQB-6` (`1.M2`) | Post-connect warning & rollback | `sqlalchemy_bigquery/_core/base.py` | In `BigQueryDialect.connect()`, track `used_default_scopes` across Shim 2 and Shim 3 and emit `DefaultScopesFutureWarning` after `super().connect()` succeeds whenever `used_default_scopes` is `True`, closing the connection if emitting the warning raises. |
-| `SQB-6` (`1.M2`) | End-user scope guide | `docs/connection.rst` | Document replacement semantics, `?client_options_scopes=` / `connect_args` / `.ini` usage, credential-type behavior, downgrade pins, warning suppression, and scope troubleshooting. |
+| `SQB-5` (`1.M2`) | `DefaultScopesFutureWarning` | `sqlalchemy_bigquery/exceptions.py` | Public `FutureWarning` subclass exported in `exceptions.__all__` (rendered automatically in [`docs/reference.rst`](../reference.rst) via `:members:`). |
+| `SQB-5` (`1.M2`) | Post-connect warning & rollback | `sqlalchemy_bigquery/_core/base.py` | In `BigQueryDialect.connect()`, track `used_default_scopes` across Shim 2 and Shim 3 and emit `DefaultScopesFutureWarning` after `super().connect()` succeeds whenever `used_default_scopes` is `True`, closing the connection if emitting the warning raises. |
+| `SQB-5` (`1.M2`) | End-user scope guide | `docs/connection.rst` | Document replacement semantics, `?client_options_scopes=` / `connect_args` / `.ini` usage, credential-type behavior, downgrade pins, warning suppression, and scope troubleshooting. |
 
 The flowchart below traces `BigQueryDialect.connect()` in `1.M2` (all earlier URL parsing and `connect_args` merging follow [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md#target-five-step-connection-call-flow-after-sqb-5-and-sqb-9)):
 
@@ -117,7 +117,7 @@ flowchart TD
 * **Public class & module:** `DefaultScopesFutureWarning(FutureWarning)` is exported in `sqlalchemy_bigquery.exceptions.__all__` (matching sibling package [`pandas_gbq/exceptions.py`](../../../pandas-gbq/pandas_gbq/exceptions.py) and subclassing `FutureWarning` so it is visible by default). `SQB-5` exports `exceptions` in [`sqlalchemy_bigquery/__init__.py`](../../sqlalchemy_bigquery/__init__.py) `__all__` and configures `docs/reference.rst` with `:members:`, so `DefaultScopesFutureWarning` is importable via both module and attribute paths and renders in the API reference automatically.
 * **User-facing message contract:** The warning message must name the dropped `2.0.0` scopes (`drive`, `bigquery`), the retained default (`cloud-platform`), the risk to Drive-backed external tables, the replacement channels (`connect_args={'client_options_scopes': (...)}` and `?client_options_scopes=...`), and the `warnings.filterwarnings` suppression snippet.
 * **Post-connect emission and connection-leak safety:** Emitting `DefaultScopesFutureWarning` *after* `super().connect(*cargs, **cparams)` returns ensures authentication, network, credential, or configuration errors (such as `ValueError` on mutually exclusive credentials or `client` conflicts, `UniverseMismatchError`, `FileNotFoundError`, `DefaultCredentialsError`, or `EnvironmentError`) surface before the warning under `-W error`. If emitting the warning raises (for example, under `-W error`), `BigQueryDialect.connect()` closes the newly opened DB-API connection (suppressing any secondary close `Exception`) before re-raising so sessions and sockets are not leaked.
-* **Triggered across both Shim 2 and Shim 3:** In `SQB-6`, `BigQueryDialect.connect()` initializes `used_default_scopes = False`, records `used_default_scopes = (cparams.get("client_options_scopes") is None)` in Shim 2 before substituting pre-scoped `cached_creds`, and sets `used_default_scopes = True` in Shim 3 when injecting `helpers.SCOPES`. Keying `DefaultScopesFutureWarning` off `used_default_scopes` guarantees that unmigrated legacy callers hitting Shim 2 still receive the warning (and once `SQB-8` deletes Shim 2 in `1.M3`, the same `used_default_scopes` check continues to cover Shim 3 cleanly).
+* **Triggered across both Shim 2 and Shim 3:** In `SQB-5`, `BigQueryDialect.connect()` initializes `used_default_scopes = False`, records `used_default_scopes = (cparams.get("client_options_scopes") is None)` in Shim 2 before substituting pre-scoped `cached_creds`, and sets `used_default_scopes = True` in Shim 3 when injecting `helpers.SCOPES`. Keying `DefaultScopesFutureWarning` off `used_default_scopes` guarantees that unmigrated legacy callers hitting Shim 2 still receive the warning (and once `SQB-8` deletes Shim 2 in `1.M3`, the same `used_default_scopes` check continues to cover Shim 3 cleanly).
 * **Skipped paths (no default-scope injection and no warning):**
   * Caller supplies `client` via `connect_args={"client": ...}`, a positional connect argument, or `DialectEvents.do_connect`.
   * Caller supplies explicit `client_options_scopes` via URL `?client_options_scopes=...` or `connect_args={"client_options_scopes": (...)}` (including legacy `create_engine(..., client_options={"scopes": (...)})`, which `SQB-5` unpacks into flat `cparams["client_options_scopes"]` during `create_connect_args()`).
@@ -282,15 +282,15 @@ In `.ini` files parsed by `configparser`, prefer unencoded scope URIs; a `%` in 
 
 ## Additional Resources
 
-* Coordinating roadmap: [`2.0-roadmap.md`](./2.0-roadmap.md) (`SQB-6` / `1.M2`, `SQB-9` / `2.0.0`).
-* Direct dependencies: `SQB-5` ([`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md)) and [`googleapis/google-cloud-python#19781`](https://github.com/googleapis/google-cloud-python/pull/19781) (`google-api-core >= 2.46.2`, closing [`#19297`](https://github.com/googleapis/google-cloud-python/issues/19297)).
+* Coordinating roadmap: [`2.0-roadmap.md`](./2.0-roadmap.md) (co-delivered in `SQB-5` / `1.M2`, narrowed in `SQB-9` / `2.0.0`).
+* Direct dependencies: Lifecycle contracts in [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md) (`SQB-5`) and [`googleapis/google-cloud-python#19781`](https://github.com/googleapis/google-cloud-python/pull/19781) (`google-api-core >= 2.46.2`, closing [`#19297`](https://github.com/googleapis/google-cloud-python/issues/19297)).
 * [`googleapis/google-cloud-python#19294`](https://github.com/googleapis/google-cloud-python/pull/19294) (`client_options` in `1.19.0`).
 * [RFC 6749 §3.3 — Access Token Scope](https://datatracker.ietf.org/doc/html/rfc6749#section-3.3) (`scope-token` grammar).
 * [SQLAlchemy Engine Configuration](https://docs.sqlalchemy.org/en/21/core/engines.html) and [Working with Engines and Connections](https://docs.sqlalchemy.org/en/21/core/connections.html).
 
 ## Future Improvements
 
-* **`SQB-9` (`2.0.0`, Google-internal secondary context `b/581920240`):** Warning-window timing is tracked in Google-internal `b/581920240`. Deleting `BigQueryDialect.connect()` in `SQB-9` drops `helpers.SCOPES` and stops emitting `DefaultScopesFutureWarning`, narrowing the default to `bigquery.Client.SCOPE` (`cloud-platform` only). `DefaultScopesFutureWarning` (alongside retired Lifecycle `1.x` warning subclasses) will remain in `sqlalchemy_bigquery.exceptions` as a documented inert class through `2.x` (removed in `3.0.0`) so cross-version `warnings.filterwarnings` imports continue to work.
+* **`SQB-9` (`2.0.0`):** Deprecation soak criteria are governed by Gate 4 in [`2.0-roadmap.md`](./2.0-roadmap.md) (with Google-internal secondary context `b/581920240`). Deleting `BigQueryDialect.connect()` in `SQB-9` drops `helpers.SCOPES` and stops emitting `DefaultScopesFutureWarning`, narrowing the default to `bigquery.Client.SCOPE` (`cloud-platform` only). `DefaultScopesFutureWarning` (alongside retired Lifecycle `1.x` warning subclasses) will remain in `sqlalchemy_bigquery.exceptions` as a documented inert class through `2.x` (removed in `3.0.0`) so cross-version `warnings.filterwarnings` imports continue to work.
 
 ---
 
@@ -298,9 +298,9 @@ In `.ini` files parsed by `configparser`, prefer unencoded scope URIs; a `%` in 
 
 ### Target Files to Create/Modify
 
-#### `SQB-6` PR (`1.M2`, co-release with `SQB-5` preferred) — `DefaultScopesFutureWarning` & OAuth Scopes Documentation
+#### OAuth Scopes Scope Co-Delivered in the `SQB-5` (`1.M2`) PR — `DefaultScopesFutureWarning` & OAuth Scopes Documentation
 
-*(Merges immediately after `SQB-5` in [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md), preferably before merging Librarian's `1.M2` release PR; see Gate 3 in [`2.0-roadmap.md`](./2.0-roadmap.md).)*
+*(Delivered in the same atomic `SQB-5` PR as [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md) Items 5–12 so `1.M2` ships one minimum version floor with no manual Librarian release-PR hold; see [`2.0-roadmap.md`](./2.0-roadmap.md).)*
 
 ##### 1. `sqlalchemy_bigquery/exceptions.py` (Modify)
 
@@ -358,12 +358,14 @@ In `.ini` files parsed by `configparser`, prefer unencoded scope URIs; a `%` in 
     * Deferred `-W error` and `QueuePool` call-site attribution notes.
     * Scope troubleshooting bullets (`403` on Drive external tables, `403 insufficient authentication scopes`, `400 invalid_scope` / `OAuthError` / self-signed JWT RPC errors, and silent no-ops on fixed-scope ADC).
 
-  Use `.. code-block:: python` (and `ini`/`toml` for non-Python snippets) with zero `>>>` prompts or `.. doctest::` directives (matching `SQB-4`, [`documentation-and-doctests.md`](./documentation-and-doctests.md)).
+  Use `.. code-block:: python` (and `ini`/`toml` for non-Python snippets) with zero `>>>` prompts or `.. doctest::` directives (matching `SQB-4`/`SQB-6`, [`documentation-and-doctests.md`](./documentation-and-doctests.md)).
 
-##### 4. [`tests/unit/conftest.py`](../../tests/unit/conftest.py) (Modify)
+##### 4. [`tests/unit/conftest.py`](../../tests/unit/conftest.py) (Modify) and (if `SQB-4` has already merged) `tests/unit/test_doctests.py` (Modify)
 
-* **Type / Scope:** Shared unit-test fixture (`faux_conn`, the fake DB-API connection fixture updated by `SQB-5`).
-* **Proposed Changes:** Update `faux_conn`'s bootstrap `sqlalchemy.create_engine("bigquery://myproject/mydataset")` call to pass `connect_args={"client_options_scopes": ("https://www.googleapis.com/auth/cloud-platform",)}` so unrelated `faux_conn` tests do not emit unfiltered `DefaultScopesFutureWarning` during fixture setup and `@pytest.mark.filterwarnings("error")` works cleanly on tests using `faux_conn`.
+* **Type / Scope:** Shared unit-test fixture (`faux_conn`, updated in `SQB-5`) and `README.rst` quickstart test compatibility.
+* **Proposed Changes:**
+  * Update `faux_conn`'s bootstrap `sqlalchemy.create_engine("bigquery://myproject/mydataset")` call to pass `connect_args={"client_options_scopes": ("https://www.googleapis.com/auth/cloud-platform",)}` so unrelated `faux_conn` tests do not emit unfiltered `DefaultScopesFutureWarning` during fixture setup and `@pytest.mark.filterwarnings("error")` works cleanly on tests using `faux_conn`.
+  * If `SQB-4` ([`documentation-and-doctests.md`](./documentation-and-doctests.md)) has already merged ahead of `SQB-5`, filter `DefaultScopesFutureWarning` inside `tests/unit/test_doctests.py::test_readme_quickstart` so executing the PyPI quickstart snippet does not fail `-W error` suites during `1.x`.
 
 ##### 5. `tests/unit/test_exceptions.py` (Modify)
 
@@ -385,18 +387,18 @@ In `.ini` files parsed by `configparser`, prefer unencoded scope URIs; a `%` in 
 
 * [`sqlalchemy_bigquery/__init__.py`](../../sqlalchemy_bigquery/__init__.py) — `SQB-5` already exports `exceptions` in `__all__`.
 * `sqlalchemy_bigquery/_core/parse_url.py` — `SQB-5` already parses and validates `?client_options_scopes=...`.
-* `sqlalchemy_bigquery/_core/helpers.py` — [`googleapis/google-cloud-python#19781`](https://github.com/googleapis/google-cloud-python/pull/19781) removed `_normalize_client_options()`, `SQB-5` owns `_find_caller_stacklevel()`, and `SQB-6` does not emit warnings inside `create_bigquery_client()` (deleted in `SQB-9` / `2.0.0`).
+* `sqlalchemy_bigquery/_core/helpers.py` — [`googleapis/google-cloud-python#19781`](https://github.com/googleapis/google-cloud-python/pull/19781) removed `_normalize_client_options()`, [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md) owns `_find_caller_stacklevel()`, and `SQB-5` does not emit `DefaultScopesFutureWarning` inside `create_bigquery_client()` (deleted in `SQB-9` / `2.0.0`).
 * [`docs/reference.rst`](../reference.rst) — `SQB-5` already configures `.. automodule:: sqlalchemy_bigquery.exceptions` with explicit `:members:`, rendering `DefaultScopesFutureWarning` automatically via `__all__`. Do not add a separate `.. autoexception:: DefaultScopesFutureWarning`, which fails `sphinx-build -W` with a duplicate object description error.
 * [`README.rst`](../../README.rst) & [`docs/README.rst`](../README.rst) — `SQB-5` ([`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md)) establishes `docs/connection.rst` as the single canonical connection guide; detailed OAuth scope documentation belongs in `docs/connection.rst`.
-* [`docs/index.rst`](../index.rst) — includes `reference` today and `connection` after `SQB-5` ([`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md)).
+* [`docs/index.rst`](../index.rst) — includes `reference` today and `connection` in `SQB-5` ([`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md)).
 * [`MANIFEST.in`](../../MANIFEST.in), [`.coveragerc`](../../.coveragerc), and `synthtool`-generated files — `setuptools.find_namespace_packages()` already includes `sqlalchemy_bigquery/exceptions.py`, coverage thresholds (`branch = True`, `fail_under = 100`) are already enforced, and no `synthtool` template changes are required.
 * [`noxfile.py`](../../noxfile.py) — already defines `unit`, `cover`, `lint`, `lint_setup_py`, `docs`, `docfx`, `prerelease_deps`, `system`, and `compliance`.
-* [`tests/unit/fauxdbi.py`](../../tests/unit/fauxdbi.py), [`tests/unit/test_parse_url.py`](../../tests/unit/test_parse_url.py), [`tests/unit/test_helpers.py`](../../tests/unit/test_helpers.py), [`tests/unit/test_universe_domain.py`](../../tests/unit/test_universe_domain.py), [`tests/unit/test_sqlalchemy_bigquery.py`](../../tests/unit/test_sqlalchemy_bigquery.py), and [`tests/system/test_helpers.py`](../../tests/system/test_helpers.py) — `SQB-5` owns `fauxdbi.py`, URL scope parsing tests, `_find_caller_stacklevel()` tests (in `tests/unit/test_exceptions.py`), `_decode_credentials_base64()` tests (in `tests/unit/test_helpers.py`), and flat `cparams` tests; `SQB-6` does not emit warnings inside `create_bigquery_client()`.
+* [`tests/unit/fauxdbi.py`](../../tests/unit/fauxdbi.py), [`tests/unit/test_parse_url.py`](../../tests/unit/test_parse_url.py), [`tests/unit/test_helpers.py`](../../tests/unit/test_helpers.py), [`tests/unit/test_universe_domain.py`](../../tests/unit/test_universe_domain.py), [`tests/unit/test_sqlalchemy_bigquery.py`](../../tests/unit/test_sqlalchemy_bigquery.py), and [`tests/system/test_helpers.py`](../../tests/system/test_helpers.py) — [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md) owns `fauxdbi.py`, URL scope parsing tests, `_find_caller_stacklevel()` tests (in `tests/unit/test_exceptions.py`), `_decode_credentials_base64()` tests (in `tests/unit/test_helpers.py`), and flat `cparams` tests; `DefaultScopesFutureWarning` is not emitted inside `create_bigquery_client()`.
 * Sibling packages `google-cloud-bigquery` and `google-api-core` — `google-api-core >= 2.46.2` is already published (adopted in [`googleapis/google-cloud-python#19781`](https://github.com/googleapis/google-cloud-python/pull/19781)); upstream `dbapi.connect()` RFC 6749 §3.3 `client_options_scopes` validation ships in `google-cloud-bigquery` `GCB-3` / `gcb-3.M1` ([`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md#1-upstream-googlecloudbigquerydbapiconnect-and-connection-gcb-3m1)).
 
 ### Verification Plan
 
-For `SQB-6`, run these commands from `packages/sqlalchemy-bigquery/` using `nox`:
+As part of `SQB-5`, run these commands from `packages/sqlalchemy-bigquery/` using `nox`:
 
 * **Unit Tests, Doctests & 100% Branch Coverage (`.coveragerc` `branch = True`, `fail_under = 100`):**
   ```bash
