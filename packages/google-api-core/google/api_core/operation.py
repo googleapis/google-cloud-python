@@ -258,7 +258,7 @@ def from_http_json(operation, api_request, result_type, **kwargs):
     return Operation(operation_proto, refresh, cancel, result_type, **kwargs)
 
 
-def _refresh_grpc(operations_stub, operation_name, retry=None):
+def _refresh_grpc(operations_stub, operation_name, retry=None, metadata=None):
     """Refresh an operation using a gRPC client.
 
     Args:
@@ -266,6 +266,8 @@ def _refresh_grpc(operations_stub, operation_name, retry=None):
             The gRPC operations stub.
         operation_name (str): The name of the operation.
         retry (google.api_core.retry.Retry): (Optional) retry policy
+        metadata (Optional[List[Tuple[str, str]]]): Additional metadata to pass
+            to the rpc.
 
     Returns:
         google.longrunning.operations_pb2.Operation: The operation.
@@ -276,19 +278,28 @@ def _refresh_grpc(operations_stub, operation_name, retry=None):
     if retry is not None:
         rpc = retry(rpc)
 
+    if metadata is not None:
+        return rpc(request_pb, metadata=metadata)
+
     return rpc(request_pb)
 
 
-def _cancel_grpc(operations_stub, operation_name):
+def _cancel_grpc(operations_stub, operation_name, metadata=None):
     """Cancel an operation using a gRPC client.
 
     Args:
         operations_stub (google.longrunning.operations_pb2.OperationsStub):
             The gRPC operations stub.
         operation_name (str): The name of the operation.
+        metadata (Optional[List[Tuple[str, str]]]): Additional metadata to pass
+            to the rpc.
     """
     request_pb = operations_pb2.CancelOperationRequest(name=operation_name)
-    operations_stub.CancelOperation(request_pb)
+
+    if metadata is not None:
+        operations_stub.CancelOperation(request_pb, metadata=metadata)
+    else:
+        operations_stub.CancelOperation(request_pb)
 
 
 def from_grpc(operation, operations_stub, result_type, grpc_metadata=None, **kwargs):
