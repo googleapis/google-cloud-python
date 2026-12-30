@@ -67,31 +67,70 @@ steps:
   - name: "gcr.io/google.com/cloudsdktool/cloud-sdk"
     id: "run-tests-and-delete-vm"
     entrypoint: "bash"
+    env:
+      - "VM_NAME=${_VM_NAME}"
+      - "ZONE=${_ZONE}"
+      - "ULIMIT=${_ULIMIT}"
+      - "COMMIT_SHA=${COMMIT_SHA}"
+      - "ZONAL_BUCKET=${_ZONAL_BUCKET}"
+      - "CROSS_REGION_BUCKET=${_CROSS_REGION_BUCKET}"
     args:
       - "-c"
       - |
-        set -e
+        set -euo pipefail
+
+        if [[ ! "$${VM_NAME:-}" =~ ^[a-z]([-a-z0-9]{0,61}[a-z0-9])?$$ ]]; then
+          echo "Invalid VM_NAME" >&2
+          exit 1
+        fi
+        if [[ ! "$${ZONE:-}" =~ ^[a-z]+(-[a-z]+)+[0-9]+-[a-z][a-z0-9]*$$ ]]; then
+          echo "Invalid ZONE" >&2
+          exit 1
+        fi
+
+        delete_vm() {
+          set +e
+          echo "--- Deleting GCE VM ---"
+          gcloud compute instances delete "$$VM_NAME" --zone="$$ZONE" --quiet
+        }
+        trap delete_vm EXIT
+
+        if [[ ! "$${ULIMIT:-}" =~ ^[1-9][0-9]*$$ ]]; then
+          echo "Invalid ULIMIT" >&2
+          exit 1
+        fi
+        if [[ ! "$${COMMIT_SHA:-}" =~ ^([0-9a-fA-F]{7,40})?$$ ]]; then
+          echo "Invalid COMMIT_SHA" >&2
+          exit 1
+        fi
+        if [[ ! "$${ZONAL_BUCKET:-}" =~ ^([a-z0-9][a-z0-9._-]{1,61}[a-z0-9])?$$ ]]; then
+          echo "Invalid ZONAL_BUCKET" >&2
+          exit 1
+        fi
+        if [[ ! "$${CROSS_REGION_BUCKET:-}" =~ ^([a-z0-9][a-z0-9._-]{1,61}[a-z0-9])?$$ ]]; then
+          echo "Invalid CROSS_REGION_BUCKET" >&2
+          exit 1
+        fi
+
         # Wait for the VM to be fully initialized and SSH to be ready.
         for i in {1..10}; do
-          if gcloud compute ssh "${_VM_NAME}" --zone=${_ZONE} --internal-ip --ssh-key-file=/workspace/.ssh/google_compute_engine --command="echo VM is ready"; then
+          if gcloud compute ssh "$$VM_NAME" --zone="$$ZONE" --internal-ip --ssh-key-file=/workspace/.ssh/google_compute_engine --command="echo VM is ready"; then
             break
           fi
-          echo "Waiting for VM to become available... (attempt $i/10)"
+          echo "Waiting for VM to become available... (attempt $$i/10)"
           sleep 15
         done
         # copy the script and the package tarball to the VM
-        gcloud compute scp packages/google-cloud-storage/cloudbuild/run_rapid_tests.sh /workspace/google-cloud-storage.tar.gz "${_VM_NAME}":~ --zone=${_ZONE} --internal-ip --ssh-key-file=/workspace/.ssh/google_compute_engine
+        gcloud compute scp packages/google-cloud-storage/cloudbuild/run_rapid_tests.sh /workspace/google-cloud-storage.tar.gz "$$VM_NAME":~ --zone="$$ZONE" --internal-ip --ssh-key-file=/workspace/.ssh/google_compute_engine
 
         # Execute the script on the VM via SSH.
         # Capture the exit code to ensure cleanup happens before the build fails.
-        set +e
         # Note: _ZONAL_BUCKET is retained in Cloud Build substitutions for trigger compatibility.
-        gcloud compute ssh "${_VM_NAME}" --zone=${_ZONE} --internal-ip --ssh-key-file=/workspace/.ssh/google_compute_engine --command="ulimit -n ${_ULIMIT}; COMMIT_SHA=${COMMIT_SHA} _RAPID_BUCKET=${_ZONAL_BUCKET} CROSS_REGION_BUCKET=${_CROSS_REGION_BUCKET} bash run_rapid_tests.sh"
-        EXIT_CODE=$?
+        REMOTE_CMD="ulimit -n $$(printf '%q' "$$ULIMIT"); COMMIT_SHA=$$(printf '%q' "$${COMMIT_SHA:-}") _RAPID_BUCKET=$$(printf '%q' "$${ZONAL_BUCKET:-}") CROSS_REGION_BUCKET=$$(printf '%q' "$${CROSS_REGION_BUCKET:-}") bash run_rapid_tests.sh"
+        set +e
+        gcloud compute ssh "$$VM_NAME" --zone="$$ZONE" --internal-ip --ssh-key-file=/workspace/.ssh/google_compute_engine --command="$$REMOTE_CMD"
+        EXIT_CODE=$$?
         set -e
-
-        echo "--- Deleting GCE VM ---"
-        gcloud compute instances delete "${_VM_NAME}" --zone=${_ZONE} --quiet
 
         # Exit with the original exit code from the test script.
         exit $$EXIT_CODE
