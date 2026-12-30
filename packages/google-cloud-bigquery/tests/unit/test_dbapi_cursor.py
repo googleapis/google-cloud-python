@@ -556,8 +556,11 @@ class TestCursor(unittest.TestCase):
 
                 cursor.execute("SELECT @x", job_id=job_id, job_config=config)
 
-                sent = query.call_args.kwargs["job_config"].query_parameters
-                self.assertEqual([(p.name, p.value) for p in sent], [("x", 42)])
+                sent = query.call_args.kwargs["job_config"]
+                values = [(p.name, p.value) for p in sent.query_parameters]
+                self.assertEqual(values, [("x", 42)])
+                sent.query_parameters = []
+                self.assertEqual(config.query_parameters[0].value, 42)
 
     def test_execute_parameters_override_job_config_for_one_call(self):
         from google.cloud.bigquery import QueryJobConfig, ScalarQueryParameter
@@ -591,7 +594,8 @@ class TestCursor(unittest.TestCase):
         args, kwargs = client.query.call_args
         self.assertEqual(args[0], "SELECT 1;")
         self.assertEqual(kwargs["job_id"], "foo")
-        self.assertEqual(kwargs["job_config"], config)
+        self.assertIsNot(kwargs["job_config"], config)
+        self.assertEqual(kwargs["job_config"].to_api_repr(), config.to_api_repr())
 
     def test_execute_custom_job_config_w_default_config(self):
         from google.cloud.bigquery import job

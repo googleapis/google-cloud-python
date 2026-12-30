@@ -210,13 +210,13 @@ class Cursor(object):
         # query parameters was not one of the standard options. Convert both
         # the query and the parameters to the format expected by the client
         # libraries.
-        if job_config is not None and parameters is None:
-            config = job_config
-        else:
-            query_parameters = _helpers.to_query_parameters(parameters, parameter_types)
-            config = job.QueryJobConfig(query_parameters=query_parameters)
-            if job_config is not None:
-                config = config._fill_from_default(job_config)
+        config = job.QueryJobConfig()
+        if parameters is not None or job_config is None:
+            config.query_parameters = _helpers.to_query_parameters(
+                parameters, parameter_types
+            )
+        if job_config is not None:
+            config = config._fill_from_default(job_config)
 
         # Start the query and wait for the query to finish.
         try:
