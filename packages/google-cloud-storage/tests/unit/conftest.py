@@ -37,3 +37,14 @@ def set_event_loop():
         finally:
             loop.close()
             asyncio.set_event_loop(None)
+
+
+@pytest.fixture(autouse=True)
+def isolate_ai_agent_env(monkeypatch):
+    """Isolate unit tests from workstation AI agent environment variables."""
+    from google.cloud.storage import _agents
+
+    for env_var, _, _ in _agents.AI_AGENTS:
+        monkeypatch.delenv(env_var, raising=False)
+    for env_var in _agents._METRICS_OPT_OUT_ENV_VARS:
+        monkeypatch.delenv(env_var, raising=False)

@@ -305,3 +305,95 @@ class TestConnection(unittest.TestCase):
         client = mock.Mock(_connection=conn, spec=["_connection"])
         batch = Batch(client)
         self.assertEqual(batch._client_info.user_agent, expected_user_agent)
+
+    def test_agent_header_emitted_in_api_request(self):
+        import os
+
+        import requests
+
+        from google.cloud import _http as base_http
+        from google.cloud.storage import __version__
+        from google.cloud.storage.constants import _DEFAULT_TIMEOUT
+
+        http = mock.create_autospec(requests.Session, instance=True)
+        response = requests.Response()
+        response.status_code = 200
+        response._content = b"{}"
+        http.request.return_value = response
+        client = mock.Mock(_http=http, spec=["_http"])
+
+        with patch.dict(os.environ, {"CLAUDECODE": "1"}):
+            conn = self._make_one(client)
+
+        self.assertTrue(
+            conn.user_agent.startswith(
+                f"gcloud-python/{__version__} agent-name/claude_code gl-python/"
+            )
+        )
+
+        with patch.object(
+            _helpers, "_get_invocation_id", return_value=GCCL_INVOCATION_TEST_CONST
+        ):
+            conn.api_request("GET", "/rainbow", expect_json=False)
+
+        expected_headers = {
+            "Accept-Encoding": "gzip",
+            base_http.CLIENT_INFO_HEADER: f"{conn.user_agent} {GCCL_INVOCATION_TEST_CONST}",
+            "User-Agent": conn.user_agent,
+        }
+        http.request.assert_called_once_with(
+            data=None,
+            headers=expected_headers,
+            method="GET",
+            url=conn.build_api_url("/rainbow"),
+            timeout=_DEFAULT_TIMEOUT,
+        )
+
+    def test_agent_header_not_duplicated_with_batch(self):
+        import os
+
+        from google.cloud._http import ClientInfo
+
+        from google.cloud.storage import __version__
+        from google.cloud.storage.batch import Batch
+
+        with patch.dict(os.environ, {"GEMINI_CLI": "1"}):
+            client_info = ClientInfo(user_agent="test/123")
+            conn = self._make_one(object(), client_info=client_info)
+            expected_user_agent = (
+                f"test/123 gcloud-python/{__version__} agent-name/gemini_cli"
+            )
+            self.assertEqual(conn._client_info.user_agent, expected_user_agent)
+
+            client = mock.Mock(_connection=conn, spec=["_connection"])
+            batch = Batch(client)
+            self.assertEqual(batch._client_info.user_agent, expected_user_agent)
+            self.assertEqual(batch.user_agent.count("agent-name/"), 1)
+
+    def test_agent_header_not_duplicated_when_already_present(self):
+        import os
+
+        from google.cloud._http import ClientInfo
+
+        from google.cloud.storage import __version__
+
+        with patch.dict(os.environ, {"CLAUDECODE": "1"}):
+            client_info = ClientInfo(user_agent="my-app/1.0 agent-name/custom_agent")
+            conn = self._make_one(object(), client_info=client_info)
+
+        self.assertEqual(
+            conn._client_info.user_agent,
+            f"my-app/1.0 agent-name/custom_agent gcloud-python/{__version__} ",
+        )
+        self.assertEqual(conn.user_agent.count("agent-name/"), 1)
+
+    def test_agent_header_respects_metrics_opt_out(self):
+        import os
+
+        with patch.dict(
+            os.environ,
+            {"CLAUDECODE": "1", "GOOGLE_CLOUD_DISABLE_METRICS": "true"},
+        ):
+            conn = self._make_one(object())
+
+        self.assertNotIn("agent-name/", conn.user_agent)

@@ -426,6 +426,58 @@ class TestAsyncGrpcClient:
         assert client_info.user_agent == expected_user_agent
 
     @mock.patch("google.cloud._storage_v2.StorageAsyncClient")
+    def test_agent_detected_in_primary_user_agent(
+        self, mock_async_storage_client, monkeypatch
+    ):
+        from google.cloud._storage_v2.services.storage.transports.base import (
+            DEFAULT_CLIENT_INFO,
+        )
+
+        mock_transport_cls = mock.MagicMock()
+        mock_async_storage_client.get_transport_class.return_value = mock_transport_cls
+        mock_creds = _make_credentials()
+        original_default_user_agent = DEFAULT_CLIENT_INFO.user_agent
+
+        monkeypatch.setenv("GEMINI_CLI", "1")
+        async_grpc_client.AsyncGrpcClient(credentials=mock_creds)
+
+        kwargs = mock_async_storage_client.call_args.kwargs
+        client_info = kwargs["client_info"]
+        assert client_info is not DEFAULT_CLIENT_INFO
+        assert DEFAULT_CLIENT_INFO.user_agent == original_default_user_agent
+        assert f"gcloud-python/{__version__} agent-name/gemini_cli" in (
+            client_info.user_agent
+        )
+        primary_user_agent = client_info.to_user_agent()
+        assert "agent-name/gemini_cli" in primary_user_agent
+        expected_options = (
+            ("grpc.primary_user_agent", primary_user_agent),
+        ) + _EXPECTED_KEEPALIVE_OPTIONS
+        mock_transport_cls.create_channel.assert_called_once_with(
+            host="storage.googleapis.com",
+            quota_project_id=None,
+            attempt_direct_path=True,
+            credentials=mock_creds,
+            options=expected_options,
+        )
+
+    @mock.patch("google.cloud._storage_v2.StorageAsyncClient")
+    def test_agent_opt_out_in_async_grpc_client(
+        self, mock_async_storage_client, monkeypatch
+    ):
+        mock_transport_cls = mock.MagicMock()
+        mock_async_storage_client.get_transport_class.return_value = mock_transport_cls
+        mock_creds = _make_credentials()
+
+        monkeypatch.setenv("CLAUDECODE", "1")
+        monkeypatch.setenv("GOOGLE_CLOUD_DISABLE_METRICS", "true")
+        async_grpc_client.AsyncGrpcClient(credentials=mock_creds)
+
+        kwargs = mock_async_storage_client.call_args.kwargs
+        client_info = kwargs["client_info"]
+        assert "agent-name/" not in client_info.to_user_agent()
+
+    @mock.patch("google.cloud._storage_v2.StorageAsyncClient")
     @pytest.mark.asyncio
     async def test_delete_object(self, mock_async_storage_client):
         # Arrange
