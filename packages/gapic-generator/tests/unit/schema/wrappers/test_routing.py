@@ -170,3 +170,28 @@ def test_routing_parameter_multi_segment_raises():
     )
     with pytest.raises(ValueError):
         param.key
+
+@pytest.mark.parametrize(
+    "path_template, value",
+    [
+        ("projects/{parent=*}/", "projects/p1"),
+        ("projects/{parent=*}", "projects/p1"),
+    ],
+)
+def test_routing_parameter_ignores_a_trailing_slash(path_template, value):
+    # AIP-4222: a single trailing "/" may be present in the template and must be
+    # ignored, so the pattern neither requires nor forbids one.
+    regex = wrappers.RoutingParameter("parent", path_template).to_regex()
+
+    assert not regex.pattern.endswith("/$")
+    assert regex.match(value).groupdict() == {"parent": "p1"}
+
+
+def test_routing_parameter_keeps_a_slash_inside_the_braces():
+    # AIP-4222 only covers a slash at the end of the whole template. A slash
+    # inside the braces belongs to the value, so the regex has to keep it and
+    # agree with the generated sample.
+    regex = wrappers.RoutingParameter("id", "projects/{id=a/}").to_regex()
+
+    assert regex.match("projects/a/")
+    assert not regex.match("projects/a")
