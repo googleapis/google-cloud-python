@@ -933,17 +933,15 @@ class DocumentExtractorForMerge(DocumentExtractor):
             path for path in self.server_timestamps if path in merged_transform_paths
         ]
 
-        self.array_removes = {
-            path: values
-            for path, values in self.array_removes.items()
-            if path in merged_transform_paths
-        }
-
-        self.array_unions = {
-            path: values
-            for path, values in self.array_unions.items()
-            if path in merged_transform_paths
-        }
+        for transform_map in (
+            self.array_removes,
+            self.array_unions,
+            self.increments,
+            self.minimums,
+            self.maximums,
+        ):
+            for path in transform_map.keys() - merged_transform_paths:
+                del transform_map[path]
 
     def apply_merge(self, merge) -> None:
         if merge is True:  # merge all fields

@@ -2220,6 +2220,31 @@ def test__pbs_for_set_with_merge_w_merge_true_w_transform():
     assert write_pbs == expected_pbs
 
 
+@pytest.mark.parametrize(
+    "merge, mask, paths",
+    [
+        (["status"], ["status"], []),
+        (["stats.count"], [], ["stats.count"]),
+        (["stats"], ["stats"], ["stats.count", "stats.high", "stats.low"]),
+        (True, ["status"], ["other", "stats.count", "stats.high", "stats.low"]),
+    ],
+)
+def test__pbs_for_set_with_merge_numeric_transforms(merge, mask, paths):
+    from google.cloud.firestore_v1._helpers import pbs_for_set_with_merge
+    from google.cloud.firestore_v1.transforms import Increment, Maximum, Minimum
+
+    data = {
+        "status": "paid",
+        "other": Increment(1),
+        "stats": {"count": Increment(2), "high": Maximum(10), "low": Minimum(5)},
+    }
+    (write,) = pbs_for_set_with_merge(_make_ref_string("items", "a"), data, merge)
+
+    assert write._pb.HasField("update_mask")
+    assert list(write.update_mask.field_paths) == mask
+    assert [t.field_path for t in write.update_transforms] == paths
+
+
 def test__pbs_for_set_with_merge_w_merge_field_w_transform():
     from google.cloud.firestore_v1._helpers import pbs_for_set_with_merge
     from google.cloud.firestore_v1.transforms import SERVER_TIMESTAMP
