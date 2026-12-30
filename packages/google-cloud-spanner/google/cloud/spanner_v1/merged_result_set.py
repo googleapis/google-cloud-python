@@ -114,6 +114,12 @@ class MergedResultSet:
 
         partition_ids_count = len(partition_ids)
         self._finished_count_down_latch = partition_ids_count
+        if partition_ids_count == 0:
+            self._queue = None
+            # No partition workers run, so unblock .metadata readers immediately.
+            self.metadata_event.set()
+            return
+
         parallelism = min(MAX_PARALLELISM, partition_ids_count)
         if max_parallelism != 0:
             parallelism = min(partition_ids_count, max_parallelism)
@@ -135,6 +141,8 @@ class MergedResultSet:
     def __next__(self):
         if self._exception is not None:
             raise self._exception
+        if self._finished_count_down_latch == 0:
+            raise StopIteration
         while True:
             partition_result = self._queue.get()
             if partition_result.is_last:

@@ -13,6 +13,9 @@
 
 
 import re
+import threading
+
+from google.api_core.exceptions import DeadlineExceeded
 
 from google.cloud.spanner_dbapi.connection import Connection
 from google.cloud.spanner_dbapi.exceptions import ProgrammingError
@@ -26,7 +29,9 @@ from google.cloud.spanner_v1 import PartitionQueryRequest, TypeCode
 from google.cloud.spanner_v1.types import spanner as spanner_types
 from tests.mockserver_tests.mock_server_test_base import (
     MockServerTestBase,
+    add_execute_streaming_sql_error,
     add_single_result,
+    deadline_exceeded_status,
 )
 
 
@@ -189,5 +194,149 @@ class TestDbapiPartitionQuery(MockServerTestBase):
             self.assertEqual(partition_requests[0].sql, sql)
             rows = list(connection.run_partition(partition_ids[0]))
             self.assertEqual(rows, [["Dana"]])
+        finally:
+            connection.close()
+
+    def _call_with_timeout(self, func, timeout: float = 5.0):
+        outcome = {}
+
+        def _runner() -> None:
+            try:
+                outcome["value"] = func()
+            except BaseException as error:
+                outcome["error"] = error
+
+        worker = threading.Thread(target=_runner, daemon=True)
+        worker.start()
+        worker.join(timeout=timeout)
+        if worker.is_alive():
+            self.fail(f"Timed out after {timeout}s waiting for call to complete")
+        if "error" in outcome:
+            raise outcome["error"]
+        return outcome.get("value")
+
+    def test_auto_partition_query_fetchmany_loop_and_repeated_fetches_after_eof(
+        self,
+    ) -> None:
+        sql = "SELECT name FROM users WHERE active = true"
+        partition_response = spanner_types.PartitionResponse(
+            partitions=[
+                spanner_types.Partition(partition_token=b"mock-token-1"),
+                spanner_types.Partition(partition_token=b"mock-token-2"),
+            ]
+        )
+        self.spanner_service.mock_spanner.add_partition_result(sql, partition_response)
+        add_single_result(sql, "name", TypeCode.STRING, [("Alice",), ("Bob",)])
+
+        connection = Connection(
+            self.instance, self.database, read_only=True, auto_partition_mode=True
+        )
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute(sql)
+                fetched_batches = []
+                fetched_rows = []
+                while batch := self._call_with_timeout(lambda: cursor.fetchmany(3)):
+                    fetched_batches.append(batch)
+                    fetched_rows.extend(batch)
+
+                self.assertEqual([len(batch) for batch in fetched_batches], [3, 1])
+                self.assertEqual(
+                    sorted(fetched_rows),
+                    [["Alice"], ["Alice"], ["Bob"], ["Bob"]],
+                )
+                self.assertEqual(
+                    self._call_with_timeout(lambda: cursor.fetchmany(3)), []
+                )
+                self.assertIsNone(self._call_with_timeout(cursor.fetchone))
+                self.assertIsNone(self._call_with_timeout(cursor.fetchone))
+                self.assertEqual(self._call_with_timeout(cursor.fetchall), [])
+        finally:
+            connection.close()
+
+    def test_run_partitioned_query_repeated_fetches_after_eof(self) -> None:
+        sql = "SELECT name FROM users WHERE active = true"
+        partition_response = spanner_types.PartitionResponse(
+            partitions=[spanner_types.Partition(partition_token=b"mock-token-1")]
+        )
+        self.spanner_service.mock_spanner.add_partition_result(sql, partition_response)
+        add_single_result(sql, "name", TypeCode.STRING, [("Alice",)])
+
+        connection = Connection(self.instance, self.database, read_only=True)
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute(f"RUN PARTITIONED QUERY {sql}")
+                self.assertEqual(self._call_with_timeout(cursor.fetchone), ["Alice"])
+                self.assertIsNone(self._call_with_timeout(cursor.fetchone))
+                self.assertIsNone(self._call_with_timeout(cursor.fetchone))
+                self.assertEqual(self._call_with_timeout(cursor.fetchall), [])
+                self.assertEqual(
+                    self._call_with_timeout(lambda: cursor.fetchmany(2)), []
+                )
+        finally:
+            connection.close()
+
+        batch_snapshot = self.database.batch_snapshot()
+        try:
+            result_set = batch_snapshot.run_partitioned_query(sql)
+            self.assertEqual(
+                self._call_with_timeout(lambda: list(result_set)), [["Alice"]]
+            )
+            self.assertEqual(self._call_with_timeout(lambda: list(result_set)), [])
+            with self.assertRaises(StopIteration):
+                self._call_with_timeout(lambda: next(result_set))
+        finally:
+            batch_snapshot.close()
+
+    def test_partitioned_query_empty_partitions(self) -> None:
+        sql = "SELECT name FROM users WHERE active = false"
+        partition_response = spanner_types.PartitionResponse(partitions=[])
+        self.spanner_service.mock_spanner.add_partition_result(sql, partition_response)
+
+        connection = Connection(
+            self.instance, self.database, read_only=True, auto_partition_mode=True
+        )
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute(sql)
+                self.assertIsNone(self._call_with_timeout(lambda: cursor.description))
+                self.assertEqual(self._call_with_timeout(cursor.fetchall), [])
+                self.assertIsNone(self._call_with_timeout(cursor.fetchone))
+                self.assertEqual(
+                    self._call_with_timeout(lambda: cursor.fetchmany(5)), []
+                )
+        finally:
+            connection.close()
+
+        batch_snapshot = self.database.batch_snapshot()
+        try:
+            result_set = batch_snapshot.run_partitioned_query(sql)
+            self.assertIsNone(self._call_with_timeout(lambda: result_set.metadata))
+            self.assertEqual(self._call_with_timeout(lambda: list(result_set)), [])
+            self.assertEqual(self._call_with_timeout(lambda: list(result_set)), [])
+        finally:
+            batch_snapshot.close()
+
+    def test_auto_partition_query_error_is_sticky_on_repeated_fetches(self) -> None:
+        sql = "SELECT name FROM users WHERE active = true"
+        partition_response = spanner_types.PartitionResponse(
+            partitions=[spanner_types.Partition(partition_token=b"mock-token-1")]
+        )
+        self.spanner_service.mock_spanner.add_partition_result(sql, partition_response)
+        add_single_result(sql, "name", TypeCode.STRING, [("Alice",)])
+        add_execute_streaming_sql_error(sql, 0, deadline_exceeded_status())
+
+        connection = Connection(
+            self.instance, self.database, read_only=True, auto_partition_mode=True
+        )
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute(sql)
+                with self.assertRaises(DeadlineExceeded):
+                    self._call_with_timeout(cursor.fetchall)
+                with self.assertRaises(DeadlineExceeded):
+                    self._call_with_timeout(cursor.fetchone)
+                with self.assertRaises(DeadlineExceeded):
+                    self._call_with_timeout(cursor.fetchall)
         finally:
             connection.close()
