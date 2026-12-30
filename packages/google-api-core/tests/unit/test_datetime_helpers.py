@@ -232,6 +232,61 @@ class Test_DateTimeWithNanos(object):
             )
 
     @staticmethod
+    @pytest.mark.parametrize(
+        "offset, fraction, expected",
+        [
+            (
+                datetime.timedelta(hours=5, minutes=30),
+                {"nanosecond": 123456789},
+                "2024-12-31T18:45:00.123456789Z",
+            ),
+            (
+                datetime.timedelta(hours=-1),
+                {"microsecond": 123456},
+                "2025-01-01T01:15:00.123456Z",
+            ),
+            (
+                datetime.timedelta(microseconds=1),
+                {"nanosecond": 1000},
+                "2025-01-01T00:15:00.0Z",
+            ),
+        ],
+    )
+    def test_rfc3339_with_non_utc_offset(offset, fraction, expected):
+        stamp = datetime_helpers.DatetimeWithNanoseconds(
+            2025, 1, 1, 0, 15, tzinfo=datetime.timezone(offset), **fraction
+        )
+        assert stamp.rfc3339() == expected
+
+    @staticmethod
+    @pytest.mark.parametrize(
+        "fold, expected",
+        [
+            (0, "2025-11-02T05:30:00.123456789Z"),
+            (1, "2025-11-02T06:30:00.123456789Z"),
+        ],
+    )
+    def test_rfc3339_in_repeated_hour(fold, expected):
+        class NewYorkClockChange(datetime.tzinfo):
+            # 01:30 occurs twice when daylight saving time ends
+            def utcoffset(self, dt):
+                return datetime.timedelta(hours=-5 if dt.fold else -4)
+
+        stamp = datetime_helpers.DatetimeWithNanoseconds(
+            2025,
+            11,
+            2,
+            1,
+            30,
+            nanosecond=123456789,
+            tzinfo=NewYorkClockChange(),
+            fold=fold,
+        )
+        assert stamp.rfc3339() == expected
+        parsed = datetime_helpers.DatetimeWithNanoseconds.from_rfc3339(expected)
+        assert parsed.timestamp_pb() == stamp.timestamp_pb()
+
+    @staticmethod
     def test_rfc3339_wo_nanos():
         stamp = datetime_helpers.DatetimeWithNanoseconds(
             2016, 12, 20, 21, 13, 47, 123456

@@ -205,15 +205,20 @@ class DatetimeWithNanoseconds(datetime.datetime):
         return self._nanosecond
 
     def rfc3339(self):
-        """Return an RFC3339-compliant timestamp.
+        """Return an RFC3339-compliant timestamp in UTC, assuming UTC for naive values.
 
         Returns:
             (str): Timestamp string according to RFC3339 spec.
         """
+        value = self
+        if self.utcoffset() is not None:
+            value = self.astimezone(datetime.timezone.utc)
         if self._nanosecond == 0:
-            return to_rfc3339(self)
-        nanos = str(self._nanosecond).rjust(9, "0").rstrip("0")
-        return "{}.{}Z".format(self.strftime(_RFC3339_NO_FRACTION), nanos)
+            return to_rfc3339(value)
+        # Datetime arithmetic only preserves microseconds. Keep the last three digits.
+        nanos = value.microsecond * 1000 + self._nanosecond % 1000
+        fraction = str(nanos).rjust(9, "0").rstrip("0") or "0"
+        return "{}.{}Z".format(value.strftime(_RFC3339_NO_FRACTION), fraction)
 
     @classmethod
     def from_rfc3339(cls, stamp):
