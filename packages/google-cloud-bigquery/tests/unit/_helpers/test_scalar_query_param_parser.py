@@ -43,6 +43,20 @@ def test_timestamp_to_py_w_none_nullable(object_under_test):
     ("value", "expected"),
     [
         (
+            "2025-01-01 01:00:00.123456+05:30",
+            datetime.datetime(
+                2024, 12, 31, 19, 30, 0, 123456, tzinfo=datetime.timezone.utc
+            ),
+        ),
+        (
+            "2025-01-01T23:00:00-04:00",
+            datetime.datetime(2025, 1, 2, 3, tzinfo=datetime.timezone.utc),
+        ),
+        (
+            "2025-01-01T23:00:00",
+            datetime.datetime(2025, 1, 1, 23, tzinfo=datetime.timezone.utc),
+        ),
+        (
             "2016-12-20 15:58:27.339328+00:00",
             datetime.datetime(
                 2016, 12, 20, 15, 58, 27, 339328, tzinfo=datetime.timezone.utc
@@ -85,7 +99,9 @@ def test_timestamp_to_py_w_none_nullable(object_under_test):
     ],
 )
 def test_timestamp_to_py_w_timestamp_valid(object_under_test, value, expected):
-    assert object_under_test.timestamp_to_py(value, create_field()) == expected
+    actual = object_under_test.timestamp_to_py(value, create_field())
+    assert actual == expected
+    assert actual.tzinfo is datetime.timezone.utc
 
 
 def test_timestamp_to_py_w_timestamp_invalid(object_under_test):
