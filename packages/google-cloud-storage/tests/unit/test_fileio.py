@@ -256,6 +256,9 @@ class TestBlobReaderBinary(unittest.TestCase, _BlobReaderBase):
         )
         self.assertEqual(blob.download_as_bytes.call_count, 13)
 
+        reader.seek(0)
+        self.assertEqual(reader.readline(5), TEST_BINARY_DATA[:5])
+
         reader.close()
 
     def test_seek(self):
@@ -379,9 +382,12 @@ class TestBlobReaderEncoded(unittest.TestCase, _BlobReaderBase):
     @staticmethod
     def _make_blob(stored, encoding="gzip", served_encoding=None):
         """Make a blob whose downloads work like the real ones."""
-        blob = mock.Mock(content_encoding=None, size=None, chunk_size=None)
+        blob = mock.Mock(
+            content_encoding=None, self_link=None, size=None, chunk_size=None
+        )
 
         def reload(**_):
+            blob.self_link = "https://blob"
             blob.size = len(stored)
             blob.content_encoding = encoding
 
@@ -514,6 +520,100 @@ class TestBlobReaderEncoded(unittest.TestCase, _BlobReaderBase):
         self.assertEqual(b"".join(parts), self.CONTENT[10:])
         self.assertEqual(reader.read(1000), b"")
 
+    def test_range_always_ignored(self):
+        # If the blob is exactly as long as the requested range, the first download
+        # looks complete. The next ones must not count as more of the blob.
+        for content in (b"", self.CONTENT):
+            stored = gzip.compress(content)
+            size = len(stored)
+            for chunk_size in (size - 2, size - 1, size, 5):
+                for method, *args in (("read", 1), ("read", size - 1), ("seek", 0, 2)):
+                    blob = self._make_blob(stored)
+                    blob.reload()
+
+                    def download(**_):
+                        if blob.download_as_bytes.call_count > 5:
+                            raise AssertionError("too many downloads")
+                        return stored
+
+                    blob.download_as_bytes.side_effect = download
+                    reader = self._make_blob_reader(blob, chunk_size=chunk_size)
+                    with self.subTest(chunk_size=chunk_size, method=method, args=args):
+                        expected = io.BytesIO(content)
+                        self.assertEqual(
+                            getattr(reader, method)(*args),
+                            getattr(expected, method)(*args),
+                        )
+                        self.assertEqual(reader.seek(0), 0)
+                        self.assertEqual(reader.seek(0, 2), len(content))
+                        reader.seek(0)
+                        self.assertEqual(reader.read(size), content[:size])
+
+    def test_range_ignored_after_the_content(self):
+        # The requested range can also be as long as the blob after the first
+        # chunk, but only once per read, or this would never end.
+        stored = zlib.compress(b"") + bytes(20)
+        blob = self._make_blob(stored, encoding="deflate")
+        reader = self._make_blob_reader(blob, chunk_size=10)
+
+        def download(end, **_):
+            count = blob.download_as_bytes.call_count
+            if count == 2:
+                raise ServiceUnavailable("message")
+            if count > 5:
+                raise AssertionError("too many downloads")
+            blob.content_encoding = "deflate"
+            return stored[: end + 1] if count == 1 else stored
+
+        blob.download_as_bytes.side_effect = download
+        with self.assertRaises(ServiceUnavailable):
+            reader.read(1)
+        self.assertEqual(reader.read(len(stored)), b"")
+
+    def test_range_ignored_without_encoding_metadata(self):
+        # Nothing is left of the download after the position, but it still shows
+        # that the blob is encoded.
+        blob = self._make_blob(self.STORED)
+        blob.self_link = "https://blob"
+        blob.size = size = len(self.STORED)
+
+        def download(**_):
+            blob.content_encoding = "gzip"
+            return self.STORED
+
+        blob.download_as_bytes.side_effect = download
+        reader = self._make_blob_reader(blob, chunk_size=100)
+        self.assertEqual(reader.seek(size), size)
+        self.assertEqual(reader.read(10), self.CONTENT[size : size + 10])
+
+    def test_read_nothing(self):
+        blob = self._make_blob(self.CONTENT, encoding=None)
+        reader = self._make_blob_reader(blob, chunk_size=100)
+        self.assertEqual(reader.read(0), b"")
+        blob.download_as_bytes.assert_not_called()
+        self.assertEqual(reader.read(4), self.CONTENT[:4])
+        # This keeps what is left of the first chunk.
+        reader.seek(1000)
+        self.assertEqual(reader.read(0), b"")
+        reader.seek(4)
+        self.assertEqual(reader.read(4), self.CONTENT[4:8])
+        blob.download_as_bytes.assert_called_once()
+
+    def test_download_length(self):
+        # One byte too much means that the server ignored the range, and one byte
+        # too little that the blob ends there.
+        content = bytes(range(20))
+        blob = self._make_blob(content, encoding=None)
+        reader = self._make_blob_reader(blob, chunk_size=4)
+        self.assertEqual(reader.read(5), content[:5])
+        blob.download_as_bytes.side_effect = lambda **_: content
+        self.assertEqual(reader.read(18), content[5:])
+
+        blob = self._make_blob(self.STORED)
+        reader = self._make_blob_reader(blob, chunk_size=len(self.STORED))
+        self.assertEqual(reader.read(len(self.CONTENT) + 1), self.CONTENT)
+        blob.download_as_bytes.assert_called_once()
+
     def test_read_all_memory(self):
         # Only one copy of the decoded content should be in memory, and none
         # after the caller is done with it.
@@ -527,6 +627,52 @@ class TestBlobReaderEncoded(unittest.TestCase, _BlobReaderBase):
             tracemalloc.stop()
         self.assertLess(peak, 1.5 * len(content))
         self.assertLess(current, 0.5 * len(content))
+
+    def test_read_almost_all_memory(self):
+        # Only what wasn't read yet should stay in memory.
+        content = bytes(4_000_000)
+        reader = self._make_blob_reader(
+            self._make_blob(content, encoding=None), chunk_size=1000
+        )
+        self.assertEqual(reader.read(10), content[:10])
+        tracemalloc.start()
+        try:
+            self.assertEqual(reader.read(len(content) - 100), content[10:-90])
+            current, _ = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        self.assertLess(current, 0.5 * len(content))
+
+    def test_read_after_small_reads_memory(self):
+        # What was read already is freed before a lot more is downloaded.
+        content = bytes(4_000_000)
+        for offset, size, limit in (
+            (10, -1, 8.5e6),
+            (10, 1_500_000, 4.5e6),
+            (2e6, -1, 4.5e6),
+        ):
+            with self.subTest(offset=offset, size=size):
+                blob = self._make_blob(content, encoding=None)
+                reader = self._make_blob_reader(blob, chunk_size=1_000_000)
+                tracemalloc.start()
+                try:
+                    reader.read(10)
+                    reader.seek(int(offset), 1)
+                    reader.read(size)
+                    _, peak = tracemalloc.get_traced_memory()
+                finally:
+                    tracemalloc.stop()
+                self.assertLess(peak, limit)
+
+    def test_read_again_after_the_end(self):
+        blob = self._make_blob(self.STORED)
+        reader = self._make_blob_reader(blob)
+        for _ in range(2):
+            pieces = iter(lambda: reader.read(1000), b"")
+            self.assertEqual(b"".join(pieces), self.CONTENT)
+            reader.seek(0)
+        # Everything is still in the buffer, so nothing is downloaded twice.
+        self.assertEqual(blob.download_as_bytes.call_count, 1)
 
     def test_read_empty(self):
         for stored in (b"", gzip.compress(b"")):
@@ -554,17 +700,80 @@ class TestBlobReaderEncoded(unittest.TestCase, _BlobReaderBase):
                 reader.read()
 
     def test_failed_download_loses_nothing(self):
-        blob = self._make_blob(self.STORED)
-        reader = self._make_blob_reader(blob, chunk_size=100)
-        self.assertEqual(reader.read(10), self.CONTENT[:10])
+        for encoding, raw_download, content, size in (
+            ("gzip", False, self.CONTENT, 5000),
+            ("gzip", False, self.CONTENT, -1),
+            ("gzip", True, self.STORED, 150),
+            ("gzip", True, self.STORED, -1),
+            (None, False, self.STORED, 150),
+            (None, False, self.STORED, -1),
+        ):
+            with self.subTest(encoding=encoding, raw_download=raw_download, size=size):
+                blob = self._make_blob(self.STORED, encoding)
+                reader = self._make_blob_reader(
+                    blob, chunk_size=100, raw_download=raw_download
+                )
+                self.assertEqual(reader.read(10), content[:10])
 
-        download = blob.download_as_bytes.side_effect
-        blob.download_as_bytes.side_effect = ServiceUnavailable("message")
-        with self.assertRaises(ServiceUnavailable):
-            reader.read()
-        blob.download_as_bytes.side_effect = download
-        self.assertEqual(reader.tell(), 10)
-        self.assertEqual(reader.read(), self.CONTENT[10:])
+                download = blob.download_as_bytes.side_effect
+                blob.download_as_bytes.side_effect = ServiceUnavailable("message")
+                with self.assertRaises(ServiceUnavailable):
+                    reader.read(size)
+                blob.download_as_bytes.side_effect = download
+                self.assertEqual(reader.tell(), 10)
+                end = len(content) if size < 0 else 10 + size
+                self.assertEqual(reader.read(size), content[10:end])
+
+    def test_failed_readline_loses_nothing(self):
+        lines = io.BytesIO(self.CONTENT).readlines()[:20]
+        for stored, encoding in ((self.STORED, "gzip"), (self.CONTENT, None)):
+            for fail_at in (1, 5, 55, 100):
+                error = KeyboardInterrupt if fail_at == 55 else ServiceUnavailable("")
+                with self.subTest(encoding=encoding, fail_at=fail_at):
+                    blob = self._make_blob(stored, encoding)
+                    download = blob.download_as_bytes.side_effect
+
+                    def fail_once(**kwargs):
+                        if blob.download_as_bytes.call_count == fail_at:
+                            raise error
+                        return download(**kwargs)
+
+                    blob.download_as_bytes.side_effect = fail_once
+                    reader = self._make_blob_reader(blob, chunk_size=1)
+                    failed = 0
+                    for line in lines:
+                        position = reader.tell()
+                        try:
+                            actual = next(reader)
+                        except (ServiceUnavailable, KeyboardInterrupt):
+                            failed += 1
+                            self.assertEqual(reader.tell(), position)
+                            actual = next(reader)
+                        self.assertEqual(actual, line)
+                    self.assertEqual(failed, 1)
+
+    def test_error_after_decoding_loses_nothing(self):
+        # The end of the blob is only reached once its content is in the buffer.
+        for fail_at in (1, 2, 3):
+            with self.subTest(fail_at=fail_at):
+                reader = self._make_blob_reader(
+                    self._make_blob(self.STORED), chunk_size=100
+                )
+                self.assertEqual(reader.read(10), self.CONTENT[:10])
+                read_buffer = reader._read_buffer
+                patched = mock.Mock()
+
+                def fail_once(*args):
+                    if patched.call_count == fail_at:
+                        raise MemoryError
+                    return read_buffer(*args)
+
+                patched.side_effect = fail_once
+                with mock.patch.object(reader, "_read_buffer", patched):
+                    with self.assertRaises(MemoryError):
+                        reader.read()
+                self.assertEqual(reader.tell(), 10)
+                self.assertEqual(reader.read(), self.CONTENT[10:])
 
     def test_seek(self):
         # Compare with a file that holds the decoded content.
@@ -613,6 +822,20 @@ class TestBlobReaderEncoded(unittest.TestCase, _BlobReaderBase):
         self.assertEqual(reader.read(10), TEST_BINARY_DATA[5:15])
         self.assertEqual(reader.seek(0, 2), len(TEST_BINARY_DATA))
 
+        # The same, but the metadata is only loaded by the second seek().
+        blob = self._make_blob(TEST_BINARY_DATA, served_encoding="identity")
+        blob.size = len(TEST_BINARY_DATA)
+        reader = self._make_blob_reader(blob, chunk_size=8)
+        self.assertEqual(reader.seek(5), 5)
+        self.assertEqual(reader.seek(-3, 2), len(TEST_BINARY_DATA) - 3)
+        self.assertEqual(reader.read(), TEST_BINARY_DATA[-3:])
+
+        # Nothing is downloaded at the end, so only the metadata says encoded.
+        blob.reload()
+        blob.download_as_bytes.reset_mock()
+        self.assertEqual(reader.read(), b"")
+        blob.download_as_bytes.assert_called_once()
+
     def test_seek_without_encoding_metadata(self):
         # The size can be known without the encoding, for example after
         # list_blobs() with fields="items(name,size)".
@@ -621,6 +844,263 @@ class TestBlobReaderEncoded(unittest.TestCase, _BlobReaderBase):
         reader = self._make_blob_reader(blob, chunk_size=100)
         self.assertEqual(reader.seek(50), 50)
         self.assertEqual(reader.read(100), self.CONTENT[50:150])
+
+        end = len(self.CONTENT)
+        stored_size = len(self.STORED)
+        for pos, whence, expected in (
+            (stored_size, 0, stored_size),
+            (stored_size + 1, 0, stored_size + 1),
+            (stored_size, 1, stored_size + 20),
+            (-10, 2, end - 10),
+            (0, 2, end),
+        ):
+            with self.subTest(pos=pos, whence=whence):
+                blob = self._make_blob(self.STORED)
+                blob.size = stored_size
+                reader = self._make_blob_reader(blob, chunk_size=100)
+                self.assertEqual(reader.seek(0), 0)
+                self.assertEqual(reader.seek(20), 20)
+                self.assertEqual(reader.tell(), 20)
+                blob.reload.assert_not_called()
+                blob.download_as_bytes.assert_not_called()
+                self.assertEqual(reader.seek(pos, whence), expected)
+                self.assertEqual(reader.read(), self.CONTENT[expected:])
+                blob.reload.assert_called_once_with()
+
+    def test_seek_reloads_only_incomplete_metadata(self):
+        # Most blobs have no encoding. If that is known, seeking needs no request.
+        end = len(TEST_BINARY_DATA)
+        for raw_download, self_link, reloads in (
+            (False, "https://blob", 0),
+            (False, None, 1),
+            (True, None, 0),
+        ):
+            with self.subTest(raw_download=raw_download, self_link=self_link):
+                blob = self._make_blob(TEST_BINARY_DATA, encoding=None)
+                blob.size = end
+                blob.self_link = self_link
+                reader = self._make_blob_reader(blob, raw_download=raw_download)
+                self.assertEqual(reader.seek(5), 5)
+                blob.reload.assert_not_called()
+                self.assertEqual(reader.seek(0, 2), end)
+                self.assertEqual(reader.tell(), end)
+                self.assertEqual(reader.seek(end + 1), end)
+                self.assertEqual(reader.seek(-3, 2), end - 3)
+                self.assertEqual(blob.reload.call_count, reloads)
+                blob.download_as_bytes.assert_not_called()
+
+        # A download shows the encoding too.
+        blob = self._make_blob(TEST_BINARY_DATA, encoding=None)
+        blob.size = end
+        reader = self._make_blob_reader(blob)
+        self.assertEqual(reader.read(1), TEST_BINARY_DATA[:1])
+        self.assertEqual(reader.seek(-3, 2), end - 3)
+        blob.reload.assert_not_called()
+
+    def test_failed_read_past_the_buffer(self):
+        # The metadata has a self link but no encoding, so seek() doesn't notice it.
+        blob = self._make_blob(self.STORED)
+        blob.self_link = "https://blob"
+        blob.size = len(self.STORED)
+        download = blob.download_as_bytes.side_effect
+
+        def fail_once(**kwargs):
+            if blob.download_as_bytes.call_count == 3:
+                raise ServiceUnavailable("message")
+            return download(**kwargs)
+
+        blob.download_as_bytes.side_effect = fail_once
+        reader = self._make_blob_reader(blob, chunk_size=100)
+        reader.seek(1000)
+        with self.assertRaises(ServiceUnavailable):
+            reader.read(10)
+        self.assertEqual(reader.read(10), self.CONTENT[1000:1010])
+
+    def test_failed_seek_keeps_position(self):
+        # With incomplete metadata, the first download shows that the blob is
+        # encoded, and reading starts over. That can also fail.
+        for complete in (True, False):
+            for fail_at in (1, 2, 3):
+                for pos, whence in ((3000, 0), (3000, 1), (-10, 2)):
+                    with self.subTest(
+                        complete=complete, fail_at=fail_at, pos=pos, whence=whence
+                    ):
+                        self._check_retries(complete, fail_at, pos, whence)
+
+    def _check_retries(self, complete, fail_at, pos, whence):
+        expected = io.BytesIO(self.CONTENT)
+        blob = self._make_blob(self.STORED)
+        if complete:
+            blob.reload()
+        blob.size = len(self.STORED)
+        download = blob.download_as_bytes.side_effect
+
+        def fail_once(**kwargs):
+            if blob.download_as_bytes.call_count == fail_at:
+                raise ServiceUnavailable("message")
+            return download(**kwargs)
+
+        blob.download_as_bytes.side_effect = fail_once
+        reader = self._make_blob_reader(blob, chunk_size=100)
+        failed = 0
+        for method, *args in (
+            ("seek", 50),
+            ("read", 10),
+            ("seek", pos, whence),
+            ("read", 10),
+            ("seek", -50, 1),
+            ("read",),
+        ):
+            position = expected.tell()
+            result = getattr(expected, method)(*args)
+            try:
+                actual = getattr(reader, method)(*args)
+            except ServiceUnavailable:
+                failed += 1
+                self.assertEqual(reader.tell(), position)
+                actual = getattr(reader, method)(*args)
+            self.assertEqual(actual, result)
+        self.assertEqual(failed, 1)
+
+    def test_seek_served_decoded_range_ignored(self):
+        # A server that decodes can also send everything for any range.
+        blob = self._make_blob(self.CONTENT, encoding=None)
+
+        def download(**_):
+            blob.content_encoding = None
+            return self.CONTENT
+
+        blob.download_as_bytes.side_effect = download
+        blob.size = len(self.STORED)
+        for first in (0, 1):
+            with self.subTest(first=first):
+                reader = self._make_blob_reader(blob, chunk_size=100)
+                self.assertEqual(reader.read(first), self.CONTENT[:first])
+                blob.content_encoding = "gzip"
+                self.assertEqual(reader.seek(80), 80)
+                self.assertEqual(reader.seek(0), 0)
+                self.assertEqual(reader.read(), self.CONTENT)
+                self.assertEqual(reader.seek(0), 0)
+                self.assertEqual(reader.seek(80), 80)
+                self.assertEqual(reader.read(10), self.CONTENT[80:90])
+
+    def test_seek_before_start(self):
+        # The stored size is used if the metadata looks complete, and it can be
+        # smaller than the offset from the end.
+        for encoding, content in ((None, self.STORED), ("gzip", self.CONTENT)):
+            with self.subTest(encoding=encoding):
+                blob = self._make_blob(self.STORED, encoding)
+                blob.size = len(self.STORED)
+                blob.self_link = "https://blob"
+                reader = self._make_blob_reader(blob, chunk_size=100)
+                self.assertEqual(reader.seek(-len(self.STORED) - 10, 2), 0)
+                self.assertEqual(reader.read(10), content[:10])
+                self.assertEqual(reader.seek(-20, 1), 0)
+                self.assertEqual(reader.read(), content)
+
+    def test_failed_decoding_starts_over(self):
+        # The decoder already has the data, so it can't take it again.
+        blob = self._make_blob(self.STORED)
+        reader = self._make_blob_reader(blob, chunk_size=100)
+        self.assertEqual(reader.read(10), self.CONTENT[:10])
+        decoder = reader._decoder
+        decompress = decoder.decompress
+
+        def fail(data):
+            decompress(data)
+            raise MemoryError
+
+        with mock.patch.object(decoder, "decompress", fail):
+            with self.assertRaises(MemoryError):
+                reader.read(5000)
+        self.assertEqual(reader.tell(), 10)
+        self.assertEqual(reader.read(), self.CONTENT[10:])
+
+    def test_replaced_by_encoded_blob(self):
+        # Without a generation, reading goes on at the same position in the new
+        # blob.
+        blob = self._make_blob(b"x" * 101, encoding=None)
+        reader = self._make_blob_reader(blob, chunk_size=100)
+        self.assertEqual(reader.read(90), b"x" * 90)
+        blob.download_as_bytes = self._make_blob(self.STORED).download_as_bytes
+        blob.content_encoding = "gzip"
+        self.assertEqual(reader.read(300), self.CONTENT[90:390])
+        self.assertEqual(reader.tell(), 390)
+
+    def test_only_some_downloads_decoded(self):
+        # Reading must not start over forever.
+        for decoded in (
+            lambda start, count: start == 0,
+            lambda start, count: count % 2 == 1,
+        ):
+            for method, *args in (("read", 300), ("read",), ("readline",)):
+                blob = self._make_blob(self.STORED)
+                reader = self._make_blob_reader(blob, chunk_size=7)
+
+                def download(start, end, **_):
+                    count = blob.download_as_bytes.call_count
+                    if count > 10:
+                        raise AssertionError("too many downloads")
+                    is_decoded = decoded(start, count)
+                    blob.content_encoding = None if is_decoded else "gzip"
+                    data = self.CONTENT if is_decoded else self.STORED
+                    return data[start : None if end is None else end + 1]
+
+                blob.download_as_bytes.side_effect = download
+                with self.subTest(method=method, args=args):
+                    self.assertEqual(reader.read(1), self.CONTENT[:1])
+                    with self.assertRaisesRegex(
+                        requests.exceptions.ContentDecodingError, "changed"
+                    ):
+                        getattr(reader, method)(*args)
+                    self.assertEqual(reader.tell(), 1)
+
+    def test_seek_from_end_after_encoding_is_gone(self):
+        blob = self._make_blob(self.STORED)
+        reader = self._make_blob_reader(blob, chunk_size=20)
+        self.assertEqual(reader.read(), self.CONTENT)
+        reader.seek(0)
+
+        # The headers of the new blob arrive, but the download fails.
+        def fail(**_):
+            blob.content_encoding = None
+            raise ServiceUnavailable("unavailable")
+
+        blob.download_as_bytes.side_effect = fail
+        with self.assertRaises(ServiceUnavailable):
+            reader.read(1)
+
+        blob.download_as_bytes.side_effect = lambda start, end, **_: self.CONTENT[
+            start : None if end is None else end + 1
+        ]
+        blob.size = len(self.CONTENT)
+        self.assertEqual(reader.seek(-5, 2), len(self.CONTENT) - 5)
+        self.assertEqual(reader.read(), self.CONTENT[-5:])
+
+    def test_replaced_by_blob_with_other_encoding(self):
+        # The old decoder takes the new data for more of its own, without an error.
+        rng = random.Random(0)
+        old, new = (
+            "".join(f"{rng.randrange(10**7):07d}\n" for _ in range(2000)).encode()
+            for _ in range(2)
+        )
+        for encoding, stored in ((None, new), ("deflate", zlib.compress(new))):
+            with self.subTest(encoding=encoding):
+                blob = self._make_blob(gzip.compress(old))
+                reader = self._make_blob_reader(blob, chunk_size=1000)
+                self.assertEqual(reader.read(60), old[:60])
+
+                def download(start, end, **_):
+                    blob.content_encoding = encoding
+                    return stored[start : end + 1]
+
+                blob.download_as_bytes.side_effect = download
+                for _ in range(2):
+                    with self.assertRaisesRegex(
+                        requests.exceptions.ContentDecodingError, "changed"
+                    ):
+                        reader.read(len(old))
+                self.assertEqual(reader.tell(), 60)
 
 
 class TestBlobWriterBinary(unittest.TestCase, _BlobWriterBase):

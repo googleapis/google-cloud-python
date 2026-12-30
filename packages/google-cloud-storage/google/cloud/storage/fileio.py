@@ -149,24 +149,49 @@ class BlobReader(io.BufferedIOBase):
                 )
 
         self._blob = blob
+        # The position in the content. It only changes once everything else in a
+        # call worked, so the call can be repeated after an error.
         self._pos = 0
-        self._buffer = io.BytesIO()
+        # Downloaded content, starting at _buffer_pos.
+        self._buffer = b""
+        self._buffer_pos = 0
         self._chunk_size = chunk_size or blob.chunk_size or DEFAULT_CHUNK_SIZE
         self._retry = retry
         # Ranges count stored bytes. To keep track of them, always download the
         # stored bytes and do any decoding here.
         self._raw_download = download_kwargs.get("raw_download", False)
         self._download_kwargs = {**download_kwargs, "raw_download": True}
+        # The next stored byte to download, or 0 if nothing was downloaded yet or
+        # decoding has to start over.
+        self._stored_pos = 0
         # Only used if the content needs decoding.
         self._decoder = None
-        self._stored_pos = 0  # The next stored byte to download.
         self._stored_eof = False
 
-    def _download(self, start, end):
+    def _reload(self):
+        reload_kwargs = {
+            k: v
+            for k, v in self._download_kwargs.items()
+            if (k != "raw_download" and k != "single_shot_download")
+        }
+        self._blob.reload(**reload_kwargs)
+
+    def _download(self, start, size):
+        """Download at least size bytes, or everything if size is negative.
+
+        Returns the data, a decoder if it needs one, and if the blob ends there.
+        """
+        # Fetch the larger of self._chunk_size or the requested size.
+        end = None if size < 0 else start + max(size, self._chunk_size)
+        if end is not None and start and self._decoder is not None:
+            # The first download had at least chunk_size + 1 bytes. A server that
+            # ignores the range sends the whole blob, so if this asks for only
+            # chunk_size bytes, the answer is too long and that is noticed below.
+            end -= 1
         # Checksumming must be disabled as we are using chunked downloads, and
         # the server only knows the checksum of the entire file.
         try:
-            return self._blob.download_as_bytes(
+            data = self._blob.download_as_bytes(
                 start=start,
                 end=end,
                 checksum=None,
@@ -176,7 +201,7 @@ class BlobReader(io.BufferedIOBase):
         except RequestRangeNotSatisfiable:
             # We've reached the end of the file. Python file objects should
             # return an empty response in this case, not raise an error.
-            return b""
+            data = b""
         except urllib3.exceptions.HTTPError as exc:
             if self._raw_download or self._download_kwargs.get("single_shot_download"):
                 raise
@@ -186,27 +211,20 @@ class BlobReader(io.BufferedIOBase):
                     raise requests_error(exc) from exc
             raise
 
-    def _new_decoder(self):
         # Every download updates blob.content_encoding.
-        return None if self._raw_download else _get_decoder(self._blob.content_encoding)
-
-    def _reset(self):
-        """Go back to the start and forget what was downloaded."""
-        self._buffer = io.BytesIO()
-        self._pos = 0
-        self._decoder = None
-        self._stored_pos = 0
-        self._stored_eof = False
-
-    def _buffer_decoded(self, decoder, data, end):
-        """Decode the stored bytes up to end and add them to the unread buffer."""
-        if end is not None and len(data) > end - self._stored_pos + 1:
-            # The server ignored the range and sent all stored bytes.
-            data = data[self._stored_pos :]
+        decoder = self._new_decoder() if data else self._decoder
+        if end is not None and len(data) > end - start + 1:
+            # The server ignored the range and sent everything.
+            return data[start:], decoder, True
         # Stop at the first download that isn't as long as requested. One more
         # request isn't always answered with an error: for some gzip blobs the
         # server ignores the range now and then, and sends everything again.
-        final = end is None or len(data) != end - self._stored_pos + 1
+        return data, decoder, end is None or len(data) <= end - start
+
+    def _new_decoder(self):
+        return None if self._raw_download else _get_decoder(self._blob.content_encoding)
+
+    def _decode(self, decoder, data, final):
         decoded = io.BytesIO()
         try:
             # Decoding everything in one call would need twice the memory.
@@ -219,80 +237,115 @@ class BlobReader(io.BufferedIOBase):
             urllib3.exceptions.DecodeError,
             *urllib3.HTTPResponse.DECODER_ERROR_CLASSES,
         ) as exc:
-            if self._decoder is not None:
-                # A decoder can ignore input after an error, which would look
-                # like the end of the file. Fail again on the next read instead.
-                self._decoder = self._new_decoder()
             raise requests.exceptions.ContentDecodingError(
                 f"Failed to decode content-encoding {self._blob.content_encoding}: {exc}"
             ) from exc
+        return decoded.getvalue()
 
+    def _buffer_end(self):
+        return self._buffer_pos + len(self._buffer)
+
+    def _read_buffer(self, pos, size=-1):
+        start = pos - self._buffer_pos
+        if start < 0:
+            return b""
+        return self._buffer[start:] if size < 0 else self._buffer[start : start + size]
+
+    def _fetch(self, pos, size):
+        """Download more, and keep what is buffered from pos on.
+
+        Returns True at the end of the blob. Otherwise there is more in the buffer
+        or in the decoder than before, so a loop can't go on forever.
+        """
+        if pos < self._buffer_pos:
+            start = content_start = pos if self._decoder is None else 0
+        elif self._decoder is None:
+            start = content_start = max(pos, self._buffer_end())
+        elif self._stored_pos == 0:
+            start = content_start = 0
+        elif self._stored_eof:
+            return True
+        else:
+            start = self._stored_pos
+            content_start = self._buffer_end()
+
+        data, decoder, eof = self._download(start, size)
+        changed = start > 0 and type(decoder) is not type(self._decoder)
+        if changed and self._decoder is None:
+            # Decoding has to begin at the first stored byte.
+            start = content_start = 0
+            data, decoder, eof = self._download(start, size)
+            changed = decoder is None
+        if changed:
+            # Decoding could turn this data into wrong bytes without an error.
+            raise requests.exceptions.ContentDecodingError(
+                "The content-encoding of the blob changed while it was read. Open "
+                "the blob again."
+            )
+
+        stored_pos = start + len(data)
+        if decoder is not None:
+            if start > 0:
+                decoder = self._decoder
+            # A decoder can't take the same data twice, so start over if it fails.
+            self._stored_pos = 0
+            data = self._decode(decoder, data, eof)
+        buffered = self._read_buffer(pos) if start > 0 else b""
+        buffer_pos = content_start - len(buffered)
+        # Only the next line can still fail, so all of this changes or none of it.
+        self._buffer = buffered + data
+        self._buffer_pos = buffer_pos
+        self._stored_pos = stored_pos
+        self._stored_eof = eof
         self._decoder = decoder
-        self._stored_pos += len(data)
-        self._stored_eof = final
-        self._pos += self._buffer.tell()
-        self._buffer = io.BytesIO(self._buffer.read() + decoded.getvalue())
-
-    def _read_decoded(self, size):
-        result = self._buffer.read(size)
-        # One chunk can decode to less than was asked for, or to nothing.
-        while not self._stored_eof and (size < 0 or len(result) < size):
-            # Put the result back, so it isn't lost if the download fails.
-            self._buffer.seek(-len(result), io.SEEK_CUR)
-            end = None if size < 0 else self._stored_pos + max(size, self._chunk_size)
-            data = self._download(self._stored_pos, end)
-            self._buffer_decoded(self._decoder, data, end)
-            result = self._buffer.read(size)
-        if size < 0:
-            # Don't keep a second reference to what can be a lot of data.
-            self._pos += self._buffer.tell()
-            self._buffer = io.BytesIO()
-        return result
+        return eof
 
     def read(self, size=-1):
+        pos = self._pos
+        start = pos - self._buffer_pos
+        if size > 0:
+            result = self._buffer[start : start + size]
+            if len(result) == size and start >= 0:
+                self._pos = pos + size
+                return result
+            del result  # Don't hold it while downloading more.
+
         self._checkClosed()  # Raises ValueError if closed.
-
-        if self._decoder is not None:
-            return self._read_decoded(size)
-
-        result = self._buffer.read(size)
-        # If the read request demands more bytes than are buffered, fetch more.
-        remaining_size = size - len(result)
-        if remaining_size > 0 or size < 0:
-            self._pos += self._buffer.tell()
-            read_size = len(result)
-
-            self._buffer.seek(0)
-            self._buffer.truncate(0)  # Clear the buffer to make way for new data.
-            fetch_start = self._pos
-            if size > 0:
-                # Fetch the larger of self._chunk_size or the remaining_size.
-                fetch_end = fetch_start + max(remaining_size, self._chunk_size)
-            else:
-                fetch_end = None
-
-            data = self._download(fetch_start, fetch_end)
-            decoder = self._new_decoder() if data else None
-            if decoder is not None:
-                if fetch_start == 0:
-                    self._buffer_decoded(decoder, data, fetch_end)
-                else:
-                    # Decoding has to begin at the first stored byte.
-                    self._reset()
-                    self.seek(fetch_start)
-                return result + self.read(remaining_size if size > 0 else -1)
-            result += data
-            del data  # Don't keep a second copy of the chunk.
-
-            # If more bytes were read than is immediately needed, buffer the
-            # remainder and then trim the result.
-            if size > 0 and len(result) > size:
-                self._buffer.write(result[size:])
-                self._buffer.seek(0)
-                result = result[:size]
-            # Increment relative offset by true amount read.
-            self._pos += len(result) - read_size
+        if size == 0:
+            return b""
+        if start > 0 and size != 1 and not self._stored_eof:
+            # Free what was read already, before downloading more. Only readline()
+            # can go back to that, and it calls read(1).
+            end = self._buffer_end()
+            self._buffer, self._buffer_pos = self._buffer[start:], min(pos, end)
+            start = 0
+        missing = size
+        if size > 0 and start >= 0:
+            missing -= max(len(self._buffer) - start, 0)
+        done = False
+        # One chunk can decode to less than was asked for, or to nothing.
+        while not done:
+            eof = self._fetch(pos, missing)
+            done = eof or 0 < size <= self._buffer_end() - pos
+            # Go on with single chunks, see _download().
+            missing = min(missing, 1)
+        result = self._read_buffer(pos, size)
+        pos += len(result)
+        if size < 0 or self._decoder is None:
+            # Don't keep a second copy of what can be a lot of data.
+            self._buffer = self._read_buffer(pos)
+            self._buffer_pos = pos
+        self._pos = pos
         return result
+
+    def readline(self, size=-1):
+        pos = self._pos
+        try:
+            return super().readline(size)  # Calls read() for each byte.
+        except BaseException:
+            # Don't lose the start of the line.
+            self._pos = pos
+            raise
 
     def read1(self, size=-1):
         return self.read(size)
@@ -302,7 +355,9 @@ class BlobReader(io.BufferedIOBase):
 
         This implementation of seek() uses knowledge of the blob size to
         validate that the reported position does not exceed the blob last byte.
-        If the blob size is not already known it will call blob.reload().
+        If the blob size is not already known it will call blob.reload(). It
+        also does that if the size is needed before the first download and the
+        blob has no self link, because its encoding can be missing too.
 
         The blob size is the stored size, so it isn't used if the content needs
         decoding. The blob is then read up to the requested position instead.
@@ -310,76 +365,50 @@ class BlobReader(io.BufferedIOBase):
         self._checkClosed()  # Raises ValueError if closed.
 
         if self._blob.size is None:
-            reload_kwargs = {
-                k: v
-                for k, v in self._download_kwargs.items()
-                if (k != "raw_download" and k != "single_shot_download")
-            }
-            self._blob.reload(**reload_kwargs)
+            self._reload()
 
-        initial_offset = self._pos + self._buffer.tell()
-
-        if whence == 0:
-            target_pos = pos
-        elif whence == 1:
-            target_pos = initial_offset + pos
-        elif whence == 2:
-            target_pos = self._blob.size + pos
         if whence not in {0, 1, 2}:
             raise ValueError("invalid whence value")
+        if whence == 1:
+            pos += self._pos
+        if whence != 2 and pos == self._pos:
+            return pos
 
-        moves = whence == 2 or target_pos != 0
-        if self._decoder is None and initial_offset == 0 and moves:
+        if self._stored_pos == 0 and not self._raw_download:
+            # Metadata without a self link is incomplete, for example after
+            # list_blobs(fields="items(name,size)").
+            unknown = self._blob.content_encoding is None and not self._blob.self_link
+            if unknown and (whence == 2 or pos >= self._blob.size):
+                self._reload()
+            # The metadata can say encoded for content that the server decodes.
+            # The first chunk shows which.
             if self._new_decoder() is not None:
-                # The metadata says encoded, but the server may have decoded it.
-                # The first chunk shows which.
-                initial_offset = len(self.read(1))
+                self._fetch(0, 1)
+
         if self._decoder is not None:
-            return self._seek_decoded(pos if whence == 2 else target_pos, whence)
-
-        if target_pos > self._blob.size:
-            target_pos = self._blob.size
-
-        # Seek or invalidate buffer as needed.
-        if target_pos < self._pos:
-            # Target position < relative offset <= true offset.
-            # As data is not in buffer, invalidate buffer.
-            self._buffer.seek(0)
-            self._buffer.truncate(0)
-            new_pos = target_pos
-            self._pos = target_pos
-        else:
-            # relative offset <= target position <= size of file.
-            difference = target_pos - initial_offset
-            new_pos = self._pos + self._buffer.seek(difference, 1)
-        return new_pos
-
-    def _seek_decoded(self, target_pos, whence):
-        if whence == 2:
-            while self.read(self._chunk_size):
+            if whence == 2:
+                while not self._fetch(self._buffer_end(), 1):
+                    pass
+                pos += self._buffer_end()
+            while pos > self._buffer_end() and not self._fetch(pos, 1):
                 pass
-            target_pos += self._pos + self._buffer.tell()
-
-        if target_pos < self._pos:
-            self._reset()
+            pos = max(0, min(pos, self._buffer_end()))
         else:
-            buffered = self._buffer.seek(0, io.SEEK_END)
-            self._buffer.seek(min(target_pos - self._pos, buffered))
-
-        offset = self._pos + self._buffer.tell()
-        while offset < target_pos:
-            skipped = len(self.read(min(target_pos - offset, self._chunk_size)))
-            if not skipped:
-                break
-            offset += skipped
-        return offset
+            if whence == 2:
+                pos += self._blob.size
+            pos = max(0, min(pos, self._blob.size))
+            if pos < max(self._buffer_pos, 1):
+                # Going back needs a new download, also to the start after looking
+                # at the first chunk: a server that decodes can ignore the range
+                # of a later download and send everything again.
+                self._buffer = b""
+                self._buffer_pos = pos
+        self._pos = pos
+        return pos
 
     def close(self):
-        self._buffer.close()
-
-    @property
-    def closed(self):
-        return self._buffer.closed
+        self._buffer = b""
+        super().close()
 
     def readable(self):
         return True
