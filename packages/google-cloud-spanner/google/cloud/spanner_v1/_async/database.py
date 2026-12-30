@@ -20,15 +20,17 @@ import functools
 import logging
 import re
 import threading
+import uuid
 from typing import Any, Optional
 
 import google.auth.credentials
 import grpc
 from google.api_core import gapic_v1
-from google.api_core.exceptions import Aborted
+from google.api_core.exceptions import Aborted, AlreadyExists
 from google.api_core.retry_async import AsyncRetry
 from google.cloud.exceptions import NotFound
 from google.iam.v1 import iam_policy_pb2, options_pb2
+from google.protobuf import empty_pb2
 from google.protobuf.field_mask_pb2 import FieldMask
 
 from google.cloud.aio._cross_sync import CrossSync
@@ -38,6 +40,7 @@ from google.cloud.spanner_admin_database_v1 import (
     ListDatabaseRolesRequest,
     RestoreDatabaseEncryptionConfig,
     RestoreDatabaseRequest,
+    UpdateDatabaseDdlMetadata,
     UpdateDatabaseDdlRequest,
 )
 from google.cloud.spanner_admin_database_v1 import (
@@ -102,10 +105,14 @@ from google.cloud.spanner_v1.types.transaction import (
 from google.cloud.spanner_v1.types.type import Type, TypeCode
 
 if CrossSync.is_async:
+    from google.api_core import operation_async as _operation
+
     from google.cloud.spanner_v1.services.spanner.transports.grpc_asyncio import (
         SpannerGrpcAsyncIOTransport as SpannerGrpcTransport,
     )
 else:
+    from google.api_core import operation as _operation
+
     from google.cloud.spanner_v1.services.spanner.transports.grpc import (
         SpannerGrpcTransport,
     )
@@ -878,7 +885,11 @@ class Database(object):
         :type ddl_statements: Sequence[str]
         :param ddl_statements: a list of DDL statements to use on this database
         :type operation_id: str
-        :param operation_id: (optional) a string ID for the long-running operation
+        :param operation_id: (optional) a string ID for the long-running operation.
+            If omitted, a random ID is generated so transient-retry replays are
+            deduplicated by the server;
+            :exc:`~google.api_core.exceptions.AlreadyExists` is only raised for
+            caller-supplied IDs.
         :type proto_descriptors: bytes
         :param proto_descriptors: (optional) Proto descriptors used by CREATE/ALTER PROTO BUNDLE statements
 
@@ -890,6 +901,12 @@ class Database(object):
         api = client.database_admin_api
         metadata = _metadata_with_prefix(self.name)
 
+        # Generate a client-side operation_id when omitted so the server can
+        # detect retried requests instead of applying the statements twice.
+        auto_generated = not operation_id
+        if auto_generated:
+            operation_id = f"r{uuid.uuid4().hex}"
+
         request = UpdateDatabaseDdlRequest(
             database=self.name,
             statements=ddl_statements,
@@ -897,10 +914,28 @@ class Database(object):
             proto_descriptors=proto_descriptors,
         )
 
-        future = await api.update_database_ddl(
-            request=request,
-            metadata=self.metadata_with_request_id(self._next_nth_request, 1, metadata),
-        )
+        try:
+            future = await api.update_database_ddl(
+                request=request,
+                metadata=self.metadata_with_request_id(
+                    self._next_nth_request, 1, metadata
+                ),
+            )
+        except AlreadyExists:
+            if not auto_generated:
+                raise
+            operations_client = api.transport.operations_client
+            operation_name = f"{self.name}/operations/{operation_id}"
+            operation_pb = await operations_client.get_operation(
+                operation_name,
+                metadata=list(metadata),
+            )
+            future = _operation.from_gapic(
+                operation_pb,
+                operations_client,
+                empty_pb2.Empty,
+                metadata_type=UpdateDatabaseDdlMetadata,
+            )
         return future
 
     @CrossSync.convert

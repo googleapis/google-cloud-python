@@ -1443,6 +1443,8 @@ class TestDatabase(_BaseTest):
 
     @CrossSync.pytest
     async def test_update_ddl_grpc_error(self):
+        import re
+
         from google.api_core.exceptions import Unknown
 
         from google.cloud.spanner_admin_database_v1 import UpdateDatabaseDdlRequest
@@ -1458,10 +1460,14 @@ class TestDatabase(_BaseTest):
         with pytest.raises(Unknown):
             await database.update_ddl(DDL_STATEMENTS)
 
+        api.update_database_ddl.assert_called_once()
+        sent_request = api.update_database_ddl.call_args.kwargs["request"]
+        self.assertIsNotNone(re.fullmatch(r"r[0-9a-f]{32}", sent_request.operation_id))
+
         expected_request = UpdateDatabaseDdlRequest(
             database=self.DATABASE_NAME,
             statements=DDL_STATEMENTS,
-            operation_id="",
+            operation_id=sent_request.operation_id,
         )
 
         api.update_database_ddl.assert_called_once_with(
@@ -1477,6 +1483,8 @@ class TestDatabase(_BaseTest):
 
     @CrossSync.pytest
     async def test_update_ddl_not_found(self):
+        import re
+
         from google.cloud.exceptions import NotFound
 
         from google.cloud.spanner_admin_database_v1 import UpdateDatabaseDdlRequest
@@ -1492,10 +1500,14 @@ class TestDatabase(_BaseTest):
         with pytest.raises(NotFound):
             await database.update_ddl(DDL_STATEMENTS)
 
+        api.update_database_ddl.assert_called_once()
+        sent_request = api.update_database_ddl.call_args.kwargs["request"]
+        self.assertIsNotNone(re.fullmatch(r"r[0-9a-f]{32}", sent_request.operation_id))
+
         expected_request = UpdateDatabaseDdlRequest(
             database=self.DATABASE_NAME,
             statements=DDL_STATEMENTS,
-            operation_id="",
+            operation_id=sent_request.operation_id,
         )
 
         api.update_database_ddl.assert_called_once_with(
@@ -1511,6 +1523,8 @@ class TestDatabase(_BaseTest):
 
     @CrossSync.pytest
     async def test_update_ddl(self):
+        import re
+
         from google.cloud.spanner_admin_database_v1 import UpdateDatabaseDdlRequest
         from tests._fixtures import DDL_STATEMENTS
 
@@ -1526,10 +1540,14 @@ class TestDatabase(_BaseTest):
 
         self.assertIs(future, op_future)
 
+        api.update_database_ddl.assert_called_once()
+        sent_request = api.update_database_ddl.call_args.kwargs["request"]
+        self.assertIsNotNone(re.fullmatch(r"r[0-9a-f]{32}", sent_request.operation_id))
+
         expected_request = UpdateDatabaseDdlRequest(
             database=self.DATABASE_NAME,
             statements=DDL_STATEMENTS,
-            operation_id="",
+            operation_id=sent_request.operation_id,
         )
 
         api.update_database_ddl.assert_called_once_with(
@@ -1580,6 +1598,94 @@ class TestDatabase(_BaseTest):
         )
 
     @CrossSync.pytest
+    async def test_update_ddl_already_exists_resumes_operation(self):
+        import re
+
+        from google.api_core import operation_async as ga_operation_async
+        from google.api_core.exceptions import AlreadyExists
+        from google.longrunning import operations_pb2
+        from google.protobuf import empty_pb2
+
+        from google.cloud.spanner_admin_database_v1 import (
+            UpdateDatabaseDdlMetadata,
+            UpdateDatabaseDdlRequest,
+        )
+        from tests._fixtures import DDL_STATEMENTS
+
+        client = _Client()
+        api = client.database_admin_api = self._make_database_admin_api()
+        api.update_database_ddl.side_effect = AlreadyExists("already exists")
+        operations_client = mock.MagicMock()
+
+        async def fake_get_operation(name, metadata=None):
+            op = operations_pb2.Operation(name=name, done=True)
+            op.response.Pack(empty_pb2.Empty())
+            return op
+
+        operations_client.get_operation = mock.AsyncMock(side_effect=fake_get_operation)
+        api.transport = mock.MagicMock(operations_client=operations_client)
+
+        instance = _Instance(self.INSTANCE_NAME, client=client)
+        pool = _Pool()
+        database = await self._make_one(self.DATABASE_ID, instance, pool=pool)
+
+        future = await database.update_ddl(DDL_STATEMENTS)
+
+        api.update_database_ddl.assert_called_once()
+        sent_request = api.update_database_ddl.call_args.kwargs["request"]
+        self.assertIsNotNone(re.fullmatch(r"r[0-9a-f]{32}", sent_request.operation_id))
+        expected_request = UpdateDatabaseDdlRequest(
+            database=self.DATABASE_NAME,
+            statements=DDL_STATEMENTS,
+            operation_id=sent_request.operation_id,
+        )
+        api.update_database_ddl.assert_called_once_with(
+            request=expected_request,
+            metadata=[
+                ("google-cloud-resource-prefix", database.name),
+                (
+                    "x-goog-spanner-request-id",
+                    f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
+                ),
+            ],
+        )
+
+        expected_op_name = (
+            f"{self.DATABASE_NAME}/operations/{sent_request.operation_id}"
+        )
+        operations_client.get_operation.assert_awaited_once_with(
+            expected_op_name,
+            metadata=[("google-cloud-resource-prefix", database.name)],
+        )
+        self.assertIsInstance(future, ga_operation_async.AsyncOperation)
+        self.assertIs(future._result_type, empty_pb2.Empty)
+        self.assertIs(future._metadata_type, UpdateDatabaseDdlMetadata)
+        self.assertEqual(future.operation.name, expected_op_name)
+        self.assertEqual(await future.result(), empty_pb2.Empty())
+
+    @CrossSync.pytest
+    async def test_update_ddl_w_operation_id_already_exists_raises(self):
+        from google.api_core.exceptions import AlreadyExists
+
+        from tests._fixtures import DDL_STATEMENTS
+
+        client = _Client()
+        api = client.database_admin_api = self._make_database_admin_api()
+        api.update_database_ddl.side_effect = AlreadyExists("already exists")
+        operations_client = mock.MagicMock()
+        operations_client.get_operation = mock.AsyncMock()
+        api.transport = mock.MagicMock(operations_client=operations_client)
+
+        instance = _Instance(self.INSTANCE_NAME, client=client)
+        pool = _Pool()
+        database = await self._make_one(self.DATABASE_ID, instance, pool=pool)
+
+        with pytest.raises(AlreadyExists):
+            await database.update_ddl(DDL_STATEMENTS, operation_id="someOperationId")
+
+        operations_client.get_operation.assert_not_called()
+
+    @CrossSync.pytest
     async def test_update_success(self):
         op_future = object()
         client = _Client()
@@ -1614,6 +1720,8 @@ class TestDatabase(_BaseTest):
 
     @CrossSync.pytest
     async def test_update_ddl_w_proto_descriptors(self):
+        import re
+
         from google.cloud.spanner_admin_database_v1 import UpdateDatabaseDdlRequest
         from tests._fixtures import DDL_STATEMENTS
 
@@ -1629,10 +1737,14 @@ class TestDatabase(_BaseTest):
 
         self.assertIs(future, op_future)
 
+        api.update_database_ddl.assert_called_once()
+        sent_request = api.update_database_ddl.call_args.kwargs["request"]
+        self.assertIsNotNone(re.fullmatch(r"r[0-9a-f]{32}", sent_request.operation_id))
+
         expected_request = UpdateDatabaseDdlRequest(
             database=self.DATABASE_NAME,
             statements=DDL_STATEMENTS,
-            operation_id="",
+            operation_id=sent_request.operation_id,
             proto_descriptors=b"",
         )
 

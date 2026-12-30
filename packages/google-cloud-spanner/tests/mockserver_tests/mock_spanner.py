@@ -21,6 +21,7 @@ from threading import Lock
 from typing import Any
 
 import grpc
+from google.longrunning import operations_pb2_grpc
 from google.protobuf import empty_pb2
 from google.protobuf.struct_pb2 import Value
 from google.rpc.code_pb2 import OK
@@ -46,7 +47,10 @@ from tests._interceptors import (
     _extract_request_id_from_metadata,
     _normalize_method_name,
 )
-from tests.mockserver_tests.mock_database_admin import DatabaseAdminServicer
+from tests.mockserver_tests.mock_database_admin import (
+    DatabaseAdminServicer,
+    OperationsServicer,
+)
 
 
 @dataclass
@@ -771,6 +775,9 @@ def start_mock_server() -> tuple[
     database_admin_servicer = DatabaseAdminServicer()
     database_admin_grpc.add_DatabaseAdminServicer_to_server(
         database_admin_servicer, spanner_server
+    )
+    operations_pb2_grpc.add_OperationsServicer_to_server(
+        OperationsServicer(database_admin_servicer), spanner_server
     )
 
     # Start the server on a random port.
