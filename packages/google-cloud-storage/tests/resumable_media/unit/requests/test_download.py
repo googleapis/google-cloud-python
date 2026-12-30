@@ -570,6 +570,26 @@ class TestDownload(object):
             download.consume(transport)
 
 
+@pytest.mark.parametrize(
+    "download_class", [download_mod.Download, download_mod.RawDownload]
+)
+def test_consume_large_body_in_few_writes(download_class):
+    body = bytes(range(256)) * 4096  # 1 MiB
+    response = requests.Response()
+    response.status_code = int(http.client.OK)
+    response.raw = urllib3.HTTPResponse(io.BytesIO(body), preload_content=False)
+    transport = mock.Mock(spec=["request"])
+    transport.request.return_value = response
+    stream = mock.Mock(spec=["write"])
+
+    download = download_class(EXAMPLE_URL, stream=stream, checksum=None)
+    download.consume(transport)
+
+    writes = [call.args[0] for call in stream.write.call_args_list]
+    assert b"".join(writes) == body
+    assert len(writes) == 16
+
+
 class TestRawDownload(object):
     def test__write_to_stream_no_hash_check(self):
         stream = io.BytesIO()
@@ -1284,26 +1304,6 @@ class TestRawChunkedDownload(object):
         assert not download.finished
         assert download.bytes_downloaded == chunk_size
         assert download.total_bytes == total_bytes
-
-
-@pytest.mark.parametrize(
-    "download_class", [download_mod.Download, download_mod.RawDownload]
-)
-def test_consume_large_body_in_few_writes(download_class):
-    body = bytes(range(256)) * 4096  # 1 MiB
-    response = requests.Response()
-    response.status_code = int(http.client.OK)
-    response.raw = urllib3.HTTPResponse(io.BytesIO(body), preload_content=False)
-    transport = mock.Mock(spec=["request"])
-    transport.request.return_value = response
-    stream = mock.Mock(spec=["write"])
-
-    download = download_class(EXAMPLE_URL, stream=stream, checksum=None)
-    download.consume(transport)
-
-    writes = [call.args[0] for call in stream.write.call_args_list]
-    assert b"".join(writes) == body
-    assert len(writes) == 16
 
 
 class Test__add_decoder(object):
