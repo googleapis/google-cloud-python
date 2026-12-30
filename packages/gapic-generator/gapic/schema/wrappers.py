@@ -1211,6 +1211,36 @@ class RoutingParameter:
     field: str
     path_template: str
 
+    def __post_init__(self) -> None:
+        if not all(
+            re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", part)
+            for part in self.field.split(".")
+        ):
+            raise ValueError(f"Invalid routing field: {self.field!r}")
+
+    def _validate_path_template(self, path_template: str) -> None:
+        # AIP-4222 permits exactly one variable occupying a whole segment.
+        # Only the outer template may end in a slash.
+        match = re.fullmatch(
+            r"(?P<prefix>(?:[^{}]*/)?)"
+            r"\{[A-Za-z_][A-Za-z0-9_]*(?:=(?P<pattern>[^{}]+))?\}"
+            r"(?P<suffix>(?:/[^{}]*)?)",
+            path_template.removesuffix("/"),
+        )
+        if not match:
+            raise ValueError(f"Invalid routing path_template: {path_template!r}")
+
+        # Check ** against the entire path, even when it ends the variable.
+        pattern = match["pattern"] or "*"
+        segments = (match["prefix"] + pattern + match["suffix"]).split("/")
+        for i, segment in enumerate(segments):
+            if segment == "*" or (segment == "**" and i == len(segments) - 1):
+                continue
+            if not re.fullmatch(r"[A-Za-z0-9_.-]+", segment):
+                raise ValueError(
+                    f"Invalid segment {segment!r} in routing path_template: {path_template!r}"
+                )
+
     def _split_into_segments(self, path_template):
         segments = path_template.split("/")
         named_segment_ids = [i for i, x in enumerate(segments) if "{" in x or "}" in x]
@@ -1260,17 +1290,7 @@ class RoutingParameter:
                 acc += x
         return acc
 
-    def _how_many_named_segments(self, path_template):
-        return path_template.count("{")
-
     def _convert_to_regex(self, path_template):
-        if self._how_many_named_segments(path_template) > 1:
-            # This also takes care of complex patterns (i.e. {foo}~{bar})
-            raise ValueError(
-                "There must be exactly one named segment. {} has {}.".format(
-                    path_template, self._how_many_named_segments(path_template)
-                )
-            )
         segments = self._split_into_segments(path_template)
         segment_regexes = [self._convert_segment_to_regex(x) for x in segments]
         final_regex = self._merge_segments(segment_regexes)
@@ -1280,7 +1300,7 @@ class RoutingParameter:
         """Converts path_template into a Python regular expression string.
         Args:
             path_template (str): A path template corresponding to a resource name.
-                It can only have 0 or 1 named segments. It can not contain complex resource ID path segments.
+                It must have exactly one named segment and no complex resource ID path segments.
                 See https://google.aip.dev/122, https://google.aip.dev/4222
                  and https://google.aip.dev/client-libraries/4231 for more details.
         Returns:
@@ -1290,6 +1310,7 @@ class RoutingParameter:
 
     @utils.cached_property
     def _regex(self) -> Pattern:
+        self._validate_path_template(self.path_template)
         return self._to_regex(self.path_template)
 
     def to_regex(self) -> Pattern:

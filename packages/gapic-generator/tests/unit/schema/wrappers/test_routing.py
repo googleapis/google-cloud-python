@@ -170,3 +170,58 @@ def test_routing_parameter_multi_segment_raises():
     )
     with pytest.raises(ValueError):
         param.key
+
+
+@pytest.mark.parametrize("field", ["", "bad*field", "a..b", ".a", "a.", "a.2b"])
+def test_routing_parameter_invalid_field(field):
+    with pytest.raises(ValueError, match="field"):
+        wrappers.RoutingParameter(field, "")
+
+
+@pytest.mark.parametrize(
+    "path_template",
+    [
+        "",
+        "/",
+        "projects/*",
+        "/{id=*}",
+        "projects//locations/{id=*}",
+        "projects/{id=*}//",
+        "{id=}",
+        "{id=/a}",
+        "{id=a/}",
+        "{id=a=b}",
+        "projects/{id=foo*bar}",
+        "projects/{id=foo~bar}",
+        '{id=foo"bar}',
+        "projects/**/{id=*}",
+        "projects/*/{id=a/**/b}",
+        "projects/*/{id=**}/**",
+        "p/*/q/*/{routing=a/*/b/**}/s/*/u/*/v/*",
+        "{id=**}/projects",
+        "{id",
+        "id}",
+        "{bad-key=*}",
+        "{id={nested}}",
+        "prefix{id}",
+        "{id}suffix",
+    ],
+)
+def test_routing_parameter_invalid_path_template(path_template):
+    param = wrappers.RoutingParameter("name", path_template)
+    with pytest.raises(ValueError, match="path_template"):
+        param.to_regex()
+
+
+def test_routing_parameter_nested_field_without_template():
+    param = wrappers.RoutingParameter("book.author.name", "")
+    assert param.key == "book.author.name"
+
+
+@pytest.mark.parametrize(
+    "path_template",
+    ["{id}", "v1.0/{id=*}/", "a-b/{id=foo_bar/*/**}", "projects/{id}/**"],
+)
+def test_routing_parameter_valid_path_template(path_template):
+    param = wrappers.RoutingParameter("book.author.name", path_template)
+    assert param.key == "id"
