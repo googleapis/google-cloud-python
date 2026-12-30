@@ -706,7 +706,7 @@ async def test_wrap_method_async_logging_silent_on_success(mock_service_logger):
     """Does not emit error logs when the async RPC succeeds."""
     wrapped_ok = gapic_v1.method_async.wrap_method(
         _make_async_rpc_stub(return_value="ok"),
-        method_name="/google.cloud.secretmanager.v1.SecretManagerService/GetSecret",
+        method_name="/google.example.library.v1.LibraryService/GetBook",
     )
 
     result = await wrapped_ok(mock.sentinel.request)
@@ -730,15 +730,15 @@ async def test_wrap_method_async_logging_terminal_error(
     expected_rpc_system,
 ):
     """Enriches spans and emits WARNING log with stacktrace on async failure."""
-    err = exceptions.NotFound("Secret not found")
-    method_name = "/google.cloud.secretmanager.v1.SecretManagerService/GetSecret"
+    err = exceptions.NotFound("Book not found")
+    method_name = "/google.example.library.v1.LibraryService/GetBook"
     wrapped = gapic_v1.method_async.wrap_method(
         _make_async_rpc_stub(exc=err),
         method_name=method_name,
         kind=kind,
     )
 
-    with pytest.raises(exceptions.NotFound, match=r"Secret not found"):
+    with pytest.raises(exceptions.NotFound, match=r"Book not found"):
         await wrapped(mock.sentinel.request)
 
     span_attrs = {
@@ -783,7 +783,7 @@ async def test_wrap_method_async_logging_cancellation(
 ):
     """Emits DEBUG without stacktrace and normalizes status on async cancellation."""
     err = cancel_exc_cls(cancel_msg)
-    method_name = "/google.cloud.secretmanager.v1.SecretManagerService/GetSecret"
+    method_name = "/google.example.library.v1.LibraryService/GetBook"
     wrapped = gapic_v1.method_async.wrap_method(
         _make_async_rpc_stub(exc=err),
         method_name=method_name,

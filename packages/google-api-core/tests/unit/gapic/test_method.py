@@ -921,7 +921,7 @@ def test_gapic_callable_logging_silent_on_success(mock_service_logger):
     """Does not emit error logs when the RPC succeeds."""
     wrapped_ok = google.api_core.gapic_v1.method.wrap_method(
         _make_sync_rpc_stub(return_value="ok"),
-        method_name="/google.cloud.secretmanager.v1.SecretManagerService/GetSecret",
+        method_name="/google.example.library.v1.LibraryService/GetBook",
     )
 
     result = wrapped_ok()
@@ -951,11 +951,11 @@ def test_gapic_callable_logging_disabled_on_error(
     else:
         monkeypatch.setenv("GOOGLE_SDK_EXPERIMENTAL_PYTHON_LOGGING_ENABLED", env_val)
     wrapped_fail = google.api_core.gapic_v1.method.wrap_method(
-        _make_sync_rpc_stub(exc=exceptions.NotFound("Secret missing")),
-        method_name="/google.cloud.secretmanager.v1.SecretManagerService/GetSecret",
+        _make_sync_rpc_stub(exc=exceptions.NotFound("Book not found")),
+        method_name="/google.example.library.v1.LibraryService/GetBook",
     )
 
-    with pytest.raises(exceptions.NotFound, match=r"Secret missing"):
+    with pytest.raises(exceptions.NotFound, match=r"Book not found"):
         wrapped_fail()
 
     mock_service_logger.log.assert_not_called()
@@ -965,25 +965,25 @@ def test_gapic_callable_logging_terminal_error(mock_otel, mock_service_logger):
     """Enriches spans (excluding exception.*) and emits a WARNING log on failure."""
     error_info = error_details_pb2.ErrorInfo(
         domain="googleapis.com",
-        reason="SECRET_NOT_FOUND",
+        reason="BOOK_NOT_FOUND",
         metadata={"project": "my-proj"},
     )
-    err = exceptions.NotFound("Secret missing", error_info=error_info)
-    method_name = "/google.cloud.secretmanager.v1.SecretManagerService/GetSecret"
+    err = exceptions.NotFound("Book not found", error_info=error_info)
+    method_name = "/google.example.library.v1.LibraryService/GetBook"
     wrapped_fail = google.api_core.gapic_v1.method.wrap_method(
         _make_sync_rpc_stub(exc=err),
         method_name=method_name,
         kind="rest",
     )
 
-    with pytest.raises(exceptions.NotFound, match=r"Secret missing"):
+    with pytest.raises(exceptions.NotFound, match=r"Book not found"):
         wrapped_fail()
 
     span_attrs = {
         call.args[0]: call.args[1]
         for call in mock_otel.span.set_attribute.call_args_list
     }
-    assert span_attrs["error.type"] == "SECRET_NOT_FOUND"
+    assert span_attrs["error.type"] == "BOOK_NOT_FOUND"
     assert not any(key.startswith("exception.") for key in span_attrs)
 
     mock_service_logger.log.assert_called_once()
@@ -996,7 +996,7 @@ def test_gapic_callable_logging_terminal_error(mock_otel, mock_service_logger):
         "rpcName": method_name,
         "rpc.system.name": "http",
         "rpc.response.status_code": "NOT_FOUND",
-        "error.type": "SECRET_NOT_FOUND",
+        "error.type": "BOOK_NOT_FOUND",
         "gcp.errors.metadata.project": "my-proj",
         "exception.type": "NotFound",
     }
@@ -1004,7 +1004,7 @@ def test_gapic_callable_logging_terminal_error(mock_otel, mock_service_logger):
     assert "exception.stacktrace" in extra
     assert extra["json_fields"] is not extra
     assert "json_fields" not in extra["json_fields"]
-    assert extra["json_fields"]["error.type"] == "SECRET_NOT_FOUND"
+    assert extra["json_fields"]["error.type"] == "BOOK_NOT_FOUND"
     assert json.loads(json.dumps(extra))["json_fields"]["rpcName"] == method_name
 
 
@@ -1017,11 +1017,11 @@ def test_gapic_callable_logging_trace_correlation(mock_otel, mock_service_logger
         trace_flags=TraceFlags(TraceFlags.SAMPLED),
     )
     wrapped_fail = google.api_core.gapic_v1.method.wrap_method(
-        _make_sync_rpc_stub(exc=exceptions.NotFound("Secret missing")),
-        method_name="/google.cloud.secretmanager.v1.SecretManagerService/GetSecret",
+        _make_sync_rpc_stub(exc=exceptions.NotFound("Book not found")),
+        method_name="/google.example.library.v1.LibraryService/GetBook",
     )
 
-    with pytest.raises(exceptions.NotFound, match=r"Secret missing"):
+    with pytest.raises(exceptions.NotFound, match=r"Book not found"):
         wrapped_fail()
 
     extra = mock_service_logger.log.call_args.kwargs["extra"]
@@ -1038,12 +1038,12 @@ def test_gapic_callable_logging_explicit_service_logger_override(
     """Routes terminal WARNING logs to explicit wrap_method(..., service_logger=...)."""
     monkeypatch.setenv("GOOGLE_SDK_EXPERIMENTAL_PYTHON_LOGGING_ENABLED", "true")
     wrapped_fail = google.api_core.gapic_v1.method.wrap_method(
-        _make_sync_rpc_stub(exc=exceptions.NotFound("Secret missing")),
-        method_name="/google.cloud.secretmanager.v1.SecretManagerService/GetSecret",
+        _make_sync_rpc_stub(exc=exceptions.NotFound("Book not found")),
+        method_name="/google.example.library.v1.LibraryService/GetBook",
         service_logger=mock_logger,
     )
 
-    with pytest.raises(exceptions.NotFound, match=r"Secret missing"):
+    with pytest.raises(exceptions.NotFound, match=r"Book not found"):
         wrapped_fail()
 
     mock_logger.log.assert_called_once()
@@ -1090,7 +1090,7 @@ def test_gapic_callable_logging_cancellation(
 ):
     """Emits DEBUG without stacktrace on RPC, Future, or transport cancellation."""
     err = cancel_exc_factory()
-    method_name = "/google.cloud.secretmanager.v1.SecretManagerService/GetSecret"
+    method_name = "/google.example.library.v1.LibraryService/GetBook"
     wrapped_cancel = google.api_core.gapic_v1.method.wrap_method(
         _make_sync_rpc_stub(exc=err),
         method_name=method_name,
@@ -1138,11 +1138,11 @@ def test_gapic_callable_logging_fail_open_resilience(
     mock_otel.span.set_attribute.side_effect = span_side_effect
     mock_service_logger.log.side_effect = logger_side_effect
     wrapped_fail = google.api_core.gapic_v1.method.wrap_method(
-        _make_sync_rpc_stub(exc=exceptions.NotFound("Secret missing")),
-        method_name="/google.cloud.secretmanager.v1.SecretManagerService/GetSecret",
+        _make_sync_rpc_stub(exc=exceptions.NotFound("Book not found")),
+        method_name="/google.example.library.v1.LibraryService/GetBook",
     )
 
-    with pytest.raises(exceptions.NotFound, match=r"Secret missing"):
+    with pytest.raises(exceptions.NotFound, match=r"Book not found"):
         wrapped_fail()
 
     mock_otel.span.set_attribute.assert_called()
@@ -1155,12 +1155,12 @@ def test_gapic_callable_logging_fail_open_on_feature_gate_and_attr_errors(
     """Suppresses FeatureGatingError and attribute extraction failures without masking RPC errors."""
     monkeypatch.setenv("GOOGLE_SDK_EXPERIMENTAL_PYTHON_LOGGING_ENABLED", "false")
     wrapped_gate_err = google.api_core.gapic_v1.method.wrap_method(
-        _make_sync_rpc_stub(exc=exceptions.NotFound("Secret missing")),
+        _make_sync_rpc_stub(exc=exceptions.NotFound("Book not found")),
         client_options={"logger_provider": object()},
-        method_name="/google.cloud.secretmanager.v1.SecretManagerService/GetSecret",
+        method_name="/google.example.library.v1.LibraryService/GetBook",
     )
 
-    with pytest.raises(exceptions.NotFound, match=r"Secret missing"):
+    with pytest.raises(exceptions.NotFound, match=r"Book not found"):
         wrapped_gate_err()
 
     mock_otel.span.set_attribute.assert_any_call(
@@ -1177,10 +1177,10 @@ def test_gapic_callable_logging_fail_open_on_feature_gate_and_attr_errors(
         side_effect=RuntimeError("attr extraction broken"),
     ):
         wrapped_attr_err = google.api_core.gapic_v1.method.wrap_method(
-            _make_sync_rpc_stub(exc=exceptions.NotFound("Secret missing")),
-            method_name="/google.cloud.secretmanager.v1.SecretManagerService/GetSecret",
+            _make_sync_rpc_stub(exc=exceptions.NotFound("Book not found")),
+            method_name="/google.example.library.v1.LibraryService/GetBook",
         )
-        with pytest.raises(exceptions.NotFound, match=r"Secret missing"):
+        with pytest.raises(exceptions.NotFound, match=r"Book not found"):
             wrapped_attr_err()
 
     mock_service_logger.log.assert_not_called()
@@ -1191,10 +1191,10 @@ def test_gapic_callable_logging_fail_open_on_feature_gate_and_attr_errors(
 @pytest.mark.parametrize(
     "wrap_kwargs,expected_rpc_system,expected_rpc_name,expected_target_arg",
     [
-        pytest.param({"method_name": "/google.cloud.secretmanager.v1.SecretManagerService/GetSecret", "kind": "grpc"}, "grpc", "/google.cloud.secretmanager.v1.SecretManagerService/GetSecret", "/google.cloud.secretmanager.v1.SecretManagerService/GetSecret", id="tracing_disabled_grpc_named"),
+        pytest.param({"method_name": "/google.example.library.v1.LibraryService/GetBook", "kind": "grpc"}, "grpc", "/google.example.library.v1.LibraryService/GetBook", "/google.example.library.v1.LibraryService/GetBook", id="tracing_disabled_grpc_named"),
         pytest.param({"method_name": None, "kind": "rest"}, "http", None, "unknown_rpc", id="method_name_none_omits_rpc_name"),
         pytest.param({"method_name": "", "kind": "grpc"}, "grpc", "", "unknown_rpc", id="method_name_empty_uses_unknown_rpc"),
-        pytest.param({"method_name": "/google.cloud.secretmanager.v1.SecretManagerService/StreamSecrets", "is_streaming": True}, "grpc", "/google.cloud.secretmanager.v1.SecretManagerService/StreamSecrets", "/google.cloud.secretmanager.v1.SecretManagerService/StreamSecrets", id="streaming_rpc_without_span"),
+        pytest.param({"method_name": "/google.example.library.v1.LibraryService/StreamBooks", "is_streaming": True}, "grpc", "/google.example.library.v1.LibraryService/StreamBooks", "/google.example.library.v1.LibraryService/StreamBooks", id="streaming_rpc_without_span"),
     ],
 )
 # fmt: on
@@ -1208,13 +1208,13 @@ def test_gapic_callable_logging_without_tracing_span(
 ):
     """Emits a WARNING log when span is None and handles empty/None method_name."""
     monkeypatch.setenv("GOOGLE_SDK_EXPERIMENTAL_PYTHON_TRACING_ENABLED", "false")
-    err = exceptions.NotFound("Secret missing")
+    err = exceptions.NotFound("Book not found")
     wrapped_fail = google.api_core.gapic_v1.method.wrap_method(
         _make_sync_rpc_stub(exc=err),
         **wrap_kwargs,
     )
 
-    with pytest.raises(exceptions.NotFound, match=r"Secret missing"):
+    with pytest.raises(exceptions.NotFound, match=r"Book not found"):
         wrapped_fail()
 
     mock_service_logger.log.assert_called_once()
@@ -1249,7 +1249,7 @@ def test_gapic_callable_logging_retry_recovery_and_exhaustion(
     wrapped_recover = google.api_core.gapic_v1.method.wrap_method(
         recovering_rpc,
         default_retry=retry.Retry(),
-        method_name="/google.cloud.secretmanager.v1.SecretManagerService/GetSecret",
+        method_name="/google.example.library.v1.LibraryService/GetBook",
     )
 
     assert wrapped_recover() == "recovered"
@@ -1260,7 +1260,7 @@ def test_gapic_callable_logging_retry_recovery_and_exhaustion(
     exhausted_err = exceptions.RetryError("Deadline of 60.0s exceeded", cause=cause)
     wrapped_exhausted = google.api_core.gapic_v1.method.wrap_method(
         _make_sync_rpc_stub(exc=exhausted_err),
-        method_name="/google.cloud.secretmanager.v1.SecretManagerService/GetSecret",
+        method_name="/google.example.library.v1.LibraryService/GetBook",
     )
 
     with pytest.raises(exceptions.RetryError, match=r"Deadline of 60\.0s exceeded"):

@@ -284,13 +284,13 @@ class _GapicCallable(object):
         error_attrs: Mapping[str, Any],
         is_cancelled: bool,
     ) -> None:
-        """Builds and emits the Tier 3 terminal method error or cancel log.
+        """Builds and emits a log record for a failed or cancelled RPC call.
 
         Args:
-            exc (BaseException): Terminal exception raised by the RPC method.
-            span (opentelemetry.trace.Span | None): Active Tier 3 OpenTelemetry
-                span. If None, trace correlation falls back to the ambient
-                OpenTelemetry span when available.
+            exc (BaseException): Final exception raised by the RPC method.
+            span (opentelemetry.trace.Span | None): Active client-method
+                OpenTelemetry span. If None, trace correlation falls back to the
+                ambient OpenTelemetry span when available.
             error_attrs (Mapping[str, Any]): Pre-extracted telemetry error
                 attributes.
             is_cancelled (bool): True if the RPC was cancelled rather than
@@ -336,13 +336,13 @@ class _GapicCallable(object):
         exc: BaseException,
         span: opentelemetry.trace.Span | None = None,
     ) -> None:
-        """Enriches the Tier 3 span and emits a Tier 3 terminal error log.
+        """Enriches the client-method span and emits a final error or cancel log.
 
         Args:
-            exc (BaseException): Terminal exception raised by the RPC method.
-            span (opentelemetry.trace.Span | None): Active Tier 3 OpenTelemetry
-                span. If None, span enrichment is skipped and log correlation
-                falls back to the ambient OpenTelemetry span.
+            exc (BaseException): Final exception raised by the RPC method.
+            span (opentelemetry.trace.Span | None): Active client-method
+                OpenTelemetry span. If None, span enrichment is skipped and log
+                correlation falls back to the ambient OpenTelemetry span.
         """
         try:
             error_logging_enabled = client_logging.is_error_logging_enabled(
@@ -388,8 +388,8 @@ class _GapicCallable(object):
         except Exception:
             return
 
-        # Enrich active Tier 3 method span in an isolated try/except block so a
-        # failing custom Span cannot skip terminal error logging below.
+        # Enrich the active method span in an isolated try/except block so a
+        # failing custom Span cannot skip error logging below.
         if span is not None and hasattr(span, "set_attribute"):
             try:
                 for key, value in error_attrs.items():
@@ -400,13 +400,13 @@ class _GapicCallable(object):
             except Exception:
                 pass
 
-        # Emit Tier 3 terminal method error log.
+        # Emit the method-level error or cancellation log.
         if error_logging_enabled:
             self._emit_method_error_log(exc, span, error_attrs, is_cancelled)
 
     @contextlib.contextmanager
     def _trace_span(self) -> Iterator[None]:
-        """Binds service logging, manages the Tier 3 span, and reports RPC errors."""
+        """Binds service logging, manages the method span, and reports RPC errors."""
         span_cm: contextlib.AbstractContextManager[opentelemetry.trace.Span | None] = (
             contextlib.nullcontext()
         )
