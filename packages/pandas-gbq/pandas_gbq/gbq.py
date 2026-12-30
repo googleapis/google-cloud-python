@@ -166,7 +166,9 @@ def read_gbq(
     ----------
     query_or_table : str
         SQL query to return data values. If the string is a table ID, fetch the
-        rows directly from the table without running a query.
+        rows directly from the table without running a query. Views,
+        materialized views and external tables can't be read that way, so they
+        are read by running a query on them.
     project_id : str, optional
         Google Cloud Platform project ID. Optional when available from
         the environment.
