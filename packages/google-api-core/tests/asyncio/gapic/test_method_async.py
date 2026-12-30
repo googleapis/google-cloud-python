@@ -754,11 +754,8 @@ async def test_wrap_method_async_logging_terminal_error(
     assert kwargs["exc_info"] is True
 
     extra = kwargs["extra"]
-    expected_extra = {
-        "rpc.system.name": expected_rpc_system,
-        "rpc.response.status_code": "NOT_FOUND",
-    }
-    assert {k: extra.get(k) for k in expected_extra} == expected_extra
+    assert extra["rpc.system.name"] == expected_rpc_system
+    assert extra["rpc.response.status_code"] == "NOT_FOUND"
     assert "exception.stacktrace" in extra
 
 
@@ -801,10 +798,7 @@ async def test_wrap_method_async_logging_cancellation(
     assert kwargs["exc_info"] is False
 
     extra = kwargs["extra"]
-    expected_extra = {
-        "rpc.response.status_code": "CANCELLED",
-        "error.type": expected_error_type,
-    }
-    assert {k: extra.get(k) for k in expected_extra} == expected_extra
+    assert extra["rpc.response.status_code"] == "CANCELLED"
+    assert extra["error.type"] == expected_error_type
     assert "exception.stacktrace" not in extra
     assert "exception.stacktrace" not in extra["json_fields"]

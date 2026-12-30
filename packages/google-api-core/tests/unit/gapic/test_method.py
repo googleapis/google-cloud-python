@@ -992,20 +992,27 @@ def test_gapic_callable_logging_terminal_error(mock_otel, mock_service_logger):
     assert kwargs["exc_info"] is True
 
     extra = kwargs["extra"]
-    expected_extra = {
+    expected_fields = {
         "rpcName": method_name,
         "rpc.system.name": "http",
         "rpc.response.status_code": "NOT_FOUND",
         "error.type": "BOOK_NOT_FOUND",
+        "status.message": "Book not found",
+        "gcp.errors.domain": "googleapis.com",
         "gcp.errors.metadata.project": "my-proj",
         "exception.type": "NotFound",
+        "exception.message": "404 Book not found",
+        "exception.stacktrace": mock.ANY,
+        "trace_id": "0123456789abcdef0123456789abcdef",
+        "span_id": "0123456789abcdef",
+        "logging.googleapis.com/trace": "0123456789abcdef0123456789abcdef",
+        "logging.googleapis.com/spanId": "0123456789abcdef",
+        "logging.googleapis.com/trace_sampled": True,
     }
-    assert {k: extra.get(k) for k in expected_extra} == expected_extra
-    assert "exception.stacktrace" in extra
-    assert extra["json_fields"] is not extra
-    assert "json_fields" not in extra["json_fields"]
-    assert extra["json_fields"]["error.type"] == "BOOK_NOT_FOUND"
-    assert json.loads(json.dumps(extra))["json_fields"]["rpcName"] == method_name
+    assert extra == {**expected_fields, "json_fields": expected_fields}
+    assert isinstance(extra["exception.stacktrace"], str)
+    assert "NotFound" in extra["exception.stacktrace"]
+    assert json.loads(json.dumps(extra)) == extra
 
 
 def test_gapic_callable_logging_trace_correlation(mock_otel, mock_service_logger):
@@ -1025,11 +1032,8 @@ def test_gapic_callable_logging_trace_correlation(mock_otel, mock_service_logger
         wrapped_fail()
 
     extra = mock_service_logger.log.call_args.kwargs["extra"]
-    expected_trace = {
-        "trace_id": "0123456789abcdef0123456789abcdef",
-        "span_id": "0123456789abcdef",
-    }
-    assert {k: extra.get(k) for k in expected_trace} == expected_trace
+    assert extra["trace_id"] == "0123456789abcdef0123456789abcdef"
+    assert extra["span_id"] == "0123456789abcdef"
 
 
 def test_gapic_callable_logging_explicit_service_logger_override(
@@ -1113,7 +1117,7 @@ def test_gapic_callable_logging_cancellation(
         "error.type": expected_error_type,
         "exception.type": expected_exc_type,
     }
-    assert {k: extra.get(k) for k in expected_extra} == expected_extra
+    assert extra == extra | expected_extra
     assert "exception.stacktrace" not in extra
     assert "exception.stacktrace" not in extra["json_fields"]
 
@@ -1221,11 +1225,8 @@ def test_gapic_callable_logging_without_tracing_span(
     args, kwargs = mock_service_logger.log.call_args
     assert args == (logging.WARNING, "RPC failed for %s: %s", expected_target_arg, err)
     extra = kwargs["extra"]
-    expected_extra = {
-        "rpc.system.name": expected_rpc_system,
-        "rpc.response.status_code": "NOT_FOUND",
-    }
-    assert {k: extra.get(k) for k in expected_extra} == expected_extra
+    assert extra["rpc.system.name"] == expected_rpc_system
+    assert extra["rpc.response.status_code"] == "NOT_FOUND"
     assert "trace_id" not in extra
     assert ("rpcName" in extra) == (expected_rpc_name is not None)
     assert ("rpcName" in extra["json_fields"]) == (expected_rpc_name is not None)
@@ -1276,5 +1277,5 @@ def test_gapic_callable_logging_retry_recovery_and_exhaustion(
         "status.message": "Attempt cancelled",
         "exception.type": "RetryError",
     }
-    assert {k: extra.get(k) for k in expected_extra} == expected_extra
+    assert extra == extra | expected_extra
     assert "exception.stacktrace" in extra
