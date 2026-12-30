@@ -22,7 +22,14 @@ from types import SimpleNamespace
 import google.api_core.gapic_v1.method
 import grpc
 import mock
-from google.api_core.exceptions import Aborted, Cancelled, NotFound, Unknown
+from google.api_core.exceptions import (
+    Aborted,
+    Cancelled,
+    NotFound,
+    RetryError,
+    ServiceUnavailable,
+    Unknown,
+)
 from google.cloud._helpers import UTC, _datetime_to_pb_timestamp
 from google.protobuf.duration_pb2 import Duration
 from google.protobuf.struct_pb2 import Struct, Value
@@ -34,7 +41,9 @@ from google.cloud.spanner_v1 import (
     CommitResponse,
     CreateSessionRequest,
     DefaultTransactionOptions,
+    DeleteSessionRequest,
     ExecuteSqlRequest,
+    GetSessionRequest,
     RequestOptions,
     SpannerClient,
     TransactionOptions,
@@ -315,6 +324,8 @@ class TestSession(OpenTelemetryBase):
                     req_id,
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
 
         self.assertSpanAttributes(
@@ -361,6 +372,8 @@ class TestSession(OpenTelemetryBase):
                         f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                     ),
                 ],
+                retry=None,
+                timeout=None,
             )
 
             wantEventNames = ["Creating Session"]
@@ -397,6 +410,8 @@ class TestSession(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
 
         self.assertSpanAttributes(
@@ -446,6 +461,8 @@ class TestSession(OpenTelemetryBase):
                 ("x-goog-spanner-route-to-leader", "true"),
                 ("x-goog-spanner-request-id", req_id),
             ],
+            retry=None,
+            timeout=None,
         )
 
     def test_create_w_session_database_role_only(self):
@@ -514,6 +531,8 @@ class TestSession(OpenTelemetryBase):
                     req_id,
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
 
         self.assertSpanAttributes(
@@ -556,6 +575,8 @@ class TestSession(OpenTelemetryBase):
                     req_id,
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
 
         self.assertSpanAttributes(
@@ -615,7 +636,7 @@ class TestSession(OpenTelemetryBase):
 
         req_id = f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1"
         gax_api.get_session.assert_called_once_with(
-            name=self.SESSION_NAME,
+            request=GetSessionRequest(name=self.SESSION_NAME),
             metadata=[
                 ("google-cloud-resource-prefix", database.name),
                 ("x-goog-spanner-route-to-leader", "true"),
@@ -624,6 +645,8 @@ class TestSession(OpenTelemetryBase):
                     req_id,
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
 
         self.assertSpanAttributes(
@@ -651,7 +674,7 @@ class TestSession(OpenTelemetryBase):
 
         req_id = f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1"
         gax_api.get_session.assert_called_once_with(
-            name=self.SESSION_NAME,
+            request=GetSessionRequest(name=self.SESSION_NAME),
             metadata=[
                 ("google-cloud-resource-prefix", database.name),
                 ("x-goog-spanner-route-to-leader", "true"),
@@ -660,6 +683,8 @@ class TestSession(OpenTelemetryBase):
                     req_id,
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
 
         self.assertSpanAttributes(
@@ -691,7 +716,7 @@ class TestSession(OpenTelemetryBase):
 
         req_id = f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1"
         gax_api.get_session.assert_called_once_with(
-            name=self.SESSION_NAME,
+            request=GetSessionRequest(name=self.SESSION_NAME),
             metadata=[
                 ("google-cloud-resource-prefix", database.name),
                 ("x-goog-spanner-route-to-leader", "true"),
@@ -700,6 +725,8 @@ class TestSession(OpenTelemetryBase):
                     req_id,
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
 
         self.assertSpanAttributes(
@@ -745,6 +772,8 @@ class TestSession(OpenTelemetryBase):
                     req_id,
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
 
         self.assertSpanAttributes(
@@ -819,6 +848,8 @@ class TestSession(OpenTelemetryBase):
                     req_id,
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
 
         self.assertSpanAttributes(
@@ -857,6 +888,8 @@ class TestSession(OpenTelemetryBase):
                     req_id,
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
 
         self.assertSpanAttributes(
@@ -890,7 +923,7 @@ class TestSession(OpenTelemetryBase):
 
         req_id = f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1"
         gax_api.delete_session.assert_called_once_with(
-            name=self.SESSION_NAME,
+            request=DeleteSessionRequest(name=self.SESSION_NAME),
             metadata=[
                 ("google-cloud-resource-prefix", database.name),
                 (
@@ -898,6 +931,8 @@ class TestSession(OpenTelemetryBase):
                     req_id,
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
 
         attrs = {"session.id": session._session_id, "session.name": session.name}
@@ -924,7 +959,7 @@ class TestSession(OpenTelemetryBase):
 
         req_id = f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1"
         gax_api.delete_session.assert_called_once_with(
-            name=self.SESSION_NAME,
+            request=DeleteSessionRequest(name=self.SESSION_NAME),
             metadata=[
                 ("google-cloud-resource-prefix", database.name),
                 (
@@ -932,6 +967,8 @@ class TestSession(OpenTelemetryBase):
                     req_id,
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
 
         attrs = {
@@ -964,7 +1001,7 @@ class TestSession(OpenTelemetryBase):
 
         req_id = f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1"
         gax_api.delete_session.assert_called_once_with(
-            name=self.SESSION_NAME,
+            request=DeleteSessionRequest(name=self.SESSION_NAME),
             metadata=[
                 ("google-cloud-resource-prefix", database.name),
                 (
@@ -972,6 +1009,8 @@ class TestSession(OpenTelemetryBase):
                     req_id,
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
 
         attrs = {
@@ -3233,3 +3272,105 @@ class TestSession(OpenTelemetryBase):
             if event.name == "Transaction was aborted during commit, retrying"
         )
         self.assertEqual(retry_event.attributes.get("attempt"), 1)
+
+    @staticmethod
+    def _create_test_tracer():
+        from opentelemetry.sdk.trace import TracerProvider
+        from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+        from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
+            InMemorySpanExporter,
+        )
+        from opentelemetry.sdk.trace.sampling import ALWAYS_ON
+
+        tracer_provider = TracerProvider(sampler=ALWAYS_ON)
+        trace_exporter = InMemorySpanExporter()
+        tracer_provider.add_span_processor(SimpleSpanProcessor(trace_exporter))
+        return tracer_provider.get_tracer("test"), trace_exporter
+
+    @mock.patch(
+        "google.cloud.spanner_v1._opentelemetry_tracing._get_cloud_region",
+        return_value="global",
+    )
+    def test_run_in_transaction_callback_raises_retry_error_skips_rollback(
+        self, mock_region
+    ):
+        tracer, trace_exporter = self._create_test_tracer()
+
+        transaction_pb = TransactionPB(id=TRANSACTION_ID)
+        gax_api = self._make_spanner_api()
+        gax_api.begin_transaction.return_value = transaction_pb
+        gax_api.rollback.return_value = None
+        database = self._make_database()
+        database.spanner_api = gax_api
+        session = self._make_one(database)
+        session._session_id = self.SESSION_ID
+
+        retry_error = RetryError("Deadline exceeded", ServiceUnavailable("down"))
+        seen_transactions = []
+
+        def unit_of_work(transaction):
+            seen_transactions.append(transaction)
+            transaction.begin()
+            raise retry_error
+
+        with tracer.start_as_current_span("ParentSpan"):
+            with self.assertRaises(RetryError) as raised_context:
+                session.run_in_transaction(unit_of_work)
+
+        self.assertIs(raised_context.exception, retry_error)
+        self.assertEqual(len(seen_transactions), 1)
+        self.assertFalse(seen_transactions[0].rolled_back)
+        gax_api.rollback.assert_not_called()
+        gax_api.commit.assert_not_called()
+
+        finished_spans = trace_exporter.get_finished_spans()
+        self.assertEqual(len(finished_spans), 1)
+        matching_events = [
+            event
+            for event in finished_spans[0].events
+            if event.name == "User operation failed due to RetryError, not retrying"
+        ]
+        self.assertEqual(len(matching_events), 1)
+        self.assertEqual(matching_events[0].attributes.get("attempt"), 1)
+
+    @mock.patch(
+        "google.cloud.spanner_v1._opentelemetry_tracing._get_cloud_region",
+        return_value="global",
+    )
+    def test_run_in_transaction_commit_raises_retry_error(self, mock_region):
+        tracer, trace_exporter = self._create_test_tracer()
+
+        transaction_pb = TransactionPB(id=TRANSACTION_ID)
+        retry_error = RetryError("Deadline exceeded", ServiceUnavailable("down"))
+        gax_api = self._make_spanner_api()
+        gax_api.begin_transaction.return_value = transaction_pb
+        gax_api.commit.side_effect = retry_error
+        database = self._make_database()
+        database.spanner_api = gax_api
+        session = self._make_one(database)
+        session._session_id = self.SESSION_ID
+
+        seen_transactions = []
+
+        def unit_of_work(transaction):
+            seen_transactions.append(transaction)
+            transaction.insert(TABLE_NAME, COLUMNS, VALUES)
+
+        with tracer.start_as_current_span("ParentSpan"):
+            with self.assertRaises(RetryError) as raised_context:
+                session.run_in_transaction(unit_of_work)
+
+        self.assertIs(raised_context.exception, retry_error)
+        self.assertEqual(len(seen_transactions), 1)
+        self.assertFalse(seen_transactions[0].rolled_back)
+        gax_api.rollback.assert_not_called()
+
+        finished_spans = trace_exporter.get_finished_spans()
+        self.assertEqual(len(finished_spans), 1)
+        matching_events = [
+            event
+            for event in finished_spans[0].events
+            if event.name == "Transaction.commit failed due to RetryError, not retrying"
+        ]
+        self.assertEqual(len(matching_events), 1)
+        self.assertEqual(matching_events[0].attributes.get("attempt"), 1)

@@ -23,6 +23,7 @@ from warnings import warn
 from google.cloud.exceptions import NotFound
 
 from google.cloud.aio._cross_sync import CrossSync
+from google.cloud.spanner_v1._async._retry import execute_unary_rpc
 from google.cloud.spanner_v1._async.session import Session
 from google.cloud.spanner_v1._helpers import (
     _metadata_with_leader_aware_routing,
@@ -345,17 +346,14 @@ class FixedSizePool(AbstractSessionPool):
                     f"Creating {request.session_count} sessions",
                     span_event_attributes,
                 )
-                call_metadata, error_augmenter = database.with_error_augmentation(
-                    database._next_nth_request,
-                    1,
-                    metadata,
-                    span,
+                resp = await execute_unary_rpc(
+                    database,
+                    api,
+                    "batch_create_sessions",
+                    request,
+                    metadata=metadata,
+                    span=span,
                 )
-                with error_augmenter:
-                    resp = await api.batch_create_sessions(
-                        request=request,
-                        metadata=call_metadata,
-                    )
 
                 add_span_event(
                     span,
@@ -722,17 +720,14 @@ class PingingPool(FixedSizePool):
         ):
             returned_session_count = 0
             while returned_session_count < self.size:
-                call_metadata, error_augmenter = database.with_error_augmentation(
-                    database._next_nth_request,
-                    1,
-                    metadata,
-                    span,
+                resp = await execute_unary_rpc(
+                    database,
+                    api,
+                    "batch_create_sessions",
+                    request,
+                    metadata=metadata,
+                    span=span,
                 )
-                with error_augmenter:
-                    resp = await api.batch_create_sessions(
-                        request=request,
-                        metadata=call_metadata,
-                    )
 
                 add_span_event(
                     span,

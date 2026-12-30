@@ -478,6 +478,7 @@ class SpannerServicer(spanner_grpc.SpannerServicer):
 
     def DeleteSession(self, request, context):
         self._requests.append(request)
+        self.mock_spanner.pop_error(context)
         return empty_pb2.Empty()
 
     def ExecuteSql(self, request, context):

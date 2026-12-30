@@ -35,6 +35,7 @@ from google.cloud.spanner_v1._opentelemetry_tracing import (
     get_current_span,
     trace_call,
 )
+from google.cloud.spanner_v1._retry import execute_unary_rpc
 from google.cloud.spanner_v1.metrics.metrics_capture import MetricsCapture
 from google.cloud.spanner_v1.session import Session
 from google.cloud.spanner_v1.types.spanner import BatchCreateSessionsRequest
@@ -305,13 +306,14 @@ class FixedSizePool(AbstractSessionPool):
                     f"Creating {request.session_count} sessions",
                     span_event_attributes,
                 )
-                call_metadata, error_augmenter = database.with_error_augmentation(
-                    database._next_nth_request, 1, metadata, span
+                resp = execute_unary_rpc(
+                    database,
+                    api,
+                    "batch_create_sessions",
+                    request,
+                    metadata=metadata,
+                    span=span,
                 )
-                with error_augmenter:
-                    resp = api.batch_create_sessions(
-                        request=request, metadata=call_metadata
-                    )
                 add_span_event(span, "Created sessions", dict(count=len(resp.session)))
                 for session_pb in resp.session:
                     session = self._new_session()
@@ -614,13 +616,14 @@ class PingingPool(FixedSizePool):
         ):
             returned_session_count = 0
             while returned_session_count < self.size:
-                call_metadata, error_augmenter = database.with_error_augmentation(
-                    database._next_nth_request, 1, metadata, span
+                resp = execute_unary_rpc(
+                    database,
+                    api,
+                    "batch_create_sessions",
+                    request,
+                    metadata=metadata,
+                    span=span,
                 )
-                with error_augmenter:
-                    resp = api.batch_create_sessions(
-                        request=request, metadata=call_metadata
-                    )
                 add_span_event(span, f"Created {len(resp.session)} sessions")
                 for session_pb in resp.session:
                     session = self._new_session()
