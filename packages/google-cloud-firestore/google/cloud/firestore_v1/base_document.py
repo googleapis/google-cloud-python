@@ -43,6 +43,37 @@ if TYPE_CHECKING:  # pragma: NO COVER
     from google.cloud.firestore_v1.types import Document, firestore, write
 
 
+# Types that ``copy.deepcopy`` returns unchanged.
+_ATOMIC_TYPES = frozenset((str, int, float, bool, bytes, type(None)))
+
+
+def _copy_data(value, memo):
+    """Like ``copy.deepcopy``, but faster on the values that documents hold.
+
+    Snapshot data is mostly dicts, lists and immutable scalars, for which the
+    generic machinery of ``copy.deepcopy`` costs far more than the copy. Other
+    types, including subclasses of these, are still copied by ``deepcopy``,
+    with the same ``memo``, so shared references stay shared.
+    """
+    cls = value.__class__
+    if cls in _ATOMIC_TYPES:
+        return value
+    if cls is not dict and cls is not list:
+        return copy.deepcopy(value, memo)
+    result = memo.get(id(value))
+    if result is None:
+        # Registered before the children, to support self-references.
+        if cls is dict:
+            result = memo[id(value)] = {}
+            for key, item in value.items():
+                result[_copy_data(key, memo)] = _copy_data(item, memo)
+        else:
+            result = memo[id(value)] = []
+            for item in value:
+                result.append(_copy_data(item, memo))
+    return result
+
+
 class BaseDocumentReference(object):
     """A reference to a document in a Firestore database.
 
@@ -404,7 +435,7 @@ class DocumentSnapshot(Generic[DocRefType]):
         self._reference: DocRefType = reference
         # We want immutable data, so callers can't modify this value
         # out from under us.
-        self._data = copy.deepcopy(data)
+        self._data = _copy_data(data, {})
         self._exists = exists
         self.read_time = read_time
         self.create_time = create_time
@@ -521,7 +552,7 @@ class DocumentSnapshot(Generic[DocRefType]):
         if not self._exists:
             return None
         nested_data = field_path_module.get_nested_value(field_path, self._data)
-        return copy.deepcopy(nested_data)
+        return _copy_data(nested_data, {})
 
     def to_dict(self) -> Union[Dict[str, Any], None]:
         """Retrieve the data contained in this snapshot.
@@ -536,7 +567,7 @@ class DocumentSnapshot(Generic[DocRefType]):
         """
         if not self._exists:
             return None
-        return copy.deepcopy(self._data)
+        return _copy_data(self._data, {})
 
     def _to_protobuf(self) -> Optional[Document]:
         return _helpers.document_snapshot_to_protobuf(self)

@@ -556,3 +556,22 @@ def _make_client(project=DEFAULT_TEST_PROJECT):
 
     credentials = _make_credentials()
     return Client(project=project, credentials=credentials)
+
+
+def test_documentsnapshot_to_dict_keeps_shared_references():
+    shared = [1]
+    data = {"a": shared, "b": shared, "c": {}}
+    data["c"]["self"] = data["c"]
+    snapshot = _make_w_data(data)
+
+    result = snapshot.to_dict()
+
+    assert result["a"] is result["b"]
+    assert result["a"] is not shared
+    assert result["c"]["self"] is result["c"]
+
+
+def _make_w_data(data):
+    from google.cloud.firestore_v1.base_document import DocumentSnapshot
+
+    return DocumentSnapshot(None, data, True, None, None, None)
