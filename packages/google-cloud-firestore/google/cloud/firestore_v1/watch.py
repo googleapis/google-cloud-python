@@ -203,6 +203,7 @@ class Watch(object):
         self._api = firestore._firestore_api
         self._closing = threading.Lock()
         self._closed = False
+        self._restarting = False
         self._set_documents_pfx(firestore._database_string)
 
         self.resume_token = None
@@ -319,6 +320,41 @@ class Watch(object):
         """
         return self._consumer is not None and self._consumer.is_active
 
+    def _stop_stream(self):
+        """Stop the current consumer and close the underlying RPC stream."""
+        if self._rpc:
+            # Detach callbacks before closing so intentional teardown or restart
+            # does not trigger _on_rpc_done -> self.close().
+            self._rpc._callbacks = []
+
+        if self._consumer:
+            consumer_thread = getattr(self._consumer, "_thread", None)
+            if self.is_active and consumer_thread is not threading.current_thread():
+                _LOGGER.debug("Stopping consumer.")
+                self._consumer.stop()
+            self._consumer._on_response = None
+        self._consumer = None
+
+        if self._rpc:
+            self._rpc.close()
+            self._rpc._initial_request = None
+        self._rpc = None
+
+    def _restart_stream(self):
+        """Restart the underlying stream after a filter mismatch."""
+        if not self._closing.acquire(blocking=False):
+            return
+        try:
+            if self._closed:
+                return
+            self._stop_stream()
+            self._reset_docs()
+            self._restarting = True
+            self._init_stream()
+        finally:
+            self._restarting = False
+            self._closing.release()
+
     def close(self, reason=None):
         """Stop consuming messages and shutdown all helper threads.
 
@@ -333,19 +369,8 @@ class Watch(object):
                 return
 
             # Stop consuming messages.
-            if self._consumer:
-                if self.is_active:
-                    _LOGGER.debug("Stopping consumer.")
-                    self._consumer.stop()
-                self._consumer._on_response = None
-            self._consumer = None
-
+            self._stop_stream()
             self._snapshot_callback = None
-            if self._rpc:
-                self._rpc.close()
-                self._rpc._initial_request = None
-                self._rpc._callbacks = []
-            self._rpc = None
             self._closed = True
             _LOGGER.debug("Finished stopping manager.")
 
@@ -445,8 +470,9 @@ class Watch(object):
             proto(`google.cloud.firestore_v1.types.ListenResponse`):
                 Callback method that receives a object to
         """
-        if self._closing.locked():
-            # don't process on_snapshot responses while spinning down, to prevent deadlock
+        if self._closing.locked() and not self._restarting:
+            # Don't process on_snapshot responses while spinning down
+            # to prevent deadlock.
             return
         if proto is None:
             self.close()
@@ -530,18 +556,8 @@ class Watch(object):
         elif which == "filter":
             _LOGGER.debug("on_snapshot: filter update")
             if pb.filter.count != self._current_size():
-                # First, shut down current stream
                 _LOGGER.info("Filter mismatch -- restarting stream.")
-                thread = threading.Thread(
-                    name=_RPC_ERROR_THREAD_NAME,
-                    target=self.close,
-                )
-                thread.start()
-                thread.join()  # wait for shutdown to complete
-                # Then, remove all the current results.
-                self._reset_docs()
-                # Finally, restart stream.
-                self._init_stream()
+                self._restart_stream()
 
         else:
             _LOGGER.debug("UNKNOWN TYPE. UHOH")
