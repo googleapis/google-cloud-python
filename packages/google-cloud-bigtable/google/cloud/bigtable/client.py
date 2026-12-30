@@ -469,6 +469,17 @@ class Client(ClientWithProject):
             )
         return self._table_data_client
 
+    def close(self):
+        """Close the client, including the data client it created.
+
+        The data client runs a metrics exporter thread and its own gRPC
+        channel, which would otherwise live until the process exits.
+        """
+        data_client, self._table_data_client = self._table_data_client, None
+        if data_client is not None:
+            data_client.close()
+        super().close()
+
     def instance(self, instance_id, display_name=None, instance_type=None, labels=None):
         """Factory to create a instance associated with this client.
 

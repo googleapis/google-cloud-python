@@ -1221,3 +1221,22 @@ def test_client_list_clusters():
     assert cluster_3._instance.instance_id == INSTANCE_ID2
 
     assert failed_locations == [failed_location]
+
+
+def test_client_close_closes_data_client():
+    client = _make_client(project=PROJECT, credentials=_make_credentials())
+    data_client = client._table_data_client = mock.Mock()
+
+    client.close()
+    client.close()
+
+    data_client.close.assert_called_once_with()
+    assert client._table_data_client is None
+
+
+def test_client_close_without_data_client():
+    client = _make_client(project=PROJECT, credentials=_make_credentials())
+
+    client.close()
+
+    assert client._table_data_client is None
