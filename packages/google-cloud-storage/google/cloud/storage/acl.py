@@ -143,6 +143,7 @@ class ACL(object):
     reload_path = None
     save_path = None
     user_project = None
+    generation = None
 
     def __init__(self):
         self.entities = {}
@@ -388,6 +389,9 @@ class ACL(object):
             if self.user_project is not None:
                 query_params["userProject"] = self.user_project
 
+            if self.generation is not None:
+                query_params["generation"] = self.generation
+
             self.entities.clear()
 
             found = client._get_resource(
@@ -462,6 +466,9 @@ class ACL(object):
 
         if self.user_project is not None:
             query_params["userProject"] = self.user_project
+
+        if self.generation is not None:
+            query_params["generation"] = self.generation
 
         _add_generation_match_parameters(
             query_params,
@@ -754,6 +761,11 @@ class ObjectACL(ACL):
     def user_project(self):
         """Compute the user project charged for API requests for this ACL."""
         return self.blob.user_project
+
+    @property
+    def generation(self):
+        """Compute the object revision that API requests for this ACL select."""
+        return self.blob.generation
 
     def save(
         self,

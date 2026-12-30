@@ -615,6 +615,31 @@ class Test_ACL(unittest.TestCase):
             retry=DEFAULT_RETRY,
         )
 
+    def test_reload_w_nonempty_result_w_generation(self):
+        role = "role"
+        reload_path = "/testing/acl"
+        generation = 1587851377163475
+        api_response = {"items": [{"entity": "allUsers", "role": role}]}
+        acl = self._make_one()
+        acl.reload_path = reload_path
+        acl.loaded = True
+        acl.generation = generation
+        client = mock.Mock(spec=["_get_resource"])
+        client._get_resource.return_value = api_response
+
+        acl.reload(client=client)
+
+        self.assertTrue(acl.loaded)
+        self.assertEqual(list(acl), [{"entity": "allUsers", "role": role}])
+
+        expected_query_params = {"generation": generation}
+        client._get_resource.assert_called_once_with(
+            reload_path,
+            query_params=expected_query_params,
+            timeout=self._get_default_timeout(),
+            retry=DEFAULT_RETRY,
+        )
+
     def test_save_none_set_none_passed(self):
         save_path = "/testing"
         client = mock.Mock(spec=["_patch_resource"])
@@ -703,6 +728,33 @@ class Test_ACL(unittest.TestCase):
 
         expected_data = {"acl": new_acl}
         expected_query_params = {"projection": "full", "userProject": user_project}
+        client._patch_resource.assert_called_once_with(
+            save_path,
+            expected_data,
+            query_params=expected_query_params,
+            timeout=self._get_default_timeout(),
+            retry=DEFAULT_RETRY_IF_METAGENERATION_SPECIFIED,
+        )
+
+    def test_save_w_acl_w_generation(self):
+        save_path = "/testing"
+        generation = 1587851377163475
+        role = "role"
+        new_acl = [{"entity": "allUsers", "role": role}]
+        api_response = {"acl": new_acl}
+        client = mock.Mock(spec=["_patch_resource"])
+        client._patch_resource.return_value = api_response
+        acl = self._make_one()
+        acl.save_path = save_path
+        acl.loaded = True
+        acl.generation = generation
+
+        acl.save(new_acl, client=client)
+
+        self.assertEqual(list(acl), new_acl)
+
+        expected_data = {"acl": new_acl}
+        expected_query_params = {"projection": "full", "generation": generation}
         client._patch_resource.assert_called_once_with(
             save_path,
             expected_data,
@@ -1070,6 +1122,17 @@ class Test_ObjectACL(unittest.TestCase):
         blob.user_project = USER_PROJECT
         self.assertEqual(acl.user_project, USER_PROJECT)
 
+    def test_generation(self):
+        NAME = "name"
+        BLOB_NAME = "blob-name"
+        GENERATION = 1587851377163475
+        bucket = _Bucket(NAME)
+        blob = _Blob(bucket, BLOB_NAME)
+        acl = self._make_one(blob)
+        self.assertIsNone(acl.generation)
+        blob.generation = GENERATION
+        self.assertEqual(acl.generation, GENERATION)
+
     def test_passthrough_methods(self):
         NAME = "name"
         BLOB_NAME = "blob-name"
@@ -1126,6 +1189,7 @@ class Test_ObjectACL(unittest.TestCase):
 
 class _Blob(object):
     user_project = None
+    generation = None
 
     def __init__(self, bucket, blob):
         self.bucket = bucket
