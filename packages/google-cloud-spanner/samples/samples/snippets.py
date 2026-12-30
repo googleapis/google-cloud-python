@@ -241,8 +241,17 @@ def list_databases(instance_id):
 
 
 # [START spanner_create_database]
-def create_database(instance_id, database_id):
-    """Creates a database and tables for sample data."""
+def create_database(instance_id: str, database_id: str) -> None:
+    """Creates a database and tables for sample data.
+
+    One operation creates the GoogleSQL database and its tables; if a table
+    statement fails, no database is created.
+
+    Raises:
+        concurrent.futures.TimeoutError: The wait exceeded
+            `OPERATION_TIMEOUT_SECONDS`. The client stops waiting without
+            canceling the server-side operation.
+    """
     from google.cloud.spanner_admin_database_v1.types import spanner_database_admin
 
     spanner_client = spanner.Client()
@@ -273,7 +282,7 @@ def create_database(instance_id, database_id):
     operation = database_admin_api.create_database(request=request)
 
     print("Waiting for operation to complete...")
-    database = operation.result(OPERATION_TIMEOUT_SECONDS)
+    database = operation.result(timeout=OPERATION_TIMEOUT_SECONDS)
 
     print(
         "Created database {} on instance {}".format(
@@ -523,11 +532,16 @@ def query_information_schema_database_options(instance_id, database_id):
 
 
 # [START spanner_insert_data]
-def insert_data(instance_id, database_id):
+def insert_data(instance_id: str, database_id: str) -> None:
     """Inserts sample data into the given database.
 
     The database and table must already exist and can be created using
     `create_database`.
+
+    `database.batch()` is for atomic, write-only mutations (no reads; use
+    `run_in_transaction` for read-modify-write). All rows are sent in one commit
+    when the `with` block exits; if any row already exists, `AlreadyExists` is
+    raised and no rows are inserted.
     """
     spanner_client = spanner.Client()
     instance = spanner_client.instance(instance_id)
@@ -657,8 +671,14 @@ def delete_data(instance_id, database_id):
 
 
 # [START spanner_query_data]
-def query_data(instance_id, database_id):
-    """Queries sample data from the database using SQL."""
+def query_data(instance_id: str, database_id: str) -> None:
+    """Queries sample data from the database using SQL.
+
+    Because the query has no `ORDER BY` clause, rows can be returned in any
+    order. `database.snapshot()` is single-use by default (reusing it raises
+    `ValueError`; pass `multi_use=True` for multiple consistent reads), and
+    `results` is a lazy stream that must be consumed inside the `with` block.
+    """
     spanner_client = spanner.Client()
     instance = spanner_client.instance(instance_id)
     database = instance.database(database_id)
@@ -668,16 +688,21 @@ def query_data(instance_id, database_id):
             "SELECT SingerId, AlbumId, AlbumTitle FROM Albums"
         )
 
-        for row in results:
-            print("SingerId: {}, AlbumId: {}, AlbumTitle: {}".format(*row))
+        for singer_id, album_id, album_title in results:
+            print(
+                f"SingerId: {singer_id}, AlbumId: {album_id}, AlbumTitle: {album_title}"
+            )
 
 
 # [END spanner_query_data]
 
 
 # [START spanner_read_data]
-def read_data(instance_id, database_id):
-    """Reads sample data from the database."""
+def read_data(instance_id: str, database_id: str) -> None:
+    """Reads sample data from the database.
+
+    Key reads return rows in primary-key order (`SingerId`, then `AlbumId`).
+    """
     spanner_client = spanner.Client()
     instance = spanner_client.instance(instance_id)
     database = instance.database(database_id)
@@ -688,8 +713,10 @@ def read_data(instance_id, database_id):
             table="Albums", columns=("SingerId", "AlbumId", "AlbumTitle"), keyset=keyset
         )
 
-        for row in results:
-            print("SingerId: {}, AlbumId: {}, AlbumTitle: {}".format(*row))
+        for singer_id, album_id, album_title in results:
+            print(
+                f"SingerId: {singer_id}, AlbumId: {album_id}, AlbumTitle: {album_title}"
+            )
 
 
 # [END spanner_read_data]
@@ -722,7 +749,7 @@ def read_stale_data(instance_id, database_id):
 
 
 # [START spanner_query_data_with_new_column]
-def query_data_with_new_column(instance_id, database_id):
+def query_data_with_new_column(instance_id: str, database_id: str) -> None:
     """Queries sample data from the database using SQL.
 
     This sample uses the `MarketingBudget` column. You can add the column
@@ -730,6 +757,9 @@ def query_data_with_new_column(instance_id, database_id):
     your database:
 
         ALTER TABLE Albums ADD COLUMN MarketingBudget INT64
+
+    `NULL` `MarketingBudget` values print as `None`. Because the query has no
+    `ORDER BY` clause, rows can be returned in any order.
     """
     spanner_client = spanner.Client()
     instance = spanner_client.instance(instance_id)
@@ -740,16 +770,23 @@ def query_data_with_new_column(instance_id, database_id):
             "SELECT SingerId, AlbumId, MarketingBudget FROM Albums"
         )
 
-        for row in results:
-            print("SingerId: {}, AlbumId: {}, MarketingBudget: {}".format(*row))
+        for singer_id, album_id, marketing_budget in results:
+            print(
+                f"SingerId: {singer_id}, AlbumId: {album_id}, "
+                f"MarketingBudget: {marketing_budget}"
+            )
 
 
 # [END spanner_query_data_with_new_column]
 
 
 # [START spanner_create_index]
-def add_index(instance_id, database_id):
-    """Adds a simple index to the example database."""
+def add_index(instance_id: str, database_id: str) -> None:
+    """Adds a simple index to the example database.
+
+    If `operation.result()` raises `TimeoutError`, the client stops waiting
+    without canceling the server-side DDL operation.
+    """
 
     from google.cloud.spanner_admin_database_v1.types import spanner_database_admin
 
@@ -763,10 +800,10 @@ def add_index(instance_id, database_id):
         statements=["CREATE INDEX AlbumsByAlbumTitle ON Albums(AlbumTitle)"],
     )
 
-    operation = database_admin_api.update_database_ddl(request)
+    operation = database_admin_api.update_database_ddl(request=request)
 
     print("Waiting for operation to complete...")
-    operation.result(OPERATION_TIMEOUT_SECONDS)
+    operation.result(timeout=OPERATION_TIMEOUT_SECONDS)
 
     print("Added the AlbumsByAlbumTitle index.")
 
@@ -820,7 +857,7 @@ def query_data_with_index(
 
 
 # [START spanner_read_data_with_index]
-def read_data_with_index(instance_id, database_id):
+def read_data_with_index(instance_id: str, database_id: str) -> None:
     """Reads sample data from the database using an index.
 
     The index must exist before running this sample. You can add the index
@@ -829,6 +866,9 @@ def read_data_with_index(instance_id, database_id):
 
         CREATE INDEX AlbumsByAlbumTitle ON Albums(AlbumTitle)
 
+    Rows are returned in index order (`AlbumTitle`). An index read can only
+    return columns in the index key, the table's primary key, or the index's
+    `STORING` clause (see `read_data_with_storing_index`).
     """
     spanner_client = spanner.Client()
     instance = spanner_client.instance(instance_id)
@@ -843,16 +883,22 @@ def read_data_with_index(instance_id, database_id):
             index="AlbumsByAlbumTitle",
         )
 
-        for row in results:
-            print("AlbumId: {}, AlbumTitle: {}".format(*row))
+        for album_id, album_title in results:
+            print(f"AlbumId: {album_id}, AlbumTitle: {album_title}")
 
 
 # [END spanner_read_data_with_index]
 
 
 # [START spanner_create_storing_index]
-def add_storing_index(instance_id, database_id):
-    """Adds an storing index to the example database."""
+def add_storing_index(instance_id: str, database_id: str) -> None:
+    """Adds a storing index to the example database.
+
+    Stores a copy of `MarketingBudget` in the index so index reads can return it
+    without reading the base table. If `operation.result()` raises
+    `TimeoutError`, the client stops waiting without canceling the server-side
+    DDL operation.
+    """
 
     from google.cloud.spanner_admin_database_v1.types import spanner_database_admin
 
@@ -869,10 +915,10 @@ def add_storing_index(instance_id, database_id):
         ],
     )
 
-    operation = database_admin_api.update_database_ddl(request)
+    operation = database_admin_api.update_database_ddl(request=request)
 
     print("Waiting for operation to complete...")
-    operation.result(OPERATION_TIMEOUT_SECONDS)
+    operation.result(timeout=OPERATION_TIMEOUT_SECONDS)
 
     print("Added the AlbumsByAlbumTitle2 index.")
 
@@ -881,17 +927,18 @@ def add_storing_index(instance_id, database_id):
 
 
 # [START spanner_read_data_with_storing_index]
-def read_data_with_storing_index(instance_id, database_id):
+def read_data_with_storing_index(instance_id: str, database_id: str) -> None:
     """Reads sample data from the database using an index with a storing
     clause.
 
     The index must exist before running this sample. You can add the index
-    by running the `add_scoring_index` sample or by running this DDL statement
+    by running the `add_storing_index` sample or by running this DDL statement
     against your database:
 
         CREATE INDEX AlbumsByAlbumTitle2 ON Albums(AlbumTitle)
         STORING (MarketingBudget)
 
+    Rows are returned in index order (`AlbumTitle`).
     """
     spanner_client = spanner.Client()
     instance = spanner_client.instance(instance_id)
@@ -906,16 +953,24 @@ def read_data_with_storing_index(instance_id, database_id):
             index="AlbumsByAlbumTitle2",
         )
 
-        for row in results:
-            print("AlbumId: {}, AlbumTitle: {}, MarketingBudget: {}".format(*row))
+        for album_id, album_title, marketing_budget in results:
+            print(
+                f"AlbumId: {album_id}, AlbumTitle: {album_title}, "
+                f"MarketingBudget: {marketing_budget}"
+            )
 
 
 # [END spanner_read_data_with_storing_index]
 
 
 # [START spanner_add_column]
-def add_column(instance_id, database_id):
-    """Adds a new column to the Albums table in the example database."""
+def add_column(instance_id: str, database_id: str) -> None:
+    """Adds a new column to the Albums table in the example database.
+
+    The new column is `NULL` in existing rows. If `operation.result()` raises
+    `TimeoutError`, the client stops waiting without canceling the server-side
+    DDL operation.
+    """
 
     from google.cloud.spanner_admin_database_v1.types import spanner_database_admin
 
@@ -931,10 +986,10 @@ def add_column(instance_id, database_id):
         ],
     )
 
-    operation = database_admin_api.update_database_ddl(request)
+    operation = database_admin_api.update_database_ddl(request=request)
 
     print("Waiting for operation to complete...")
-    operation.result(OPERATION_TIMEOUT_SECONDS)
+    operation.result(timeout=OPERATION_TIMEOUT_SECONDS)
     print("Added the MarketingBudget column.")
 
 
@@ -942,7 +997,7 @@ def add_column(instance_id, database_id):
 
 
 # [START spanner_update_data]
-def update_data(instance_id, database_id):
+def update_data(instance_id: str, database_id: str) -> None:
     """Updates sample data in the database.
 
     This updates the `MarketingBudget` column which must be created before
@@ -951,6 +1006,7 @@ def update_data(instance_id, database_id):
 
         ALTER TABLE Albums ADD COLUMN MarketingBudget INT64
 
+    The update is atomic: if either row is missing, neither row is updated.
     """
     spanner_client = spanner.Client()
     instance = spanner_client.instance(instance_id)
@@ -1039,11 +1095,13 @@ def read_write_transaction(instance_id, database_id):
 
 
 # [START spanner_read_only_transaction]
-def read_only_transaction(instance_id, database_id):
+def read_only_transaction(instance_id: str, database_id: str) -> None:
     """Reads data inside of a read-only transaction.
 
-    Within the read-only transaction, or "snapshot", the application sees
-    consistent view of the database at a particular timestamp.
+    Within the read-only transaction, or "snapshot", the application sees a
+    consistent view of the database at a particular timestamp. The SQL query
+    has no `ORDER BY` clause (arbitrary order); the key read returns rows in
+    primary-key order.
     """
     spanner_client = spanner.Client()
     instance = spanner_client.instance(instance_id)
@@ -1055,9 +1113,14 @@ def read_only_transaction(instance_id, database_id):
             "SELECT SingerId, AlbumId, AlbumTitle FROM Albums"
         )
 
+        # Start reading from `results` (or call `snapshot.begin()` first) before
+        # starting the next read so the inline-begun transaction returns a
+        # transaction ID; otherwise the next read raises `ValueError`.
         print("Results from first read:")
-        for row in results:
-            print("SingerId: {}, AlbumId: {}, AlbumTitle: {}".format(*row))
+        for singer_id, album_id, album_title in results:
+            print(
+                f"SingerId: {singer_id}, AlbumId: {album_id}, AlbumTitle: {album_title}"
+            )
 
         # Perform another read using the `read` method. Even if the data
         # is updated in-between the reads, the snapshot ensures that both
@@ -1068,8 +1131,10 @@ def read_only_transaction(instance_id, database_id):
         )
 
         print("Results from second read:")
-        for row in results:
-            print("SingerId: {}, AlbumId: {}, AlbumTitle: {}".format(*row))
+        for singer_id, album_id, album_title in results:
+            print(
+                f"SingerId: {singer_id}, AlbumId: {album_id}, AlbumTitle: {album_title}"
+            )
 
 
 # [END spanner_read_only_transaction]
@@ -1838,13 +1903,22 @@ def update_data_with_dml_struct(instance_id, database_id):
 def insert_with_dml(instance_id, database_id):
     """Inserts data with a DML statement into the database."""
     # [START spanner_dml_getting_started_insert]
+    from google.cloud.spanner_v1.transaction import Transaction
+
     # instance_id = "your-spanner-instance"
     # database_id = "your-spanner-db-id"
     spanner_client = spanner.Client()
     instance = spanner_client.instance(instance_id)
     database = instance.database(database_id)
 
-    def insert_singers(transaction):
+    def insert_singers(transaction: Transaction) -> None:
+        """Inserts four singers with one atomic DML statement.
+
+        Commits when this function returns. `run_in_transaction` retries this
+        function if Spanner aborts the transaction, so `print` can run more than
+        once. If any row already exists, `AlreadyExists` is raised and no rows
+        are inserted.
+        """
         row_ct = transaction.execute_update(
             "INSERT INTO Singers (SingerId, FirstName, LastName) VALUES "
             "(12, 'Melissa', 'Garcia'), "
@@ -1895,6 +1969,7 @@ def query_data_with_parameter(instance_id, database_id):
     # [START spanner_query_with_parameter]
     # instance_id = "your-spanner-instance"
     # database_id = "your-spanner-db-id"
+    # Parameter keys in `params` omit the "@" prefix ("lastName", not "@lastName").
     spanner_client = spanner.Client()
     instance = spanner_client.instance(instance_id)
     database = instance.database(database_id)
@@ -1907,14 +1982,18 @@ def query_data_with_parameter(instance_id, database_id):
             param_types={"lastName": spanner.param_types.STRING},
         )
 
-        for row in results:
-            print("SingerId: {}, FirstName: {}, LastName: {}".format(*row))
+        for singer_id, first_name, last_name in results:
+            print(
+                f"SingerId: {singer_id}, FirstName: {first_name}, LastName: {last_name}"
+            )
     # [END spanner_query_with_parameter]
 
 
 def write_with_dml_transaction(instance_id, database_id):
     """Transfers part of a marketing budget from one album to another."""
     # [START spanner_dml_getting_started_update]
+    from google.cloud.spanner_v1.transaction import Transaction
+
     # instance_id = "your-spanner-instance"
     # database_id = "your-spanner-db-id"
 
@@ -1922,53 +2001,69 @@ def write_with_dml_transaction(instance_id, database_id):
     instance = spanner_client.instance(instance_id)
     database = instance.database(database_id)
 
-    def transfer_budget(transaction):
+    def transfer_budget(transaction: Transaction) -> None:
+        """Transfers marketing budget between two albums in one DML transaction.
+
+        Commits on return, rolls back on any raised exception (such as
+        `ValueError`), and retries automatically if Spanner aborts the
+        transaction (so `print` can run more than once). Unlike mutations, DML
+        changes are visible to later reads in the same transaction.
+        """
         # Transfer marketing budget from one album to another. Performed in a
         # single transaction to ensure that the transfer is atomic.
         second_album_result = transaction.execute_sql(
             "SELECT MarketingBudget from Albums WHERE SingerId = 2 and AlbumId = 2"
         )
-        second_album_row = list(second_album_result)[0]
-        second_album_budget = second_album_row[0]
+        second_album_rows = list(second_album_result)
+        if not second_album_rows:
+            raise ValueError("Album not found: SingerId=2, AlbumId=2")
+        (second_album_budget,) = second_album_rows[0]
+        if second_album_budget is None:
+            raise ValueError("MarketingBudget is NULL: SingerId=2, AlbumId=2")
 
         transfer_amount = 200000
 
-        # Transaction will only be committed if this condition still holds at
-        # the time of commit. Otherwise it will be aborted and the callable
-        # will be rerun by the client library
-        if second_album_budget >= transfer_amount:
-            first_album_result = transaction.execute_sql(
-                "SELECT MarketingBudget from Albums WHERE SingerId = 1 and AlbumId = 1"
-            )
-            first_album_row = list(first_album_result)[0]
-            first_album_budget = first_album_row[0]
-
-            second_album_budget -= transfer_amount
-            first_album_budget += transfer_amount
-
-            # Update first album
-            transaction.execute_update(
-                "UPDATE Albums "
-                "SET MarketingBudget = @AlbumBudget "
-                "WHERE SingerId = 1 and AlbumId = 1",
-                params={"AlbumBudget": first_album_budget},
-                param_types={"AlbumBudget": spanner.param_types.INT64},
+        # Transaction will only be committed if the second album still has
+        # enough budget at the time of commit. Otherwise it will be aborted
+        # and the callable will be rerun by the client library.
+        if second_album_budget < transfer_amount:
+            raise ValueError(
+                "The second album doesn't have enough funds to transfer "
+                f"(budget {second_album_budget}, required {transfer_amount})."
             )
 
-            # Update second album
-            transaction.execute_update(
-                "UPDATE Albums "
-                "SET MarketingBudget = @AlbumBudget "
-                "WHERE SingerId = 2 and AlbumId = 2",
-                params={"AlbumBudget": second_album_budget},
-                param_types={"AlbumBudget": spanner.param_types.INT64},
-            )
+        first_album_result = transaction.execute_sql(
+            "SELECT MarketingBudget from Albums WHERE SingerId = 1 and AlbumId = 1"
+        )
+        first_album_rows = list(first_album_result)
+        if not first_album_rows:
+            raise ValueError("Album not found: SingerId=1, AlbumId=1")
+        (first_album_budget,) = first_album_rows[0]
+        if first_album_budget is None:
+            raise ValueError("MarketingBudget is NULL: SingerId=1, AlbumId=1")
 
-            print(
-                "Transferred {} from Album2's budget to Album1's".format(
-                    transfer_amount
-                )
-            )
+        second_album_budget -= transfer_amount
+        first_album_budget += transfer_amount
+
+        # Update first album
+        transaction.execute_update(
+            "UPDATE Albums "
+            "SET MarketingBudget = @AlbumBudget "
+            "WHERE SingerId = 1 and AlbumId = 1",
+            params={"AlbumBudget": first_album_budget},
+            param_types={"AlbumBudget": spanner.param_types.INT64},
+        )
+
+        # Update second album
+        transaction.execute_update(
+            "UPDATE Albums "
+            "SET MarketingBudget = @AlbumBudget "
+            "WHERE SingerId = 2 and AlbumId = 2",
+            params={"AlbumBudget": second_album_budget},
+            param_types={"AlbumBudget": spanner.param_types.INT64},
+        )
+
+        print("Transferred {} from Album2's budget to Album1's".format(transfer_amount))
 
     database.run_in_transaction(transfer_budget)
     # [END spanner_dml_getting_started_update]

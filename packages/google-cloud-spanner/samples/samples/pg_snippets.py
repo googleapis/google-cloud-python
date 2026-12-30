@@ -27,7 +27,6 @@ import decimal
 import time
 
 from google.cloud import spanner, spanner_admin_database_v1
-from google.cloud.spanner_admin_database_v1.types.common import DatabaseDialect
 from google.cloud.spanner_v1 import param_types
 from google.cloud.spanner_v1.data_types import JsonObject
 
@@ -67,10 +66,24 @@ def create_instance(instance_id):
 
 
 # [START spanner_postgresql_create_database]
-def create_database(instance_id, database_id):
-    """Creates a PostgreSql database and tables for sample data."""
+def create_database(instance_id: str, database_id: str) -> None:
+    """Creates a PostgreSql database and tables for sample data.
+
+    This takes two operations: the first creates an empty database, and the
+    second (in `create_table_using_ddl`) creates the tables. If table creation
+    fails, the empty database remains.
+
+    Raises:
+        google.api_core.exceptions.AlreadyExists: The instance already has a
+            database with this ID. If it has no tables, call
+            `create_table_using_ddl` with its full resource name.
+        concurrent.futures.TimeoutError: The wait exceeded
+            `OPERATION_TIMEOUT_SECONDS`. The client stops waiting without
+            canceling the server-side operation.
+    """
 
     from google.cloud.spanner_admin_database_v1.types import spanner_database_admin
+    from google.cloud.spanner_admin_database_v1.types.common import DatabaseDialect
 
     spanner_client = spanner.Client()
     database_admin_api = spanner_client.database_admin_api
@@ -84,13 +97,23 @@ def create_database(instance_id, database_id):
     operation = database_admin_api.create_database(request=request)
 
     print("Waiting for operation to complete...")
-    database = operation.result(OPERATION_TIMEOUT_SECONDS)
+    database = operation.result(timeout=OPERATION_TIMEOUT_SECONDS)
 
     create_table_using_ddl(database.name)
     print("Created database {} on instance {}".format(database_id, instance_id))
 
 
-def create_table_using_ddl(database_name):
+def create_table_using_ddl(database_name: str) -> None:
+    """Creates the Singers and Albums tables in a PostgreSQL-dialect database.
+
+    Args:
+        database_name: Full resource name in the form
+            `projects/<project>/instances/<instance>/databases/<database>`.
+
+    Raises:
+        concurrent.futures.TimeoutError: The client stops waiting without
+            canceling the server-side operation.
+    """
     from google.cloud.spanner_admin_database_v1.types import spanner_database_admin
 
     spanner_client = spanner.Client()
@@ -114,8 +137,8 @@ def create_table_using_ddl(database_name):
   ) INTERLEAVE IN PARENT Singers ON DELETE CASCADE""",
         ],
     )
-    operation = spanner_client.database_admin_api.update_database_ddl(request)
-    operation.result(OPERATION_TIMEOUT_SECONDS)
+    operation = spanner_client.database_admin_api.update_database_ddl(request=request)
+    operation.result(timeout=OPERATION_TIMEOUT_SECONDS)
 
 
 # [END spanner_postgresql_create_database]
@@ -236,8 +259,13 @@ def read_data(instance_id, database_id):
 
 
 # [START spanner_postgresql_add_column]
-def add_column(instance_id, database_id):
-    """Adds a new column to the Albums table in the example database."""
+def add_column(instance_id: str, database_id: str) -> None:
+    """Adds a new column to the Albums table in the example database.
+
+    The new column is `NULL` in existing rows. If `operation.result()` raises
+    `TimeoutError`, the client stops waiting without canceling the server-side
+    DDL operation.
+    """
 
     from google.cloud.spanner_admin_database_v1.types import spanner_database_admin
 
@@ -250,10 +278,10 @@ def add_column(instance_id, database_id):
         ),
         statements=["ALTER TABLE Albums ADD COLUMN MarketingBudget BIGINT"],
     )
-    operation = database_admin_api.update_database_ddl(request)
+    operation = database_admin_api.update_database_ddl(request=request)
 
     print("Waiting for operation to complete...")
-    operation.result(OPERATION_TIMEOUT_SECONDS)
+    operation.result(timeout=OPERATION_TIMEOUT_SECONDS)
 
     print("Added the MarketingBudget column.")
 
@@ -595,6 +623,7 @@ def query_data_with_parameter(instance_id, database_id):
     # [START spanner_postgresql_query_with_parameter]
     # instance_id = "your-spanner-instance"
     # database_id = "your-spanner-db-id"
+    # PostgreSQL positional parameter $1 maps to the "p1" key in params.
     spanner_client = spanner.Client()
     instance = spanner_client.instance(instance_id)
     database = instance.database(database_id)
@@ -606,8 +635,10 @@ def query_data_with_parameter(instance_id, database_id):
             param_types={"p1": spanner.param_types.STRING},
         )
 
-        for row in results:
-            print("SingerId: {}, FirstName: {}, LastName: {}".format(*row))
+        for singer_id, first_name, last_name in results:
+            print(
+                f"SingerId: {singer_id}, FirstName: {first_name}, LastName: {last_name}"
+            )
     # [END spanner_postgresql_query_with_parameter]
 
 
