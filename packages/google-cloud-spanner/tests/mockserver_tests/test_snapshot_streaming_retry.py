@@ -14,12 +14,14 @@
 
 import asyncio
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FuturesTimeoutError
 from typing import Any, Optional
 from unittest import mock
 
 import grpc
+from google.api_core import datetime_helpers
 from google.api_core.exceptions import (
     Aborted,
     DeadlineExceeded,
@@ -50,6 +52,8 @@ from google.cloud.spanner_v1 import (
     Type,
     TypeCode,
 )
+from google.cloud.spanner_v1 import _retry as sync_retry_module
+from google.cloud.spanner_v1._async import _retry as async_retry_module
 from google.cloud.spanner_v1._helpers import _make_value_pb
 from google.cloud.spanner_v1.database_sessions_manager import TransactionType
 from google.cloud.spanner_v1.request_id_header import REQ_RAND_PROCESS_ID
@@ -60,6 +64,7 @@ from tests._interceptors import (
     XGoogRequestIDHeaderAsyncInterceptor,
     XGoogRequestIDHeaderInterceptor,
 )
+from tests.mockserver_tests._unary_retry_helpers import _FROZEN_DATETIME_MODULE
 from tests.mockserver_tests.mock_server_test_base import (
     AsyncMockServerTestBase,
     MockServerTestBase,
@@ -1791,6 +1796,51 @@ class TestSnapshotStreamingRetry(
             [request.resume_token for request in sql_requests], [b"", b"pdml-tok-1"]
         )
 
+    def test_execute_sql_explicit_longer_retry_not_cut_short_by_default_timeout(
+        self,
+    ) -> None:
+        add_select1_result()
+        for _ in range(3):
+            add_error(
+                SpannerServicer.ExecuteStreamingSql.__name__,
+                _unavailable_without_retry_info_status(),
+            )
+        current_time = [100.0]
+
+        def advance_clock(_seconds: float) -> None:
+            current_time[0] += 2000.0
+
+        long_retry = Retry(
+            predicate=lambda exception: isinstance(exception, ServiceUnavailable),
+            initial=0.25,
+            maximum=1.0,
+            timeout=7200.0,
+        )
+        with (
+            mock.patch.object(
+                sync_retry_module, "_sleep", side_effect=advance_clock
+            ) as sleep_mock,
+            mock.patch.object(
+                sync_retry_module,
+                "time",
+                mock.Mock(wraps=time, monotonic=lambda: current_time[0]),
+            ),
+            mock.patch.object(datetime_helpers, "datetime", _FROZEN_DATETIME_MODULE),
+            self.database.snapshot() as snapshot,
+        ):
+            rows = list(snapshot.execute_sql("select 1", retry=long_retry))
+
+        self.assertEqual(rows, [[1]])
+        self.assertEqual(sleep_mock.call_count, 3)
+        calls = self._stream_call_details_interceptor.calls_for_method(
+            "/ExecuteStreamingSql"
+        )
+        self.assertEqual(
+            [call_timeout for call_timeout, _ in calls],
+            [3600.0, 3600.0, 3600.0, 3600.0],
+        )
+        self.assertEqual(long_retry.timeout, 7200.0)
+
 
 class TestSnapshotStreamingRetryAsync(
     _SnapshotStreamingRetryAssertionsMixin, AsyncMockServerTestBase
@@ -3389,3 +3439,53 @@ class TestSnapshotStreamingRetryAsync(
             [request.resume_token for request in sql_requests],
             [b"", b"async-pdml-tok-1"],
         )
+
+    async def test_async_execute_sql_explicit_longer_retry_not_cut_short_by_default_timeout(
+        self,
+    ) -> None:
+        add_select1_result()
+        for _ in range(3):
+            add_error(
+                SpannerServicer.ExecuteStreamingSql.__name__,
+                _unavailable_without_retry_info_status(),
+            )
+        current_time = [100.0]
+
+        async def advance_clock(_seconds: float) -> None:
+            current_time[0] += 2000.0
+
+        long_retry = AsyncRetry(
+            predicate=lambda exception: isinstance(exception, ServiceUnavailable),
+            initial=0.25,
+            maximum=1.0,
+            timeout=7200.0,
+        )
+        database = await self.get_database()
+        with (
+            mock.patch.object(
+                async_retry_module,
+                "_sleep",
+                new_callable=mock.AsyncMock,
+                side_effect=advance_clock,
+            ) as sleep_mock,
+            mock.patch.object(
+                async_retry_module,
+                "time",
+                mock.Mock(wraps=time, monotonic=lambda: current_time[0]),
+            ),
+            mock.patch.object(datetime_helpers, "datetime", _FROZEN_DATETIME_MODULE),
+        ):
+            async with database.snapshot() as snapshot:
+                results = await snapshot.execute_sql("select 1", retry=long_retry)
+                rows = [row async for row in results]
+
+        self.assertEqual(rows, [[1]])
+        self.assertEqual(sleep_mock.call_count, 3)
+        calls = self._stream_call_details_interceptor.calls_for_method(
+            "/ExecuteStreamingSql"
+        )
+        self.assertEqual(
+            [call_timeout for call_timeout, _ in calls],
+            [3600.0, 3600.0, 3600.0, 3600.0],
+        )
+        self.assertEqual(long_retry.timeout, 7200.0)

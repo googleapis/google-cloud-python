@@ -227,7 +227,7 @@ class TestBatchAndPdmlUnaryRetry(_BatchAndPdmlAssertionsMixin, MockServerTestBas
         )
 
         with (
-            _patch_sync_retry_sleep(monotonic_step_seconds=3601.0) as sleep_mock,
+            _patch_sync_retry_sleep(clock_step_seconds=1801.0) as sleep_mock,
             self.assertRaisesRegex(
                 RetryError, r"(?:Deadline|Timeout) of 3600\.0s exceeded"
             ) as raised_context,
@@ -236,10 +236,11 @@ class TestBatchAndPdmlUnaryRetry(_BatchAndPdmlAssertionsMixin, MockServerTestBas
                 _add_single_singer(batch)
 
         self.assertIsNone(batch.committed)
-        self.assertEqual(sleep_mock.call_count, 1)
+        self.assertEqual(sleep_mock.call_count, 2)
         segments = self._assert_same_request_incrementing_attempts(
             self.database, "/Commit", expected_attempts=2
         )
+        self.assertEqual(self._timeouts_for_method("/Commit"), [3600.0, 1799.0])
         self.assertIsInstance(raised_context.exception.cause, InternalServerError)
         self.assertIn("RST_STREAM", str(raised_context.exception.cause))
         self.assertEqual(
@@ -322,18 +323,19 @@ class TestBatchAndPdmlUnaryRetry(_BatchAndPdmlAssertionsMixin, MockServerTestBas
         add_error(SpannerServicer.BeginTransaction.__name__, unavailable_status())
 
         with (
-            _patch_sync_retry_sleep(monotonic_step_seconds=31.0) as sleep_mock,
+            _patch_sync_retry_sleep(clock_step_seconds=16.0) as sleep_mock,
             self.assertRaisesRegex(
                 RetryError, r"(?:Deadline|Timeout) of 30\.0s exceeded"
             ) as raised_context,
         ):
             self.database.execute_partitioned_dml(PDML_SQL)
 
-        self.assertEqual(sleep_mock.call_count, 1)
+        self.assertEqual(sleep_mock.call_count, 2)
         self.assertEqual(self._requests_of_type(ExecuteSqlRequest), [])
         segments = self._assert_same_request_incrementing_attempts(
             self.database, "/BeginTransaction", expected_attempts=2
         )
+        self.assertEqual(self._timeouts_for_method("/BeginTransaction"), [30.0, 14.0])
         self.assertIsInstance(raised_context.exception.cause, ServiceUnavailable)
         self.assertIn("Service unavailable.", str(raised_context.exception.cause))
         self.assertEqual(
@@ -512,7 +514,7 @@ class TestBatchAndPdmlUnaryRetryAsync(
         )
 
         with (
-            _patch_async_retry_sleep(monotonic_step_seconds=3601.0) as sleep_mock,
+            _patch_async_retry_sleep(clock_step_seconds=1801.0) as sleep_mock,
             self.assertRaisesRegex(
                 RetryError, r"(?:Deadline|Timeout) of 3600\.0s exceeded"
             ) as raised_context,
@@ -521,10 +523,11 @@ class TestBatchAndPdmlUnaryRetryAsync(
                 _add_single_singer(batch)
 
         self.assertIsNone(batch.committed)
-        self.assertEqual(sleep_mock.call_count, 1)
+        self.assertEqual(sleep_mock.call_count, 2)
         segments = self._assert_same_request_incrementing_attempts(
             database, "/Commit", expected_attempts=2
         )
+        self.assertEqual(self._timeouts_for_method("/Commit"), [3600.0, 1799.0])
         self.assertIsInstance(raised_context.exception.cause, InternalServerError)
         self.assertIn("RST_STREAM", str(raised_context.exception.cause))
         self.assertEqual(
@@ -615,18 +618,19 @@ class TestBatchAndPdmlUnaryRetryAsync(
         add_error(SpannerServicer.BeginTransaction.__name__, unavailable_status())
 
         with (
-            _patch_async_retry_sleep(monotonic_step_seconds=31.0) as sleep_mock,
+            _patch_async_retry_sleep(clock_step_seconds=16.0) as sleep_mock,
             self.assertRaisesRegex(
                 RetryError, r"(?:Deadline|Timeout) of 30\.0s exceeded"
             ) as raised_context,
         ):
             await database.execute_partitioned_dml(PDML_SQL)
 
-        self.assertEqual(sleep_mock.call_count, 1)
+        self.assertEqual(sleep_mock.call_count, 2)
         self.assertEqual(self._requests_of_type(ExecuteSqlRequest), [])
         segments = self._assert_same_request_incrementing_attempts(
             database, "/BeginTransaction", expected_attempts=2
         )
+        self.assertEqual(self._timeouts_for_method("/BeginTransaction"), [30.0, 14.0])
         self.assertIsInstance(raised_context.exception.cause, ServiceUnavailable)
         self.assertIn("Service unavailable.", str(raised_context.exception.cause))
         self.assertEqual(

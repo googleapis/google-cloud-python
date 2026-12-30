@@ -13,7 +13,6 @@
 # limitations under the License.
 
 import contextlib
-import datetime
 import time
 import unittest
 from collections.abc import Callable, Iterator, Sequence
@@ -22,7 +21,7 @@ from typing import Any, Optional
 from unittest import mock
 
 import grpc
-from google.api_core import datetime_helpers, gapic_v1
+from google.api_core import gapic_v1
 from google.api_core.exceptions import (
     Aborted,
     InternalServerError,
@@ -34,8 +33,8 @@ from google.api_core.exceptions import (
 from google.api_core.retry import Retry, retry_base, retry_unary
 from google.api_core.timeout import ExponentialTimeout
 
+from google.cloud.spanner_v1 import _retry as retry_module
 from google.cloud.spanner_v1._helpers import _augment_errors_with_request_id
-from google.cloud.spanner_v1._retry import resolve_unary_retry
 from google.cloud.spanner_v1.keyset import KeySet
 from google.cloud.spanner_v1.services.spanner import SpannerClient
 from google.cloud.spanner_v1.services.spanner.transports.grpc import (
@@ -130,51 +129,20 @@ def _make_partition_response(token: bytes = b"TOKEN-1") -> PartitionResponse:
     )
 
 
-def _make_fake_datetime_module(
-    current_time: list[datetime.datetime],
-) -> SimpleNamespace:
-    class _FakeDatetime(datetime.datetime):
-        @classmethod
-        def now(cls, tz: Optional[datetime.tzinfo] = None) -> datetime.datetime:
-            timestamp = current_time[0]
-            return timestamp if tz is None else timestamp.replace(tzinfo=tz)
-
-    return SimpleNamespace(
-        datetime=_FakeDatetime,
-        timezone=datetime.timezone,
-        timedelta=datetime.timedelta,
-    )
-
-
-class _ScopedModuleProxy:
-    """Module proxy overriding selected attributes without mutating the module."""
-
-    def __init__(self, module: Any, **overrides: Any) -> None:
-        self._module = module
-        self._overrides = overrides
-
-    def __getattr__(self, name: str) -> Any:
-        if name in self._overrides:
-            return self._overrides[name]
-        return getattr(self._module, name)
-
-
 @contextlib.contextmanager
 def _patch_retry_sleep(
     *,
     monotonic_clock: Optional[Callable[[], float]] = None,
     sleep_side_effect: Any = None,
 ) -> Iterator[mock.Mock]:
-    """Patch retry sleep and optional monotonic clock only on api_core retry modules."""
+    """Patch retry sleep and monotonic clock on api_core and _retry modules."""
     sleep_mock = mock.Mock(side_effect=sleep_side_effect)
-    time_overrides: dict[str, Any] = {"sleep": sleep_mock}
-    if monotonic_clock is not None:
-        time_overrides["monotonic"] = monotonic_clock
-    fake_time = _ScopedModuleProxy(time, **time_overrides)
+    clock = monotonic_clock if monotonic_clock is not None else lambda: 100.0
+    fake_time = mock.Mock(wraps=time, sleep=sleep_mock, monotonic=clock)
     with contextlib.ExitStack() as exit_stack:
         exit_stack.enter_context(mock.patch.object(retry_unary, "time", fake_time))
-        if monotonic_clock is not None:
-            exit_stack.enter_context(mock.patch.object(retry_base, "time", fake_time))
+        exit_stack.enter_context(mock.patch.object(retry_base, "time", fake_time))
+        exit_stack.enter_context(mock.patch.object(retry_module, "time", fake_time))
         yield sleep_mock
 
 
@@ -369,7 +337,7 @@ class TestSnapshotUnaryRetry(unittest.TestCase):
     def test_begin_wrapped_transport_shrinks_timeout_and_skips_aborted(self) -> None:
         transport = SpannerGrpcTransport(channel=_create_mock_channel())
         client = SpannerClient(transport=transport)
-        resolved_retry = resolve_unary_retry(
+        resolved_retry, _ = retry_module.resolve_unary_retry_and_timeout(
             client, "begin_transaction", gapic_v1.method.DEFAULT
         )
         self.assertEqual(resolved_retry._initial, 0.25)
@@ -378,7 +346,7 @@ class TestSnapshotUnaryRetry(unittest.TestCase):
         self.assertEqual(resolved_retry._timeout, 30.0)
 
         observed_calls: list[tuple[Optional[float], str]] = []
-        current_time = [datetime.datetime(2026, 1, 1, 0, 0, 0)]
+        current_time = [100.0]
 
         def fake_begin_rpc(
             request: Any,
@@ -389,7 +357,7 @@ class TestSnapshotUnaryRetry(unittest.TestCase):
             del request
             observed_calls.append((timeout, _extract_request_id(list(metadata))))
             if len(observed_calls) == 1:
-                current_time[0] += datetime.timedelta(seconds=20.0)
+                current_time[0] += 20.0
                 raise InternalServerError("RST_STREAM")
             return TransactionPB(id=TRANSACTION_ID)
 
@@ -402,12 +370,7 @@ class TestSnapshotUnaryRetry(unittest.TestCase):
         )
 
         snapshot, _ = self._make_snapshot(client, next_nth_request=11)
-        with (
-            mock.patch.object(
-                datetime_helpers, "datetime", _make_fake_datetime_module(current_time)
-            ),
-            _patch_retry_sleep() as sleep_mock,
-        ):
+        with _patch_retry_sleep(monotonic_clock=lambda: current_time[0]) as sleep_mock:
             transaction_id = snapshot.begin()
 
         self.assertEqual(transaction_id, TRANSACTION_ID)
@@ -448,6 +411,8 @@ class TestSnapshotUnaryRetry(unittest.TestCase):
         transport = SpannerGrpcTransport(channel=_create_mock_channel())
         client = SpannerClient(transport=transport)
 
+        current_time = [0.0]
+
         def failing_begin_rpc(
             request: Any,
             *,
@@ -455,6 +420,7 @@ class TestSnapshotUnaryRetry(unittest.TestCase):
             metadata: Sequence[tuple[str, str]] = (),
         ) -> TransactionPB:
             del request, timeout, metadata
+            current_time[0] += 20.0
             raise InternalServerError("RST_STREAM")
 
         original_stub = transport.begin_transaction
@@ -466,16 +432,10 @@ class TestSnapshotUnaryRetry(unittest.TestCase):
         )
 
         snapshot, _ = self._make_snapshot(client, next_nth_request=21)
-        current_time = [0.0]
-
-        def advance_clock_on_sleep(delay_seconds: float) -> None:
-            del delay_seconds
-            current_time[0] = 60.0
 
         with (
             _patch_retry_sleep(
                 monotonic_clock=lambda: current_time[0],
-                sleep_side_effect=advance_clock_on_sleep,
             ) as sleep_mock,
             self.assertRaisesRegex(
                 RetryError, "Timeout of 30.0s exceeded"
@@ -592,7 +552,7 @@ class TestSnapshotUnaryRetry(unittest.TestCase):
 
     def test_partition_read_numeric_timeout_shrinks_across_retries(self) -> None:
         observed_numeric_timeouts: list[Optional[float]] = []
-        current_time = [datetime.datetime(2026, 1, 1, 0, 0, 0)]
+        current_time = [100.0]
 
         def partition_read_advancing_clock(
             *args: Any, **kwargs: Any
@@ -600,19 +560,14 @@ class TestSnapshotUnaryRetry(unittest.TestCase):
             del args
             observed_numeric_timeouts.append(kwargs["timeout"])
             if len(observed_numeric_timeouts) == 1:
-                current_time[0] += datetime.timedelta(seconds=3.0)
+                current_time[0] += 3.0
                 raise ServiceUnavailable("transient numeric timeout")
             return _make_partition_response(b"NUMERIC-TIMEOUT")
 
         api = mock.MagicMock()
         api.partition_read = mock.Mock(side_effect=partition_read_advancing_clock)
         snapshot, _ = self._make_snapshot(api, begun=True, next_nth_request=16)
-        with (
-            mock.patch.object(
-                datetime_helpers, "datetime", _make_fake_datetime_module(current_time)
-            ),
-            _patch_retry_sleep() as sleep_mock,
-        ):
+        with _patch_retry_sleep(monotonic_clock=lambda: current_time[0]) as sleep_mock:
             tokens = snapshot.partition_read(
                 TABLE_NAME,
                 COLUMNS,
@@ -722,7 +677,7 @@ class TestSnapshotUnaryRetry(unittest.TestCase):
     def test_partition_read_wrapped_transport_shrinks_timeout(self) -> None:
         transport = SpannerGrpcTransport(channel=_create_mock_channel())
         client = SpannerClient(transport=transport)
-        resolved_retry = resolve_unary_retry(
+        resolved_retry, _ = retry_module.resolve_unary_retry_and_timeout(
             client, "partition_read", gapic_v1.method.DEFAULT
         )
         self.assertEqual(resolved_retry._initial, 0.25)
@@ -731,7 +686,7 @@ class TestSnapshotUnaryRetry(unittest.TestCase):
         self.assertEqual(resolved_retry._timeout, 30.0)
 
         observed_calls: list[tuple[Optional[float], str]] = []
-        current_time = [datetime.datetime(2026, 1, 1, 0, 0, 0)]
+        current_time = [100.0]
 
         def fake_partition_read_rpc(
             request: Any,
@@ -742,7 +697,7 @@ class TestSnapshotUnaryRetry(unittest.TestCase):
             del request
             observed_calls.append((timeout, _extract_request_id(list(metadata))))
             if len(observed_calls) == 1:
-                current_time[0] += datetime.timedelta(seconds=20.0)
+                current_time[0] += 20.0
                 raise ServiceUnavailable("transient")
             return _make_partition_response(b"WRAPPED-READ")
 
@@ -755,12 +710,7 @@ class TestSnapshotUnaryRetry(unittest.TestCase):
         )
 
         snapshot, _ = self._make_snapshot(client, begun=True, next_nth_request=14)
-        with (
-            mock.patch.object(
-                datetime_helpers, "datetime", _make_fake_datetime_module(current_time)
-            ),
-            _patch_retry_sleep() as sleep_mock,
-        ):
+        with _patch_retry_sleep(monotonic_clock=lambda: current_time[0]) as sleep_mock:
             tokens = snapshot.partition_read(TABLE_NAME, COLUMNS, KeySet(all_=True))
 
         self.assertEqual(tokens, [b"WRAPPED-READ"])
@@ -868,7 +818,7 @@ class TestSnapshotUnaryRetry(unittest.TestCase):
 
     def test_partition_query_numeric_timeout_shrinks_across_retries(self) -> None:
         observed_numeric_timeouts: list[Optional[float]] = []
-        current_time = [datetime.datetime(2026, 1, 1, 0, 0, 0)]
+        current_time = [100.0]
 
         def partition_query_advancing_clock(
             *args: Any, **kwargs: Any
@@ -876,19 +826,14 @@ class TestSnapshotUnaryRetry(unittest.TestCase):
             del args
             observed_numeric_timeouts.append(kwargs["timeout"])
             if len(observed_numeric_timeouts) == 1:
-                current_time[0] += datetime.timedelta(seconds=3.0)
+                current_time[0] += 3.0
                 raise ServiceUnavailable("transient numeric timeout")
             return _make_partition_response(b"NUMERIC-TIMEOUT")
 
         api = mock.MagicMock()
         api.partition_query = mock.Mock(side_effect=partition_query_advancing_clock)
         snapshot, _ = self._make_snapshot(api, begun=True, next_nth_request=17)
-        with (
-            mock.patch.object(
-                datetime_helpers, "datetime", _make_fake_datetime_module(current_time)
-            ),
-            _patch_retry_sleep() as sleep_mock,
-        ):
+        with _patch_retry_sleep(monotonic_clock=lambda: current_time[0]) as sleep_mock:
             tokens = snapshot.partition_query(
                 SQL_QUERY,
                 retry=gapic_v1.method.DEFAULT,
@@ -946,7 +891,7 @@ class TestSnapshotUnaryRetry(unittest.TestCase):
     def test_partition_query_wrapped_transport_shrinks_timeout(self) -> None:
         transport = SpannerGrpcTransport(channel=_create_mock_channel())
         client = SpannerClient(transport=transport)
-        resolved_retry = resolve_unary_retry(
+        resolved_retry, _ = retry_module.resolve_unary_retry_and_timeout(
             client, "partition_query", gapic_v1.method.DEFAULT
         )
         self.assertEqual(resolved_retry._initial, 0.25)
@@ -955,7 +900,7 @@ class TestSnapshotUnaryRetry(unittest.TestCase):
         self.assertEqual(resolved_retry._timeout, 30.0)
 
         observed_calls: list[tuple[Optional[float], str]] = []
-        current_time = [datetime.datetime(2026, 1, 1, 0, 0, 0)]
+        current_time = [100.0]
 
         def fake_partition_query_rpc(
             request: Any,
@@ -966,7 +911,7 @@ class TestSnapshotUnaryRetry(unittest.TestCase):
             del request
             observed_calls.append((timeout, _extract_request_id(list(metadata))))
             if len(observed_calls) == 1:
-                current_time[0] += datetime.timedelta(seconds=20.0)
+                current_time[0] += 20.0
                 raise ServiceUnavailable("transient")
             return _make_partition_response(b"WRAPPED-QUERY")
 
@@ -979,12 +924,7 @@ class TestSnapshotUnaryRetry(unittest.TestCase):
         )
 
         snapshot, _ = self._make_snapshot(client, begun=True, next_nth_request=15)
-        with (
-            mock.patch.object(
-                datetime_helpers, "datetime", _make_fake_datetime_module(current_time)
-            ),
-            _patch_retry_sleep() as sleep_mock,
-        ):
+        with _patch_retry_sleep(monotonic_clock=lambda: current_time[0]) as sleep_mock:
             tokens = snapshot.partition_query(SQL_QUERY)
 
         self.assertEqual(tokens, [b"WRAPPED-QUERY"])

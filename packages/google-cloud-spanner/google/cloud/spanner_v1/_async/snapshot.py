@@ -196,7 +196,7 @@ async def _restart_on_unavailable(
         while waiting for a ``resume_token``. Defaults to
         ``_MAX_BUFFERED_CHUNKS``.
 
-    :type retry: :class:`~google.api_core.retry.Retry` or None or bool
+    :type retry: :class:`~google.api_core.retry.Retry` or None or False
     :param retry:
         (Optional) Retry policy controlling backoff, predicate, deadline, and
         error callback. Pass ``None`` or ``False`` to disable stream retries.
@@ -204,7 +204,8 @@ async def _restart_on_unavailable(
     :type timeout: float or object
     :param timeout:
         (Optional) Timeout policy (numeric seconds, timeout decorator, or
-        ``None``/``False``) applied across attempts of the stream.
+        ``None``/``False``) governing the overall stream deadline or per-attempt
+        timeout cap.
     """
 
     if max_buffer_size is None:
@@ -505,21 +506,24 @@ class _SnapshotBase(_SessionWrapper):
                 Please note, the `transactionTag` setting will be ignored for
                 snapshot as it's not supported for read-only transactions.
 
-        :type retry: :class:`~google.api_core.retry.AsyncRetry` or None or bool
+        :type retry: :class:`~google.api_core.retry.AsyncRetry` or None or False
         :param retry:
-            (Optional) Retry policy controlling backoff, predicate, deadline,
-            and error callbacks across stream attempts. Pass ``None`` or
-            ``False`` to disable stream retries. Raises ``TypeError`` or
-            ``ValueError`` eagerly on invalid policies, and
-            :exc:`~google.api_core.exceptions.RetryError` when retries exhaust
-            the timeout budget.
+            (Optional) Retry policy for this stream, or ``None``/``False`` to
+            disable retries. The retry deadline resets whenever the stream
+            makes progress. When ``timeout`` is omitted, an explicit ``retry``
+            policy controls how long retries run (or forever if its timeout is
+            ``None``), and the default timeout applies per attempt. Raises
+            ``TypeError`` or ``ValueError`` on invalid policies, and
+            :exc:`~google.api_core.exceptions.RetryError` when retries time out.
 
-        :type timeout: float or callable or None or bool
+        :type timeout: float or callable or None or False
         :param timeout:
-            (Optional) Overall timeout in seconds (or timeout decorator) applied
-            across attempts of the stream. Pass ``None`` or ``False`` to disable
-            the overall timeout. Raises ``TypeError`` or ``ValueError`` eagerly
-            on invalid values.
+            (Optional) Overall timeout in seconds (or timeout decorator) across
+            all attempts of this stream. With the default ``retry``, a numeric
+            timeout also sets how long retries can run. With a custom
+            ``retry``, the shorter timeout wins. Pass ``None`` or ``False`` for
+            no request timeout; any timeout on ``retry`` still applies. Raises
+            ``TypeError`` or ``ValueError`` on invalid values.
 
         :type data_boost_enabled:
         :param data_boost_enabled:
@@ -701,21 +705,24 @@ class _SnapshotBase(_SessionWrapper):
         :rtype: :class:`~google.cloud.spanner_v1.streamed.StreamedResultSet`
         :returns: a result set instance which can be used to consume rows.
 
-        :type retry: :class:`~google.api_core.retry.AsyncRetry` or None or bool
+        :type retry: :class:`~google.api_core.retry.AsyncRetry` or None or False
         :param retry:
-            (Optional) Retry policy controlling backoff, predicate, deadline,
-            and error callbacks across stream attempts. Pass ``None`` or
-            ``False`` to disable stream retries. Raises ``TypeError`` or
-            ``ValueError`` eagerly on invalid policies, and
-            :exc:`~google.api_core.exceptions.RetryError` when retries exhaust
-            the timeout budget.
+            (Optional) Retry policy for this stream, or ``None``/``False`` to
+            disable retries. The retry deadline resets whenever the stream
+            makes progress. When ``timeout`` is omitted, an explicit ``retry``
+            policy controls how long retries run (or forever if its timeout is
+            ``None``), and the default timeout applies per attempt. Raises
+            ``TypeError`` or ``ValueError`` on invalid policies, and
+            :exc:`~google.api_core.exceptions.RetryError` when retries time out.
 
-        :type timeout: float or callable or None or bool
+        :type timeout: float or callable or None or False
         :param timeout:
-            (Optional) Overall timeout in seconds (or timeout decorator) applied
-            across attempts of the stream. Pass ``None`` or ``False`` to disable
-            the overall timeout. Raises ``TypeError`` or ``ValueError`` eagerly
-            on invalid values.
+            (Optional) Overall timeout in seconds (or timeout decorator) across
+            all attempts of this stream. With the default ``retry``, a numeric
+            timeout also sets how long retries can run. With a custom
+            ``retry``, the shorter timeout wins. Pass ``None`` or ``False`` for
+            no request timeout; any timeout on ``retry`` still applies. Raises
+            ``TypeError`` or ``ValueError`` on invalid values.
 
         :type data_boost_enabled:
         :param data_boost_enabled:

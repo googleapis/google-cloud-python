@@ -13,16 +13,26 @@
 # limitations under the License.
 
 import contextlib
+import re
 from collections.abc import Callable, Iterator
 from typing import Any
+from unittest import mock
 
+from google.api_core import gapic_v1
 from google.api_core.exceptions import (
     Aborted,
     InternalServerError,
     InvalidArgument,
+    RetryError,
     ServiceUnavailable,
 )
-from google.api_core.retry import AsyncRetry, Retry, if_exception_type
+from google.api_core.retry import (
+    AsyncRetry,
+    Retry,
+    if_exception_type,
+    retry_unary,
+    retry_unary_async,
+)
 from google.protobuf.timestamp_pb2 import Timestamp
 from google.rpc import code_pb2
 
@@ -623,6 +633,209 @@ class TestTransactionUnaryRetry(_UnaryRetryAssertionsMixin, MockServerTestBase):
         self.assertGreater(commit_segments[2][4], commit_segments[1][4])
         self.assertEqual(commit_segments[2][5], 1)
 
+    def _assert_execute_update_timeout_exhaustion(
+        self,
+        *,
+        expected_timeout_seconds: float,
+        expected_wire_timeouts: list[float | None],
+        clock_step_seconds: float,
+        retry: Any = gapic_v1.method.DEFAULT,
+        timeout: Any = None,
+    ) -> None:
+        for _ in range(len(expected_wire_timeouts)):
+            add_error(SpannerServicer.ExecuteSql.__name__, unavailable_status())
+        kwargs: dict[str, Any] = {"timeout": timeout}
+        if retry is not gapic_v1.method.DEFAULT:
+            kwargs["retry"] = retry
+        timeout_pattern = re.escape(
+            f"Timeout of {expected_timeout_seconds:0.1f}s exceeded"
+        )
+
+        with (
+            _patch_sync_retry_sleep(clock_step_seconds=clock_step_seconds),
+            self._checkout_transaction() as transaction,
+        ):
+            transaction.begin()
+            segments_before = len(self._segments_for_method("/ExecuteSql"))
+            timeouts_before = len(self._timeouts_for_method("/ExecuteSql"))
+            with self.assertRaisesRegex(RetryError, timeout_pattern) as raised_context:
+                transaction.execute_update(DML_SQL, **kwargs)
+
+        segments = self._assert_same_request_incrementing_attempts(
+            self.database,
+            "/ExecuteSql",
+            expected_attempts=len(expected_wire_timeouts),
+            start_index=segments_before,
+        )
+        self.assertEqual(
+            self._timeouts_for_method("/ExecuteSql")[timeouts_before:],
+            expected_wire_timeouts,
+        )
+        self.assertIsInstance(raised_context.exception.cause, ServiceUnavailable)
+        self.assertEqual(
+            raised_context.exception.cause.request_id,
+            self._format_segment(segments[-1]),
+        )
+
+    def test_execute_update_explicit_shorter_timeout_caps_default_retry(self) -> None:
+        self._assert_execute_update_timeout_exhaustion(
+            expected_timeout_seconds=10.0,
+            expected_wire_timeouts=[10.0, 4.0],
+            clock_step_seconds=6.0,
+            timeout=10.0,
+        )
+
+    def test_execute_update_explicit_longer_timeout_extends_default_retry(self) -> None:
+        add_update_count(DML_SQL, 1)
+        add_error(SpannerServicer.ExecuteSql.__name__, unavailable_status())
+        add_error(SpannerServicer.ExecuteSql.__name__, unavailable_status())
+
+        with (
+            _patch_sync_retry_sleep(clock_step_seconds=35.0) as sleep_mock,
+            self._checkout_transaction() as transaction,
+        ):
+            transaction.begin()
+            row_count = transaction.execute_update(DML_SQL, timeout=120.0)
+
+        self.assertEqual(row_count, 1)
+        self.assertEqual(sleep_mock.call_count, 2)
+        self._assert_same_request_incrementing_attempts(
+            self.database, "/ExecuteSql", expected_attempts=3
+        )
+        self.assertEqual(self._timeouts_for_method("/ExecuteSql"), [120.0, 85.0, 50.0])
+
+    def test_execute_update_explicit_longer_retry_not_cut_short_by_default_timeout(
+        self,
+    ) -> None:
+        add_update_count(DML_SQL, 1)
+        add_error(SpannerServicer.ExecuteSql.__name__, unavailable_status())
+        add_error(SpannerServicer.ExecuteSql.__name__, unavailable_status())
+        long_retry = Retry(
+            predicate=if_exception_type(ServiceUnavailable),
+            initial=0.25,
+            maximum=1.0,
+            timeout=300.0,
+        )
+
+        with (
+            _patch_sync_retry_sleep(clock_step_seconds=35.0) as sleep_mock,
+            self._checkout_transaction() as transaction,
+        ):
+            transaction.begin()
+            row_count = transaction.execute_update(DML_SQL, retry=long_retry)
+
+        self.assertEqual(row_count, 1)
+        self.assertEqual(sleep_mock.call_count, 2)
+        self._assert_same_request_incrementing_attempts(
+            self.database, "/ExecuteSql", expected_attempts=3
+        )
+        self.assertEqual(self._timeouts_for_method("/ExecuteSql"), [30.0, 30.0, 30.0])
+        self.assertEqual(long_retry.timeout, 300.0)
+
+    def test_execute_update_explicit_timeout_caps_explicit_longer_and_unbounded_retry(
+        self,
+    ) -> None:
+        for retry_timeout in (300.0, None):
+            with self.subTest(retry_timeout=retry_timeout):
+                custom_retry = Retry(
+                    predicate=if_exception_type(ServiceUnavailable),
+                    initial=0.25,
+                    maximum=1.0,
+                    timeout=retry_timeout,
+                )
+                self._assert_execute_update_timeout_exhaustion(
+                    expected_timeout_seconds=10.0,
+                    expected_wire_timeouts=[10.0, 4.0],
+                    clock_step_seconds=6.0,
+                    retry=custom_retry,
+                    timeout=10.0,
+                )
+                self.assertEqual(custom_retry.timeout, retry_timeout)
+
+    def test_execute_update_explicit_timeout_fails_fast_when_explicit_retry_backoff_exceeds_budget(
+        self,
+    ) -> None:
+        for retry_timeout in (300.0, None):
+            with self.subTest(retry_timeout=retry_timeout):
+                add_error(SpannerServicer.ExecuteSql.__name__, unavailable_status())
+                custom_retry = Retry(
+                    predicate=if_exception_type(ServiceUnavailable),
+                    initial=0.25,
+                    maximum=1.0,
+                    timeout=retry_timeout,
+                )
+                with (
+                    _patch_sync_retry_sleep() as sleep_mock,
+                    mock.patch.object(
+                        retry_unary,
+                        "exponential_sleep_generator",
+                        return_value=iter([15.0]),
+                    ),
+                    self._checkout_transaction() as transaction,
+                ):
+                    transaction.begin()
+                    segments_before = len(self._segments_for_method("/ExecuteSql"))
+                    timeouts_before = len(self._timeouts_for_method("/ExecuteSql"))
+                    with self.assertRaisesRegex(
+                        RetryError, re.escape("Timeout of 10.0s exceeded")
+                    ) as raised_context:
+                        transaction.execute_update(
+                            DML_SQL, retry=custom_retry, timeout=10.0
+                        )
+
+                sleep_mock.assert_not_called()
+                segments = self._assert_same_request_incrementing_attempts(
+                    self.database,
+                    "/ExecuteSql",
+                    expected_attempts=1,
+                    start_index=segments_before,
+                )
+                self.assertEqual(
+                    self._timeouts_for_method("/ExecuteSql")[timeouts_before:],
+                    [10.0],
+                )
+                self.assertIsInstance(
+                    raised_context.exception.cause, ServiceUnavailable
+                )
+                self.assertEqual(
+                    raised_context.exception.cause.request_id,
+                    self._format_segment(segments[0]),
+                )
+                self.assertEqual(custom_retry.timeout, retry_timeout)
+
+    def test_execute_update_tighter_explicit_retry_stops_before_explicit_timeout(
+        self,
+    ) -> None:
+        custom_retry = Retry(
+            predicate=if_exception_type(ServiceUnavailable),
+            initial=0.25,
+            maximum=1.0,
+            timeout=5.0,
+        )
+        self._assert_execute_update_timeout_exhaustion(
+            expected_timeout_seconds=5.0,
+            expected_wire_timeouts=[60.0, 54.5],
+            clock_step_seconds=5.5,
+            retry=custom_retry,
+            timeout=60.0,
+        )
+
+    def test_execute_update_sub_second_remaining_timeout_does_not_reset(self) -> None:
+        add_update_count(DML_SQL, 1)
+        add_error(SpannerServicer.ExecuteSql.__name__, unavailable_status())
+
+        with (
+            self._floor_forwarded_timeout(30.0),
+            _patch_sync_retry_sleep(clock_step_seconds=9.5) as sleep_mock,
+            self._checkout_transaction() as transaction,
+        ):
+            transaction.begin()
+            row_count = transaction.execute_update(DML_SQL, timeout=10.0)
+
+        self.assertEqual(row_count, 1)
+        self.assertEqual(sleep_mock.call_count, 1)
+        self.assertEqual(self._timeouts_for_method("/ExecuteSql"), [10.0, 0.5])
+
 
 class TestTransactionUnaryRetryAsync(
     _UnaryRetryAssertionsMixin, AsyncMockServerTestBase
@@ -1193,3 +1406,213 @@ class TestTransactionUnaryRetryAsync(
         self.assertEqual([commit_segments[0][5], commit_segments[1][5]], [1, 2])
         self.assertGreater(commit_segments[2][4], commit_segments[1][4])
         self.assertEqual(commit_segments[2][5], 1)
+
+    async def _assert_async_execute_update_timeout_exhaustion(
+        self,
+        *,
+        expected_timeout_seconds: float,
+        expected_wire_timeouts: list[float | None],
+        clock_step_seconds: float,
+        retry: Any = gapic_v1.method.DEFAULT,
+        timeout: Any = None,
+    ) -> None:
+        database = await self.get_database()
+        for _ in range(len(expected_wire_timeouts)):
+            add_error(SpannerServicer.ExecuteSql.__name__, unavailable_status())
+        kwargs: dict[str, Any] = {"timeout": timeout}
+        if retry is not gapic_v1.method.DEFAULT:
+            kwargs["retry"] = retry
+        timeout_pattern = re.escape(
+            f"Timeout of {expected_timeout_seconds:0.1f}s exceeded"
+        )
+
+        with _patch_async_retry_sleep(clock_step_seconds=clock_step_seconds):
+            async with self._checkout_transaction(database) as transaction:
+                await transaction.begin()
+                segments_before = len(self._segments_for_method("/ExecuteSql"))
+                timeouts_before = len(self._timeouts_for_method("/ExecuteSql"))
+                with self.assertRaisesRegex(
+                    RetryError, timeout_pattern
+                ) as raised_context:
+                    await transaction.execute_update(DML_SQL, **kwargs)
+
+        segments = self._assert_same_request_incrementing_attempts(
+            database,
+            "/ExecuteSql",
+            expected_attempts=len(expected_wire_timeouts),
+            start_index=segments_before,
+        )
+        self.assertEqual(
+            self._timeouts_for_method("/ExecuteSql")[timeouts_before:],
+            expected_wire_timeouts,
+        )
+        self.assertIsInstance(raised_context.exception.cause, ServiceUnavailable)
+        self.assertEqual(
+            raised_context.exception.cause.request_id,
+            self._format_segment(segments[-1]),
+        )
+
+    async def test_async_execute_update_explicit_shorter_timeout_caps_default_retry(
+        self,
+    ) -> None:
+        await self._assert_async_execute_update_timeout_exhaustion(
+            expected_timeout_seconds=10.0,
+            expected_wire_timeouts=[10.0, 4.0],
+            clock_step_seconds=6.0,
+            timeout=10.0,
+        )
+
+    async def test_async_execute_update_explicit_longer_timeout_extends_default_retry(
+        self,
+    ) -> None:
+        database = await self.get_database()
+        add_update_count(DML_SQL, 1)
+        add_error(SpannerServicer.ExecuteSql.__name__, unavailable_status())
+        add_error(SpannerServicer.ExecuteSql.__name__, unavailable_status())
+
+        with _patch_async_retry_sleep(clock_step_seconds=35.0) as sleep_mock:
+            async with self._checkout_transaction(database) as transaction:
+                await transaction.begin()
+                row_count = await transaction.execute_update(DML_SQL, timeout=120.0)
+
+        self.assertEqual(row_count, 1)
+        self.assertEqual(sleep_mock.call_count, 2)
+        self._assert_same_request_incrementing_attempts(
+            database, "/ExecuteSql", expected_attempts=3
+        )
+        self.assertEqual(self._timeouts_for_method("/ExecuteSql"), [120.0, 85.0, 50.0])
+
+    async def test_async_execute_update_explicit_longer_retry_not_cut_short_by_default_timeout(
+        self,
+    ) -> None:
+        database = await self.get_database()
+        add_update_count(DML_SQL, 1)
+        add_error(SpannerServicer.ExecuteSql.__name__, unavailable_status())
+        add_error(SpannerServicer.ExecuteSql.__name__, unavailable_status())
+        long_retry = AsyncRetry(
+            predicate=if_exception_type(ServiceUnavailable),
+            initial=0.25,
+            maximum=1.0,
+            timeout=300.0,
+        )
+
+        with _patch_async_retry_sleep(clock_step_seconds=35.0) as sleep_mock:
+            async with self._checkout_transaction(database) as transaction:
+                await transaction.begin()
+                row_count = await transaction.execute_update(DML_SQL, retry=long_retry)
+
+        self.assertEqual(row_count, 1)
+        self.assertEqual(sleep_mock.call_count, 2)
+        self._assert_same_request_incrementing_attempts(
+            database, "/ExecuteSql", expected_attempts=3
+        )
+        self.assertEqual(self._timeouts_for_method("/ExecuteSql"), [30.0, 30.0, 30.0])
+        self.assertEqual(long_retry.timeout, 300.0)
+
+    async def test_async_execute_update_explicit_timeout_caps_explicit_longer_and_unbounded_retry(
+        self,
+    ) -> None:
+        for retry_timeout in (300.0, None):
+            with self.subTest(retry_timeout=retry_timeout):
+                custom_retry = AsyncRetry(
+                    predicate=if_exception_type(ServiceUnavailable),
+                    initial=0.25,
+                    maximum=1.0,
+                    timeout=retry_timeout,
+                )
+                await self._assert_async_execute_update_timeout_exhaustion(
+                    expected_timeout_seconds=10.0,
+                    expected_wire_timeouts=[10.0, 4.0],
+                    clock_step_seconds=6.0,
+                    retry=custom_retry,
+                    timeout=10.0,
+                )
+                self.assertEqual(custom_retry.timeout, retry_timeout)
+
+    async def test_async_execute_update_explicit_timeout_fails_fast_when_explicit_retry_backoff_exceeds_budget(
+        self,
+    ) -> None:
+        database = await self.get_database()
+        for retry_timeout in (300.0, None):
+            with self.subTest(retry_timeout=retry_timeout):
+                add_error(SpannerServicer.ExecuteSql.__name__, unavailable_status())
+                custom_retry = AsyncRetry(
+                    predicate=if_exception_type(ServiceUnavailable),
+                    initial=0.25,
+                    maximum=1.0,
+                    timeout=retry_timeout,
+                )
+                with (
+                    _patch_async_retry_sleep() as sleep_mock,
+                    mock.patch.object(
+                        retry_unary_async,
+                        "exponential_sleep_generator",
+                        return_value=iter([15.0]),
+                    ),
+                ):
+                    async with self._checkout_transaction(database) as transaction:
+                        await transaction.begin()
+                        segments_before = len(self._segments_for_method("/ExecuteSql"))
+                        timeouts_before = len(self._timeouts_for_method("/ExecuteSql"))
+                        with self.assertRaisesRegex(
+                            RetryError, re.escape("Timeout of 10.0s exceeded")
+                        ) as raised_context:
+                            await transaction.execute_update(
+                                DML_SQL, retry=custom_retry, timeout=10.0
+                            )
+
+                sleep_mock.assert_not_called()
+                segments = self._assert_same_request_incrementing_attempts(
+                    database,
+                    "/ExecuteSql",
+                    expected_attempts=1,
+                    start_index=segments_before,
+                )
+                self.assertEqual(
+                    self._timeouts_for_method("/ExecuteSql")[timeouts_before:],
+                    [10.0],
+                )
+                self.assertIsInstance(
+                    raised_context.exception.cause, ServiceUnavailable
+                )
+                self.assertEqual(
+                    raised_context.exception.cause.request_id,
+                    self._format_segment(segments[0]),
+                )
+                self.assertEqual(custom_retry.timeout, retry_timeout)
+
+    async def test_async_execute_update_tighter_explicit_retry_stops_before_explicit_timeout(
+        self,
+    ) -> None:
+        custom_retry = AsyncRetry(
+            predicate=if_exception_type(ServiceUnavailable),
+            initial=0.25,
+            maximum=1.0,
+            timeout=5.0,
+        )
+        await self._assert_async_execute_update_timeout_exhaustion(
+            expected_timeout_seconds=5.0,
+            expected_wire_timeouts=[60.0, 54.5],
+            clock_step_seconds=5.5,
+            retry=custom_retry,
+            timeout=60.0,
+        )
+
+    async def test_async_execute_update_sub_second_remaining_timeout_does_not_reset(
+        self,
+    ) -> None:
+        database = await self.get_database()
+        add_update_count(DML_SQL, 1)
+        add_error(SpannerServicer.ExecuteSql.__name__, unavailable_status())
+
+        with (
+            self._floor_forwarded_timeout(30.0),
+            _patch_async_retry_sleep(clock_step_seconds=9.5) as sleep_mock,
+        ):
+            async with self._checkout_transaction(database) as transaction:
+                await transaction.begin()
+                row_count = await transaction.execute_update(DML_SQL, timeout=10.0)
+
+        self.assertEqual(row_count, 1)
+        self.assertEqual(sleep_mock.call_count, 1)
+        self.assertEqual(self._timeouts_for_method("/ExecuteSql"), [10.0, 0.5])

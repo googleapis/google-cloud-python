@@ -163,11 +163,20 @@ class Transaction(_SnapshotBase, _BatchBase):
         :type attributes: Optional[Dict[str, Any]]
         :param attributes: (Optional) OpenTelemetry span attributes.
 
-        :type retry: :class:`~google.api_core.retry.Retry`
-        :param retry: (Optional) The retry settings for this request.
+        :type retry: :class:`~google.api_core.retry.AsyncRetry` or None or False
+        :param retry:
+            (Optional) Retry policy for this request, or ``None``/``False`` to
+            disable retries. When ``timeout`` is omitted, an explicit ``retry``
+            policy controls how long retries run and the default timeout
+            applies per attempt.
 
-        :type timeout: float
-        :param timeout: (Optional) The timeout for this request.
+        :type timeout: float or callable or None or False
+        :param timeout:
+            (Optional) Overall timeout in seconds (or timeout decorator) across
+            all attempts of this request. With the default ``retry``, a numeric
+            timeout also sets how long retries can run. With a custom
+            ``retry``, the shorter timeout wins. Pass ``None`` or ``False`` for
+            no request timeout; any timeout on ``retry`` still applies.
 
         :raises: ValueError: if the transaction is not ready to update.
         """
@@ -477,11 +486,20 @@ class Transaction(_SnapshotBase, _BatchBase):
                 unique constraints). Given this, successful execution of a DML
                 statement should not be assumed until the transaction commits.
 
-        :type retry: :class:`~google.api_core.retry.Retry`
-        :param retry: (Optional) The retry settings for this request.
+        :type retry: :class:`~google.api_core.retry.AsyncRetry` or None or False
+        :param retry:
+            (Optional) Retry policy for this request, or ``None``/``False`` to
+            disable retries. When ``timeout`` is omitted, an explicit ``retry``
+            policy controls how long retries run and the default timeout
+            applies per attempt.
 
-        :type timeout: float
-        :param timeout: (Optional) The timeout for this request.
+        :type timeout: float or callable or None or False
+        :param timeout:
+            (Optional) Overall timeout in seconds (or timeout decorator) across
+            all attempts of this request. With the default ``retry``, a numeric
+            timeout also sets how long retries can run. With a custom
+            ``retry``, the shorter timeout wins. Pass ``None`` or ``False`` for
+            no request timeout; any timeout on ``retry`` still applies.
 
         :rtype: int
         :returns: Count of rows affected by the DML statement.
@@ -608,11 +626,20 @@ class Transaction(_SnapshotBase, _BatchBase):
                 unique constraints). Given this, successful execution of a DML
                 statement should not be assumed until the transaction commits.
 
-        :type retry: :class:`~google.api_core.retry.Retry`
-        :param retry: (Optional) The retry settings for this request.
+        :type retry: :class:`~google.api_core.retry.AsyncRetry` or None or False
+        :param retry:
+            (Optional) Retry policy for this request, or ``None``/``False`` to
+            disable retries. When ``timeout`` is omitted, an explicit ``retry``
+            policy controls how long retries run and the default timeout
+            applies per attempt.
 
-        :type timeout: float
-        :param timeout: (Optional) The timeout for this request.
+        :type timeout: float or callable or None or False
+        :param timeout:
+            (Optional) Overall timeout in seconds (or timeout decorator) across
+            all attempts of this request. With the default ``retry``, a numeric
+            timeout also sets how long retries can run. With a custom
+            ``retry``, the shorter timeout wins. Pass ``None`` or ``False`` for
+            no request timeout; any timeout on ``retry`` still applies.
 
         :rtype:
             Tuple(status, Sequence[int])

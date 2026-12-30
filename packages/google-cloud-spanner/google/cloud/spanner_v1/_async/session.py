@@ -466,11 +466,21 @@ class Session(object):
                 If a dict is provided, it must be of the same form as the protobuf
                 message :class:`~google.cloud.spanner_v1.types.RequestOptions`.
 
-        :type retry: :class:`~google.api_core.retry.Retry`
-        :param retry: (Optional) The retry settings for this request.
+        :type retry: :class:`~google.api_core.retry.AsyncRetry` or None or False
+        :param retry:
+            (Optional) Retry policy for this stream, or ``None``/``False`` to
+            disable retries. The retry deadline resets whenever the stream
+            makes progress. When ``timeout`` is omitted, an explicit ``retry``
+            policy controls how long retries run (or forever if its timeout is
+            ``None``), and the default timeout applies per attempt.
 
-        :type timeout: float
-        :param timeout: (Optional) The timeout for this request.
+        :type timeout: float or callable or None or False
+        :param timeout:
+            (Optional) Overall timeout in seconds (or timeout decorator) across
+            all attempts of this stream. With the default ``retry``, a numeric
+            timeout also sets how long retries can run. With a custom
+            ``retry``, the shorter timeout wins. Pass ``None`` or ``False`` for
+            no request timeout; any timeout on ``retry`` still applies.
 
         :type column_info: dict
         :param column_info: (Optional) dict of mapping between column names and additional column information.
