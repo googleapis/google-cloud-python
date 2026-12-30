@@ -624,14 +624,13 @@ class Cursor(object):
             exception = e
             raise
         finally:
-            if not self._in_retry_mode:
-                self._record_for_retry(
-                    operation,
-                    seq_of_params,
-                    exception,
-                    is_execute_many=True,
-                    wrap_result_iterator=wrap_result_iterator,
-                )
+            self._record_for_retry(
+                operation,
+                seq_of_params,
+                exception,
+                is_execute_many=True,
+                wrap_result_iterator=wrap_result_iterator,
+            )
             if self.connection._client_transaction_started is False:
                 self.connection._spanner_transaction_started = False
 
@@ -687,10 +686,12 @@ class Cursor(object):
         is_execute_many: bool,
         wrap_result_iterator: bool,
     ) -> None:
+        if not self._is_in_rw_transaction():
+            return
         self.transaction_helper.add_execute_statement_for_retry(
             self, sql, args, exception, is_execute_many
         )
-        if exception is None and wrap_result_iterator and self._is_in_rw_transaction():
+        if exception is None and wrap_result_iterator:
             self._itr = ChecksumIterator(
                 self._itr,
                 retry_callback=self.transaction_helper._retry_on_abort,

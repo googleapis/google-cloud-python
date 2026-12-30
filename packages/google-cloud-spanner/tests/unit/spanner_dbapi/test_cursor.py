@@ -3078,3 +3078,53 @@ class TestCursor(unittest.TestCase):
 
         self.assertEqual(observed_tags, ["ddl-tag"])
         self.assertIsNone(connection._connection_state.get_value(STATEMENT_TAG))
+
+    def test_read_only_execute_and_executemany_do_not_record_for_retry(self):
+        from google.cloud.spanner_dbapi.checksum import ChecksumIterator
+        from google.cloud.spanner_dbapi.exceptions import ProgrammingError
+
+        connection = self._make_connection(
+            self.INSTANCE, mock.MagicMock(), read_only=True
+        )
+        connection.autocommit = False
+        cursor = self._make_one(connection)
+        snapshot = mock.MagicMock()
+        snapshot.execute_sql.side_effect = [
+            self._make_streamed_result_set([1]),
+            self._make_streamed_result_set([2]),
+            self._make_streamed_result_set([3]),
+        ]
+        connection.snapshot_checkout = mock.Mock(return_value=snapshot)
+
+        with (
+            mock.patch.object(
+                cursor.transaction_helper,
+                "add_execute_statement_for_retry",
+                wraps=cursor.transaction_helper.add_execute_statement_for_retry,
+            ) as add_execute_spy,
+            mock.patch.object(
+                cursor.transaction_helper,
+                "add_checksum_iterator_for_retry",
+                wraps=cursor.transaction_helper.add_checksum_iterator_for_retry,
+            ) as add_checksum_spy,
+        ):
+            cursor.execute("SELECT id FROM singers")
+            self.assertNotIsInstance(cursor._itr, ChecksumIterator)
+            self.assertEqual(cursor.fetchall(), [(1,)])
+
+            cursor.executemany("SELECT id FROM singers WHERE id = %s", [(2,), (3,)])
+            self.assertNotIsInstance(cursor._itr, ChecksumIterator)
+            self.assertEqual(cursor.fetchall(), [(2,), (3,)])
+
+            with self.assertRaisesRegex(ProgrammingError, "read-only mode"):
+                cursor.executemany("INSERT INTO singers (id) VALUES (%s)", [(4,)])
+
+            connection.snapshot_checkout = mock.Mock(
+                side_effect=RuntimeError("snapshot begin failed")
+            )
+            with self.assertRaisesRegex(RuntimeError, "snapshot begin failed"):
+                cursor.execute("SELECT id FROM singers")
+
+        add_execute_spy.assert_not_called()
+        add_checksum_spy.assert_not_called()
+        self.assertEqual(cursor.transaction_helper._statement_result_details_list, [])

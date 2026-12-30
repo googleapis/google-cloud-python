@@ -82,6 +82,12 @@ class TransactionRetryHelper:
     def _retry_on_abort(self, aborted_exception: Aborted) -> None:
         self.retry_transaction(aborted_exception=aborted_exception)
 
+    def _should_record_for_retry(self) -> bool:
+        return (
+            self._connection._client_transaction_started
+            and not self._connection.read_only
+        )
+
     def add_execute_statement_for_retry(
         self, cursor, sql, args, exception, is_execute_many
     ):
@@ -96,7 +102,7 @@ class TransactionRetryHelper:
         statement execution
         :param is_execute_many: True in case of executemany statement execution
         """
-        if not self._connection._client_transaction_started:
+        if not self._should_record_for_retry():
             return
         statement_type = CursorStatementType.EXECUTE
         if is_execute_many:
@@ -134,7 +140,7 @@ class TransactionRetryHelper:
             checksum_iterator (ChecksumIterator): ChecksumIterator wrapping the
                 query result iterator.
         """
-        if not self._connection._client_transaction_started:
+        if not self._should_record_for_retry():
             return
         statement_details = ChecksumStatement(
             statement_type=CursorStatementType.CHECKSUM_ITERATOR,

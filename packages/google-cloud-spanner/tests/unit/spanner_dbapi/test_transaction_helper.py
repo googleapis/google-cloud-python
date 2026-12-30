@@ -109,6 +109,7 @@ class TestTransactionHelper(unittest.TestCase):
     @mock.patch("google.cloud.spanner_dbapi.connection.Connection")
     def setUp(self, mock_connection, mock_cursor):
         mock_connection._reset_for_retry.return_value = None
+        mock_connection.read_only = False
         self._under_test = TransactionRetryHelper(mock_connection)
         self._mock_cursor = mock_cursor
 
@@ -462,15 +463,48 @@ class TestTransactionHelper(unittest.TestCase):
             TransactionOptions.IsolationLevel.SERIALIZABLE,
         )
 
-    def test_add_checksum_iterator_for_retry_when_not_in_transaction(self):
-        self._under_test._connection._client_transaction_started = False
-        checksum_iterator = ChecksumIterator(iter([(1,)]))
+    def test_add_execute_statement_for_retry_ignored_outside_rw_transaction(self):
+        for client_transaction_started, read_only in (
+            (False, False),
+            (False, True),
+            (True, True),
+        ):
+            with self.subTest(
+                client_transaction_started=client_transaction_started,
+                read_only=read_only,
+            ):
+                self._under_test._connection._client_transaction_started = (
+                    client_transaction_started
+                )
+                self._under_test._connection.read_only = read_only
 
-        self._under_test.add_checksum_iterator_for_retry(
-            self._mock_cursor, checksum_iterator
-        )
+                self._under_test.add_execute_statement_for_retry(
+                    self._mock_cursor, SQL, ARGS, None, False
+                )
 
-        self.assertEqual(self._under_test._statement_result_details_list, [])
+                self.assertEqual(self._under_test._statement_result_details_list, [])
+
+    def test_add_checksum_iterator_for_retry_ignored_outside_rw_transaction(self):
+        for client_transaction_started, read_only in (
+            (False, False),
+            (False, True),
+            (True, True),
+        ):
+            with self.subTest(
+                client_transaction_started=client_transaction_started,
+                read_only=read_only,
+            ):
+                self._under_test._connection._client_transaction_started = (
+                    client_transaction_started
+                )
+                self._under_test._connection.read_only = read_only
+                checksum_iterator = ChecksumIterator(iter([(1,)]))
+
+                self._under_test.add_checksum_iterator_for_retry(
+                    self._mock_cursor, checksum_iterator
+                )
+
+                self.assertEqual(self._under_test._statement_result_details_list, [])
 
     def test_add_checksum_iterator_for_retry_registers_statement(self):
         self._under_test._connection._client_transaction_started = True
