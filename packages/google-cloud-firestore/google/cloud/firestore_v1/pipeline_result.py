@@ -29,7 +29,8 @@ from typing import (
 )
 
 from google.cloud.firestore_v1 import _helpers
-from google.cloud.firestore_v1.field_path import FieldPath, get_nested_value
+from google.cloud.firestore_v1.field_path import FieldPath, parse_field_path
+from google.cloud.firestore_v1.order import TypeOrder
 from google.cloud.firestore_v1.query_profile import ExplainStats, QueryExplainError
 from google.cloud.firestore_v1.types.document import Value
 from google.cloud.firestore_v1.types.firestore import ExecutePipelineRequest
@@ -160,12 +161,39 @@ class PipelineResult:
 
         Returns:
             The data at the specified field location, decoded to Python types.
+
+        Raises:
+            ValueError: If the field path is empty or invalid.
+            KeyError: If a field is missing or a path crosses a non-map value.
         """
-        str_path = (
-            field_path if isinstance(field_path, str) else field_path.to_api_repr()
+        parts = (
+            parse_field_path(field_path)
+            if isinstance(field_path, str)
+            else field_path.parts
         )
-        value = get_nested_value(str_path, self._fields_pb)
+        if not parts:
+            raise ValueError("Field path cannot be empty.")
+
+        value: Any = self._fields_pb
+        for part in parts:
+            if isinstance(value, Value):
+                if not self._is_map(value):
+                    raise KeyError(f"Cannot traverse non-map field in {field_path!r}")
+                value = value.map_value.fields
+            # Indexing a missing protobuf map key can create an empty Value.
+            if part not in value:
+                raise KeyError(f"{part!r} is not contained in the data")
+            value = value[part]
         return _helpers.decode_value(value, self._client)
+
+    def _is_map(self, value: Value) -> bool:
+        if "map_value" not in value:
+            return False
+        if TypeOrder.from_value(value) == TypeOrder.OBJECT:
+            return True
+        # Vectors and BSON scalars use maps on the wire, but an invalid BSON
+        # tag can still decode to an ordinary dictionary.
+        return isinstance(_helpers.decode_value(value, self._client), dict)
 
 
 T = TypeVar("T", bound=PipelineResult)
