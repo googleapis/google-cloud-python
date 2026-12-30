@@ -1151,6 +1151,10 @@ class Blob(_PropertyMixin):
                 response = None
                 while not download.finished:
                     response = download.consume_next_chunk(transport, timeout=timeout)
+                if response is not None:
+                    self._properties["contentEncoding"] = response.headers.get(
+                        "Content-Encoding", None
+                    )
 
         if end is not None:
             actual_start = start if start is not None else 0
