@@ -306,6 +306,10 @@ class Batch(base.Batch):
         if not self._message_wrappers:
             _LOGGER.debug("No messages to publish, exiting commit")
             self._status = base.BatchStatus.SUCCESS
+            if self._batch_done_callback is not None:
+                # An ordered sequencer waits for its first batch to be done before
+                # it commits the next one, so it needs to know about empty ones too.
+                self._batch_done_callback(True)
             return
 
         # Begin the request to publish these messages.

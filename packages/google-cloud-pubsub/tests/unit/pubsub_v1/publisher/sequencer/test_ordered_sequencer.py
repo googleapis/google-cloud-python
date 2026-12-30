@@ -18,10 +18,11 @@ from unittest import mock
 import pytest
 from google.auth import credentials
 
-from google.cloud.pubsub_v1 import publisher
+from google.cloud.pubsub_v1 import publisher, types
 from google.cloud.pubsub_v1.open_telemetry.publish_message_wrapper import (
     PublishMessageWrapper,
 )
+from google.cloud.pubsub_v1.publisher import exceptions
 from google.cloud.pubsub_v1.publisher._sequencer import ordered_sequencer
 from google.pubsub_v1 import types as gapic_types
 
@@ -332,3 +333,80 @@ def test_publish_after_finish():
 
     # Go back to accepting-messages mode.
     assert not sequencer.is_finished()
+
+
+def create_sequencer_without_threads():
+    """Return a sequencer whose batches are only sent by calling _commit()."""
+    client = publisher.Client(
+        # No commit timer.
+        batch_settings=types.BatchSettings(max_latency=float("inf")),
+        credentials=credentials.AnonymousCredentials(),
+    )
+    client._gapic_publish = mock.Mock(
+        side_effect=lambda messages, **kwargs: gapic_types.PublishResponse(
+            message_ids=[message.data.decode() for message in messages]
+        )
+    )
+    sequencer = create_ordered_sequencer(client)
+    create_batch = sequencer._create_batch
+
+    def create_batch_without_thread(**kwargs):
+        batch = create_batch(**kwargs)
+        batch._start_commit_thread = mock.Mock()
+        return batch
+
+    sequencer._create_batch = create_batch_without_thread
+    return sequencer
+
+
+def publish_too_large_message(sequencer):
+    message = PublishMessageWrapper(
+        message=gapic_types.PubsubMessage(data=b"x" * (10 * 1000 * 1000 + 1))
+    )
+    with pytest.raises(exceptions.MessageTooLargeError):
+        sequencer.publish(message)
+
+
+def test_publish_after_too_large_message():
+    sequencer = create_sequencer_without_threads()
+
+    first_future = sequencer.publish(create_message())
+    first_batch = sequencer._get_batches()[0]
+    sequencer.commit()
+
+    # The first batch no longer takes messages, so this creates an empty one.
+    publish_too_large_message(sequencer)
+    empty_batch = sequencer._get_batches()[1]
+
+    first_batch._commit()
+    assert first_future.done()
+    assert not sequencer.is_finished()
+
+    # Publish while the empty batch is being committed, so that the message goes
+    # to a new batch behind it.
+    sequencer.commit()
+    second_future = sequencer.publish(create_message())
+    assert len(sequencer._get_batches()) == 2
+
+    # The empty batch is done and must not block the one behind it.
+    empty_batch._commit()
+    sequencer.commit()
+    assert len(sequencer._get_batches()) == 1
+    sequencer._get_batches()[0]._commit()
+
+    assert second_future.done()
+    assert second_future.result() == "foo"
+    assert sequencer.is_finished()
+
+
+def test_finished_after_too_large_message():
+    sequencer = create_sequencer_without_threads()
+
+    publish_too_large_message(sequencer)
+    empty_batch = sequencer._get_batches()[0]
+    sequencer.commit()
+    empty_batch._commit()
+
+    # Nothing is left to send, so the sequencer can be cleaned up.
+    assert sequencer.is_finished()
+    assert len(sequencer._get_batches()) == 0

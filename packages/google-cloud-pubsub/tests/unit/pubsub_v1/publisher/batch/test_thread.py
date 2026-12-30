@@ -671,6 +671,19 @@ def test_batch_done_callback_called_on_success():
     assert batch_done_callback_tracker.success
 
 
+def test_batch_done_callback_called_when_no_messages():
+    batch_done_callback_tracker = BatchDoneCallbackTracker()
+    batch = create_batch(batch_done_callback=batch_done_callback_tracker)
+
+    with mock.patch.object(type(batch.client), "_gapic_publish") as _gapic_publish:
+        batch._commit()
+
+    _gapic_publish.assert_not_called()
+    assert batch.status == BatchStatus.SUCCESS
+    assert batch_done_callback_tracker.called
+    assert batch_done_callback_tracker.success
+
+
 def test_batch_done_callback_called_on_publish_failure():
     batch_done_callback_tracker = BatchDoneCallbackTracker()
     batch = create_batch(batch_done_callback=batch_done_callback_tracker)
