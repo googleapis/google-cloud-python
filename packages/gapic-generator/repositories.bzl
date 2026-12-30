@@ -13,6 +13,7 @@ def gapic_generator_python():
         http_archive,
         name = "pandoc_linux_arm_64",
         build_file_content = _PANDOC_BUILD_FILE,
+        sha256 = "4ef2997ff0fa7f86ada5a217722f4f732293e38518b4442ececce16628bd0e44",
         strip_prefix = "pandoc-3.7.0.2",
         url = "https://github.com/jgm/pandoc/releases/download/3.7.0.2/pandoc-3.7.0.2-linux-arm64.tar.gz",
     )
@@ -21,6 +22,7 @@ def gapic_generator_python():
         http_archive,
         name = "pandoc_linux_x86_64",
         build_file_content = _PANDOC_BUILD_FILE,
+        sha256 = "8f8f67fdd540b6519326b0ac49d5c55c5d5d15e43920e80a086e02c8aff83268",
         strip_prefix = "pandoc-3.7.0.2",
         url = "https://github.com/jgm/pandoc/releases/download/3.7.0.2/pandoc-3.7.0.2-linux-amd64.tar.gz",
     )
@@ -29,6 +31,7 @@ def gapic_generator_python():
         http_archive,
         name = "pandoc_macOS_arm_64",
         build_file_content = _PANDOC_BUILD_FILE,
+        sha256 = "66a579bd8aae83de0bbeba43900953b075a6a3caaa7d1bfc19173e8f95d2ea17",
         strip_prefix = "pandoc-3.7.0.2",
         url = "https://github.com/jgm/pandoc/releases/download/3.7.0.2/pandoc-3.7.0.2-arm64-macOS.zip",
     )
@@ -37,6 +40,7 @@ def gapic_generator_python():
         http_archive,
         name = "pandoc_macOS_x86_64",
         build_file_content = _PANDOC_BUILD_FILE,
+        sha256 = "5495af2c548bd49fe00c28a7f6dadaa1348e6338b92368d3d6e29fd3e16061d1",
         strip_prefix = "pandoc-3.7.0.2",
         url = "https://github.com/jgm/pandoc/releases/download/3.7.0.2/pandoc-3.7.0.2-x86_64-macOS.zip",
     )
@@ -45,6 +49,7 @@ def gapic_generator_python():
         http_archive,
         name = "pandoc_windows_x86_64",
         build_file_content = _PANDOC_BUILD_FILE,
+        sha256 = "14fa62cf39c930958818ecead2a6afe93f6e640cb4f510ffe6f9b486dce0ba13",
         strip_prefix = "pandoc-3.7.0.2",
         url = "https://github.com/jgm/pandoc/releases/download/3.7.0.2/pandoc-3.7.0.2-windows-x86_64.zip",
     )

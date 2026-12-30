@@ -69,6 +69,18 @@ DEFAULT_PYTHON_VERSION = "3.15"
 PREVIEW_PYTHON_VERSION = "3.15"
 
 
+def _get_constraints_path(testing_dir: Path, python_version: str) -> str:
+    """Return the constraints file path for the given Python version."""
+    override = testing_dir / f"constraints-override-{python_version}.txt"
+    if override.exists():
+        return str(override)
+    if python_version == LOWEST_PYTHON_VERSION:
+        return str(testing_dir / "constraints-lowest.txt")
+    if python_version in (DEFAULT_PYTHON_VERSION, PREVIEW_PYTHON_VERSION):
+        return str(testing_dir / "constraints-latest.txt")
+    return str(testing_dir / "constraints-intermediate.txt")
+
+
 @nox.session(python=ALL_PYTHON_VERSIONS)
 def unit(session):
     """Run the unit test suite."""
@@ -160,8 +172,8 @@ class FragTester:
                 # This is needed to recreate the issue reported in
                 # https://github.com/googleapis/gapic-generator-python/issues/1748
                 # The ads templates do not have constraints files.
-                constraints_path = str(
-                    f"{tmp_dir}/testing/constraints-{self.session.python}.txt"
+                constraints_path = _get_constraints_path(
+                    Path(tmp_dir) / "testing", self.session.python
                 )
                 self.session.install(tmp_dir, "-e", ".", "-qqq", "-r", constraints_path)
 
@@ -394,22 +406,12 @@ def showcase_library(
             # supported version of a dependency.
             # This is needed to recreate the issue reported in
             # https://github.com/googleapis/google-cloud-python/issues/12254
-            constraints_path = str(
-                f"{tmp_dir}/testing/constraints-{session.python}.txt"
+            constraints_path = _get_constraints_path(
+                Path(tmp_dir) / "testing", session.python
             )
             extras = ""
             if rest_async_io_enabled or install_async_rest_extra:
                 extras = "[async_rest]"
-                async_rest_constraints_path = str(
-                    f"{tmp_dir}/testing/constraints-{session.python}-async-rest.txt"
-                )
-                if os.path.exists(async_rest_constraints_path):
-                    # use async-rest constraints if available
-                    constraints_path = async_rest_constraints_path
-                else:
-                    session.log(
-                        f"{async_rest_constraints_path} not found. Using base constraints file"
-                    )
             session.install("-e", f"{tmp_dir}{extras}", "-r", constraints_path)
         else:
             # The ads templates do not have constraints files.
