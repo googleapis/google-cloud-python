@@ -18,7 +18,9 @@ from google.api_core import client_options as client_options_lib
 from google.cloud import bigquery
 from google.oauth2 import service_account
 
-USER_AGENT_TEMPLATE = "sqlalchemy/{}"
+from sqlalchemy_bigquery.version import __version__
+
+USER_AGENT_TEMPLATE = "sqlalchemy/{} sqlalchemy-bigquery/{}"
 SCOPES = (
     "https://www.googleapis.com/auth/bigquery",
     "https://www.googleapis.com/auth/cloud-platform",
@@ -35,7 +37,7 @@ def google_client_info(
     """
 
     if user_agent is None:
-        user_agent = USER_AGENT_TEMPLATE.format(sqlalchemy.__version__)
+        user_agent = USER_AGENT_TEMPLATE.format(sqlalchemy.__version__, __version__)
     return client_info.ClientInfo(user_agent=user_agent)
 
 
