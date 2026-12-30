@@ -126,6 +126,34 @@ def test_key_ctor_parent_bad_namespace(database_id):
 
 
 @pytest.mark.parametrize("database_id", [None, "somedb"])
+def test_key_ctor_empty_namespace_is_default_namespace(database_id):
+    key = _make_key(
+        "KIND", 1234, namespace="", project=_DEFAULT_PROJECT, database=database_id
+    )
+    default_key = _make_key(
+        "KIND", 1234, project=_DEFAULT_PROJECT, database=database_id
+    )
+    assert key.namespace is None
+    assert key == default_key
+    assert hash(key) == hash(default_key)
+
+
+@pytest.mark.parametrize("database_id", [None, "somedb"])
+def test_key_ctor_parent_default_namespace_child_empty_namespace(database_id):
+    parent_key = _make_key("KIND", 1234, project=_DEFAULT_PROJECT, database=database_id)
+    key = _make_key(
+        "KIND2",
+        1234,
+        namespace="",
+        parent=parent_key,
+        project=_DEFAULT_PROJECT,
+        database=database_id,
+    )
+    assert key.namespace is None
+    assert key.parent == parent_key
+
+
+@pytest.mark.parametrize("database_id", [None, "somedb"])
 def test_key_ctor_parent_bad_project(database_id):
     parent_key = _make_key("KIND", 1234, project="FOO", database=database_id)
     with pytest.raises(ValueError) as exc:
@@ -599,6 +627,12 @@ def test_key_to_legacy_urlsafe_w_nondefault_database():
         ValueError, match="to_legacy_urlsafe only supports the default database"
     ):
         key.to_legacy_urlsafe()
+
+
+def test_key_to_legacy_urlsafe_w_empty_namespace():
+    key = _make_key("KIND", 1234, namespace="", project=_DEFAULT_PROJECT)
+    default_key = _make_key("KIND", 1234, project=_DEFAULT_PROJECT)
+    assert key.to_legacy_urlsafe() == default_key.to_legacy_urlsafe()
 
 
 def test_key_from_legacy_urlsafe():
