@@ -67,6 +67,14 @@ class _AsyncRequestQueueGenerator:
         self._queue = queue
         self._initial_request = initial_request
         self.call: Optional[aio.Call] = None
+        self._stopped = False
+        self._get_task: Optional[asyncio.Future] = None
+
+    def stop(self) -> None:
+        """Ends the generator, even if it is waiting on an empty queue."""
+        self._stopped = True
+        if self._get_task is not None:
+            self._get_task.cancel()
 
     def _is_active(self) -> bool:
         """Returns true if the call is not set or not completed."""
@@ -97,8 +105,18 @@ class _AsyncRequestQueueGenerator:
             else:
                 yield self._initial_request
 
-        while True:
-            item = await self._queue.get()
+        while not self._stopped:
+            self._get_task = asyncio.ensure_future(self._queue.get())
+            try:
+                item = await self._get_task
+            except asyncio.CancelledError:
+                # Cancelled by `stop()`, and not by gRPC cancelling its
+                # request poller.
+                if self._stopped:
+                    return
+                raise
+            finally:
+                self._get_task = None
 
             # The consumer explicitly sent "None", indicating that the request
             # should end.
@@ -168,6 +186,11 @@ class AsyncBidiRpc(BidiRpcBase):
         """Opens the stream."""
         if self.is_active:
             raise ValueError("Cannot open an already open stream.")
+
+        # The previous call has ended, but its request generator may still be
+        # waiting on the shared queue. End it so that it can't leak.
+        if self._request_generator is not None:
+            self._request_generator.stop()
 
         request_generator = _AsyncRequestQueueGenerator(
             self._request_queue, initial_request=self._initial_request
