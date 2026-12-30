@@ -69,6 +69,18 @@ DEFAULT_PYTHON_VERSION = "3.15"
 PREVIEW_PYTHON_VERSION = "3.15"
 
 
+def _get_constraints_path(testing_dir: Path, python_version: str) -> str:
+    """Return the constraints file path for the given Python version."""
+    override = testing_dir / f"constraints-override-{python_version}.txt"
+    if override.exists():
+        return str(override)
+    if python_version == LOWEST_PYTHON_VERSION:
+        return str(testing_dir / "constraints-lowest.txt")
+    if python_version in (DEFAULT_PYTHON_VERSION, PREVIEW_PYTHON_VERSION):
+        return str(testing_dir / "constraints-latest.txt")
+    return str(testing_dir / "constraints-intermediate.txt")
+
+
 @nox.session(python=ALL_PYTHON_VERSIONS)
 def unit(session):
     """Run the unit test suite."""
@@ -160,14 +172,9 @@ class FragTester:
                 # This is needed to recreate the issue reported in
                 # https://github.com/googleapis/gapic-generator-python/issues/1748
                 # The ads templates do not have constraints files.
-                tier = (
-                    "lowest"
-                    if self.session.python == "3.11"
-                    else "latest"
-                    if self.session.python == "3.15"
-                    else "intermediate"
+                constraints_path = _get_constraints_path(
+                    Path(tmp_dir) / "testing", self.session.python
                 )
-                constraints_path = str(f"{tmp_dir}/testing/constraints-{tier}.txt")
                 self.session.install(tmp_dir, "-e", ".", "-qqq", "-r", constraints_path)
 
             # Run the fragment's generated unit tests.
@@ -399,14 +406,9 @@ def showcase_library(
             # supported version of a dependency.
             # This is needed to recreate the issue reported in
             # https://github.com/googleapis/google-cloud-python/issues/12254
-            tier = (
-                "lowest"
-                if session.python == "3.11"
-                else "latest"
-                if session.python == "3.15"
-                else "intermediate"
+            constraints_path = _get_constraints_path(
+                Path(tmp_dir) / "testing", session.python
             )
-            constraints_path = str(f"{tmp_dir}/testing/constraints-{tier}.txt")
             extras = ""
             if rest_async_io_enabled or install_async_rest_extra:
                 extras = "[async_rest]"
