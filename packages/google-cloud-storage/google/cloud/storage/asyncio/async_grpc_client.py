@@ -14,6 +14,8 @@
 
 """An async client for interacting with Google Cloud Storage using the gRPC API."""
 
+import copy
+
 import google.auth
 import grpc
 from google.auth import credentials as auth_credentials
@@ -22,7 +24,7 @@ from google.cloud import _storage_v2 as storage_v2
 from google.cloud._storage_v2.services.storage.transports.base import (
     DEFAULT_CLIENT_INFO,
 )
-from google.cloud.storage import __version__, _opentelemetry_metrics
+from google.cloud.storage import __version__, _agents, _opentelemetry_metrics
 from google.cloud.storage._bucket_metadata_cache import BucketMetadataCache
 from google.cloud.storage._helpers import create_trace_span_helper
 from google.cloud.storage.asyncio import _utils
@@ -165,13 +167,14 @@ class AsyncGrpcClient:
             return
 
         if client_info is None:
-            client_info = DEFAULT_CLIENT_INFO
+            client_info = copy.copy(DEFAULT_CLIENT_INFO)
         client_info.client_library_version = __version__
         if client_info.user_agent is None:
             client_info.user_agent = ""
         agent_version = f"gcloud-python/{__version__}"
         if agent_version not in client_info.user_agent:
             client_info.user_agent += f" {agent_version} "
+        _agents.append_agent_to_client_info(client_info)
 
         self._universe_domain = _resolve_universe_domain(client_options)
         self._grpc_client = self._create_async_grpc_client(

@@ -22,7 +22,7 @@ from google.api_core import exceptions as api_exceptions
 from google.cloud.exceptions import NotFound
 
 from google.cloud import _http
-from google.cloud.storage import __version__, _helpers
+from google.cloud.storage import __version__, _agents, _helpers
 from google.cloud.storage._opentelemetry_tracing import (
     HAS_OPENTELEMETRY,
     _is_bucket_metadata_disabled,
@@ -69,6 +69,7 @@ class Connection(_http.JSONConnection):
         agent_version = f"gcloud-python/{__version__}"
         if agent_version not in self._client_info.user_agent:
             self._client_info.user_agent += f" {agent_version} "
+        _agents.append_agent_to_client_info(self._client_info)
 
     API_VERSION = _helpers._API_VERSION
     """The version of the API, used in building the API call's URL."""
