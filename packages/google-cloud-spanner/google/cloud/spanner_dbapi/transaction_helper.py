@@ -277,12 +277,17 @@ class TransactionRetryHelper:
 
     def _replay_statements(self) -> None:
         cursor_map: Dict[Cursor, Cursor] = {}
-        for statement_result_details in self._statement_result_details_list:
-            cursor = self._get_or_create_retry_cursor(
-                statement_result_details.cursor, cursor_map
-            )
-            with self._connection._connection_state.statement_scope(inherit=False):
-                _replay_statement(statement_result_details, cursor)
+        try:
+            for statement_result_details in self._statement_result_details_list:
+                cursor = self._get_or_create_retry_cursor(
+                    statement_result_details.cursor, cursor_map
+                )
+                with self._connection._connection_state.statement_scope(inherit=False):
+                    _replay_statement(statement_result_details, cursor)
+        finally:
+            for retry_cursor in cursor_map.values():
+                _close_iterator(retry_cursor._itr)
+                retry_cursor._itr = None
 
     def _get_or_create_retry_cursor(
         self, original_cursor: Cursor, cursor_map: Dict[Cursor, Cursor]
@@ -361,7 +366,6 @@ def _handle_statement(
     ):
         raise RetryAborted(RETRY_ABORTED_ERROR)
     if statement_result_details.result_type == ResultType.EXCEPTION:
-        _close_iterator(cursor._itr)
         raise RetryAborted(RETRY_ABORTED_ERROR)
 
 

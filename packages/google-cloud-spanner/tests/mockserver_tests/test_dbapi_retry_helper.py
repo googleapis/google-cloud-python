@@ -44,6 +44,9 @@ from google.cloud.spanner_v1 import (
     CommitRequest,
     ExecuteBatchDmlRequest,
     ExecuteSqlRequest,
+    PartialResultSet,
+    ResultSetMetadata,
+    ResultSetStats,
     RollbackRequest,
     TypeCode,
 )
@@ -55,6 +58,7 @@ from tests.mockserver_tests.mock_server_test_base import (
     aborted_status,
     add_error,
     add_execute_streaming_sql_error,
+    add_execute_streaming_sql_results,
     add_single_result,
     add_update_count,
 )
@@ -2039,3 +2043,283 @@ class TestDbapiRetryHelper(MockServerTestBase):
                     connection.close()
 
                 self.assertEqual(len(self._requests_of_type(ExecuteSqlRequest)), 1)
+
+    @contextmanager
+    def _track_run_statement_streams(self, connection):
+        observed_streams = []
+        original_run_statement = connection.run_statement
+
+        def tracked_run_statement(*args, **kwargs):
+            result_set = original_run_statement(*args, **kwargs)
+            observed_streams.append(result_set)
+            return result_set
+
+        with mock.patch.object(
+            connection, "run_statement", side_effect=tracked_run_statement
+        ):
+            yield observed_streams
+
+    def test_plain_dml_rowcount_mismatch_on_commit_abort_raises_retry_aborted(self):
+        """Verifies plain single DML verifies exact rowcount across Aborted
+        retries (including parameterized and multi-chunk empty streams) and
+        raises RetryAborted when the affected row count diverges.
+        """
+        cases = (
+            ("update_1_to_0", _UPDATE_SQL, None, _UPDATE_SQL, 1, 0, False, True),
+            ("update_0_to_1", _UPDATE_SQL, None, _UPDATE_SQL, 0, 1, False, False),
+            (
+                "delete_2_to_1",
+                "delete from singers where id < 3",
+                None,
+                "delete from singers where id < 3",
+                2,
+                1,
+                False,
+                False,
+            ),
+            (
+                "insert_1_to_2",
+                "insert into singers (id, name) values (1, 'A')",
+                None,
+                "insert into singers (id, name) values (1, 'A')",
+                1,
+                2,
+                False,
+                True,
+            ),
+            (
+                "parameterized_update_1_to_0",
+                "update singers set name = %s where id = %s",
+                ("Updated", 1),
+                "update singers set name = @a0 where id = @a1",
+                1,
+                0,
+                False,
+                True,
+            ),
+            (
+                "multi_chunk_plain_dml_1_to_0",
+                _UPDATE_SQL,
+                None,
+                _UPDATE_SQL,
+                1,
+                0,
+                True,
+                True,
+            ),
+        )
+        for (
+            statement_kind,
+            sql,
+            args,
+            wire_sql,
+            initial_count,
+            retry_count,
+            multi_chunk,
+            inspect_rowcount,
+        ) in cases:
+            with self.subTest(statement_kind=statement_kind):
+                self.spanner_service.clear_requests()
+                self.spanner_service.clear_results()
+
+                def register_count(count: int) -> None:
+                    if multi_chunk:
+                        add_execute_streaming_sql_results(
+                            wire_sql,
+                            [
+                                PartialResultSet(metadata=ResultSetMetadata()),
+                                PartialResultSet(
+                                    stats=ResultSetStats(row_count_exact=count),
+                                    last=True,
+                                ),
+                            ],
+                        )
+                    else:
+                        add_update_count(wire_sql, count)
+
+                register_count(initial_count)
+
+                with self._open_connection() as connection:
+                    with connection.cursor() as cursor:
+                        if args is None:
+                            cursor.execute(sql)
+                        else:
+                            cursor.execute(sql, args)
+                        if inspect_rowcount:
+                            self.assertEqual(cursor.rowcount, initial_count)
+
+                    register_count(retry_count)
+                    add_error(SpannerServicer.Commit.__name__, aborted_status())
+                    with self._patch_retry_sleep() as sleep_mock:
+                        with self.assertRaisesRegex(RetryAborted, RETRY_ABORTED_ERROR):
+                            connection.commit()
+
+                sleep_mock.assert_called_once()
+                execute_requests = self._requests_of_type(ExecuteSqlRequest)
+                self.assertEqual(len(execute_requests), 2)
+                self.assertEqual(
+                    [request.sql for request in execute_requests],
+                    [wire_sql, wire_sql],
+                )
+                if args is not None:
+                    expected_params = {"a0": "Updated", "a1": "1"}
+                    self.assertEqual(dict(execute_requests[0].params), expected_params)
+                    self.assertEqual(dict(execute_requests[1].params), expected_params)
+                self.assertEqual(len(self._requests_of_type(CommitRequest)), 1)
+                self.assertEqual(len(self._requests_of_type(RollbackRequest)), 1)
+
+    def test_plain_dml_matching_rowcount_on_commit_abort_commits(self):
+        """Verifies plain single DML with matching rowcount on Aborted retry
+        (including zero-row updates) retries cleanly and commits.
+        """
+        for expected_count in (0, 2):
+            with self.subTest(expected_count=expected_count):
+                self.spanner_service.clear_requests()
+                self.spanner_service.clear_results()
+                add_update_count(_UPDATE_SQL, expected_count)
+                with self._open_connection() as connection:
+                    with connection.cursor() as cursor:
+                        cursor.execute(_UPDATE_SQL)
+                        self.assertEqual(cursor.rowcount, expected_count)
+
+                    add_error(SpannerServicer.Commit.__name__, aborted_status())
+                    with self._patch_retry_sleep() as sleep_mock:
+                        connection.commit()
+
+                sleep_mock.assert_called_once()
+                self.assertEqual(len(self._requests_of_type(ExecuteSqlRequest)), 2)
+                self.assertEqual(len(self._requests_of_type(CommitRequest)), 2)
+                self.assertEqual(len(self._requests_of_type(RollbackRequest)), 0)
+
+    def test_plain_dml_rowcount_mismatch_on_mid_transaction_abort_raises_retry_aborted(
+        self,
+    ):
+        """Verifies a mid-transaction Aborted triggers rowcount verification on
+        earlier plain DML, stops replay on mismatch, and marks the transaction
+        aborted.
+        """
+        delete_sql = "delete from singers where id = 2"
+        add_update_count(_UPDATE_SQL, 1)
+        add_update_count(delete_sql, 1)
+
+        with self._open_connection() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(_UPDATE_SQL)
+                self.assertEqual(cursor.rowcount, 1)
+
+                add_update_count(_UPDATE_SQL, 0)
+                add_error(
+                    SpannerServicer.ExecuteStreamingSql.__name__, aborted_status()
+                )
+                with self._patch_retry_sleep() as sleep_mock:
+                    with self.assertRaisesRegex(RetryAborted, RETRY_ABORTED_ERROR):
+                        cursor.execute(delete_sql)
+
+                with self.assertRaisesRegex(OperationalError, "already been aborted"):
+                    cursor.execute(_UPDATE_SQL)
+
+            connection.rollback()
+
+        sleep_mock.assert_called_once()
+        self.assertEqual(
+            [request.sql for request in self._requests_of_type(ExecuteSqlRequest)],
+            [_UPDATE_SQL, delete_sql, _UPDATE_SQL],
+        )
+        self.assertEqual(len(self._requests_of_type(RollbackRequest)), 1)
+
+    def test_reused_cursor_dml_then_select_verifies_both_on_commit_abort(self):
+        """Verifies reusing one cursor for plain DML followed by SELECT checks
+        both the DML rowcount and the SELECT checksum on commit abort.
+        """
+        for scenario in ("dml_diverges", "select_diverges", "both_match"):
+            with self.subTest(scenario=scenario):
+                self.spanner_service.clear_requests()
+                self.spanner_service.clear_results()
+                add_update_count(_UPDATE_SQL, 1)
+                add_single_result(
+                    _SELECT_SQL, "name", TypeCode.STRING, [("Row1",), ("Row2",)]
+                )
+                with self._open_connection() as connection:
+                    with connection.cursor() as cursor:
+                        cursor.execute(_UPDATE_SQL)
+                        self.assertEqual(cursor.rowcount, 1)
+
+                        cursor.execute(_SELECT_SQL)
+                        self.assertEqual(cursor.fetchall(), [("Row1",), ("Row2",)])
+
+                    if scenario == "dml_diverges":
+                        add_update_count(_UPDATE_SQL, 0)
+                    elif scenario == "select_diverges":
+                        add_single_result(
+                            _SELECT_SQL,
+                            "name",
+                            TypeCode.STRING,
+                            [("ChangedRow1",), ("Row2",)],
+                        )
+
+                    add_error(SpannerServicer.Commit.__name__, aborted_status())
+                    with self._patch_retry_sleep() as sleep_mock:
+                        if scenario == "both_match":
+                            connection.commit()
+                        else:
+                            with self.assertRaisesRegex(
+                                RetryAborted, RETRY_ABORTED_ERROR
+                            ):
+                                connection.commit()
+
+                sleep_mock.assert_called_once()
+                expected_sql_requests = 3 if scenario == "dml_diverges" else 4
+                expected_commits = 2 if scenario == "both_match" else 1
+                expected_rollbacks = 0 if scenario == "both_match" else 1
+                self.assertEqual(
+                    len(self._requests_of_type(ExecuteSqlRequest)),
+                    expected_sql_requests,
+                )
+                self.assertEqual(
+                    len(self._requests_of_type(CommitRequest)), expected_commits
+                )
+                self.assertEqual(
+                    len(self._requests_of_type(RollbackRequest)), expected_rollbacks
+                )
+
+    def test_open_select_stream_and_plain_dml_divergence_closes_all_streams(self):
+        """Verifies plain DML rowcount divergence closes active open streams and
+        blocks further cursor reads after RetryAborted.
+        """
+        add_single_result(_SELECT_SQL, "name", TypeCode.STRING, [("Row1",), ("Row2",)])
+        add_update_count(_UPDATE_SQL, 1)
+
+        with self._open_connection() as connection:
+            with self._track_run_statement_streams(connection) as streams:
+                cursor1 = connection.cursor()
+                cursor2 = connection.cursor()
+                try:
+                    cursor1.execute(_SELECT_SQL)
+                    self.assertEqual(cursor1.fetchone(), ("Row1",))
+
+                    cursor2.execute(_UPDATE_SQL)
+                    self.assertEqual(cursor2.rowcount, 1)
+
+                    add_update_count(_UPDATE_SQL, 0)
+                    add_error(SpannerServicer.Commit.__name__, aborted_status())
+                    with self._patch_retry_sleep() as sleep_mock:
+                        with self.assertRaisesRegex(RetryAborted, RETRY_ABORTED_ERROR):
+                            connection.commit()
+
+                    self.assertEqual(len(streams), 4)
+                    self.assertTrue(all(stream._closed for stream in streams))
+                    with self.assertRaisesRegex(
+                        OperationalError, "already been aborted"
+                    ):
+                        cursor1.fetchone()
+                finally:
+                    cursor1.close()
+                    cursor2.close()
+
+        sleep_mock.assert_called_once()
+        self.assertEqual(
+            [request.sql for request in self._requests_of_type(ExecuteSqlRequest)],
+            [_SELECT_SQL, _UPDATE_SQL, _SELECT_SQL, _UPDATE_SQL],
+        )
+        self.assertEqual(len(self._requests_of_type(CommitRequest)), 1)
+        self.assertEqual(len(self._requests_of_type(RollbackRequest)), 1)

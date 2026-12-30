@@ -167,12 +167,16 @@ class TestTransactionHelper(unittest.TestCase):
         )
         self._under_test._statement_result_details_list.append(execute_statement)
         run_mock = self._under_test._connection.cursor = mock.Mock()
+        retry_iterator = _CloseableRowIterator([(1,)])
+        run_mock()._itr = retry_iterator
         run_mock().rowcount = 3
 
-        with self.assertRaises(RetryAborted):
+        with self.assertRaisesRegex(RetryAborted, RETRY_ABORTED_ERROR):
             self._under_test.retry_transaction()
 
         run_mock().execute.assert_called_with(SQL, ARGS)
+        self.assertEqual(retry_iterator.close_count, 1)
+        self.assertIsNone(run_mock()._itr)
 
     def test_retry_transaction_execute_many(self):
         """
@@ -1566,3 +1570,118 @@ class TestTransactionHelper(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "Unsupported cursor statement type"):
             _handle_statement(invalid_statement, self._mock_cursor)
+
+    def test_replay_statements_closes_retry_iterators_on_failure(self):
+        first_cursor = mock.Mock()
+        first_iterator = _CloseableRowIterator([(1,)])
+        second_cursor = mock.Mock()
+        second_iterator = _CloseableRowIterator([])
+
+        def assign_first(*_args, **_kwargs):
+            retry_cursor_1._itr = first_iterator
+
+        def fail_second_rowcount(*_args, **_kwargs):
+            retry_cursor_2._itr = second_iterator
+            retry_cursor_2.rowcount = 5
+
+        retry_cursor_1 = mock.Mock()
+        retry_cursor_1._itr = None
+        retry_cursor_1.execute.side_effect = assign_first
+        retry_cursor_2 = mock.Mock()
+        retry_cursor_2._itr = None
+        retry_cursor_2.execute.side_effect = fail_second_rowcount
+
+        self._under_test._connection.cursor.side_effect = [
+            retry_cursor_1,
+            retry_cursor_2,
+        ]
+        self._under_test._statement_result_details_list.extend(
+            [
+                ExecuteStatement(
+                    statement_type=CursorStatementType.EXECUTE,
+                    cursor=first_cursor,
+                    sql="SELECT 1",
+                    args=None,
+                    result_type=ResultType.NONE,
+                    result_details=None,
+                ),
+                ExecuteStatement(
+                    statement_type=CursorStatementType.EXECUTE,
+                    cursor=second_cursor,
+                    sql="UPDATE singers SET name = 'a' WHERE id = 1",
+                    args=None,
+                    result_type=ResultType.ROW_COUNT,
+                    result_details=2,
+                ),
+            ]
+        )
+
+        with self.assertRaisesRegex(RetryAborted, RETRY_ABORTED_ERROR):
+            self._under_test._replay_statements()
+
+        self.assertEqual(first_iterator.close_count, 1)
+        self.assertEqual(second_iterator.close_count, 1)
+        self.assertIsNone(retry_cursor_1._itr)
+        self.assertIsNone(retry_cursor_2._itr)
+
+    def test_replay_statements_closes_unhanded_off_iterators_on_success(self):
+        first_cursor = mock.Mock()
+        unhanded_iterator = _CloseableRowIterator([(1,)])
+        second_cursor = mock.Mock()
+        original_iterator = _CloseableRowIterator([(1,), (2,)])
+        checksum_iterator = ChecksumIterator(original_iterator)
+        self.assertEqual(next(checksum_iterator), (1,))
+        second_cursor._itr = checksum_iterator
+        handed_off_iterator = _CloseableRowIterator([(1,), (2,)])
+
+        def assign_first(*_args, **_kwargs):
+            retry_cursor_1._itr = unhanded_iterator
+
+        def assign_second(*_args, **_kwargs):
+            retry_cursor_2._itr = handed_off_iterator
+
+        retry_cursor_1 = mock.Mock()
+        retry_cursor_1._itr = None
+        retry_cursor_1.execute.side_effect = assign_first
+        retry_cursor_2 = mock.Mock()
+        retry_cursor_2._itr = None
+        retry_cursor_2.execute.side_effect = assign_second
+
+        self._under_test._connection.cursor.side_effect = [
+            retry_cursor_1,
+            retry_cursor_2,
+        ]
+        self._under_test._statement_result_details_list.extend(
+            [
+                ExecuteStatement(
+                    statement_type=CursorStatementType.EXECUTE,
+                    cursor=first_cursor,
+                    sql="SELECT 1",
+                    args=None,
+                    result_type=ResultType.NONE,
+                    result_details=None,
+                ),
+                ExecuteStatement(
+                    statement_type=CursorStatementType.EXECUTE,
+                    cursor=second_cursor,
+                    sql="SELECT 2",
+                    args=None,
+                    result_type=ResultType.NONE,
+                    result_details=None,
+                ),
+                ChecksumStatement(
+                    statement_type=CursorStatementType.CHECKSUM_ITERATOR,
+                    cursor=second_cursor,
+                    result_type=ResultType.CHECKSUM,
+                    result_details=checksum_iterator,
+                ),
+            ]
+        )
+
+        self._under_test._replay_statements()
+
+        self.assertEqual(unhanded_iterator.close_count, 1)
+        self.assertIsNone(retry_cursor_1._itr)
+        self.assertEqual(handed_off_iterator.close_count, 0)
+        self.assertIsNone(retry_cursor_2._itr)
+        self.assertEqual(next(checksum_iterator), (2,))
