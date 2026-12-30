@@ -281,6 +281,19 @@ class TestLogEntry(unittest.TestCase):
         self.assertEqual(entry.operation, OPERATION)
         self.assertIsNone(entry.payload)
 
+    def test_from_api_repr_does_not_mutate_source_location(self):
+        klass = self._get_target_class()
+        client = _Client(self.PROJECT)
+        LOG_NAME = "projects/%s/logs/%s" % (self.PROJECT, self.LOGGER_NAME)
+        SOURCE_LOCATION = {"file": "my_file.py", "line": "123"}
+        API_REPR = {"logName": LOG_NAME, "sourceLocation": SOURCE_LOCATION}
+
+        entry = klass.from_api_repr(API_REPR, client)
+
+        self.assertEqual(entry.source_location["line"], 123)
+        self.assertEqual(SOURCE_LOCATION, {"file": "my_file.py", "line": "123"})
+        self.assertIsNot(entry.source_location, SOURCE_LOCATION)
+
     def test_from_api_repr_w_loggers_w_logger_match(self):
         from datetime import datetime, timedelta, timezone
 
