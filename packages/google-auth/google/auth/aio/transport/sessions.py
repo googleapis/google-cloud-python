@@ -18,6 +18,7 @@ import functools
 import http.client as http_client
 import inspect
 import logging
+import os
 import time
 import warnings
 from contextlib import asynccontextmanager
@@ -25,7 +26,7 @@ from typing import TYPE_CHECKING, Mapping, Optional, Union
 
 import google.auth.credentials
 import google.auth.transport._mtls_helper
-from google.auth import _exponential_backoff, _helpers, exceptions
+from google.auth import _exponential_backoff, _helpers, environment_vars, exceptions
 from google.auth.aio import transport
 from google.auth.aio.credentials import Credentials
 from google.auth.aio.transport import mtls
@@ -52,6 +53,22 @@ try:
     AIOHTTP_INSTALLED = True
 except ImportError:  # pragma: NO COVER
     AIOHTTP_INSTALLED = False
+
+
+def _get_mtls_env_snapshot():
+    """Returns the environment variables that decide whether mTLS is used.
+
+    Returns:
+        Tuple[Optional[str], ...]: The current values of the environment
+            variables read by the client certificate check.
+    """
+    return (
+        os.getenv(environment_vars.GOOGLE_API_USE_CLIENT_CERTIFICATE),
+        os.getenv(environment_vars.CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE),
+        os.getenv(environment_vars.GOOGLE_API_CERTIFICATE_CONFIG),
+        os.getenv(environment_vars.CLOUDSDK_CONTEXT_AWARE_CERTIFICATE_CONFIG_FILE_PATH),
+        os.getenv(environment_vars.CLOUD_SDK_CONFIG_DIR),
+    )
 
 
 @asynccontextmanager
@@ -294,6 +311,7 @@ class AsyncAuthorizedSession:
             _auth_request = AiohttpRequest()
         self._is_mtls = False
         self._mtls_init_task = None
+        self._mtls_env_snapshot = None
         self._cached_cert = None
         self._client_cert_callback = None
         self._old_auth_requests: list[transport.Request] = []
@@ -316,6 +334,41 @@ class AsyncAuthorizedSession:
         self._mtls_reconfig_counter = 0
         self._refresh_lock: Optional[asyncio.Lock] = None
         self._refresh_counter = 0
+
+    def _raise_if_mtls_disabled(self, use_client_cert):
+        """Raises if client certificates are disabled on an mTLS session.
+
+        Args:
+            use_client_cert (bool): Whether client certificates are enabled.
+
+        Raises:
+            google.auth.exceptions.MutualTLSChannelError: If mTLS is already
+                configured on this session and client certificates are now
+                disabled.
+        """
+        if not use_client_cert and self._is_mtls:
+            # The mTLS transport is still in use. Returning silently would
+            # leave the session sending the old client certificate, and
+            # replacing the transport while other requests may be using it is
+            # not safe.
+            raise exceptions.MutualTLSChannelError(
+                "mTLS cannot be disabled on an existing AsyncAuthorizedSession; "
+                "create a new instance instead."
+            )
+
+    def _restore_mtls_init_task(self, saved_init_task):
+        """Restores the initialization task after a failed reconfiguration.
+
+        Args:
+            saved_init_task (Optional[asyncio.Task]): The initialization task
+                that was in place before the reconfiguration was attempted.
+        """
+        if self._mtls_init_task is not None or saved_init_task is None:
+            return
+        if not saved_init_task.done() or saved_init_task.cancelled():
+            return
+        if saved_init_task.exception() is None:
+            self._mtls_init_task = saved_init_task
 
     async def configure_mtls_channel(self, client_cert_callback=None):
         """Configure the client certificate and key for SSL connection.
@@ -340,16 +393,42 @@ class AsyncAuthorizedSession:
 
         Raises:
             google.auth.exceptions.MutualTLSChannelError: If mutual TLS channel
-                creation failed for any reason.
+                creation failed for any reason, or if mutual TLS was previously
+                configured on this session and client certificates have since
+                been disabled. Repeat calls reuse the completed initialization
+                task and only run the client certificate check again when the
+                related environment variables change, avoiding per-request
+                disk I/O; the check also runs during 401 certificate rotation.
+                The existing session state remains unmodified if client
+                certificates have been disabled.
         """
+        if self._mtls_init_task is not None and self._is_mtls:
+            # The existing task is reused below. Callers may call this method
+            # before every request, so only run the client certificate check
+            # again, which needs disk I/O, when the environment variables it
+            # reads have changed.
+            env_snapshot = _get_mtls_env_snapshot()
+            if env_snapshot != self._mtls_env_snapshot:
+                use_client_cert = await mtls._run_in_executor(
+                    google.auth.transport._mtls_helper.check_use_client_cert
+                )
+                self._raise_if_mtls_disabled(use_client_cert)
+                self._mtls_env_snapshot = env_snapshot
+
+        # This is checked after the await above, because the task may have
+        # been cleared in the meantime.
         if self._mtls_init_task is None:
-            self._client_cert_callback = client_cert_callback
 
             async def _do_configure():
+                env_snapshot = _get_mtls_env_snapshot()
                 # Run the blocking check in an executor
                 use_client_cert = await mtls._run_in_executor(
                     google.auth.transport._mtls_helper.check_use_client_cert
                 )
+                # Check before storing the callback so that the session is
+                # left unmodified if this raises.
+                self._raise_if_mtls_disabled(use_client_cert)
+                self._client_cert_callback = client_cert_callback
                 if not use_client_cert:
                     return
 
@@ -400,6 +479,7 @@ class AsyncAuthorizedSession:
                     self._is_mtls = is_mtls
                     if is_mtls:
                         self._cached_cert = cert
+                        self._mtls_env_snapshot = env_snapshot
                     else:
                         self._cached_cert = None
 
@@ -409,10 +489,13 @@ class AsyncAuthorizedSession:
 
             self._mtls_init_task = asyncio.create_task(_do_configure())
 
+        init_task = self._mtls_init_task
         try:
-            return await self._mtls_init_task
+            return await init_task
         except BaseException:
-            self._mtls_init_task = None
+            # Do not clear a task that another caller has since put in place.
+            if self._mtls_init_task is init_task:
+                self._mtls_init_task = None
             raise
 
     async def request(
@@ -570,17 +653,17 @@ class AsyncAuthorizedSession:
                                                 saved_callback = (
                                                     self._client_cert_callback
                                                 )
+                                                saved_init_task = self._mtls_init_task
+                                                reconfigured = False
                                                 try:
                                                     _LOGGER.info(
                                                         "Client certificate has changed, reconfiguring mTLS "
                                                         "channel."
                                                     )
-                                                    if self._mtls_init_task is not None:
-                                                        if not self._mtls_init_task.done():
+                                                    if saved_init_task is not None:
+                                                        if not saved_init_task.done():
                                                             try:
-                                                                await (
-                                                                    self._mtls_init_task
-                                                                )
+                                                                await saved_init_task
                                                             except Exception:
                                                                 pass
                                                         self._mtls_init_task = None
@@ -591,6 +674,7 @@ class AsyncAuthorizedSession:
                                                         )
                                                     )
                                                     self._mtls_reconfig_counter += 1
+                                                    reconfigured = True
                                                 except Exception as e:
                                                     _LOGGER.error(
                                                         "Failed to reconfigure mTLS channel: %s",
@@ -600,6 +684,12 @@ class AsyncAuthorizedSession:
                                                         "Failed to reconfigure mTLS channel"
                                                     ) from e
                                                 finally:
+                                                    # Leave the session as it was if the
+                                                    # reconfiguration failed.
+                                                    if not reconfigured:
+                                                        self._restore_mtls_init_task(
+                                                            saved_init_task
+                                                        )
                                                     self._client_cert_callback = (
                                                         saved_callback
                                                     )

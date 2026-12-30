@@ -99,6 +99,291 @@ class TestSessionsMtls:
             await session.close()
 
     @pytest.mark.asyncio
+    async def test_configure_mtls_channel_subsequent_client_cert_disabled(self):
+        """
+        Tests that disabling client certificates after mTLS was configured
+        raises an error and leaves the session state unmodified.
+        """
+        with (
+            mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}),
+            mock.patch(
+                "google.auth.aio.transport.mtls.get_client_cert_and_key"
+            ) as mock_helper,
+            mock.patch("google.auth.aio.transport.mtls.make_client_cert_ssl_context"),
+            mock.patch("aiohttp.TCPConnector"),
+            mock.patch("aiohttp.ClientSession") as mock_session,
+        ):
+            mock_session.return_value.close = mock.AsyncMock()
+            mock_helper.return_value = (True, b"fake_cert_data", b"fake_key_data")
+
+            mock_creds = mock.AsyncMock(spec=credentials.Credentials)
+            session = sessions.AsyncAuthorizedSession(mock_creds)
+
+            await session.configure_mtls_channel()
+            assert session._is_mtls is True
+            mtls_auth_request = session._auth_request
+            init_task = session._mtls_init_task
+
+            with mock.patch.dict(
+                os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
+            ):
+                with pytest.raises(exceptions.MutualTLSChannelError):
+                    await session.configure_mtls_channel(mock.Mock())
+
+            assert session._is_mtls is True
+            assert session._cached_cert == b"fake_cert_data"
+            assert session._auth_request is mtls_auth_request
+            assert session._client_cert_callback is None
+            assert session._mtls_init_task is init_task
+            await session.close()
+
+    @pytest.mark.asyncio
+    async def test_configure_mtls_channel_subsequent_call_is_memoized(self):
+        """
+        Tests that a repeat call reuses the completed configuration without
+        running the client certificate check again.
+        """
+        with (
+            mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}),
+            mock.patch(
+                "google.auth.aio.transport.mtls.get_client_cert_and_key"
+            ) as mock_helper,
+            mock.patch("google.auth.aio.transport.mtls.make_client_cert_ssl_context"),
+            mock.patch("aiohttp.TCPConnector"),
+            mock.patch("aiohttp.ClientSession") as mock_session,
+        ):
+            mock_session.return_value.close = mock.AsyncMock()
+            mock_helper.return_value = (True, b"fake_cert_data", b"fake_key_data")
+
+            mock_creds = mock.AsyncMock(spec=credentials.Credentials)
+            session = sessions.AsyncAuthorizedSession(mock_creds)
+
+            await session.configure_mtls_channel()
+            assert session._is_mtls is True
+            init_task = session._mtls_init_task
+
+            # The environment variables are unchanged, so the client
+            # certificate check is not run again.
+            with mock.patch(
+                "google.auth.transport._mtls_helper.check_use_client_cert",
+                return_value=False,
+            ) as mock_check:
+                await session.configure_mtls_channel()
+
+                mock_check.assert_not_called()
+
+            assert session._is_mtls is True
+            assert session._mtls_init_task is init_task
+            mock_helper.assert_called_once()
+            await session.close()
+
+    @pytest.mark.asyncio
+    async def test_configure_mtls_channel_subsequent_env_unset(self):
+        """
+        Tests that a repeat call raises when the environment variable that
+        enabled client certificates is unset and they are no longer enabled.
+        """
+        with (
+            mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}),
+            mock.patch(
+                "google.auth.aio.transport.mtls.get_client_cert_and_key"
+            ) as mock_helper,
+            mock.patch("google.auth.aio.transport.mtls.make_client_cert_ssl_context"),
+            mock.patch("aiohttp.TCPConnector"),
+            mock.patch("aiohttp.ClientSession") as mock_session,
+        ):
+            mock_session.return_value.close = mock.AsyncMock()
+            mock_helper.return_value = (True, b"fake_cert_data", b"fake_key_data")
+
+            mock_creds = mock.AsyncMock(spec=credentials.Credentials)
+            session = sessions.AsyncAuthorizedSession(mock_creds)
+
+            await session.configure_mtls_channel()
+            assert session._is_mtls is True
+            mtls_auth_request = session._auth_request
+            init_task = session._mtls_init_task
+
+            with (
+                mock.patch.dict(os.environ),
+                mock.patch(
+                    "google.auth.transport._mtls_helper.check_use_client_cert",
+                    return_value=False,
+                ) as mock_check,
+            ):
+                del os.environ["GOOGLE_API_USE_CLIENT_CERTIFICATE"]
+
+                with pytest.raises(exceptions.MutualTLSChannelError):
+                    await session.configure_mtls_channel()
+
+                mock_check.assert_called_once()
+
+            assert session._is_mtls is True
+            assert session._cached_cert == b"fake_cert_data"
+            assert session._auth_request is mtls_auth_request
+            assert session._mtls_init_task is init_task
+            await session.close()
+
+    @pytest.mark.asyncio
+    async def test_configure_mtls_channel_subsequent_env_changed_still_enabled(self):
+        """
+        Tests that a repeat call runs the client certificate check once when
+        the environment variables change, and not again while they stay the
+        same.
+        """
+        with (
+            mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}),
+            mock.patch(
+                "google.auth.aio.transport.mtls.get_client_cert_and_key"
+            ) as mock_helper,
+            mock.patch("google.auth.aio.transport.mtls.make_client_cert_ssl_context"),
+            mock.patch("aiohttp.TCPConnector"),
+            mock.patch("aiohttp.ClientSession") as mock_session,
+        ):
+            mock_session.return_value.close = mock.AsyncMock()
+            mock_helper.return_value = (True, b"fake_cert_data", b"fake_key_data")
+
+            mock_creds = mock.AsyncMock(spec=credentials.Credentials)
+            session = sessions.AsyncAuthorizedSession(mock_creds)
+
+            await session.configure_mtls_channel()
+            init_task = session._mtls_init_task
+
+            with (
+                mock.patch.dict(
+                    os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": "/tmp/other.json"}
+                ),
+                mock.patch(
+                    "google.auth.transport._mtls_helper.check_use_client_cert",
+                    return_value=True,
+                ) as mock_check,
+            ):
+                await session.configure_mtls_channel()
+                await session.configure_mtls_channel()
+
+                mock_check.assert_called_once()
+
+            assert session._is_mtls is True
+            assert session._mtls_init_task is init_task
+            mock_helper.assert_called_once()
+            await session.close()
+
+    @pytest.mark.asyncio
+    async def test_configure_mtls_channel_subsequent_call_task_cleared(self):
+        """
+        Tests that a repeat call configures the channel again if the
+        initialization task is cleared while the client certificate check runs.
+        """
+        with (
+            mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}),
+            mock.patch(
+                "google.auth.aio.transport.mtls.get_client_cert_and_key"
+            ) as mock_helper,
+            mock.patch("google.auth.aio.transport.mtls.make_client_cert_ssl_context"),
+            mock.patch("aiohttp.TCPConnector"),
+            mock.patch("aiohttp.ClientSession") as mock_session,
+        ):
+            mock_session.return_value.close = mock.AsyncMock()
+            mock_helper.return_value = (True, b"fake_cert_data", b"fake_key_data")
+
+            mock_creds = mock.AsyncMock(spec=credentials.Credentials)
+            session = sessions.AsyncAuthorizedSession(mock_creds)
+
+            await session.configure_mtls_channel()
+            init_task = session._mtls_init_task
+
+            def clear_task_and_check():
+                # Only the repeat call's check clears the task.
+                if session._mtls_init_task is init_task:
+                    session._mtls_init_task = None
+                return True
+
+            with (
+                mock.patch.dict(
+                    os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": "/tmp/other.json"}
+                ),
+                mock.patch(
+                    "google.auth.transport._mtls_helper.check_use_client_cert",
+                    side_effect=clear_task_and_check,
+                ),
+            ):
+                await session.configure_mtls_channel()
+
+            assert session._is_mtls is True
+            assert session._mtls_init_task is not None
+            assert session._mtls_init_task is not init_task
+            assert mock_helper.call_count == 2
+            await session.close()
+
+    @pytest.mark.asyncio
+    async def test_configure_mtls_channel_failure_keeps_newer_init_task(self):
+        """
+        Tests that a failed configuration does not clear an initialization
+        task that was put in place while it was running.
+        """
+        mock_creds = mock.AsyncMock(spec=credentials.Credentials)
+        session = sessions.AsyncAuthorizedSession(mock_creds)
+        newer_task = mock.Mock()
+
+        async def fail_after_task_replaced(client_cert_callback):
+            session._mtls_init_task = newer_task
+            raise exceptions.ClientCertError("failed")
+
+        with (
+            mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}),
+            mock.patch(
+                "google.auth.aio.transport.mtls.get_client_cert_and_key",
+                side_effect=fail_after_task_replaced,
+            ),
+        ):
+            with pytest.raises(exceptions.MutualTLSChannelError):
+                await session.configure_mtls_channel()
+
+        assert session._mtls_init_task is newer_task
+        session._mtls_init_task = None
+        await session.close()
+
+    @pytest.mark.asyncio
+    async def test_restore_mtls_init_task_ignores_cancelled_task(self):
+        """
+        Tests that a cancelled initialization task is not put back.
+        """
+        mock_creds = mock.AsyncMock(spec=credentials.Credentials)
+        session = sessions.AsyncAuthorizedSession(mock_creds)
+
+        cancelled_task = asyncio.create_task(asyncio.sleep(10))
+        cancelled_task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await cancelled_task
+
+        session._restore_mtls_init_task(cancelled_task)
+
+        assert session._mtls_init_task is None
+        await session.close()
+
+    @pytest.mark.asyncio
+    async def test_configure_mtls_channel_without_client_cert_env(self):
+        """
+        Tests that nothing is configured when client certificates are disabled
+        and mTLS was never configured.
+        """
+        with (
+            mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}),
+            mock.patch(
+                "google.auth.aio.transport.mtls.get_client_cert_and_key"
+            ) as mock_helper,
+        ):
+            mock_creds = mock.AsyncMock(spec=credentials.Credentials)
+            session = sessions.AsyncAuthorizedSession(mock_creds)
+
+            await session.configure_mtls_channel()
+            # A second call reuses the completed configuration.
+            await session.configure_mtls_channel()
+
+            assert session._is_mtls is False
+            mock_helper.assert_not_called()
+            await session.close()
+
+    @pytest.mark.asyncio
     async def test_configure_mtls_channel_invalid_format(self):
         """
         Verifies that the MutualTLSChannelError is raised for bad formats.
@@ -216,6 +501,149 @@ class TestSessionsMtls:
             mock_check.assert_called_once()
             mock_conf.assert_called_once()
             mock_resp.close.assert_called_once()
+
+        await session.close()
+
+    @pytest.mark.asyncio
+    async def test_cert_rotation_raises_when_client_cert_disabled(self):
+        """Verifies that rotation raises and leaves the session unmodified when client certificates are disabled."""
+        mock_creds = mock.AsyncMock(spec=credentials.Credentials)
+        mock_creds.before_request = mock.AsyncMock(return_value=None)
+        mock_creds.refresh = mock.AsyncMock(return_value=None)
+
+        mock_auth_req = mock.AsyncMock()
+        mock_resp = mock.Mock()
+        mock_resp.status_code = http_client.UNAUTHORIZED
+        mock_resp.close = mock.AsyncMock()
+        mock_auth_req.return_value = mock_resp
+
+        session = sessions.AsyncAuthorizedSession(
+            mock_creds, auth_request=mock_auth_req
+        )
+        session._is_mtls = True
+        session._cached_cert = b"old_cert"
+        init_task = asyncio.create_task(asyncio.sleep(0))
+        await init_task
+        session._mtls_init_task = init_task
+
+        with (
+            mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}),
+            mock.patch(
+                "google.auth.aio.transport.mtls.check_parameters_for_unauthorized_response",
+                new_callable=mock.AsyncMock,
+            ) as mock_check,
+        ):
+            mock_check.return_value = (b"new_cert", b"new_key", b"old_fp", b"new_fp")
+
+            with pytest.raises(exceptions.MutualTLSChannelError) as excinfo:
+                await session.request("GET", "https://pubsub.mtls.googleapis.com/test")
+
+            assert isinstance(excinfo.value.__cause__, exceptions.MutualTLSChannelError)
+            assert "mTLS cannot be disabled" in str(excinfo.value.__cause__)
+            mock_check.assert_called_once()
+            mock_creds.refresh.assert_not_called()
+            mock_resp.close.assert_called_once()
+
+        assert session._is_mtls is True
+        assert session._cached_cert == b"old_cert"
+        assert session._auth_request is mock_auth_req
+        assert session._mtls_init_task is init_task
+        assert session._mtls_reconfig_counter == 0
+
+        await session.close()
+
+    @pytest.mark.asyncio
+    async def test_cert_rotation_raises_when_client_cert_not_enabled(self):
+        """Verifies that rotation runs the client certificate check and raises when the environment variables are unset."""
+        mock_creds = mock.AsyncMock(spec=credentials.Credentials)
+        mock_creds.before_request = mock.AsyncMock(return_value=None)
+        mock_creds.refresh = mock.AsyncMock(return_value=None)
+
+        mock_auth_req = mock.AsyncMock()
+        mock_resp = mock.Mock()
+        mock_resp.status_code = http_client.UNAUTHORIZED
+        mock_resp.close = mock.AsyncMock()
+        mock_auth_req.return_value = mock_resp
+
+        session = sessions.AsyncAuthorizedSession(
+            mock_creds, auth_request=mock_auth_req
+        )
+        session._is_mtls = True
+        session._cached_cert = b"old_cert"
+        init_task = asyncio.create_task(asyncio.sleep(0))
+        await init_task
+        session._mtls_init_task = init_task
+
+        with (
+            mock.patch.dict(os.environ),
+            mock.patch(
+                "google.auth.aio.transport.mtls.check_parameters_for_unauthorized_response",
+                new_callable=mock.AsyncMock,
+            ) as mock_check,
+            mock.patch(
+                "google.auth.transport._mtls_helper.check_use_client_cert",
+                return_value=False,
+            ) as mock_use_client_cert,
+        ):
+            os.environ.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            os.environ.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
+            session._mtls_env_snapshot = sessions._get_mtls_env_snapshot()
+            mock_check.return_value = (b"new_cert", b"new_key", b"old_fp", b"new_fp")
+
+            with pytest.raises(exceptions.MutualTLSChannelError) as excinfo:
+                await session.request("GET", "https://pubsub.mtls.googleapis.com/test")
+
+            assert isinstance(excinfo.value.__cause__, exceptions.MutualTLSChannelError)
+            assert "mTLS cannot be disabled" in str(excinfo.value.__cause__)
+            mock_use_client_cert.assert_called_once()
+            mock_creds.refresh.assert_not_called()
+
+        assert session._is_mtls is True
+        assert session._cached_cert == b"old_cert"
+        assert session._mtls_init_task is init_task
+
+        await session.close()
+
+    @pytest.mark.asyncio
+    async def test_cert_rotation_failure_does_not_restore_failed_init_task(self):
+        """Verifies that a failed rotation does not put back an initialization task that had itself failed."""
+        mock_creds = mock.AsyncMock(spec=credentials.Credentials)
+        mock_creds.before_request = mock.AsyncMock(return_value=None)
+        mock_creds.refresh = mock.AsyncMock(return_value=None)
+
+        mock_auth_req = mock.AsyncMock()
+        mock_resp = mock.Mock()
+        mock_resp.status_code = http_client.UNAUTHORIZED
+        mock_resp.close = mock.AsyncMock()
+        mock_auth_req.return_value = mock_resp
+
+        session = sessions.AsyncAuthorizedSession(
+            mock_creds, auth_request=mock_auth_req
+        )
+        session._is_mtls = True
+        session._cached_cert = b"old_cert"
+
+        async def fail():
+            raise ValueError("failed")
+
+        failed_task = asyncio.create_task(fail())
+        with pytest.raises(ValueError):
+            await failed_task
+        session._mtls_init_task = failed_task
+
+        with (
+            mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}),
+            mock.patch(
+                "google.auth.aio.transport.mtls.check_parameters_for_unauthorized_response",
+                new_callable=mock.AsyncMock,
+            ) as mock_check,
+        ):
+            mock_check.return_value = (b"new_cert", b"new_key", b"old_fp", b"new_fp")
+
+            with pytest.raises(exceptions.MutualTLSChannelError):
+                await session.request("GET", "https://pubsub.mtls.googleapis.com/test")
+
+        assert session._mtls_init_task is None
 
         await session.close()
 
