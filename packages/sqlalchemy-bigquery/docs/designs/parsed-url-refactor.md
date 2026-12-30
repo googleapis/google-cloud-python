@@ -45,8 +45,8 @@ The current `parse_url()` implementation has four issues:
 
 ## Non-Goals
 
-* Adding unconsumed `ParsedURL` metadata fields — owned by `SQB-5` and `SQB-7` in [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md).
-* Adding new URL query parameters, replacing `job_config` with flat `cparams` mappings, emitting deprecation or unknown-key warnings, or rejecting unrecognized URL query keys — owned by `SQB-5`, `SQB-7`, and `SQB-9` in [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md) and [`configurable-oauth-scopes.md`](./configurable-oauth-scopes.md).
+* Adding unconsumed `ParsedURL` metadata fields — owned by `SQB-5` in [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md).
+* Adding new URL query parameters, replacing `job_config` with flat `cparams` mappings, emitting deprecation or unknown-key warnings, or rejecting unrecognized URL query keys — owned by `SQB-5` and `SQB-6` in [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md) and [`configurable-oauth-scopes.md`](./configurable-oauth-scopes.md).
 * Rejecting repeated query keys (`tuple` values) on URL parameters, or validating `url.username`, `url.password`, or `url.port` — owned by [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md).
 * Changing eager client and credential construction in `create_engine()` / `BigQueryDialect.create_connect_args()`, or changing `BigQueryDialect.create_job_config()`, `BigQueryDialect.connect()`, or `dbapi.connect()`.
 * Changing dependency lower bounds (`google-cloud-bigquery`, `google-api-core`).
@@ -132,7 +132,7 @@ class ParsedURL:
 
 * **Pros:** Supports named attribute access (`parsed.project_id`) while preserving positional indexing (`parsed[6]`) and slicing (`parsed[:9]`) as long as field count stays 9.
 * **Cons:** Appending new fields in downstream milestones breaks 9-tuple unpacking (`ValueError: too many values to unpack (expected 9)`). `NamedTuple` also does not support `field(repr=False)`, so excluding `credentials_base64` from `repr()` requires a custom `__repr__` method.
-* **Reason for Rejection:** `sqlalchemy_bigquery._core.parse_url` is a private internal module (see [The Problem](#the-problem)), so preserving positional indexing does not justify giving up `field(repr=False)` or constraining how `SQB-5`–`SQB-9` add, remove, or reorder fields.
+* **Reason for Rejection:** `sqlalchemy_bigquery._core.parse_url` is a private internal module (see [The Problem](#the-problem)), so preserving positional indexing does not justify giving up `field(repr=False)` or constraining how `SQB-5` and `SQB-6` add, remove, or reorder fields.
 
 ### Alternative 3: Fold `ParsedURL` Into `SQB-5` (`engine-and-connection-lifecycle.md`)
 
@@ -142,7 +142,7 @@ class ParsedURL:
 
 ### Alternative 4: Pre-Stage Unconsumed Downstream Metadata Fields in `1.M1`
 
-* **Pros:** Avoids a second `ParsedURL` schema edit when `SQB-5` and `SQB-7` add metadata fields.
+* **Pros:** Avoids a second `ParsedURL` schema edit when `SQB-5` adds metadata fields.
 * **Cons:** Adds unconsumed fields along with dead parsing and test code in `1.M1` before runtime consumers exist.
 * **Reason for Rejection:** Because every `ParsedURL` field has a default value, downstream milestones can add metadata fields when consumed without breaking existing callers or `job_config=None` unit tests.
 
@@ -180,7 +180,7 @@ class ParsedURL:
 
 * [`2.0-roadmap.md`](./2.0-roadmap.md) — coordinating roadmap (`SQB-2`, `1.M1`).
 * [`public-api-extras-and-private-internals.md`](./public-api-extras-and-private-internals.md) — direct dependency (`SQB-1`) relocating private modules under `sqlalchemy_bigquery/_core/`.
-* [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md) — downstream consumer (`SQB-5` replaces `ParsedURL.job_config` with flat `cparams`; `SQB-7` adds unknown-key warnings).
+* [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md) — downstream consumer (`SQB-5` replaces `ParsedURL.job_config` with flat `cparams` and adds unknown-key warnings; `SQB-6` removes legacy `1.x` fields and rejects unknown keys).
 * [`googleapis/python-bigquery-sqlalchemy#474`](https://github.com/googleapis/python-bigquery-sqlalchemy/issues/474) — prior `parse_url()` tuple expansion from 8 to 9 elements in `1.5.0`.
 * **Target source and tests:** `sqlalchemy_bigquery/_core/parse_url.py`, `sqlalchemy_bigquery/_core/base.py`, [`tests/unit/test_parse_url.py`](../../tests/unit/test_parse_url.py), [`tests/unit/test_sqlalchemy_bigquery.py`](../../tests/unit/test_sqlalchemy_bigquery.py).
 
@@ -189,7 +189,7 @@ class ParsedURL:
 ## Future Improvements
 
 * **Flat `cparams` fields, `user_supplied_client` presence tracking, and repeated-key validation for newly added keys:** Owned by `SQB-5` in [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md).
-* **Unknown query key tracking, warnings, and `2.0.0` rejection:** Owned by `SQB-7` and `SQB-9` in [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md).
+* **Unknown query key tracking, warnings, and `2.0.0` rejection:** Owned by `SQB-5` and `SQB-6` in [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md).
 * **Remaining legacy repeated-key validation and unsupported URL attributes (`username`, `password`, `port`):** Tracked in [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md) Future Improvements.
 
 ---
