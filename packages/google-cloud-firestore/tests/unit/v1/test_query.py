@@ -1037,6 +1037,18 @@ def test_collection_group_get_partitions_w_limit(database):
 
 
 @pytest.mark.parametrize("database", [None, "somedb"])
+def test_collection_group_get_partitions_w_zero_limit(database):
+    # Make a **real** collection reference as parent.
+    client = make_client(database=database)
+    parent = client.collection("charles")
+
+    # A limit of zero is still a limit, and must fail to partition
+    query = _make_collection_group(parent).limit(0)
+    with pytest.raises(ValueError):
+        list(query.get_partitions(2))
+
+
+@pytest.mark.parametrize("database", [None, "somedb"])
 def test_collection_group_get_partitions_w_offset(database):
     # Make a **real** collection reference as parent.
     client = make_client(database=database)

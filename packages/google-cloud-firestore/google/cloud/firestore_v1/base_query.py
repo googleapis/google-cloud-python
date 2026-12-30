@@ -1596,7 +1596,7 @@ class BaseCollectionGroup(BaseQuery):
         if self._projection:
             raise ValueError("Can't partition query with projection.")
 
-        if self._limit:
+        if self._limit is not None:
             raise ValueError("Can't partition query with limit.")
 
         if self._offset:
