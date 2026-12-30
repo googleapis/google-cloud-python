@@ -541,6 +541,44 @@ class TestCursor(unittest.TestCase):
         self.assertEqual(len(used_config.query_parameters), 1)
         self.assertEqual(used_config.query_parameters[0].value, 1)
 
+    def test_execute_uses_job_config_query_parameters(self):
+        from google.cloud.bigquery import QueryJobConfig, ScalarQueryParameter
+        from google.cloud.bigquery.dbapi import connect
+
+        for job_id in (None, "foo"):
+            with self.subTest(job_id=job_id):
+                client = self._mock_client(rows=[], num_dml_affected_rows=0)
+                cursor = connect(client).cursor()
+                config = QueryJobConfig(
+                    query_parameters=[ScalarQueryParameter("x", "INT64", 42)]
+                )
+                query = client.query if job_id else client.query_and_wait
+
+                cursor.execute("SELECT @x", job_id=job_id, job_config=config)
+
+                sent = query.call_args.kwargs["job_config"].query_parameters
+                self.assertEqual([(p.name, p.value) for p in sent], [("x", 42)])
+
+    def test_execute_parameters_override_job_config_for_one_call(self):
+        from google.cloud.bigquery import QueryJobConfig, ScalarQueryParameter
+        from google.cloud.bigquery.dbapi import connect
+
+        client = self._mock_client(rows=[], num_dml_affected_rows=0)
+        cursor = connect(client).cursor()
+        config = QueryJobConfig(
+            query_parameters=[ScalarQueryParameter("x", "INT64", 42)],
+            maximum_bytes_billed=1000,
+        )
+
+        cursor.execute("SELECT %(x)s", {"x": 7}, job_config=config)
+        sent = client.query_and_wait.call_args.kwargs["job_config"]
+        self.assertEqual(sent.query_parameters[0].value, 7)
+        self.assertEqual(sent.maximum_bytes_billed, 1000)
+
+        cursor.execute("SELECT @x", job_config=config)
+        sent = client.query_and_wait.call_args.kwargs["job_config"]
+        self.assertEqual(sent.query_parameters[0].value, 42)
+
     def test_execute_custom_job_config_wo_default_config(self):
         from google.cloud.bigquery import job
         from google.cloud.bigquery.dbapi import connect
@@ -570,7 +608,6 @@ class TestCursor(unittest.TestCase):
         used_config = kwargs["job_config"]
         expected_config = job.QueryJobConfig(
             use_legacy_sql=True,  # the config passed to execute() prevails
-            query_parameters=[],
         )
         self.assertEqual(used_config._properties, expected_config._properties)
 
