@@ -18,18 +18,20 @@ from enum import Enum
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 from google.api_core.exceptions import Aborted
-from google.protobuf import any_pb2
-from google.protobuf.message import DecodeError
-from google.rpc.code_pb2 import ABORTED, OK
-from google.rpc.error_details_pb2 import RetryInfo
+from google.rpc.code_pb2 import OK
 
-from google.cloud.spanner_dbapi.exceptions import OperationalError, ProgrammingError
+from google.cloud.spanner_dbapi.exceptions import (
+    _TRANSLATABLE_API_ERRORS,
+    ProgrammingError,
+    _translate_api_error,
+)
 from google.cloud.spanner_dbapi.parsed_statement import (
     ParsedStatement,
     Statement,
     StatementType,
 )
 from google.cloud.spanner_dbapi.utils import StreamedManyResultSets
+from google.cloud.spanner_v1._helpers import _api_error_from_status
 
 if TYPE_CHECKING:
     from google.cloud.spanner_dbapi.cursor import Cursor
@@ -96,39 +98,31 @@ def run_batch_dml(
     if not statements:
         return many_result_set
     statements_tuple = [statement.get_tuple() for statement in statements]
-    if not connection._client_transaction_started:
-        row_counts = connection.database.run_in_transaction(
-            _execute_batch_update,
-            statements_tuple,
-            timeout=cursor.timeout,
-            last_statement=True,
-        )
-    else:
-        row_counts = connection._transaction_helper.run_with_retry(
-            lambda: _execute_batch_update(
-                connection.transaction_checkout(),
+    try:
+        if not connection._client_transaction_started:
+            row_counts = connection.database.run_in_transaction(
+                _execute_batch_update,
                 statements_tuple,
                 timeout=cursor.timeout,
-            ),
-            in_retry_mode=cursor._in_retry_mode,
-        )
-        cursor._batch_dml_rows_count = row_counts
+                last_statement=True,
+            )
+        else:
+            row_counts = connection._transaction_helper.run_with_retry(
+                lambda: _execute_batch_update(
+                    connection.transaction_checkout(),
+                    statements_tuple,
+                    timeout=cursor.timeout,
+                ),
+                in_retry_mode=cursor._in_retry_mode,
+            )
+            cursor._batch_dml_rows_count = row_counts
+    # Translate ExecuteBatchDml RPC and deferred Commit errors here; non-OK
+    # response statuses are already translated inside _execute_batch_update.
+    except _TRANSLATABLE_API_ERRORS as error:
+        raise _translate_api_error(error) from error
     many_result_set.add_iter(iter(row_counts))
     cursor._row_count = sum(max(count, 0) for count in row_counts)
     return many_result_set
-
-
-def _aborted_from_status(status: Any) -> Aborted:
-    details: List[RetryInfo] = []
-    for detail in status.details:
-        if isinstance(detail, any_pb2.Any) and detail.Is(RetryInfo.DESCRIPTOR):
-            retry_info = RetryInfo()
-            try:
-                detail.Unpack(retry_info)
-            except DecodeError:
-                continue
-            details.append(retry_info)
-    return Aborted(status.message, details=details)
 
 
 def _execute_batch_update(
@@ -144,10 +138,15 @@ def _execute_batch_update(
         kwargs["timeout"] = timeout
 
     status, row_counts = transaction.batch_update(statements, **kwargs)
-    if status.code == ABORTED:
-        raise _aborted_from_status(status)
     if status.code != OK:
-        raise OperationalError(status.message)
+        api_error = _api_error_from_status(status)
+        if isinstance(api_error, Aborted):
+            raise api_error
+        # Keep Aborted raw so transaction retry loops can handle it. Translate
+        # all other non-OK batch statuses here (including codes outside
+        # _TRANSLATABLE_API_ERRORS, which fall back to OperationalError)
+        # rather than letting run_batch_dml's narrower RPC handler catch them.
+        raise _translate_api_error(api_error) from api_error
     return row_counts
 
 

@@ -32,11 +32,17 @@ from typing import Any, Callable, Generic, List, Optional, Tuple, TypeVar, overl
 
 import proto
 from google.api_core import datetime_helpers
-from google.api_core.exceptions import Aborted, InternalServerError
+from google.api_core.exceptions import (
+    Aborted,
+    GoogleAPICallError,
+    InternalServerError,
+    from_grpc_status,
+)
 from google.protobuf import any_pb2
 from google.protobuf.internal.enum_type_wrapper import EnumTypeWrapper
 from google.protobuf.message import DecodeError, Message
 from google.protobuf.struct_pb2 import NULL_VALUE, ListValue, Value
+from google.rpc import error_details_pb2, status_pb2
 from google.rpc.error_details_pb2 import RetryInfo
 
 from google.cloud.spanner_v1.data_types import Interval, JsonObject
@@ -1162,6 +1168,48 @@ def _extract_validated_retry_info_delay(
     if require_positive and delay <= 0.0:
         return None
     return delay
+
+
+_STANDARD_ERROR_DETAILS = {
+    detail_class.DESCRIPTOR.full_name: detail_class
+    for detail_class in (
+        error_details_pb2.BadRequest,
+        error_details_pb2.PreconditionFailure,
+        error_details_pb2.QuotaFailure,
+        error_details_pb2.ErrorInfo,
+        error_details_pb2.RetryInfo,
+        error_details_pb2.ResourceInfo,
+        error_details_pb2.RequestInfo,
+        error_details_pb2.DebugInfo,
+        error_details_pb2.Help,
+        error_details_pb2.LocalizedMessage,
+    )
+}
+
+
+def _api_error_from_status(status: status_pb2.Status) -> GoogleAPICallError:
+    """Build a typed ``GoogleAPICallError`` from a ``google.rpc.Status``."""
+    details: List[Any] = []
+    error_info: Optional[error_details_pb2.ErrorInfo] = None
+    for detail in status.details:
+        unpacked: Any = detail
+        detail_class = _STANDARD_ERROR_DETAILS.get(detail.TypeName())
+        if detail_class is not None:
+            candidate = detail_class()
+            try:
+                if detail.Unpack(candidate):
+                    unpacked = candidate
+            except DecodeError:
+                continue
+        if isinstance(unpacked, error_details_pb2.ErrorInfo):
+            error_info = unpacked
+        details.append(unpacked)
+    return from_grpc_status(
+        status.code,
+        status.message,
+        details=details,
+        error_info=error_info,
+    )
 
 
 def _extract_server_retry_delay(

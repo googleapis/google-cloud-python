@@ -23,6 +23,7 @@ from google.api_core.exceptions import (
     Aborted,
     DeadlineExceeded,
     InternalServerError,
+    Unknown,
 )
 from google.auth.credentials import AnonymousCredentials
 from google.rpc.code_pb2 import ABORTED
@@ -913,6 +914,7 @@ class TestCursor(unittest.TestCase):
         transaction.commit.assert_called_once()
 
     def test_executemany_insert_batch_failed(self):
+        from google.rpc import status_pb2
         from google.rpc.code_pb2 import UNKNOWN
 
         from google.cloud.spanner_dbapi import connect
@@ -935,7 +937,7 @@ class TestCursor(unittest.TestCase):
 
         transaction = mock.Mock()
         transaction.batch_update = mock.Mock(
-            return_value=(mock.Mock(code=UNKNOWN, message=err_details), [])
+            return_value=(status_pb2.Status(code=UNKNOWN, message=err_details), [])
         )
 
         with mock.patch(
@@ -946,8 +948,9 @@ class TestCursor(unittest.TestCase):
                 "google.cloud.spanner_v1.session.Session.transaction",
                 return_value=transaction,
             ):
-                with self.assertRaisesRegex(OperationalError, err_details):
+                with self.assertRaisesRegex(OperationalError, err_details) as raised:
                     cursor.executemany(sql, [(1, 2, 3, 4), (5, 6, 7, 8)])
+                self.assertIsInstance(raised.exception.__cause__, Unknown)
 
     def test_executemany_insert_batch_aborted(self):
         from google.cloud.spanner_dbapi import connect

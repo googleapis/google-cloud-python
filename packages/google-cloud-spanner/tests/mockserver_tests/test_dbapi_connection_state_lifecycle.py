@@ -866,8 +866,12 @@ class TestDbapiConnectionStateLifecycle(MockServerTestBase):
             connection._connection_state.set_statement_scoped_value(
                 STATEMENT_TAG, "failing-batch-tag"
             )
-            with self.assertRaisesRegex(InvalidArgument, "Invalid argument."):
+            with self.assertRaisesRegex(
+                ProgrammingError, "Invalid argument."
+            ) as raised:
                 connection.run_batch()
+
+            self.assertIsInstance(raised.exception.__cause__, InvalidArgument)
 
             self.assertIsNone(connection._get_property(STATEMENT_TAG))
 

@@ -15,16 +15,31 @@
 import unittest
 from unittest import mock
 
-from google.api_core.exceptions import Aborted
+from google.api_core.exceptions import (
+    Aborted,
+    AlreadyExists,
+    DeadlineExceeded,
+    FailedPrecondition,
+    InternalServerError,
+    InvalidArgument,
+    NotFound,
+    OutOfRange,
+    PermissionDenied,
+    Unknown,
+)
 from google.protobuf import any_pb2
 from google.protobuf.duration_pb2 import Duration
 from google.rpc import code_pb2, status_pb2
 from google.rpc.error_details_pb2 import ErrorInfo, RetryInfo
 
-from google.cloud.spanner_dbapi import ProgrammingError
+from google.cloud.spanner_dbapi import (
+    IntegrityError,
+    OperationalError,
+    ProgrammingError,
+)
 from google.cloud.spanner_dbapi.batch_dml_executor import (
     BatchDmlExecutor,
-    _aborted_from_status,
+    _execute_batch_update,
     run_batch_dml,
 )
 from google.cloud.spanner_dbapi.parsed_statement import (
@@ -32,6 +47,12 @@ from google.cloud.spanner_dbapi.parsed_statement import (
     Statement,
     StatementType,
 )
+
+
+def _pack_detail(message):
+    packed = any_pb2.Any()
+    packed.Pack(message)
+    return packed
 
 
 class TestBatchDmlExecutor(unittest.TestCase):
@@ -63,41 +84,104 @@ class TestBatchDmlExecutor(unittest.TestCase):
 
         self.assertEqual(self._under_test._statements, [statement])
 
-    def test_aborted_from_status_unpacks_retry_info_without_raw_protobuf_bytes(self):
-        retry_info = RetryInfo(retry_delay=Duration(seconds=2))
-        packed_retry_info = any_pb2.Any()
-        packed_retry_info.Pack(retry_info)
-        packed_error_info = any_pb2.Any()
-        packed_error_info.Pack(ErrorInfo(reason="ABORTED"))
+
+class TestExecuteBatchUpdate(unittest.TestCase):
+    def test_execute_batch_update_returns_row_counts_on_ok(self):
+        transaction = mock.Mock()
+        transaction.batch_update.return_value = (
+            status_pb2.Status(code=code_pb2.OK),
+            [1, 2],
+        )
+
+        row_counts = _execute_batch_update(
+            transaction,
+            [("INSERT INTO t (c) VALUES (1)", {}, {})],
+            timeout=5.0,
+            last_statement=True,
+        )
+
+        self.assertEqual(row_counts, [1, 2])
+        transaction.batch_update.assert_called_once_with(
+            [("INSERT INTO t (c) VALUES (1)", {}, {})],
+            last_statement=True,
+            timeout=5.0,
+        )
+
+    def test_execute_batch_update_raises_raw_aborted_with_retry_info(self):
+        retry_info = RetryInfo(retry_delay=Duration(seconds=1))
         status = status_pb2.Status(
             code=code_pb2.ABORTED,
-            message="batch aborted",
-            details=[packed_retry_info, packed_error_info],
+            message="transaction aborted",
+            details=[_pack_detail(retry_info)],
         )
+        transaction = mock.Mock()
+        transaction.batch_update.return_value = (status, [])
 
-        aborted_exception = _aborted_from_status(status)
+        with self.assertRaises(Aborted) as raised:
+            _execute_batch_update(transaction, ["INSERT INTO t (c) VALUES (1)"])
 
-        self.assertIsInstance(aborted_exception, Aborted)
-        self.assertEqual(aborted_exception.details, [retry_info])
-        self.assertNotIn("type_url", str(aborted_exception))
-        self.assertIn("retry_delay", str(aborted_exception))
+        self.assertEqual(raised.exception.details, [retry_info])
 
-    def test_aborted_from_status_skips_corrupt_packed_retry_info(self):
-        corrupt_detail = any_pb2.Any(
-            type_url=f"type.googleapis.com/{RetryInfo.DESCRIPTOR.full_name}",
-            value=b"\xff\xff\xff",
+    def test_execute_batch_update_maps_status_codes_to_dbapi_errors_with_error_info(
+        self,
+    ):
+        cases = (
+            (code_pb2.ALREADY_EXISTS, IntegrityError, AlreadyExists, "DUP_KEY"),
+            (
+                code_pb2.FAILED_PRECONDITION,
+                IntegrityError,
+                FailedPrecondition,
+                "PRECONDITION_FAILED",
+            ),
+            (code_pb2.OUT_OF_RANGE, IntegrityError, OutOfRange, "VALUE_OUT_OF_RANGE"),
+            (code_pb2.INVALID_ARGUMENT, ProgrammingError, InvalidArgument, "BAD_SQL"),
+            (
+                code_pb2.INTERNAL,
+                OperationalError,
+                InternalServerError,
+                "INTERNAL_ERROR",
+            ),
+            (code_pb2.NOT_FOUND, OperationalError, NotFound, "TABLE_NOT_FOUND"),
+            (
+                code_pb2.PERMISSION_DENIED,
+                OperationalError,
+                PermissionDenied,
+                "ACCESS_DENIED",
+            ),
+            (code_pb2.UNKNOWN, OperationalError, Unknown, "UNKNOWN_CAUSE"),
+            (
+                code_pb2.DEADLINE_EXCEEDED,
+                OperationalError,
+                DeadlineExceeded,
+                "TIMEOUT",
+            ),
         )
-        status = status_pb2.Status(
-            code=code_pb2.ABORTED,
-            message="batch aborted",
-            details=[corrupt_detail],
-        )
+        for grpc_code, expected_dbapi_error, expected_cause, reason in cases:
+            with self.subTest(grpc_code=grpc_code):
+                error_info = ErrorInfo(
+                    reason=reason,
+                    domain="spanner.googleapis.com",
+                    metadata={"statement_index": "0"},
+                )
+                status = status_pb2.Status(
+                    code=grpc_code,
+                    message=f"failed with {reason}",
+                    details=[_pack_detail(error_info)],
+                )
+                transaction = mock.Mock()
+                transaction.batch_update.return_value = (status, [])
 
-        aborted_exception = _aborted_from_status(status)
+                with self.assertRaises(expected_dbapi_error) as raised:
+                    _execute_batch_update(transaction, ["INSERT INTO t (c) VALUES (1)"])
 
-        self.assertIsInstance(aborted_exception, Aborted)
-        self.assertEqual(aborted_exception.message, "batch aborted")
-        self.assertEqual(aborted_exception.details, [])
+                error = raised.exception
+                self.assertIn(f"failed with {reason}", str(error))
+                self.assertEqual(str(error), str(error.__cause__))
+                self.assertIsInstance(error.__cause__, expected_cause)
+                self.assertEqual(error.reason, reason)
+                self.assertEqual(error.domain, "spanner.googleapis.com")
+                self.assertEqual(error.metadata, {"statement_index": "0"})
+                self.assertEqual(error.details, [error_info])
 
 
 class TestRunBatchDml(unittest.TestCase):
@@ -127,3 +211,48 @@ class TestRunBatchDml(unittest.TestCase):
         self.assertEqual([], list(result))
         cursor.connection.database.run_in_transaction.assert_not_called()
         cursor.connection.transaction_checkout.assert_not_called()
+
+    def test_run_batch_dml_translates_rpc_and_commit_errors(self):
+        statements = [Statement("INSERT INTO t (c) VALUES (1)")]
+        cases = (
+            (AlreadyExists("duplicate key"), IntegrityError),
+            (InvalidArgument("bad syntax"), ProgrammingError),
+        )
+        for api_error, expected_error in cases:
+            for autocommit in (True, False):
+                with self.subTest(
+                    error=type(api_error).__name__, autocommit=autocommit
+                ):
+                    cursor = self._make_cursor(read_only=False, autocommit=autocommit)
+                    if autocommit:
+                        cursor.connection.database.run_in_transaction.side_effect = (
+                            api_error
+                        )
+                    else:
+                        cursor.connection._transaction_helper.run_with_retry.side_effect = api_error
+
+                    with self.assertRaises(expected_error) as raised:
+                        run_batch_dml(cursor, statements)
+
+                    self.assertIs(raised.exception.__cause__, api_error)
+                    self.assertEqual(str(raised.exception), str(api_error))
+
+    def test_run_batch_dml_propagates_non_translatable_rpc_error(self):
+        statements = [Statement("INSERT INTO t (c) VALUES (1)")]
+        for autocommit in (True, False):
+            with self.subTest(autocommit=autocommit):
+                api_error = PermissionDenied("access denied")
+                cursor = self._make_cursor(read_only=False, autocommit=autocommit)
+                if autocommit:
+                    cursor.connection.database.run_in_transaction.side_effect = (
+                        api_error
+                    )
+                else:
+                    cursor.connection._transaction_helper.run_with_retry.side_effect = (
+                        api_error
+                    )
+
+                with self.assertRaises(PermissionDenied) as raised:
+                    run_batch_dml(cursor, statements)
+
+                self.assertIs(raised.exception, api_error)

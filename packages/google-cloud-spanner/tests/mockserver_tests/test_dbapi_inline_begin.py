@@ -37,7 +37,7 @@ from grpc_status._common import code_to_grpc_status_code
 from grpc_status.rpc_status import _Status
 
 from google.cloud.spanner_dbapi import Connection, transaction_helper
-from google.cloud.spanner_dbapi.exceptions import OperationalError, ProgrammingError
+from google.cloud.spanner_dbapi.exceptions import ProgrammingError
 from google.cloud.spanner_v1 import (
     BeginTransactionRequest,
     CommitRequest,
@@ -573,9 +573,9 @@ class TestDbapiInlineBegin(MockServerTestBase):
                     "insert into singers (id, name) values (%s, %s)",
                     [(1, "Some Singer"), (2, "Another Singer")],
                 )
-                self.fail("Expected OperationalError")
-            except OperationalError:
-                pass
+                self.fail("Expected ProgrammingError")
+            except ProgrammingError as error:
+                self.assertIsInstance(error.__cause__, InvalidArgument)
 
             cursor.execute("insert into singers (id, name) values (3, 'Third Singer')")
 
