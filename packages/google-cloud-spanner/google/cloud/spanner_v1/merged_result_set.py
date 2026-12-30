@@ -11,9 +11,10 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+import logging
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from queue import Queue
+from queue import Empty, Full, Queue
 from threading import Event, Lock
 from typing import TYPE_CHECKING, Any
 
@@ -23,8 +24,11 @@ from google.cloud.spanner_v1.metrics.metrics_capture import MetricsCapture
 if TYPE_CHECKING:
     from google.cloud.spanner_v1.database import BatchSnapshot
 
+_LOGGER = logging.getLogger(__name__)
+
 QUEUE_SIZE_PER_WORKER = 32
 MAX_PARALLELISM = 16
+_QUEUE_PUT_TIMEOUT_SECONDS = 0.05
 
 
 class PartitionExecutor:
@@ -46,53 +50,74 @@ class PartitionExecutor:
         observability_options = getattr(
             self._batch_snapshot, "observability_options", {}
         )
-        with (
-            trace_call(
-                "CloudSpanner.PartitionExecutor.run",
-                observability_options=observability_options,
-            ),
-            MetricsCapture(),
-        ):
-            self.__run()
-
-    def __run(self):
         results = None
         try:
-            results = self._batch_snapshot.process_query_batch(
-                self._partition_id, lazy_decode=self._lazy_decode
-            )
-            for row in results:
-                if self._merged_result_set._metadata is None:
-                    self._set_metadata(results)
-                self._queue.put(PartitionExecutorResult(data=row))
-            # Special case: The result set did not return any rows.
-            # Push the metadata to the merged result set.
+            with (
+                trace_call(
+                    "CloudSpanner.PartitionExecutor.run",
+                    observability_options=observability_options,
+                ),
+                MetricsCapture(),
+            ):
+                results = self.__run()
+        except BaseException as ex:
+            self._merged_result_set._record_worker_outcome(results, is_exception=True)
+            self._put_or_stop(PartitionExecutorResult(exception=ex))
+        finally:
+            self._close_stream(results)
+            self._merged_result_set._record_worker_outcome(results, finished=True)
+            self._put_or_stop(PartitionExecutorResult(is_last=True))
+
+    def __run(self):
+        if self._merged_result_set._stop_event.is_set():
+            return None
+        results = self._batch_snapshot.process_query_batch(
+            self._partition_id, lazy_decode=self._lazy_decode
+        )
+        for row in results:
+            if self._merged_result_set._stop_event.is_set():
+                return results
             if self._merged_result_set._metadata is None:
                 self._set_metadata(results)
-        except Exception as ex:
-            if self._merged_result_set._metadata is None:
-                self._set_metadata(results, True)
-            self._queue.put(PartitionExecutorResult(exception=ex))
-        finally:
-            # Emit a special 'is_last' result to ensure that the MergedResultSet
-            # is not blocked on a queue that never receives any more results.
-            self._queue.put(PartitionExecutorResult(is_last=True))
+            if not self._put_or_stop(PartitionExecutorResult(data=row)):
+                return results
+        # Special case: The result set did not return any rows.
+        # Push the metadata to the merged result set.
+        if (
+            self._merged_result_set._metadata is None
+            and getattr(results, "metadata", None) is not None
+        ):
+            self._set_metadata(results)
+        return results
+
+    def _put_or_stop(self, item: "PartitionExecutorResult") -> bool:
+        while not self._merged_result_set._stop_event.is_set():
+            try:
+                self._queue.put(item, timeout=_QUEUE_PUT_TIMEOUT_SECONDS)
+                return True
+            except Full:
+                continue
+        return False
+
+    @staticmethod
+    def _close_stream(results: Any) -> None:
+        close_fn = getattr(results, "close", None)
+        if callable(close_fn):
+            try:
+                close_fn()
+            except Exception as ex:
+                _LOGGER.debug("Failed to close partition result stream: %s", ex)
 
     def _set_metadata(self, results, is_exception=False):
-        self._merged_result_set.metadata_lock.acquire()
-        try:
-            if not is_exception:
-                self._merged_result_set._metadata = results.metadata
-                self._merged_result_set._result_set = results
-        finally:
-            self._merged_result_set.metadata_lock.release()
-            self._merged_result_set.metadata_event.set()
+        self._merged_result_set._record_worker_outcome(
+            results, is_exception=is_exception
+        )
 
 
 @dataclass
 class PartitionExecutorResult:
     data: Any = None
-    exception: Exception = None
+    exception: BaseException = None
     is_last: bool = False
 
 
@@ -106,28 +131,90 @@ class MergedResultSet:
     def __init__(
         self, batch_snapshot, partition_ids, max_parallelism, lazy_decode=False
     ):
+        if max_parallelism < 0:
+            raise ValueError("max_parallelism must be non-negative")
+
         self._result_set = None
         self._exception = None
         self._metadata = None
         self.metadata_event = Event()
         self.metadata_lock = Lock()
+        self._stop_event = Event()
+        self._close_lock = Lock()
+        self._closed = False
+        self._executor = None
 
         partition_ids_count = len(partition_ids)
         self._finished_count_down_latch = partition_ids_count
+        self._remaining_workers = partition_ids_count
+
+        if partition_ids_count == 0:
+            self._queue = Queue(maxsize=1)
+            self._closed = True
+            self.metadata_event.set()
+            return
+
         parallelism = min(MAX_PARALLELISM, partition_ids_count)
         if max_parallelism != 0:
             parallelism = min(partition_ids_count, max_parallelism)
         self._queue = Queue(maxsize=QUEUE_SIZE_PER_WORKER * parallelism)
 
-        partition_executors = []
-        for partition_id in partition_ids:
-            partition_executors.append(
-                PartitionExecutor(batch_snapshot, partition_id, self, lazy_decode)
-            )
-        executor = ThreadPoolExecutor(max_workers=parallelism)
-        for partition_executor in partition_executors:
-            executor.submit(partition_executor.run)
-        executor.shutdown(False)
+        partition_executors = [
+            PartitionExecutor(batch_snapshot, partition_id, self, lazy_decode)
+            for partition_id in partition_ids
+        ]
+        self._executor = ThreadPoolExecutor(max_workers=parallelism)
+        try:
+            for partition_executor in partition_executors:
+                self._executor.submit(partition_executor.run)
+        except BaseException:
+            self.close()
+            raise
+        self._executor.shutdown(False)
+
+    def _record_worker_outcome(
+        self, results: Any, is_exception: bool = False, finished: bool = False
+    ) -> None:
+        with self.metadata_lock:
+            if (
+                not is_exception
+                and self._metadata is None
+                and results is not None
+                and getattr(results, "metadata", None) is not None
+            ):
+                self._metadata = results.metadata
+                self._result_set = results
+                self.metadata_event.set()
+            if finished and self._remaining_workers > 0:
+                self._remaining_workers -= 1
+                if self._remaining_workers == 0:
+                    self.metadata_event.set()
+
+    def close(self) -> None:
+        """Stop background partition workers, drain buffered items, and unblock consumers."""
+        with self._close_lock:
+            if self._closed:
+                return
+            self._closed = True
+            self._stop_event.set()
+            self.metadata_event.set()
+            if self._executor is not None:
+                self._executor.shutdown(wait=False, cancel_futures=True)
+            while True:
+                try:
+                    self._queue.get_nowait()
+                except Empty:
+                    break
+            try:
+                self._queue.put_nowait(PartitionExecutorResult(is_last=True))
+            except Full:
+                _LOGGER.debug("Result queue full while posting shutdown sentinel")
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        self.close()
 
     def __iter__(self):
         return self
@@ -135,15 +222,23 @@ class MergedResultSet:
     def __next__(self):
         if self._exception is not None:
             raise self._exception
+        if self._closed:
+            raise StopIteration
         while True:
             partition_result = self._queue.get()
+            if partition_result.exception is not None:
+                self._exception = partition_result.exception
+                self.close()
+                raise self._exception
             if partition_result.is_last:
+                if self._closed:
+                    raise StopIteration
                 self._finished_count_down_latch -= 1
                 if self._finished_count_down_latch == 0:
+                    self.close()
                     raise StopIteration
-            elif partition_result.exception is not None:
-                self._exception = partition_result.exception
-                raise self._exception
+            elif self._closed:
+                raise StopIteration
             else:
                 return partition_result.data
 
