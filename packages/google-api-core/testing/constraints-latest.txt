@@ -1,0 +1,9 @@
+googleapis-common-protos>=1
+protobuf>=7
+proto-plus>=1
+google-auth>=2
+requests>=2
+opentelemetry-api>=1
+grpcio>=1
+grpcio-status>=1
+opentelemetry-sdk>=1

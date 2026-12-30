@@ -82,10 +82,22 @@ def install_unittest_dependencies(session, *constraints):
     session.install("-e", ".", *constraints)
 
 
+def _get_constraints_path(testing_dir, python_version):
+    """Return the constraints file path for the given Python version."""
+    override = testing_dir / f"constraints-override-{python_version}.txt"
+    if override.exists():
+        return str(override)
+    if python_version == ALL_INTERPRETERS[0]:
+        return str(testing_dir / "constraints-lowest.txt")
+    if python_version == DEFAULT_PYTHON_VERSION:
+        return str(testing_dir / "constraints-latest.txt")
+    return str(testing_dir / "constraints-intermediate.txt")
+
+
 def default(session):
     # Install all test dependencies, then install this package in-place.
-    constraints_path = str(
-        CURRENT_DIRECTORY / "testing" / f"constraints-{session.python}.txt"
+    constraints_path = _get_constraints_path(
+        CURRENT_DIRECTORY / "testing", session.python
     )
     install_unittest_dependencies(session, "-c", constraints_path)
     # Run py.test against the unit tests.
@@ -121,7 +133,7 @@ def prerelease_deps(session, protobuf_implementation):
     # version, the first version we test with in the unit tests sessions has a
     # constraints file containing all dependencies and extras.
     with open(
-        CURRENT_DIRECTORY / "testing" / f"constraints-{ALL_INTERPRETERS[0]}.txt",
+        CURRENT_DIRECTORY / "testing" / "constraints-lowest.txt",
         encoding="utf-8",
     ) as constraints_file:
         constraints_text = constraints_file.read()
@@ -225,8 +237,8 @@ def _run_emulator(session, emulator_args):
     emulator_args.append("--host-port=localhost:8092")
     emulator = subprocess.Popen(emulator_args, stderr=subprocess.PIPE)
 
-    constraints_path = str(
-        CURRENT_DIRECTORY / "testing" / f"constraints-{session.python}.txt"
+    constraints_path = _get_constraints_path(
+        CURRENT_DIRECTORY / "testing", session.python
     )
     system_test_folder_path = os.path.join("tests", "system")
 
@@ -463,8 +475,8 @@ def system(session, test_type):
 
 def system_default(session):
     """Run the system test suite."""
-    constraints_path = str(
-        CURRENT_DIRECTORY / "testing" / f"constraints-{session.python}.txt"
+    constraints_path = _get_constraints_path(
+        CURRENT_DIRECTORY / "testing", session.python
     )
     system_test_path = get_path("tests", "system.py")
     system_test_folder_path = os.path.join("tests", "system")
@@ -506,8 +518,8 @@ def system_default(session):
 )
 def core_deps_from_source(session, protobuf_implementation):
     """Run all tests with core dependencies installed from source"""
-    constraints_path = str(
-        CURRENT_DIRECTORY / "testing" / f"constraints-{session.python}.txt"
+    constraints_path = _get_constraints_path(
+        CURRENT_DIRECTORY / "testing", session.python
     )
     install_unittest_dependencies(session, "-c", constraints_path)
 

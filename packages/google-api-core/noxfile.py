@@ -204,6 +204,18 @@ def install_core_deps_dependencies(session, constraints_path):
         session.install(*other_deps)
 
 
+def _get_constraints_path(testing_dir, python_version):
+    """Return the constraints file path for the given Python version."""
+    override = testing_dir / f"constraints-override-{python_version}.txt"
+    if override.exists():
+        return str(override)
+    if python_version == ALL_PYTHON[0]:
+        return str(testing_dir / "constraints-lowest.txt")
+    if python_version == DEFAULT_PYTHON_VERSION:
+        return str(testing_dir / "constraints-latest.txt")
+    return str(testing_dir / "constraints-intermediate.txt")
+
+
 def default(
     session,
     install_grpc=True,
@@ -235,32 +247,26 @@ def default(
     constraints_dir = str(CURRENT_DIRECTORY / "testing")
     if install_async_rest:
         install_extras.append("async_rest")
-        constraints_type = "async-rest-"
-    else:
-        constraints_type = ""
 
     lib_with_extras = f".[{','.join(install_extras)}]" if len(install_extras) else "."
     if prerelease:
         install_prerelease_dependencies(
             session,
-            f"{constraints_dir}/constraints-{constraints_type}{ALL_PYTHON[0]}.txt",
+            f"{constraints_dir}/constraints-lowest.txt",
         )
         # This *must* be the last install command to get the package from source.
         session.install("-e", lib_with_extras, "--no-deps")
     elif install_deps_from_source:
         install_core_deps_dependencies(
             session,
-            f"{constraints_dir}/constraints-{constraints_type}{ALL_PYTHON[0]}.txt",
+            f"{constraints_dir}/constraints-lowest.txt",
         )
         # This *must* be the last install command to get the package from source.
         session.install("-e", lib_with_extras, "--no-deps")
     else:
-        constraints_file = (
-            f"{constraints_dir}/constraints-{constraints_type}{session.python}.txt"
+        constraints_file = _get_constraints_path(
+            CURRENT_DIRECTORY / "testing", session.python
         )
-        # fall back to standard constraints file
-        if not pathlib.Path(constraints_file).exists():
-            constraints_file = f"{constraints_dir}/constraints-{session.python}.txt"
 
         session.install(
             "-e",
