@@ -181,6 +181,38 @@ def test_repeated_composite_set_index():
     assert len(baz.foos) == 2
 
 
+@pytest.mark.parametrize("index", [-1, -2, -3])
+def test_repeated_composite_set_negative_index(index):
+    class Foo(proto.Message):
+        bar = proto.Field(proto.INT32, number=1)
+
+    class Baz(proto.Message):
+        foos = proto.RepeatedField(proto.MESSAGE, message=Foo, number=1)
+
+    baz = Baz(foos=[{"bar": 96}, {"bar": 48}, {"bar": 24}])
+    baz.foos[index] = Foo(bar=55)
+
+    expected = [96, 48, 24]
+    expected[index] = 55
+    assert [foo.bar for foo in baz.foos] == expected
+
+
+def test_repeated_composite_set_index_wrong_value_type():
+    class Foo(proto.Message):
+        bar = proto.Field(proto.INT32, number=1)
+
+    class NotFoo(proto.Message):
+        eggs = proto.Field(proto.INT32, number=1)
+
+    class Baz(proto.Message):
+        foos = proto.RepeatedField(proto.MESSAGE, message=Foo, number=1)
+
+    baz = Baz(foos=[{"bar": 96}, {"bar": 48}])
+    with pytest.raises(TypeError):
+        baz.foos[0] = NotFoo(eggs=42)
+    assert [foo.bar for foo in baz.foos] == [96, 48]
+
+
 def test_repeated_composite_set_index_error():
     class Foo(proto.Message):
         bar = proto.Field(proto.INT32, number=1)
@@ -220,6 +252,33 @@ def test_repeated_composite_set_slice_more():
     assert baz.foos[1].bar == 48
     assert baz.foos[2].bar == 24
     assert len(baz.foos) == 3
+
+
+def test_repeated_composite_set_slice_iterator():
+    class Foo(proto.Message):
+        bar = proto.Field(proto.INT32, number=1)
+
+    class Baz(proto.Message):
+        foos = proto.RepeatedField(proto.MESSAGE, message=Foo, number=1)
+
+    baz = Baz(foos=[{"bar": 96}, {"bar": 48}, {"bar": 24}])
+    baz.foos[:] = (foo for foo in baz.foos if foo.bar != 48)
+    assert [foo.bar for foo in baz.foos] == [96, 24]
+
+    baz.foos[::-1] = iter([{"bar": 36}, {"bar": 60}])
+    assert [foo.bar for foo in baz.foos] == [60, 36]
+
+
+def test_repeated_composite_set_slice_from_itself():
+    class Foo(proto.Message):
+        bar = proto.Field(proto.INT32, number=1)
+
+    class Baz(proto.Message):
+        foos = proto.RepeatedField(proto.MESSAGE, message=Foo, number=1)
+
+    baz = Baz(foos=[{"bar": 96}, {"bar": 48}, {"bar": 24}])
+    baz.foos[::-1] = baz.foos
+    assert [foo.bar for foo in baz.foos] == [24, 48, 96]
 
 
 def test_repeated_composite_set_slice_not_iterable():
