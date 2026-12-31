@@ -72,7 +72,9 @@ def _bqschema_to_nullsafe_dtypes(schema_fields):
 
 
 def _finalize_dtypes(
-    df: pandas.DataFrame, schema_fields: Sequence[Dict[str, Any]]
+    df: pandas.DataFrame,
+    schema_fields: Sequence[Dict[str, Any]],
+    user_dtypes: Optional[dict] = None,
 ) -> pandas.DataFrame:
     """
     Attempt to change the dtypes of those columns that don't map exactly.
@@ -81,6 +83,8 @@ def _finalize_dtypes(
     0001-01-01, but they can represent dates within a couple hundred years of
     1970. See:
     https://github.com/googleapis/python-bigquery-pandas/issues/365
+
+    Columns that the caller asked for with ``user_dtypes`` are left as they are.
     """
     # db-dtypes does not have type hints nor stubs that mypy uses for type checking.
     # Remove this comment and the ignore pragma upon completing:
@@ -95,6 +99,11 @@ def _finalize_dtypes(
         "DATETIME": "datetime64[ns]",
         "TIMESTAMP": "datetime64[ns]",
     }
+
+    if user_dtypes:
+        schema_fields = [
+            field for field in schema_fields if str(field["name"]) not in user_dtypes
+        ]
 
     for field in schema_fields:
         # This method doesn't modify ARRAY/REPEATED columns.
@@ -179,7 +188,7 @@ def download_results(
     except pandas_gbq.constants.HTTP_ERRORS as ex:
         raise pandas_gbq.exceptions.translate_exception(ex) from ex
 
-    df = _finalize_dtypes(df, schema_fields)
+    df = _finalize_dtypes(df, schema_fields, user_dtypes)
 
     pandas_gbq.logger.debug("Got {} rows.\n".format(results.total_rows))
     return df
