@@ -13,7 +13,9 @@
 # limitations under the License.
 
 import asyncio
+import contextlib
 import io
+import time
 import unittest.mock as mock
 from unittest.mock import AsyncMock, MagicMock
 
@@ -773,7 +775,7 @@ class TestAsyncAppendableObjectWriter:
         # Setup mock to allow close() call
         mock_appendable_writer["mock_stream"].is_stream_open = True
 
-        async def mock_open(metadata=None):
+        async def mock_open(retry_policy=None, metadata=None):
             writer.write_obj_stream = mock_appendable_writer["mock_stream"]
             writer._is_stream_open = True
             writer.persisted_size = 5
@@ -813,6 +815,7 @@ class TestAsyncAppendableObjectWriter:
         server_bytes = bytearray()
         persisted_bytes = 0
         failed_once = False
+        finished = False
         open_metadata = []
 
         async def fake_open(metadata=None):
@@ -824,26 +827,41 @@ class TestAsyncAppendableObjectWriter:
             del server_bytes[persisted_bytes:]
 
         async def fake_send(request):
-            nonlocal persisted_bytes, failed_once
+            nonlocal persisted_bytes, failed_once, finished
             chunk_content = request.checksummed_data.content
             if chunk_content:
                 if not failed_once and request.write_offset >= fail_at_offset:
                     failed_once = True
+                    # The broken stream can't be closed gracefully.
+                    mock_stream.is_stream_open = False
                     raise failure
                 assert request.write_offset == len(server_bytes)
                 server_bytes.extend(chunk_content)
-            if request.flush:
+            if request.flush or request.finish_write:
                 persisted_bytes = len(server_bytes)
+            finished = finished or request.finish_write
 
         async def fake_recv():
+            if finished:
+                return storage_type.BidiWriteObjectResponse(
+                    resource=storage_type.Object(size=persisted_bytes)
+                )
             return storage_type.BidiWriteObjectResponse(
                 persisted_size=persisted_bytes,
                 write_handle=storage_type.BidiWriteHandle(handle=WRITE_HANDLE),
             )
 
+        async def fake_close():
+            # A graceful close persists everything sent on the stream.
+            nonlocal persisted_bytes
+            persisted_bytes = len(server_bytes)
+            mock_stream.is_stream_open = False
+
         mock_stream.open.side_effect = fake_open
         mock_stream.send.side_effect = fake_send
         mock_stream.recv.side_effect = fake_recv
+        mock_stream.close.side_effect = fake_close
+        mock_stream.socket_like_rpc.close = AsyncMock()
         return server_bytes, open_metadata
 
     @staticmethod
@@ -969,16 +987,102 @@ class TestAsyncAppendableObjectWriter:
                 f"routing_token={expected_routing_token}",
             ) in (open_metadata[-1] or [])
 
-    @pytest.mark.asyncio
-    async def test_append_multi_call_unpersisted_prior_append_raises_data_loss(
-        self, mock_appendable_writer
-    ):
-        """Verify reconnect losing unpersisted bytes from a prior append raises DataLoss."""
+    @staticmethod
+    def _fast_retry():
         from google.api_core.retry_async import AsyncRetry
 
+        return AsyncRetry(
+            predicate=_is_write_retryable, initial=0.0, maximum=0.0, multiplier=1.0
+        )
+
+    @pytest.mark.parametrize(
+        "flush_interval, payload_segments, fail_at_offset",
+        [
+            # Unflushed 1 MiB from the first append is lost when the stream
+            # resets at 6 MiB, before the next flush at 9 MiB.
+            pytest.param(
+                4 * MIB,
+                [[(b"P", 5 * MIB)], [(b"Q", 5 * MIB)]],
+                6 * MIB,
+                id="2x5MiB-reset-at-6MiB",
+            ),
+            # 1 MiB appends: the reset at 5 MiB loses the 5th append.
+            pytest.param(
+                4 * MIB,
+                [[(bytes([65 + i]), MIB)] for i in range(10)],
+                5 * MIB,
+                id="10x1MiB-reset-at-5MiB",
+            ),
+            # Many small appends share one flush window (gcsfs ZonalFile.write).
+            pytest.param(
+                _MAX_CHUNK_SIZE_BYTES,
+                [[(bytes([i % 251]), 64 * 1024)] for i in range(100)],
+                3 * MIB,
+                id="100x64KiB-reset-at-3MiB",
+            ),
+        ],
+    )
+    @pytest.mark.asyncio
+    async def test_append_multi_call_replays_lost_tail_from_prior_appends(
+        self, mock_appendable_writer, flush_interval, payload_segments, fail_at_offset
+    ):
+        """Verify a reset that drops unflushed bytes of earlier calls recovers."""
+        payloads = [self._payload(segments) for segments in payload_segments]
+        writer = self._make_one(
+            mock_appendable_writer["mock_client"],
+            writer_options={"FLUSH_INTERVAL_BYTES": flush_interval},
+        )
+        mock_stream = mock_appendable_writer["mock_stream"]
+        server_bytes, _ = self._attach_in_memory_server(
+            mock_stream,
+            fail_at_offset,
+            exceptions.ServiceUnavailable("stream reset"),
+        )
+
+        await writer.open(retry_policy=self._fast_retry())
+        for payload in payloads:
+            await writer.append(payload, retry_policy=self._fast_retry())
+            assert (writer._tail_offset + len(writer._tail)) == writer.offset
+            assert len(writer._tail) < flush_interval
+
+        expected_payload = b"".join(payloads)
+        assert bytes(server_bytes) == expected_payload
+        assert writer.offset == len(expected_payload)
+        assert mock_stream.open.await_count == 2
+
+    @pytest.mark.asyncio
+    async def test_append_replays_copy_when_caller_reuses_buffer(
+        self, mock_appendable_writer
+    ):
+        """Verify the tail is a copy and the caller's buffer is released."""
+        writer = self._make_one(
+            mock_appendable_writer["mock_client"],
+            writer_options={"FLUSH_INTERVAL_BYTES": 4 * MIB},
+        )
+        server_bytes, _ = self._attach_in_memory_server(
+            mock_appendable_writer["mock_stream"],
+            MIB,
+            exceptions.ServiceUnavailable("stream reset"),
+        )
+        await writer.open(retry_policy=self._fast_retry())
+
+        reused_buffer = bytearray(b"a" * MIB)
+        await writer.append(reused_buffer, retry_policy=self._fast_retry())
+        # Resizing raises BufferError if append() still exports the buffer.
+        reused_buffer.extend(b"z")
+        reused_buffer[:MIB] = b"z" * MIB
+        await writer.append(b"b" * MIB, retry_policy=self._fast_retry())
+
+        assert bytes(server_bytes) == b"a" * MIB + b"b" * MIB
+
+    @pytest.mark.asyncio
+    async def test_append_raises_data_loss_when_server_lost_bytes_before_tail(
+        self, mock_appendable_writer
+    ):
+        """Verify DataLoss when the server reports less than the tail start."""
         writer = self._make_one(mock_appendable_writer["mock_client"])
         mock_stream = mock_appendable_writer["mock_stream"]
-        mock_stream.persisted_size = 0
+        mock_stream.persisted_size = 100
 
         # Track the stream's open state, so only an explicit close closes it.
         async def stream_open(*args, **kwargs):
@@ -991,27 +1095,14 @@ class TestAsyncAppendableObjectWriter:
         mock_stream.close.side_effect = stream_close
 
         await writer.open()
-        await writer.append(b"unflushed-first-append")
-        assert writer.offset == len(b"unflushed-first-append")
-        assert writer.persisted_size == 0
+        await writer.append(b"x" * 10)
+        assert (writer._tail_offset, len(writer._tail)) == (100, 10)
 
+        mock_stream.persisted_size = 50
         mock_stream.send.side_effect = exceptions.ServiceUnavailable("stream reset")
-        fast_retry = AsyncRetry(
-            predicate=_is_write_retryable,
-            initial=0.0,
-            maximum=0.0,
-            multiplier=1.0,
-            deadline=0.1,
-        )
+        with pytest.raises(exceptions.DataLoss, match="Expected persisted_size >= 100"):
+            await writer.append(b"y" * 10, retry_policy=self._fast_retry())
 
-        with pytest.raises(
-            exceptions.DataLoss, match="Unrecoverable data loss during reconnect"
-        ):
-            await writer.append(b"second-append", retry_policy=fast_retry)
-
-        assert mock_stream.open.await_count == 2
-        assert writer.offset == 0
-        assert writer.bytes_appended_since_last_flush == 0
         # The retry's open() closes the first stream, and the DataLoss path
         # closes the reopened one, so a later close(finalize_on_close=True)
         # raises instead of finalizing the truncated object.
@@ -1020,6 +1111,578 @@ class TestAsyncAppendableObjectWriter:
         assert not writer.is_stream_open
         with pytest.raises(ValueError, match="Stream is not open"):
             await writer.close(finalize_on_close=True)
+
+    @pytest.mark.asyncio
+    async def test_flush_and_state_lookup_trim_tail(self, mock_appendable_writer):
+        """Verify the tail shrinks only when the server confirms persistence."""
+        writer = self._make_one(
+            mock_appendable_writer["mock_client"],
+            writer_options={"FLUSH_INTERVAL_BYTES": 4 * MIB},
+        )
+        self._attach_in_memory_server(
+            mock_appendable_writer["mock_stream"],
+            100 * MIB,
+            exceptions.ServiceUnavailable("unused"),
+        )
+        await writer.open()
+
+        await writer.append(b"a" * MIB)
+        assert (writer._tail_offset, len(writer._tail)) == (0, MIB)
+
+        # simple_flush() gets no confirmation, so the tail is kept.
+        await writer.simple_flush()
+        assert len(writer._tail) == MIB
+        # state_lookup() reports the persisted size and trims the tail.
+        await writer.state_lookup()
+        assert (writer._tail_offset, len(writer._tail)) == (MIB, 0)
+
+        await writer.append(b"b" * MIB)
+        assert (writer._tail_offset, len(writer._tail)) == (MIB, MIB)
+        await writer.flush()
+        assert (writer._tail_offset, len(writer._tail)) == (2 * MIB, 0)
+
+    @pytest.mark.asyncio
+    async def test_state_lookup_inside_tail_trims_confirmed_bytes(
+        self, mock_appendable_writer
+    ):
+        """Verify a confirmation inside the tail drops only the confirmed bytes."""
+        writer = self._make_one(
+            mock_appendable_writer["mock_client"],
+            writer_options={"FLUSH_INTERVAL_BYTES": 4 * MIB},
+        )
+        self._attach_in_memory_server(
+            mock_appendable_writer["mock_stream"],
+            100 * MIB,
+            exceptions.ServiceUnavailable("unused"),
+        )
+        await writer.open()
+
+        await writer.append(b"a" * MIB)
+        # The fake server persists 1 MiB here, but the writer isn't told.
+        await writer.simple_flush()
+        await writer.append(b"b" * MIB)
+        await writer.append(b"c" * MIB)
+        assert (writer._tail_offset, len(writer._tail)) == (0, 3 * MIB)
+
+        await writer.state_lookup()
+        assert (writer._tail_offset, len(writer._tail)) == (MIB, 2 * MIB)
+
+    @pytest.mark.asyncio
+    async def test_append_caps_tail_at_twice_flush_interval(
+        self, mock_appendable_writer
+    ):
+        """Verify the oldest tail bytes are dropped past 2 * flush_interval."""
+        writer = self._make_one(
+            mock_appendable_writer["mock_client"],
+            writer_options={"FLUSH_INTERVAL_BYTES": _MAX_CHUNK_SIZE_BYTES},
+        )
+        self._attach_in_memory_server(
+            mock_appendable_writer["mock_stream"],
+            100 * MIB,
+            exceptions.ServiceUnavailable("unused"),
+        )
+        await writer.open()
+
+        # simple_flush() resets the flush counter without a confirmation, so
+        # the tail grows past flush_interval.
+        for payload_size in [MIB // 2, 3 * MIB // 2, 3 * MIB // 2, 3 * MIB // 2]:
+            await writer.append(b"t" * payload_size)
+            await writer.simple_flush()
+
+        # 5 MiB of tail exceeds the 4 MiB cap, so the oldest 1 MiB is dropped.
+        assert writer._tail_offset == MIB
+        assert len(writer._tail) == 2 * _MAX_CHUNK_SIZE_BYTES
+        assert (writer._tail_offset + len(writer._tail)) == writer.offset
+
+    @pytest.mark.parametrize("finalize_on_close", [False, True])
+    @pytest.mark.asyncio
+    async def test_close_replays_lost_tail_after_reconnect(
+        self, mock_appendable_writer, finalize_on_close
+    ):
+        """Verify close() and finalize() resend lost tail bytes, then close."""
+        writer = self._make_one(
+            mock_appendable_writer["mock_client"],
+            writer_options={"FLUSH_INTERVAL_BYTES": 4 * MIB},
+        )
+        mock_stream = mock_appendable_writer["mock_stream"]
+        server_bytes, _ = self._attach_in_memory_server(
+            mock_stream, 100 * MIB, exceptions.ServiceUnavailable("unused")
+        )
+        await writer.open()
+        # 3 MiB unflushed tail: the replay spans two 2 MiB chunks.
+        await writer.append(b"c" * (7 * MIB))
+        assert (writer._tail_offset, len(writer._tail)) == (4 * MIB, 3 * MIB)
+
+        stream_reset = exceptions.ServiceUnavailable("stream reset")
+        if finalize_on_close:
+            server_send = mock_stream.send.side_effect
+            finish_write_attempts = []
+
+            async def fail_first_finish_write(request):
+                if request.finish_write:
+                    finish_write_attempts.append(request)
+                    if len(finish_write_attempts) == 1:
+                        mock_stream.is_stream_open = False
+                        raise stream_reset
+                await server_send(request)
+
+            mock_stream.send.side_effect = fail_first_finish_write
+        else:
+            server_close = mock_stream.close.side_effect
+            close_attempts = []
+
+            async def fail_first_close():
+                close_attempts.append(None)
+                if len(close_attempts) == 1:
+                    mock_stream.is_stream_open = False
+                    raise stream_reset
+                await server_close()
+
+            mock_stream.close.side_effect = fail_first_close
+
+        result = await writer.close(
+            finalize_on_close=finalize_on_close, retry_policy=self._fast_retry()
+        )
+
+        assert bytes(server_bytes) == b"c" * (7 * MIB)
+        assert mock_stream.open.await_count == 2
+        assert len(writer._tail) == 0
+        if finalize_on_close:
+            assert len(finish_write_attempts) == 2
+            assert result.size == 7 * MIB
+            assert writer.persisted_size == 7 * MIB
+        else:
+            # close() returns the last confirmed size (see its docstring).
+            assert result == 4 * MIB
+
+    @pytest.mark.parametrize("next_step", ["finalize", "retry-append"])
+    @pytest.mark.asyncio
+    async def test_failed_append_after_reopen_recovers_on_next_call(
+        self, mock_appendable_writer, next_step
+    ):
+        """Verify a failed append after a mid-retry reopen can't truncate the object."""
+        writer = self._make_one(
+            mock_appendable_writer["mock_client"],
+            writer_options={"FLUSH_INTERVAL_BYTES": 4 * MIB},
+        )
+        mock_stream = mock_appendable_writer["mock_stream"]
+        server_bytes, _ = self._attach_in_memory_server(
+            mock_stream, 6 * MIB, exceptions.ServiceUnavailable("stream reset")
+        )
+        server_send = mock_stream.send.side_effect
+        fail_after_reopen = [True]
+
+        async def send(request):
+            # The retry reopens the stream, then fails for good.
+            if (
+                mock_stream.open.await_count == 2
+                and fail_after_reopen[0]
+                and request.checksummed_data.content
+            ):
+                fail_after_reopen[0] = False
+                # The stream is still open, so the writer must cancel it.
+                raise exceptions.BadRequest("fails after reopen")
+            await server_send(request)
+
+        mock_stream.send.side_effect = send
+        first = self._payload([(b"A", 4 * MIB), (b"a", MIB)])
+        second = self._payload([(b"B", 3 * MIB), (b"b", 2 * MIB)])
+
+        await writer.open()
+        await writer.append(first, retry_policy=self._fast_retry())
+        with pytest.raises(exceptions.BadRequest):
+            await writer.append(second, retry_policy=self._fast_retry())
+
+        # The writer forgets the stream and goes back to the acknowledged size.
+        assert writer.offset == len(first)
+        assert writer.write_obj_stream is None
+        assert writer.is_stream_open
+        mock_stream.socket_like_rpc.close.assert_awaited_once()
+
+        expected = first
+        if next_step == "retry-append":
+            await writer.append(second, retry_policy=self._fast_retry())
+            expected = first + second
+        result = await writer.close(
+            finalize_on_close=True, retry_policy=self._fast_retry()
+        )
+
+        assert bytes(server_bytes) == expected
+        assert result.size == len(expected)
+
+    @pytest.mark.asyncio
+    async def test_failed_append_partly_persisted_raises_data_loss_on_next_call(
+        self, mock_appendable_writer
+    ):
+        """Verify the next call fails if the server kept part of a failed append."""
+        writer = self._make_one(
+            mock_appendable_writer["mock_client"],
+            writer_options={"FLUSH_INTERVAL_BYTES": _MAX_CHUNK_SIZE_BYTES},
+        )
+        self._attach_in_memory_server(
+            mock_appendable_writer["mock_stream"],
+            3 * MIB,
+            exceptions.BadRequest("fails after a flush"),
+        )
+        await writer.open()
+        await writer.append(b"a" * MIB)
+        # The flush at 3 MiB persists part of this call before it fails.
+        with pytest.raises(exceptions.BadRequest):
+            await writer.append(b"b" * (4 * MIB))
+        assert writer.offset == MIB
+
+        with pytest.raises(exceptions.DataLoss, match="more than the 1048576 bytes"):
+            await writer.append(b"c" * MIB)
+        assert not writer.is_stream_open
+        with pytest.raises(ValueError, match="Stream is not open"):
+            await writer.close(finalize_on_close=True)
+
+    @pytest.mark.asyncio
+    async def test_flush_inside_failed_append_trims_earlier_tail(
+        self, mock_appendable_writer
+    ):
+        """Verify a flush confirmed inside a failed append trims the earlier tail."""
+        writer = self._make_one(
+            mock_appendable_writer["mock_client"],
+            writer_options={"FLUSH_INTERVAL_BYTES": 4 * MIB},
+        )
+        mock_stream = mock_appendable_writer["mock_stream"]
+        self._attach_in_memory_server(
+            mock_stream, 9 * MIB, exceptions.BadRequest("fails after a flush")
+        )
+        await writer.open()
+        await writer.append(b"a" * (5 * MIB), retry_policy=self._fast_retry())
+        assert (writer._tail_offset, len(writer._tail)) == (4 * MIB, MIB)
+
+        # The flush inside this call confirms the earlier 1 MiB tail, then the
+        # call fails after it.
+        with pytest.raises(exceptions.BadRequest):
+            await writer.append(b"b" * (5 * MIB), retry_policy=self._fast_retry())
+        assert len(writer._tail) == 0
+
+        # Nothing is left to replay, so close() neither reopens nor raises
+        # DataLoss over the original error.
+        await writer.close(retry_policy=self._fast_retry())
+        assert mock_stream.open.await_count == 1
+        assert not writer.is_stream_open
+
+    @pytest.mark.asyncio
+    async def test_append_reopen_uses_caller_retry_policy(self, mock_appendable_writer):
+        """Verify append()'s reopen keeps the caller's deadline and on_error."""
+        from google.api_core.retry_async import AsyncRetry
+
+        writer = self._make_one(
+            mock_appendable_writer["mock_client"],
+            writer_options={"FLUSH_INTERVAL_BYTES": 4 * MIB},
+        )
+        self._attach_in_memory_server(
+            mock_appendable_writer["mock_stream"],
+            _MAX_CHUNK_SIZE_BYTES,
+            exceptions.ServiceUnavailable("stream reset"),
+        )
+        await writer.open()
+        open_policies = []
+        original_open_stream = writer._open_stream
+
+        async def recording_open_stream(retry_policy=None, metadata=None):
+            open_policies.append(retry_policy)
+            await original_open_stream(retry_policy=retry_policy, metadata=metadata)
+
+        writer._open_stream = recording_open_stream
+        errors = []
+
+        def on_error(exc):
+            errors.append(exc)
+
+        caller_policy = AsyncRetry(
+            predicate=_is_write_retryable,
+            initial=0.0,
+            maximum=0.0,
+            multiplier=1.0,
+            timeout=5.0,
+            on_error=on_error,
+        )
+
+        # The second chunk fails, so append() reopens the stream once.
+        await writer.append(
+            b"c" * (2 * _MAX_CHUNK_SIZE_BYTES), retry_policy=caller_policy
+        )
+
+        [reopen_policy] = open_policies
+        assert 0 < reopen_policy.timeout <= 5.0
+        assert reopen_policy._predicate is _is_write_retryable
+        reopen_error = exceptions.ServiceUnavailable("reopen retry")
+        reopen_policy._on_error(reopen_error)
+        assert errors[-1] is reopen_error
+
+    async def _dropped_writer(self, mock_appendable_writer, first):
+        """Returns a writer whose append() after `first` failed and dropped the stream."""
+        writer = self._make_one(
+            mock_appendable_writer["mock_client"],
+            writer_options={"FLUSH_INTERVAL_BYTES": 4 * MIB},
+        )
+        mock_stream = mock_appendable_writer["mock_stream"]
+        server_bytes, _ = self._attach_in_memory_server(
+            mock_stream, len(first), exceptions.BadRequest("append fails")
+        )
+        await writer.open()
+        await writer.append(first, retry_policy=self._fast_retry())
+        with pytest.raises(exceptions.BadRequest):
+            await writer.append(b"B" * MIB, retry_policy=self._fast_retry())
+        assert writer.write_obj_stream is None
+        assert writer.is_stream_open
+        assert writer.offset == len(first)
+        return writer, mock_stream, server_bytes
+
+    @staticmethod
+    def _fail_next_data_send(mock_stream, failure):
+        """Makes the next send that carries data raise `failure` once."""
+        server_send = mock_stream.send.side_effect
+        pending = [failure]
+
+        async def send(request):
+            if pending and request.checksummed_data.content:
+                mock_stream.is_stream_open = False
+                raise pending.pop()
+            await server_send(request)
+
+        mock_stream.send.side_effect = send
+
+    @pytest.mark.parametrize("next_step", ["finalize", "retry-append"])
+    @pytest.mark.parametrize(
+        "replay_failure",
+        [exceptions.BadRequest("replay fails"), asyncio.CancelledError()],
+        ids=["error", "cancelled"],
+    )
+    @pytest.mark.asyncio
+    async def test_failed_replay_keeps_acknowledged_offset(
+        self, mock_appendable_writer, replay_failure, next_step
+    ):
+        """Verify a failed or cancelled replay can't lower the acknowledged offset."""
+        first = self._payload([(b"A", 4 * MIB), (b"a", MIB)])
+        writer, mock_stream, server_bytes = await self._dropped_writer(
+            mock_appendable_writer, first
+        )
+        second = self._payload([(b"C", 3 * MIB), (b"c", 2 * MIB)])
+        self._fail_next_data_send(mock_stream, replay_failure)
+
+        # Reconnects, then the 1 MiB tail replay fails.
+        with pytest.raises(type(replay_failure)):
+            await writer.append(second, retry_policy=self._fast_retry())
+
+        assert writer.offset == len(first)
+        assert writer.write_obj_stream is None
+        assert writer.is_stream_open
+
+        expected = first
+        if next_step == "retry-append":
+            await writer.append(second, retry_policy=self._fast_retry())
+            expected = first + second
+        result = await writer.close(
+            finalize_on_close=True, retry_policy=self._fast_retry()
+        )
+
+        assert bytes(server_bytes) == expected
+        assert result.size == len(expected)
+
+    @pytest.mark.asyncio
+    async def test_failed_reconnect_open_keeps_writer_dropped(
+        self, mock_appendable_writer
+    ):
+        """Verify a failed reopen leaves the writer dropped, not closed."""
+        first = self._payload([(b"A", 4 * MIB), (b"a", MIB)])
+        writer, mock_stream, server_bytes = await self._dropped_writer(
+            mock_appendable_writer, first
+        )
+        server_open = mock_stream.open.side_effect
+        open_failures = [exceptions.BadRequest("open fails")]
+
+        async def open_stream(*args, **kwargs):
+            if open_failures:
+                raise open_failures.pop()
+            await server_open(*args, **kwargs)
+
+        mock_stream.open.side_effect = open_stream
+
+        with pytest.raises(exceptions.BadRequest, match="open fails"):
+            await writer.flush()
+
+        assert writer.offset == len(first)
+        assert writer.write_obj_stream is None
+        assert writer.is_stream_open
+        result = await writer.close(
+            finalize_on_close=True, retry_policy=self._fast_retry()
+        )
+        assert bytes(server_bytes) == first
+        assert result.size == len(first)
+
+    @pytest.mark.asyncio
+    async def test_finalize_retries_redirect_during_replay_with_caller_policy(
+        self, mock_appendable_writer
+    ):
+        """Verify a redirect during the replay is retried with a public AsyncRetry."""
+        from google.api_core.retry_async import AsyncRetry
+
+        first = self._payload([(b"A", 4 * MIB), (b"a", MIB)])
+        writer, mock_stream, server_bytes = await self._dropped_writer(
+            mock_appendable_writer, first
+        )
+        redirect = exceptions.Aborted(
+            "redirect",
+            errors=[BidiWriteObjectRedirectedError(routing_token="replay-token")],
+        )
+        self._fail_next_data_send(mock_stream, redirect)
+        # The default predicate (if_transient_error) doesn't retry Aborted.
+        caller_policy = AsyncRetry(
+            initial=0.0, maximum=0.0, multiplier=1.0, timeout=5.0
+        )
+
+        result = await writer.close(finalize_on_close=True, retry_policy=caller_policy)
+
+        assert bytes(server_bytes) == first
+        assert result.size == len(first)
+
+    @pytest.mark.parametrize(
+        "first, expected_opens",
+        [
+            # 4 MiB is confirmed by the flush, so nothing is left to replay.
+            (b"A" * (4 * MIB), 1),
+            # 1 MiB is unconfirmed, so close() reconnects and replays it.
+            (b"A" * (4 * MIB) + b"a" * MIB, 2),
+        ],
+        ids=["empty-tail", "pending-tail"],
+    )
+    @pytest.mark.asyncio
+    async def test_close_after_failed_append_reconnects_only_to_replay(
+        self, mock_appendable_writer, first, expected_opens
+    ):
+        """Verify close() without finalize doesn't reopen a stream it has no use for."""
+        writer, mock_stream, server_bytes = await self._dropped_writer(
+            mock_appendable_writer, first
+        )
+
+        result = await writer.close(retry_policy=self._fast_retry())
+
+        assert mock_stream.open.await_count == expected_opens
+        assert not writer.is_stream_open
+        assert bytes(server_bytes) == first
+        assert result == 4 * MIB
+
+    @pytest.mark.parametrize(
+        "method, span_name",
+        [
+            ("state_lookup", "stateLookup"),
+            ("simple_flush", "simpleFlush"),
+            ("flush", "flush"),
+        ],
+    )
+    @pytest.mark.asyncio
+    async def test_reconnect_after_failed_append_runs_inside_the_call_span(
+        self, mock_appendable_writer, method, span_name
+    ):
+        """Verify the replay after a reconnect is a child span of the public call."""
+        first = self._payload([(b"A", 4 * MIB), (b"a", MIB)])
+        writer, _, _ = await self._dropped_writer(mock_appendable_writer, first)
+        spans = []
+        depth = [0]
+
+        @contextlib.asynccontextmanager
+        async def recording_span(name, attributes=None):
+            spans.append((name.rsplit(".", 1)[-1], depth[0]))
+            depth[0] += 1
+            try:
+                yield
+            finally:
+                depth[0] -= 1
+
+        writer._trace_span = recording_span
+
+        await getattr(writer, method)()
+
+        assert spans[0] == (span_name, 0)
+        assert ("append", 1) in spans
+        assert all(span_depth >= 1 for _, span_depth in spans[1:])
+
+    @pytest.mark.asyncio
+    async def test_close_passes_remaining_retry_policy_to_replay(
+        self, mock_appendable_writer
+    ):
+        """Verify the close() replay keeps the caller's deadline and on_error."""
+        from google.api_core.retry_async import AsyncRetry
+
+        writer = self._make_one(
+            mock_appendable_writer["mock_client"],
+            writer_options={"FLUSH_INTERVAL_BYTES": 4 * MIB},
+        )
+        mock_stream = mock_appendable_writer["mock_stream"]
+        self._attach_in_memory_server(
+            mock_stream, 100 * MIB, exceptions.ServiceUnavailable("unused")
+        )
+        await writer.open()
+        await writer.append(b"c" * (7 * MIB))
+
+        server_close = mock_stream.close.side_effect
+        close_attempts = []
+
+        async def fail_first_close():
+            close_attempts.append(None)
+            if len(close_attempts) == 1:
+                mock_stream.is_stream_open = False
+                raise exceptions.ServiceUnavailable("stream reset")
+            await server_close()
+
+        mock_stream.close.side_effect = fail_first_close
+        replay_policies = []
+        original_append = writer.append
+
+        async def recording_append(data, retry_policy=None, **kwargs):
+            replay_policies.append(retry_policy)
+            await original_append(data, retry_policy=retry_policy, **kwargs)
+
+        writer.append = recording_append
+        errors = []
+
+        def on_error(exc):
+            errors.append(exc)
+
+        caller_policy = AsyncRetry(
+            predicate=_is_write_retryable,
+            initial=0.0,
+            maximum=0.0,
+            multiplier=1.0,
+            timeout=5.0,
+            on_error=on_error,
+        )
+
+        await writer.close(retry_policy=caller_policy)
+
+        [replay_policy] = replay_policies
+        assert 0 < replay_policy.timeout <= 5.0
+        # The replay retries what the rest of close() retries, and still
+        # reports errors to the caller's on_error.
+        assert replay_policy._predicate is _is_write_retryable
+        assert len(errors) == 1
+        replay_error = exceptions.ServiceUnavailable("replay retry")
+        replay_policy._on_error(replay_error)
+        assert errors[-1] is replay_error
+
+    def test_remaining_retry_policy_retries_redirects(self, mock_appendable_writer):
+        """Verify the remaining policy uses the writer predicate and the deadline."""
+        from google.api_core.retry_async import AsyncRetry
+
+        writer = self._make_one(mock_appendable_writer["mock_client"])
+        # The public default predicate doesn't retry redirects (Aborted).
+        caller_policy = AsyncRetry(timeout=5.0)
+
+        without_deadline = writer._remaining_retry_policy(caller_policy, None)
+        with_deadline = writer._remaining_retry_policy(
+            caller_policy, time.monotonic() + 3.0
+        )
+        default_policy = writer._remaining_retry_policy(None, None)
+
+        for policy in (without_deadline, with_deadline, default_policy):
+            assert policy._predicate is _is_write_retryable
+        assert 0 < with_deadline.timeout <= 3.0
 
     @pytest.mark.asyncio
     async def test_cancelled_close_leaves_writer_closed(self, mock_appendable_writer):
@@ -1081,11 +1744,13 @@ class TestAsyncAppendableObjectWriter:
 
         with pytest.raises(asyncio.CancelledError):
             await writer.append(b"cancelled-append")
-        with pytest.raises(asyncio.CancelledError):
-            await writer.close()
+        # The cancelled append dropped the stream and left nothing to replay,
+        # so close() marks the writer closed without touching the stream.
+        await writer.close()
 
         assert not writer.is_stream_open
         assert writer.write_obj_stream is None
+        mock_stream.close.assert_not_awaited()
 
     @pytest.mark.asyncio
     async def test_append_from_file_multi_block_retry_preserves_data(
@@ -1703,3 +2368,123 @@ class TestAsyncAppendableObjectWriter:
         assert not writer._is_stream_open
         # The stream reopened by the retry is closed again, not leaked.
         assert mock_stream.close.await_count == (1 if finalize_on_close else 2)
+
+    @pytest.mark.parametrize("next_call", ["flush", "append", "append-replay-fails"])
+    @pytest.mark.asyncio
+    async def test_reconnect_after_failed_append_keeps_open_metadata(
+        self, mock_appendable_writer, next_call
+    ):
+        """Verify the reconnect after a failed append() resends open-time metadata.
+
+        A reconnect inside append() also sends that call's metadata, including
+        a second reconnect when resending the lost tail fails.
+        """
+        writer = self._make_one(
+            mock_appendable_writer["mock_client"],
+            writer_options={"FLUSH_INTERVAL_BYTES": 4 * MIB},
+        )
+        mock_stream = mock_appendable_writer["mock_stream"]
+        server_bytes, _ = self._attach_in_memory_server(
+            mock_stream, MIB, exceptions.BadRequest("append fails")
+        )
+        await writer.open(metadata=list(self._OPEN_METADATA))
+        await writer.append(b"A" * MIB, retry_policy=self._fast_retry())
+        with pytest.raises(exceptions.BadRequest):
+            await writer.append(b"B" * MIB, retry_policy=self._fast_retry())
+
+        if next_call == "flush":
+            await writer.flush()
+            reopen_metadata = self._OPEN_METADATA
+            expected = b"A" * MIB
+        else:
+            if next_call == "append-replay-fails":
+                self._fail_next_data_send(
+                    mock_stream, exceptions.ServiceUnavailable("replay reset")
+                )
+            await writer.append(
+                b"C" * MIB,
+                retry_policy=self._fast_retry(),
+                metadata=[("x-call", "2")],
+            )
+            await writer.flush()
+            reopen_metadata = [*self._OPEN_METADATA, ("x-call", "2")]
+            expected = b"A" * MIB + b"C" * MIB
+
+        reopens = 2 if next_call == "append-replay-fails" else 1
+        assert self._open_metadata_calls(mock_stream) == [
+            self._OPEN_METADATA,
+            *[reopen_metadata] * reopens,
+        ]
+        assert writer._metadata == self._OPEN_METADATA
+        assert bytes(server_bytes) == expected
+
+    @pytest.mark.asyncio
+    async def test_close_after_failed_append_without_tail_clears_open_state(
+        self, mock_appendable_writer
+    ):
+        """Verify close() that skips the reconnect still clears open-time state."""
+        writer = self._make_one(
+            mock_appendable_writer["mock_client"],
+            writer_options={"FLUSH_INTERVAL_BYTES": 4 * MIB},
+        )
+        mock_stream = mock_appendable_writer["mock_stream"]
+        self._attach_in_memory_server(
+            mock_stream, 4 * MIB, exceptions.BadRequest("append fails")
+        )
+        await writer.open(metadata=list(self._OPEN_METADATA))
+        await writer.append(b"A" * 4 * MIB, retry_policy=self._fast_retry())
+        with pytest.raises(exceptions.BadRequest):
+            await writer.append(b"B" * MIB, retry_policy=self._fast_retry())
+        assert not writer._tail
+
+        await writer.close()
+
+        assert mock_stream.open.await_count == 1
+        assert not writer.is_stream_open
+        assert writer._metadata is None
+
+    @pytest.mark.asyncio
+    async def test_append_reconnect_shares_the_call_timeout(
+        self, mock_appendable_writer
+    ):
+        """Verify the reopen, replay and resend in one append() share its timeout."""
+        from google.cloud.storage.asyncio.retry.bidi_stream_retry_manager import (
+            _BidiStreamRetryManager,
+        )
+
+        first = self._payload([(b"A", 4 * MIB), (b"a", MIB)])
+        writer, _, server_bytes = await self._dropped_writer(
+            mock_appendable_writer, first
+        )
+        original_open_stream = writer._open_stream
+        reopen_timeouts = []
+
+        async def slow_open_stream(*args, **kwargs):
+            reopen_timeouts.append(kwargs["retry_policy"].timeout)
+            await asyncio.sleep(0.2)
+            await original_open_stream(*args, **kwargs)
+
+        writer._open_stream = slow_open_stream
+        original_execute = _BidiStreamRetryManager.execute
+        execute_timeouts = []
+
+        async def recording_execute(manager, state, retry_policy):
+            execute_timeouts.append(retry_policy.timeout)
+            return await original_execute(manager, state, retry_policy)
+
+        caller_policy = AsyncRetry(
+            predicate=_is_write_retryable,
+            initial=0.0,
+            maximum=0.0,
+            multiplier=1.0,
+            timeout=5.0,
+        )
+        with mock.patch.object(_BidiStreamRetryManager, "execute", recording_execute):
+            await writer.append(b"C" * MIB, retry_policy=caller_policy)
+
+        [reopen_timeout] = reopen_timeouts
+        assert reopen_timeout < 5.0
+        # One for the replay, one for the new bytes, both after the slow reopen.
+        assert len(execute_timeouts) == 2
+        assert all(timeout <= 4.85 for timeout in execute_timeouts)
+        assert bytes(server_bytes) == first + b"C" * MIB
