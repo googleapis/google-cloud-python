@@ -2051,3 +2051,49 @@ class TestImpersonatedCredentials(object):
         )
 
         assert creds.universe_domain == auth_credentials.DEFAULT_UNIVERSE_DOMAIN
+
+    def test_id_token_credentials_with_external_account(
+        self, mock_authorizedsession_idtoken
+    ):
+        from google.auth import identity_pool
+
+        ext_creds = identity_pool.Credentials(
+            audience="//iam.googleapis.com/projects/123/locations/global/workloadIdentityPools/pool/providers/provider",
+            subject_token_type="urn:ietf:params:oauth:token-type:jwt",
+            token_url="https://sts.googleapis.com/v1/token",
+            credential_source={"file": "token.txt"},
+            service_account_impersonation_url=(
+                "https://iamcredentials.googleapis.com/v1/projects/-/"
+                "serviceAccounts/test@project.iam.gserviceaccount.com:generateAccessToken"
+            ),
+        )
+        id_creds = impersonated_credentials.IDTokenCredentials(
+            ext_creds,
+            target_audience="https://foo.bar",
+            include_email=True,
+        )
+        assert isinstance(
+            id_creds._target_credentials, impersonated_credentials.Credentials
+        )
+        assert id_creds._target_audience == "https://foo.bar"
+        assert id_creds._include_email is True
+        id_creds.refresh(mock.Mock())
+        assert id_creds.token == ID_TOKEN_DATA
+
+    def test_id_token_credentials_with_external_account_without_impersonation(self):
+        from google.auth import identity_pool
+
+        ext_creds = identity_pool.Credentials(
+            audience="//iam.googleapis.com/projects/123/locations/global/workloadIdentityPools/pool/providers/provider",
+            subject_token_type="urn:ietf:params:oauth:token-type:jwt",
+            token_url="https://sts.googleapis.com/v1/token",
+            credential_source={"file": "token.txt"},
+        )
+        with pytest.raises(
+            exceptions.GoogleAuthError,
+            match="service account impersonation",
+        ):
+            impersonated_credentials.IDTokenCredentials(
+                ext_creds,
+                target_audience="https://foo.bar",
+            )

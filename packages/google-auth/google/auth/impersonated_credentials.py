@@ -707,14 +707,27 @@ class IDTokenCredentials(credentials.CredentialsWithQuotaProject):
     ):
         """
         Args:
-            target_credentials (google.auth.Credentials): The target
-                credential used as to acquire the id tokens for.
+            target_credentials (Union[google.auth.impersonated_credentials.Credentials, google.auth.external_account.Credentials]):
+                The target credential used to acquire ID tokens for. Must be an
+                impersonated credential or an external account credential
+                configured with service account impersonation.
             target_audience (string): Audience to issue the token for.
             include_email (bool): Include email in IdToken
             quota_project_id (Optional[str]):  The project ID used for
                 quota and billing.
         """
         super(IDTokenCredentials, self).__init__()
+
+        from google.auth import external_account
+
+        if isinstance(target_credentials, external_account.Credentials):
+            impersonated = target_credentials.impersonated_credentials
+            if impersonated is None:
+                raise exceptions.GoogleAuthError(
+                    "Provided external account credential must be configured with "
+                    "service account impersonation"
+                )
+            target_credentials = impersonated
 
         if not isinstance(target_credentials, Credentials):
             raise exceptions.GoogleAuthError(
