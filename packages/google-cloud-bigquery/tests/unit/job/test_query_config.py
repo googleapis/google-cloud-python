@@ -177,6 +177,36 @@ class TestQueryJobConfig(_Base):
         config.max_slots = 99
         self.assertEqual(config.max_slots, 99)
 
+    def test_maximum_bytes_billed(self):
+        config = self._get_target_class()()
+        self.assertIsNone(config.maximum_bytes_billed)
+
+        config.maximum_bytes_billed = 123456
+        self.assertEqual(config.maximum_bytes_billed, 123456)
+        self.assertEqual(config.to_api_repr()["query"]["maximumBytesBilled"], "123456")
+
+    def test_maximum_bytes_billed_w_zero(self):
+        config = self._get_target_class()(maximum_bytes_billed=0)
+        self.assertEqual(config.maximum_bytes_billed, 0)
+        self.assertEqual(config.to_api_repr()["query"]["maximumBytesBilled"], "0")
+
+    def test_maximum_bytes_billed_ctor_w_none(self):
+        config = self._get_target_class()(maximum_bytes_billed=None)
+        self.assertIsNone(config.maximum_bytes_billed)
+        self.assertNotIn("maximumBytesBilled", config.to_api_repr()["query"])
+
+    def test_maximum_bytes_billed_setter_w_none(self):
+        config = self._get_target_class()(maximum_bytes_billed=1000)
+
+        config.maximum_bytes_billed = None
+        self.assertIsNone(config.maximum_bytes_billed)
+        self.assertNotIn("maximumBytesBilled", config.to_api_repr()["query"])
+
+        # Clearing an already-unset value is a no-op.
+        config.maximum_bytes_billed = None
+        self.assertIsNone(config.maximum_bytes_billed)
+        self.assertNotIn("maximumBytesBilled", config.to_api_repr()["query"])
+
     def test_create_session(self):
         config = self._get_target_class()()
         self.assertIsNone(config.create_session)

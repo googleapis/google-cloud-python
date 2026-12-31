@@ -611,7 +611,10 @@ class QueryJobConfig(_JobConfig):
 
     @maximum_bytes_billed.setter
     def maximum_bytes_billed(self, value):
-        self._set_sub_prop("maximumBytesBilled", str(value))
+        if value is None:
+            self._del_sub_prop("maximumBytesBilled")
+        else:
+            self._set_sub_prop("maximumBytesBilled", str(value))
 
     @property
     def priority(self):
