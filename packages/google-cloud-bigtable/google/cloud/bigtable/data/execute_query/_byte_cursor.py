@@ -106,7 +106,7 @@ class _ByteCursor:
                         )
                     # We have a complete batch so we move it to batches and reset the
                     # batch_buffer
-                    self._batches.append(memoryview(self._batch_buffer))
+                    self._batches.append(bytes(self._batch_buffer))
                     self._batch_buffer = bytearray()
 
             if results.resume_token:
