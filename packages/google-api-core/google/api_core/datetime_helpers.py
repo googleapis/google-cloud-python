@@ -132,7 +132,8 @@ def from_rfc3339(value):
         ValueError: If the timestamp does not match the RFC3339
             regular expression.
     """
-    with_nanos = _RFC3339_NANOS.match(value)
+    with_nanos = _RFC3339_NANOS.fullmatch(value)
+
 
     if with_nanos is None:
         raise ValueError(
@@ -229,7 +230,8 @@ class DatetimeWithNanoseconds(datetime.datetime):
         Raises:
             ValueError: if `stamp` does not match the expected format
         """
-        with_nanos = _RFC3339_NANOS.match(stamp)
+        with_nanos = _RFC3339_NANOS.fullmatch(stamp)
+
         if with_nanos is None:
             raise ValueError(
                 "Timestamp: {}, does not match pattern: {}".format(
