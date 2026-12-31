@@ -17,6 +17,7 @@
 import dataclasses
 import datetime
 import enum
+import urllib.parse
 from typing import Any, Mapping, Optional, Sequence, Tuple, Union
 
 import google.protobuf.message
@@ -107,6 +108,51 @@ TERMINAL_ERRORS = (
 )
 
 
+def _parse_allowed_host(entry: str) -> Tuple[str, Optional[int]]:
+    """Parses an allowlisted host or ``host:port`` entry into ``(hostname, port)``.
+
+    Args:
+        entry: Allowed host string (for example ``"upload.example.com"`` or
+            ``"upload.example.com:8443"``).
+
+    Returns:
+        Tuple of lowercased hostname and optional explicit port number.
+
+    Raises:
+        ValueError: If ``entry`` is empty, contains a scheme/path/userinfo/whitespace,
+            or specifies an invalid hostname or port.
+    """
+    if not entry or any(c.isspace() or ord(c) < 0x20 or ord(c) == 0x7F for c in entry):
+        raise ValueError(f"Invalid allowed_upload_hosts entry: {entry!r}")
+    if "://" in entry or "/" in entry or "?" in entry or "#" in entry or "@" in entry:
+        raise ValueError(
+            f"allowed_upload_hosts entries must be 'host' or 'host:port', got {entry!r}"
+        )
+    try:
+        parsed = urllib.parse.urlsplit(f"//{entry}")
+        port = parsed.port
+    except ValueError as exc:
+        raise ValueError(
+            f"Invalid allowed_upload_hosts entry {entry!r}: {exc}"
+        ) from exc
+    if not parsed.hostname:
+        raise ValueError(f"Invalid allowed_upload_hosts entry: {entry!r}")
+    return parsed.hostname.lower(), port
+
+
+def _parse_allowed_hosts(
+    allowed_upload_hosts: Optional[Sequence[str]],
+) -> Tuple[Tuple[str, Optional[int]], ...]:
+    """Validates and parses an optional sequence of allowed upload hosts."""
+    if allowed_upload_hosts is None:
+        return ()
+    if isinstance(allowed_upload_hosts, (str, bytes)):
+        raise TypeError(
+            "allowed_upload_hosts must be a sequence of strings, not a single string or bytes"
+        )
+    return tuple(_parse_allowed_host(host) for host in allowed_upload_hosts)
+
+
 @dataclasses.dataclass
 class ResumableUploadConfig:
     """Configuration options for a resumable upload.
@@ -125,6 +171,11 @@ class ResumableUploadConfig:
             None (default), transfer duration is governed by stall control
             (stall_minimum_rate and stall_timeout), allowing healthy streams
             transferring above the minimum rate to continue indefinitely.
+        allowed_upload_hosts: Optional sequence of allowed upload hosts
+            (``"host"`` or ``"host:port"``) permitted for server-returned
+            ``X-Goog-Upload-URL`` values whose origin differs from the initial
+            start endpoint. When ``None`` (default), only the exact same origin
+            (hostname and port) as the initial URL is accepted.
     """
 
     chunk_size: int = DEFAULT_CHUNK_SIZE
@@ -132,10 +183,12 @@ class ResumableUploadConfig:
     stall_timeout: float = 120.0
     headers: Optional[Union[Mapping[str, str], Sequence[Tuple[str, str]]]] = None
     deadline: Optional[datetime.datetime] = None
+    allowed_upload_hosts: Optional[Sequence[str]] = None
 
     def __post_init__(self) -> None:
         if self.deadline is not None:
             self.deadline = self.deadline.astimezone(datetime.timezone.utc)
+        _parse_allowed_hosts(self.allowed_upload_hosts)
 
     @property
     def start_headers(self) -> Optional[Sequence[Tuple[str, str]]]:
