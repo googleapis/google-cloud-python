@@ -351,6 +351,101 @@ class Test_count:
             )
         )
 
+    @staticmethod
+    @pytest.mark.usefixtures("in_context")
+    @mock.patch("google.cloud.ndb._datastore_query._datastore_run_query")
+    def test_count_by_skipping_with_offset(run_query):
+        run_query.return_value = utils.future_result(
+            mock.Mock(
+                batch=mock.Mock(
+                    more_results=_datastore_query.NO_MORE_RESULTS,
+                    skipped_results=25,
+                    entity_results=[],
+                    end_cursor=b"himom",
+                    spec=(
+                        "more_results",
+                        "skipped_results",
+                        "entity_results",
+                        "end_cursor",
+                    ),
+                ),
+                spec=("batch",),
+            )
+        )
+
+        # 25 results exist, and the first 5 are skipped, so 20 are counted.
+        query = query_module.QueryOptions(offset=5)
+        future = _datastore_query.count(query)
+        assert future.result() == 20
+
+        run_query.assert_called_once_with(
+            query_module.QueryOptions(
+                limit=1,
+                offset=10005,
+                projection=["__key__"],
+            )
+        )
+
+    @staticmethod
+    @pytest.mark.usefixtures("in_context")
+    @mock.patch("google.cloud.ndb._datastore_query._datastore_run_query")
+    def test_count_by_skipping_with_offset_and_limit(run_query):
+        run_query.return_value = utils.future_result(
+            mock.Mock(
+                batch=mock.Mock(
+                    more_results=_datastore_query.MORE_RESULTS_AFTER_LIMIT,
+                    skipped_results=104,
+                    entity_results=[object()],
+                    end_cursor=b"himom",
+                    spec=(
+                        "more_results",
+                        "skipped_results",
+                        "entity_results",
+                        "end_cursor",
+                    ),
+                ),
+                spec=("batch",),
+            )
+        )
+
+        query = query_module.QueryOptions(offset=5, limit=100)
+        future = _datastore_query.count(query)
+        assert future.result() == 100
+
+        run_query.assert_called_once_with(
+            query_module.QueryOptions(
+                limit=1,
+                offset=104,
+                projection=["__key__"],
+            )
+        )
+
+    @staticmethod
+    @pytest.mark.usefixtures("in_context")
+    @mock.patch("google.cloud.ndb._datastore_query._datastore_run_query")
+    def test_count_by_skipping_with_offset_past_the_end(run_query):
+        run_query.return_value = utils.future_result(
+            mock.Mock(
+                batch=mock.Mock(
+                    more_results=_datastore_query.NO_MORE_RESULTS,
+                    skipped_results=3,
+                    entity_results=[],
+                    end_cursor=b"himom",
+                    spec=(
+                        "more_results",
+                        "skipped_results",
+                        "entity_results",
+                        "end_cursor",
+                    ),
+                ),
+                spec=("batch",),
+            )
+        )
+
+        query = query_module.QueryOptions(offset=5)
+        future = _datastore_query.count(query)
+        assert future.result() == 0
+
 
 class Test_iterate:
     @staticmethod
