@@ -14,6 +14,7 @@
 
 """End-to-end mockserver tests for DB-API transaction retry error handling."""
 
+import gc
 import weakref
 from contextlib import contextmanager
 from types import SimpleNamespace
@@ -44,10 +45,15 @@ from google.cloud.spanner_v1 import (
     CommitRequest,
     ExecuteBatchDmlRequest,
     ExecuteSqlRequest,
+    PartialResultSet,
+    ResultSetMetadata,
+    ResultSetStats,
     RollbackRequest,
+    StructType,
+    Type,
     TypeCode,
 )
-from google.cloud.spanner_v1._helpers import _MAX_RETRY_DELAY_SECS
+from google.cloud.spanner_v1._helpers import _MAX_RETRY_DELAY_SECS, _make_value_pb
 from google.cloud.spanner_v1.database_sessions_manager import TransactionType
 from tests._helpers import is_multiplexed_enabled
 from tests.mockserver_tests.mock_server_test_base import (
@@ -55,6 +61,7 @@ from tests.mockserver_tests.mock_server_test_base import (
     aborted_status,
     add_error,
     add_execute_streaming_sql_error,
+    add_execute_streaming_sql_results,
     add_single_result,
     add_update_count,
 )
@@ -1659,30 +1666,43 @@ class TestDbapiRetryHelper(MockServerTestBase):
             self.assertEqual(len(self._requests_of_type(RollbackRequest)), 1)
 
     def test_dml_with_then_return_midstream_aborted_retries_and_commits(self):
-        """Verifies DML with THEN RETURN wraps results in ChecksumIterator and
-        retries mid-stream Aborted transparently.
+        """Verifies DML with THEN RETURN wraps results in ChecksumIterator,
+        retries mid-stream Aborted transparently, captures row_count_exact from
+        the replacement stream, and closes all streams.
         """
         insert_returning_sql = (
             "insert into singers (id, name) values (1, 'Row1') then return name"
         )
-        add_single_result(
-            insert_returning_sql, "name", TypeCode.STRING, [("Row1",), ("Row2",)]
+        self._add_dml_returning_result(
+            insert_returning_sql,
+            "name",
+            [[("Row1",)], [("Row2",)]],
+            row_count_exact=2,
+        )
+        add_execute_streaming_sql_error(
+            insert_returning_sql,
+            1,
+            _aborted_status_with_retry_info(nanos=20_000_000, use_status_details=True),
         )
         with self._open_connection() as connection:
-            with connection.cursor() as cursor:
-                add_execute_streaming_sql_error(
-                    insert_returning_sql,
-                    1,
-                    _aborted_status_with_retry_info(
-                        nanos=20_000_000, use_status_details=True
-                    ),
-                )
-                cursor.execute(insert_returning_sql)
-                with self._patch_retry_sleep() as sleep_mock:
-                    self.assertEqual(cursor.fetchall(), [("Row1",), ("Row2",)])
-            connection.commit()
+            with self._track_run_statement_streams(connection) as streams:
+                with connection.cursor() as cursor:
+                    cursor.execute(insert_returning_sql)
+                    self.assertEqual(cursor.rowcount, -1)
+                    self._add_dml_returning_result(
+                        insert_returning_sql,
+                        "name",
+                        [[("Row1",), ("Row2",)]],
+                        row_count_exact=2,
+                    )
+                    with self._patch_retry_sleep() as sleep_mock:
+                        self.assertEqual(cursor.fetchall(), [("Row1",), ("Row2",)])
+                    self.assertEqual(cursor.rowcount, 2)
+                connection.commit()
 
             sleep_mock.assert_called_once_with(0.02)
+            self.assertEqual(len(streams), 2)
+            self.assertTrue(all(stream._closed for stream in streams))
             self.assertEqual(len(self._requests_of_type(ExecuteSqlRequest)), 2)
             self.assertEqual(len(self._requests_of_type(CommitRequest)), 1)
 
@@ -1712,6 +1732,466 @@ class TestDbapiRetryHelper(MockServerTestBase):
                 with self.assertRaisesRegex(RetryAborted, RETRY_ABORTED_ERROR):
                     connection.commit()
             self.assertEqual(len(self._requests_of_type(RollbackRequest)), 1)
+
+    def _add_dml_returning_result(
+        self,
+        sql: str,
+        column_name: str,
+        chunks: list[list[tuple[str]]],
+        row_count_exact: int,
+    ) -> None:
+        metadata = ResultSetMetadata(
+            row_type=StructType(
+                fields=[
+                    StructType.Field(name=column_name, type_=Type(code=TypeCode.STRING))
+                ]
+            )
+        )
+        chunk_list = chunks or [[]]
+        partials = []
+        for index, chunk_rows in enumerate(chunk_list):
+            is_first = index == 0
+            is_last = index == len(chunk_list) - 1
+            partial = PartialResultSet(
+                metadata=metadata if is_first else None,
+                stats=(
+                    ResultSetStats(row_count_exact=row_count_exact) if is_last else None
+                ),
+                resume_token=f"{index + 1}".encode("utf-8") if not is_last else b"",
+                last=is_last,
+            )
+            partial.values.extend(
+                [_make_value_pb(value) for row in chunk_rows for value in row]
+            )
+            partials.append(partial)
+        add_execute_streaming_sql_results(sql, partials)
+
+    @contextmanager
+    def _track_run_statement_streams(self, connection):
+        observed_streams = []
+        original_run_statement = connection.run_statement
+
+        def tracked_run_statement(*args, **kwargs):
+            result_set = original_run_statement(*args, **kwargs)
+            observed_streams.append(result_set)
+            return result_set
+
+        with mock.patch.object(
+            connection, "run_statement", side_effect=tracked_run_statement
+        ):
+            yield observed_streams
+
+    def test_dml_then_return_rowcount_mismatch_raises_retry_aborted(self):
+        """Verifies THEN RETURN DML enforces rowcount parity across unread,
+        partial, multi-chunk, chunk-split, and hint-prefixed Aborted retries.
+        """
+        update_returning_sql = (
+            "update singers set name = 'Updated' where id < 100 then return name"
+        )
+        insert_returning_sql = (
+            "insert into singers (id, name) values (1, 'Row1') then return name"
+        )
+        hinted_returning_sql = (
+            "@{LOCK_SCANNED_RANGES=exclusive} " + update_returning_sql
+        )
+        cases = (
+            (
+                "unread_1chunk_2_to_3",
+                update_returning_sql,
+                [[("Row1",), ("Row2",)]],
+                2,
+                0,
+                [[("Row1",), ("Row2",), ("Row3",)]],
+                3,
+            ),
+            (
+                "unread_0_to_1",
+                update_returning_sql,
+                [],
+                0,
+                0,
+                [[("Row1",)]],
+                1,
+            ),
+            (
+                "unread_1_to_0",
+                insert_returning_sql,
+                [[("Row1",)]],
+                1,
+                0,
+                [],
+                0,
+            ),
+            (
+                "fetched_all_without_eof_1_to_2",
+                update_returning_sql,
+                [[("Row1",)]],
+                1,
+                1,
+                [[("Row1",), ("Row2",)]],
+                2,
+            ),
+            (
+                "multi_chunk_after_final_chunk_3_to_4",
+                update_returning_sql,
+                [[("Row1",)], [("Row2",), ("Row3",)]],
+                3,
+                2,
+                [[("Row1",)], [("Row2",), ("Row3",), ("Row4",)]],
+                4,
+            ),
+            (
+                "single_chunk_partial_splits_into_2_chunks_fails_safe",
+                update_returning_sql,
+                [[("Row1",), ("Row2",)]],
+                2,
+                1,
+                [[("Row1",)], [("Row2",)]],
+                2,
+            ),
+            (
+                "hint_prefixed_unread_1_to_2",
+                hinted_returning_sql,
+                [[("Row1",)]],
+                1,
+                0,
+                [[("Row1",), ("Row2",)]],
+                2,
+            ),
+        )
+        for (
+            scenario,
+            sql,
+            initial_chunks,
+            initial_count,
+            fetch_count,
+            retry_chunks,
+            retry_count,
+        ) in cases:
+            with self.subTest(scenario=scenario):
+                self.spanner_service.clear_requests()
+                self.spanner_service.clear_results()
+                self._add_dml_returning_result(
+                    sql, "name", initial_chunks, initial_count
+                )
+                with self._open_connection() as connection:
+                    with self._track_run_statement_streams(connection) as streams:
+                        cursor = connection.cursor()
+                        try:
+                            cursor.execute(sql)
+                            fetched = [cursor.fetchone() for _ in range(fetch_count)]
+                            expected_rows = [
+                                row for chunk in initial_chunks for row in chunk
+                            ][:fetch_count]
+                            self.assertEqual(fetched, expected_rows)
+                            self.assertEqual(cursor.rowcount, initial_count)
+
+                            self._add_dml_returning_result(
+                                sql, "name", retry_chunks, retry_count
+                            )
+                            add_error(SpannerServicer.Commit.__name__, aborted_status())
+                            with self._patch_retry_sleep() as sleep_mock:
+                                with self.assertRaisesRegex(
+                                    RetryAborted, RETRY_ABORTED_ERROR
+                                ):
+                                    connection.commit()
+
+                            self.assertEqual(len(streams), 2)
+                            self.assertTrue(all(stream._closed for stream in streams))
+                            with self.assertRaisesRegex(
+                                OperationalError, "already been aborted"
+                            ):
+                                cursor.fetchone()
+                        finally:
+                            cursor.close()
+
+                sleep_mock.assert_called_once()
+                self.assertEqual(len(self._requests_of_type(ExecuteSqlRequest)), 2)
+                self.assertEqual(len(self._requests_of_type(CommitRequest)), 1)
+                self.assertEqual(len(self._requests_of_type(RollbackRequest)), 1)
+
+    def test_dml_then_return_matching_rowcount_and_chunking_changes_commit(self):
+        """Verifies THEN RETURN DML commits when row counts match (including 0),
+        on 2-chunk -> 1-chunk partial fetches, and on full fetches across server
+        chunking changes.
+        """
+        update_returning_sql = (
+            "update singers set name = 'Updated' where id < 100 then return name"
+        )
+        cases = (
+            ("unread_0_to_0", [], 0, "none", 0, [], 0),
+            (
+                "unread_2_to_2",
+                [[("Row1",), ("Row2",)]],
+                2,
+                "none",
+                2,
+                [[("Row1",), ("Row2",)]],
+                2,
+            ),
+            (
+                "partial_fetch_2_to_2_open_cursor",
+                [[("Row1",), ("Row2",)]],
+                2,
+                "one_keep_open",
+                2,
+                [[("Row1",), ("Row2",)]],
+                2,
+            ),
+            (
+                "partial_fetch_2chunk_to_1chunk",
+                [[("Row1",)], [("Row2",)]],
+                2,
+                "one",
+                -1,
+                [[("Row1",), ("Row2",)]],
+                2,
+            ),
+            (
+                "fetchall_1chunk_to_2chunk",
+                [[("Row1",), ("Row2",)]],
+                2,
+                "all",
+                2,
+                [[("Row1",)], [("Row2",)]],
+                2,
+            ),
+            (
+                "fetchall_2chunk_to_1chunk",
+                [[("Row1",)], [("Row2",)]],
+                2,
+                "all",
+                2,
+                [[("Row1",), ("Row2",)]],
+                2,
+            ),
+            (
+                "fetchall_trailing_empty_stats_chunk",
+                [[("Row1",), ("Row2",)]],
+                2,
+                "all",
+                2,
+                [[("Row1",), ("Row2",)], []],
+                2,
+            ),
+        )
+        for (
+            scenario,
+            initial_chunks,
+            initial_count,
+            fetch_mode,
+            expected_rowcount,
+            retry_chunks,
+            retry_count,
+        ) in cases:
+            with self.subTest(scenario=scenario):
+                self.spanner_service.clear_requests()
+                self.spanner_service.clear_results()
+                self._add_dml_returning_result(
+                    update_returning_sql, "name", initial_chunks, initial_count
+                )
+                with self._open_connection() as connection:
+                    with self._track_run_statement_streams(connection) as streams:
+                        cursor = connection.cursor()
+                        try:
+                            cursor.execute(update_returning_sql)
+                            if fetch_mode in ("one", "one_keep_open"):
+                                self.assertEqual(cursor.fetchone(), ("Row1",))
+                            elif fetch_mode == "all":
+                                self.assertEqual(
+                                    cursor.fetchall(), [("Row1",), ("Row2",)]
+                                )
+                            self.assertEqual(cursor.rowcount, expected_rowcount)
+                            if fetch_mode != "one_keep_open":
+                                cursor.close()
+
+                            self._add_dml_returning_result(
+                                update_returning_sql,
+                                "name",
+                                retry_chunks,
+                                retry_count,
+                            )
+                            add_error(SpannerServicer.Commit.__name__, aborted_status())
+                            with self._patch_retry_sleep() as sleep_mock:
+                                connection.commit()
+
+                            self.assertEqual(len(streams), 2)
+                            if fetch_mode == "one_keep_open":
+                                self.assertTrue(streams[0]._closed)
+                                self.assertFalse(streams[1]._closed)
+                            else:
+                                self.assertTrue(
+                                    all(stream._closed for stream in streams)
+                                )
+                        finally:
+                            cursor.close()
+
+                        self.assertTrue(all(stream._closed for stream in streams))
+
+                sleep_mock.assert_called_once()
+                self.assertEqual(len(self._requests_of_type(ExecuteSqlRequest)), 2)
+                self.assertEqual(len(self._requests_of_type(CommitRequest)), 2)
+                self.assertEqual(len(self._requests_of_type(RollbackRequest)), 0)
+
+    def test_dml_then_return_mid_transaction_retry_captures_late_stats_and_verifies_commit(
+        self,
+    ):
+        """Verifies a mid-transaction retry before the final chunk arrives swaps
+        in the replacement stream so later rows capture stats and catch commit drift.
+        """
+        update_returning_sql = (
+            "update singers set name = 'Updated' where id < 100 then return name"
+        )
+        self._add_dml_returning_result(
+            update_returning_sql,
+            "name",
+            [[("Row1",)], [("Row2",)]],
+            row_count_exact=2,
+        )
+        add_single_result(_SELECT_SQL, "name", TypeCode.STRING, [("Singer",)])
+
+        with self._open_connection() as connection:
+            with self._track_run_statement_streams(connection) as streams:
+                cursor1 = connection.cursor()
+                cursor2 = connection.cursor()
+                try:
+                    cursor1.execute(update_returning_sql)
+                    self.assertEqual(cursor1.fetchone(), ("Row1",))
+                    self.assertEqual(cursor1.rowcount, -1)
+
+                    add_error(
+                        SpannerServicer.ExecuteStreamingSql.__name__, aborted_status()
+                    )
+                    with self._patch_retry_sleep() as sleep_mock:
+                        cursor2.execute(_SELECT_SQL)
+                    sleep_mock.assert_called_once()
+
+                    # Attempt 2 resumed the second chunk and captured row_count_exact=2.
+                    self.assertEqual(cursor1.fetchone(), ("Row2",))
+                    self.assertEqual(cursor1.rowcount, 2)
+
+                    self._add_dml_returning_result(
+                        update_returning_sql,
+                        "name",
+                        [[("Row1",), ("Row2",), ("Row3",)]],
+                        row_count_exact=3,
+                    )
+                    add_error(SpannerServicer.Commit.__name__, aborted_status())
+                    with self._patch_retry_sleep() as commit_sleep_mock:
+                        with self.assertRaisesRegex(RetryAborted, RETRY_ABORTED_ERROR):
+                            connection.commit()
+
+                    self.assertEqual(len(streams), 5)
+                    self.assertTrue(all(stream._closed for stream in streams))
+                finally:
+                    cursor1.close()
+                    cursor2.close()
+
+        commit_sleep_mock.assert_called_once()
+        self.assertEqual(len(self._requests_of_type(ExecuteSqlRequest)), 5)
+        self.assertEqual(len(self._requests_of_type(CommitRequest)), 1)
+        self.assertEqual(len(self._requests_of_type(RollbackRequest)), 1)
+
+    def test_dml_then_return_reexecute_releases_streams_and_enforces_rowcount(
+        self,
+    ):
+        """Verifies re-executing a cursor releases StreamedResultSet instances
+        while preserving snapshotted row_count_exact to catch commit drift.
+        """
+        update_returning_sql = (
+            "update singers set name = 'Updated' where id < 100 then return name"
+        )
+        scenarios = (
+            (
+                "unread_single_chunk",
+                [[("Row1",)]],
+                1,
+                0,
+                [[("Row1",), ("Row2",)]],
+                2,
+            ),
+            (
+                "partial_multi_chunk",
+                [[("Row1",)], [("Row2",), ("Row3",)]],
+                3,
+                2,
+                [[("Row1",)], [("Row2",), ("Row3",), ("Row4",)]],
+                4,
+            ),
+        )
+        for (
+            scenario,
+            initial_chunks,
+            initial_count,
+            fetch_count,
+            retry_chunks,
+            retry_count,
+        ) in scenarios:
+            with self.subTest(scenario=scenario):
+                self.spanner_service.clear_requests()
+                self.spanner_service.clear_results()
+                self._add_dml_returning_result(
+                    update_returning_sql,
+                    "name",
+                    initial_chunks,
+                    row_count_exact=initial_count,
+                )
+                add_single_result(_SELECT_SQL, "name", TypeCode.STRING, [("Other",)])
+                with self._open_connection() as connection:
+                    stream_refs = []
+                    original_run_statement = connection.run_statement
+
+                    def observe_run_statement(*args, **kwargs):
+                        result_set = original_run_statement(*args, **kwargs)
+                        stream_refs.append(weakref.ref(result_set))
+                        return result_set
+
+                    with mock.patch.object(
+                        connection, "run_statement", side_effect=observe_run_statement
+                    ):
+                        with connection.cursor() as cursor:
+                            cursor.execute(update_returning_sql)
+                            fetched = [cursor.fetchone() for _ in range(fetch_count)]
+                            expected_rows = [
+                                row for chunk in initial_chunks for row in chunk
+                            ][:fetch_count]
+                            self.assertEqual(fetched, expected_rows)
+                            self.assertEqual(cursor.rowcount, initial_count)
+
+                            # Re-executing closes ChecksumIterator/PeekIterator and
+                            # replaces cursor._result_set; TransactionRetryHelper must
+                            # not keep the first StreamedResultSet alive.
+                            cursor.execute(_SELECT_SQL)
+                            gc.collect()
+                            self.assertEqual(len(stream_refs), 2)
+                            self.assertIsNone(stream_refs[0]())
+
+                        second_stream = stream_refs[1]()
+                        self.assertIsNotNone(second_stream)
+                        self.assertTrue(second_stream._closed)
+                        del second_stream
+
+                        self._add_dml_returning_result(
+                            update_returning_sql,
+                            "name",
+                            retry_chunks,
+                            row_count_exact=retry_count,
+                        )
+                        add_error(SpannerServicer.Commit.__name__, aborted_status())
+                        with self._patch_retry_sleep() as sleep_mock:
+                            with self.assertRaisesRegex(
+                                RetryAborted, RETRY_ABORTED_ERROR
+                            ):
+                                connection.commit()
+
+                    gc.collect()
+                    self.assertEqual(len(stream_refs), 3)
+                    self.assertIsNone(stream_refs[2]())
+
+                sleep_mock.assert_called_once()
+                self.assertEqual(len(self._requests_of_type(ExecuteSqlRequest)), 3)
+                self.assertEqual(len(self._requests_of_type(CommitRequest)), 1)
+                self.assertEqual(len(self._requests_of_type(RollbackRequest)), 1)
 
     def test_reused_cursor_preserves_prior_query_checksum_on_abort(self):
         """Verifies reusing a cursor for a second query still enforces the

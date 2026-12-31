@@ -14,9 +14,10 @@
 
 
 import logging
-from typing import Any
+from typing import Any, Optional
 
 from google.cloud.spanner_dbapi.exceptions import InterfaceError
+from google.cloud.spanner_v1.types.result_set import ResultSetStats
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -29,6 +30,14 @@ def _close_iterator(iterator: Any) -> None:
             close_method()
         except Exception as exception:
             _LOGGER.warning("Failed to close iterator: %s", exception)
+
+
+def _extract_row_count_exact(result_set: Any) -> Optional[int]:
+    """Return ``row_count_exact`` from ``result_set.stats``, if present."""
+    stats = getattr(result_set, "stats", None)
+    if isinstance(stats, ResultSetStats) and "row_count_exact" in stats:
+        return stats.row_count_exact
+    return None
 
 
 class BufferedIterator:
@@ -75,6 +84,8 @@ class PeekIterator:
     def __init__(self, source):
         itr_src = iter(source)
 
+        self._source: Any = None
+        self._row_count_exact: Optional[int] = None
         self.__iters = []
         self.__index = 0
         self.__closed = False
@@ -84,12 +95,33 @@ class PeekIterator:
             # Restitch and prepare to read from multiple iterators.
             self.__iters = [iter(itr) for itr in [[head], itr_src]]
         except StopIteration:
-            pass
+            self._row_count_exact = _extract_row_count_exact(source)
+            _close_iterator(itr_src)
+        else:
+            self._source = source
+
+    @property
+    def row_count_exact(self) -> Optional[int]:
+        """Return exact affected row count from stream stats once received."""
+        if self._row_count_exact is not None:
+            return self._row_count_exact
+        return _extract_row_count_exact(self._source)
+
+    def _release_iterators(self) -> None:
+        if self._source is not None:
+            self._row_count_exact = _extract_row_count_exact(self._source)
+            self._source = None
+        iterators = self.__iters
+        self.__iters = []
+        self.__index = 0
+        for iterator in iterators:
+            _close_iterator(iterator)
 
     def __next__(self):
         if self.__closed:
             raise InterfaceError("Iterator is already closed.")
         if self.__index >= len(self.__iters):
+            self._release_iterators()
             raise StopIteration
 
         iterator = self.__iters[self.__index]
@@ -108,11 +140,7 @@ class PeekIterator:
     def close(self) -> None:
         """Close underlying iterators, if closeable, and mark this iterator closed."""
         self.__closed = True
-        iterators = self.__iters
-        self.__iters = []
-        self.__index = 0
-        for iterator in iterators:
-            _close_iterator(iterator)
+        self._release_iterators()
 
 
 class StreamedManyResultSets:

@@ -156,6 +156,14 @@ def _errors_equal_for_retry(
     return type(original) is type(retried) and original.args == retried.args
 
 
+def _iterator_row_count_exact(iterator: Any) -> Optional[int]:
+    """Return exact row count exposed by ``iterator``, if it is an int."""
+    row_count = getattr(iterator, "row_count_exact", None)
+    if isinstance(row_count, int) and not isinstance(row_count, bool):
+        return row_count
+    return None
+
+
 class ChecksumIterator:
     """Iterator wrapper that tracks consumed query results for transaction retries.
 
@@ -163,9 +171,10 @@ class ChecksumIterator:
     replayed and can only continue safely if every query produces the exact same
     results that the caller has already observed. This wrapper records a running
     :class:`ResultsChecksum` of all yielded rows, the number of ``next()`` calls
-    made, and whether iteration ended at EOF or raised a non-``Aborted`` error,
-    allowing replay to detect concurrent modifications (changed rows, new rows
-    past EOF, or differing errors) before resuming iteration.
+    made, whether iteration ended at EOF or raised a non-``Aborted`` error, and
+    the exact affected DML row count once received from stream stats, allowing
+    replay to detect concurrent modifications (changed rows, new rows past EOF,
+    differing row counts, or differing errors) before resuming iteration.
     """
 
     def __init__(
@@ -217,6 +226,11 @@ class ChecksumIterator:
     def is_closed(self) -> bool:
         """Return True if this iterator has been closed."""
         return self._closed
+
+    @property
+    def row_count_exact(self) -> Optional[int]:
+        """Return the exact affected row count exposed by the underlying iterator, if any."""
+        return _iterator_row_count_exact(self._iterator)
 
     def detach_retry(self) -> None:
         """Clear the retry callback so subsequent Aborted errors propagate directly."""
@@ -289,15 +303,19 @@ class ChecksumIterator:
         """Replay ``next_count`` calls on ``new_iterator`` and verify parity.
 
         Verifies that ``new_iterator`` produces the identical prefix checksum,
-        reproduces any recorded non-``Aborted`` error at ``error_index``, and
-        reaches ``StopIteration`` at the exact EOF position if EOF was reached.
-        On success, swaps ``self._iterator`` to ``new_iterator`` (or closes
-        ``new_iterator`` if this wrapper has already been closed, reached EOF,
-        or recorded an error).
+        reproduces any recorded non-``Aborted`` error at ``error_index``,
+        reaches ``StopIteration`` at the exact EOF position if EOF was reached,
+        and matches ``row_count_exact`` whenever an exact row count has been
+        observed or EOF has been reached (requiring ``new_iterator`` to also
+        report no exact row count when EOF was reached without stats). On
+        success, swaps ``self._iterator`` to
+        ``new_iterator`` (or closes ``new_iterator`` if this wrapper has already
+        been closed, reached EOF, or recorded an error).
 
         Raises:
             Aborted: If ``new_iterator`` aborts during replay.
-            RetryAborted: If results, EOF position, or errors do not match.
+            RetryAborted: If results, EOF position, row count, or errors do not
+                match.
         """
         if new_iterator is None:
             raise RetryAborted(RETRY_ABORTED_ERROR)
@@ -305,6 +323,15 @@ class ChecksumIterator:
         try:
             self._replay_and_verify_prefix(new_iterator)
             self._verify_terminal_state(new_iterator)
+            original_row_count = self.row_count_exact
+            if original_row_count is not None or self._eof_reached:
+                # Comparing stats after replaying the observed prefix means a
+                # chunk-boundary change on an unread or partially read stream
+                # can also trigger RetryAborted. This is an accepted trade-off
+                # to avoid unnecessary retry complexity, since chunking changes
+                # without actual data changes are highly unlikely in practice.
+                if _iterator_row_count_exact(new_iterator) != original_row_count:
+                    raise RetryAborted(RETRY_ABORTED_ERROR)
         except BaseException:
             _close_iterator(new_iterator)
             raise
