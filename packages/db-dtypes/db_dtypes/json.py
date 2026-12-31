@@ -271,9 +271,11 @@ class JSONArray(arrays.ArrowExtensionArray):
         self, name: str, *, skipna: bool = True, keepdims: bool = False, **kwargs
     ):
         """Return a scalar result of performing the reduction operation."""
-        if name in ["min", "max"]:
-            raise TypeError("JSONArray does not support min/max reducntion.")
-        super()._reduce(name, skipna=skipna, keepdims=keepdims, **kwargs)
+        # Concatenating serialized JSON values with "sum" does not produce valid
+        # JSON, and ordering JSON values with "min"/"max" is not meaningful.
+        if name in ["min", "max", "sum"]:
+            raise TypeError(f"JSONArray does not support {name} reduction.")
+        return super()._reduce(name, skipna=skipna, keepdims=keepdims, **kwargs)
 
     def __array__(self, dtype=None, copy: bool | None = None) -> np.ndarray:
         """Correctly construct numpy arrays when passed to `np.asarray()`."""

@@ -13,6 +13,7 @@
 # limitations under the License.
 
 import json
+import unittest.mock
 
 import numpy as np
 import pandas as pd
@@ -270,3 +271,32 @@ def test_cast_pointwise_result():
         ):
             fallback_np = arr._cast_pointwise_result(["val"])
             assert isinstance(fallback_np, np.ndarray)
+
+
+@pytest.mark.parametrize("name", ["min", "max", "sum"])
+def test_reduce_unsupported_raises(name):
+    series = pd.Series([{"a": 1}, [1, 2]], dtype=db_dtypes.JSONDtype())
+    with pytest.raises(TypeError, match=f"does not support {name} reduction"):
+        getattr(series, name)()
+
+
+def test_reduce_unsupported_in_dataframe():
+    df = pd.DataFrame(
+        {
+            "json": pd.Series([{"a": 1}, [1, 2]], dtype=db_dtypes.JSONDtype()),
+            "num": [1, 2],
+        }
+    )
+
+    with pytest.raises(TypeError, match="does not support sum reduction"):
+        df.sum()
+    assert df.sum(numeric_only=True).to_dict() == {"num": 3}
+
+
+def test_reduce_returns_result():
+    array = db_dtypes.JSONArray._from_sequence([{"a": 1}, None])
+    with unittest.mock.patch.object(
+        pd.arrays.ArrowExtensionArray, "_reduce", return_value=1
+    ) as reduce:
+        assert array._reduce("count") == 1
+    reduce.assert_called_once()
