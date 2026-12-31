@@ -53,6 +53,16 @@ _SENSITIVE_FIELDS = {
     "client_id",
     "refresh_token",
     "client_secret",
+    "subject_token",
+    "actor_token",
+}
+
+# Headers whose values carry credential material and must never be logged raw.
+_SENSITIVE_HEADERS = {
+    "authorization",
+    "proxy-authorization",
+    "x-aws-ec2-metadata-token",
+    "x-goog-api-key",
 }
 
 
@@ -506,6 +516,18 @@ def request_log(
         )
         json_body = _parse_request_body(body, content_type=content_type)
         logged_body = _hash_sensitive_info(json_body)
+        logged_headers = (
+            {
+                name: (
+                    _hash_value(value, name)
+                    if name.lower() in _SENSITIVE_HEADERS
+                    else value
+                )
+                for name, value in headers.items()
+            }
+            if headers
+            else headers
+        )
         logger.debug(
             "Making request...",
             extra={
@@ -513,7 +535,7 @@ def request_log(
                     "method": method,
                     "url": url,
                     "body": logged_body,
-                    "headers": headers,
+                    "headers": logged_headers,
                 }
             },
         )
