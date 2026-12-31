@@ -28,6 +28,7 @@ from pandas.errors import OutOfBoundsDatetime
 
 from db_dtypes import core
 from db_dtypes.json import JSONArray, JSONArrowType, JSONDtype  # noqa: F401
+from db_dtypes.version import __version__
 
 date_dtype_name = "dbdate"
 time_dtype_name = "dbtime"
