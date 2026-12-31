@@ -192,6 +192,32 @@ class TestVariable(unittest.TestCase):
         )
         self._verifyResourceProperties(variable, RESOURCE)
 
+    def test_update_value_after_create(self):
+        from google.cloud.runtimeconfig.config import Config
+
+        RESOURCE = {
+            "name": self.PATH,
+            "value": "bXktdmFyaWFibGUtdmFsdWU=",  # base64 my-variable-value
+            "updateTime": "2016-04-14T21:21:54.5000Z",
+            "state": "UPDATED",
+        }
+        conn = _Connection(RESOURCE, RESOURCE)
+        client = _Client(project=self.PROJECT, connection=conn)
+        config = Config(name=self.CONFIG_NAME, client=client)
+        variable = config.variable(self.VARIABLE_NAME)
+        variable.value = b"my-variable-value"
+        self.assertTrue(variable.create())
+
+        # The value now holds the API's base64 string; it must not be
+        # encoded a second time.
+        self.assertTrue(variable.update())
+        req = conn._requested[1]
+        self.assertEqual(req["method"], "PUT")
+        self.assertEqual(
+            req["data"], {"name": self.PATH, "value": "bXktdmFyaWFibGUtdmFsdWU="}
+        )
+        self.assertEqual(variable.value, b"my-variable-value")
+
     def test_update_text_conflict(self):
         from google.cloud.runtimeconfig.config import Config
         from google.cloud.runtimeconfig.exceptions import Error
