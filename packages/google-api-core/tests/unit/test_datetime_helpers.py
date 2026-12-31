@@ -393,3 +393,90 @@ def _to_seconds(value):
     """
     assert value.tzinfo is datetime.timezone.utc
     return calendar.timegm(value.timetuple())
+
+
+@pytest.mark.parametrize(
+    "text, args, changes, expected",
+    [
+        (
+            "2026-05-17T12:34:56.123456789Z",
+            (),
+            {},
+            "2026-05-17T12:34:56.123456789Z",
+        ),
+        (
+            "2026-05-17T12:34:56.123456789Z",
+            (),
+            {"day": 18},
+            "2026-05-18T12:34:56.123456789Z",
+        ),
+        (
+            "2026-05-17T12:34:56.123456789Z",
+            (2027, 6, 18, 1, 2, 3),
+            {},
+            "2027-06-18T01:02:03.123456789Z",
+        ),
+        (
+            "2026-05-17T12:34:56.123456789Z",
+            (),
+            {"microsecond": 0},
+            "2026-05-17T12:34:56.000000Z",
+        ),
+        (
+            "2026-05-17T12:34:56.123456789Z",
+            (),
+            {"microsecond": 222333},
+            "2026-05-17T12:34:56.222333Z",
+        ),
+        (
+            "2026-05-17T12:34:56.123456789Z",
+            (2026, 5, 17, 12, 34, 56, 222333),
+            {},
+            "2026-05-17T12:34:56.222333Z",
+        ),
+        (
+            "2026-05-17T12:34:56Z",
+            (),
+            {},
+            "2026-05-17T12:34:56.000000Z",
+        ),
+        (
+            "2026-05-17T12:34:56.123456Z",
+            (),
+            {},
+            "2026-05-17T12:34:56.123456Z",
+        ),
+    ],
+    ids=[
+        "noop",
+        "calendar",
+        "positional-calendar",
+        "zero-microsecond",
+        "microsecond",
+        "positional-microsecond",
+        "whole-second",
+        "microsecond-precision",
+    ],
+)
+def test_replace_preserves_public_nanosecond_round_trip(text, args, changes, expected):
+    original = datetime_helpers.DatetimeWithNanoseconds.from_rfc3339(text)
+
+    replaced = original.replace(*args, **changes)
+
+    assert isinstance(replaced, datetime_helpers.DatetimeWithNanoseconds)
+    assert replaced.rfc3339() == expected
+    expected_timestamp = timestamp_pb2.Timestamp()
+    expected_timestamp.FromJsonString(expected)
+    assert replaced.timestamp_pb() == expected_timestamp
+    original_timestamp = timestamp_pb2.Timestamp()
+    original_timestamp.FromJsonString(text)
+    assert original.timestamp_pb() == original_timestamp
+
+
+def test_replace_result_can_be_exported_directly_to_timestamp_pb():
+    text = "2026-05-17T12:34:56.123456789Z"
+    replaced = datetime_helpers.DatetimeWithNanoseconds.from_rfc3339(text).replace()
+    expected = timestamp_pb2.Timestamp()
+    expected.FromJsonString(text)
+
+    assert replaced.timestamp_pb() == expected
