@@ -16,11 +16,8 @@
 import os
 
 import google.auth.transport._aiohttp_requests as tr_requests  # type: ignore
-import google.auth.transport.requests as google_auth_requests  # type: ignore
 import pytest  # type: ignore
-from google.auth import compute_engine  # type: ignore
 from google.auth._default_async import default_async  # type: ignore
-from google.oauth2 import _credentials_async  # type: ignore
 
 from tests.system import utils
 
@@ -52,15 +49,7 @@ async def cleanup_bucket(transport):
 
 
 def _get_async_credentials():
-    credentials, project_id = default_async(scopes=(utils.GCS_RW_SCOPE,))
-    # TODO(https://github.com/googleapis/google-cloud-python/issues/19428):
-    # Remove this conversion once google.auth._default_async.default_async()
-    # returns async Compute Engine credentials instead of synchronous ones.
-    if isinstance(credentials, compute_engine.Credentials):
-        credentials = credentials.with_scopes((utils.GCS_RW_SCOPE,))
-        credentials.refresh(google_auth_requests.Request())
-        credentials = _credentials_async.Credentials(token=credentials.token)
-    return credentials, project_id
+    return default_async(scopes=(utils.GCS_RW_SCOPE,))
 
 
 @pytest.fixture(scope="module")

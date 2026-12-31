@@ -526,3 +526,27 @@ class TestAuthorizedSession(object):
         assert first_payload["aud"] == "https://storage.universe.foo/"
         assert second_payload["aud"] == "https://storage.universe.foo/"
         assert second_payload["iat"] > first_payload["iat"]
+
+    @pytest.mark.asyncio
+    async def test_request_refresh_async_credentials(self):
+        class AsyncCredentialsStub(google.auth._credentials_async.Credentials):
+            def __init__(self):
+                super().__init__()
+                self.token = "token"
+                self.refresh_calls = 0
+
+            async def refresh(self, request):
+                self.refresh_calls += 1
+                self.token = f"refreshed-{self.refresh_calls}"
+
+        creds = AsyncCredentialsStub()
+        with aioresponses() as mocked:
+            mocked.get("http://example.com", status=401)
+            mocked.get("http://example.com", status=200)
+            authed_session = aiohttp_requests.AuthorizedSession(creds)
+            response = await authed_session.request("GET", "http://example.com")
+            await authed_session.close()
+
+        assert creds.refresh_calls == 1
+        assert creds.token == "refreshed-1"
+        assert response.status == 200

@@ -12,17 +12,20 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import inspect
 import json
 import os
 import sys
 from unittest import mock
 
 import pytest  # type: ignore
+from aioresponses import aioresponses  # type: ignore
 
 import google.oauth2.credentials
 from google.auth import _credentials_async as credentials
 from google.auth import _default_async as _default
 from google.auth import app_engine, compute_engine, environment_vars, exceptions
+from google.auth.transport import _aiohttp_requests as aiohttp_requests
 from google.oauth2 import _service_account_async as service_account
 from tests import test__default as test_default
 
@@ -422,6 +425,81 @@ def test__get_gce_credentials_no_compute_engine():
 def test__get_gce_credentials_explicit_request(ping):
     _default._get_gce_credentials(mock.sentinel.request)
     ping.assert_called_with(request=mock.sentinel.request)
+
+
+@mock.patch(
+    "google.auth.compute_engine._metadata.is_on_gce", return_value=True, autospec=True
+)
+@mock.patch(
+    "google.auth.compute_engine._metadata.get_project_id",
+    return_value="example-project",
+    autospec=True,
+)
+@pytest.mark.asyncio
+async def test_default_async_gce_credentials_awaitable(unused_get, unused_ping):
+    creds, project_id = _default.default_async()
+
+    assert project_id == "example-project"
+    assert isinstance(creds, compute_engine.Credentials)
+    assert isinstance(creds, credentials.Credentials)
+    assert inspect.iscoroutinefunction(creds.refresh)
+    assert inspect.iscoroutinefunction(creds.before_request)
+
+
+@mock.patch(
+    "google.auth.compute_engine._metadata.is_on_gce", return_value=True, autospec=True
+)
+@mock.patch(
+    "google.auth.compute_engine._metadata.get_project_id",
+    return_value="example-project",
+    autospec=True,
+)
+def test__get_gce_credentials_with_quota_project(unused_get, unused_ping):
+    creds, project_id = _default._get_gce_credentials(quota_project_id="quota-proj")
+
+    assert isinstance(creds, compute_engine.Credentials)
+    assert isinstance(creds, credentials.Credentials)
+    assert creds.quota_project_id == "quota-proj"
+    assert project_id == "example-project"
+
+
+def test__get_gce_credentials_no_requests_module():
+    with mock.patch.dict("sys.modules", {"google.auth.transport.requests": None}):
+        creds, project_id = _default._get_gce_credentials()
+        assert creds is None
+        assert project_id is None
+
+
+@mock.patch(
+    "google.auth.compute_engine._metadata.is_on_gce", return_value=True, autospec=True
+)
+@mock.patch(
+    "google.auth.compute_engine._metadata.get_project_id",
+    return_value="example-project",
+    autospec=True,
+)
+@pytest.mark.asyncio
+async def test_default_async_gce_authorized_session(unused_get, unused_ping):
+    creds, _ = _default.default_async()
+
+    with aioresponses() as mocked:
+        mocked.get(
+            "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/?recursive=true",
+            payload={
+                "email": "sa@example.iam.gserviceaccount.com",
+                "scopes": ["https://www.googleapis.com/auth/cloud-platform"],
+            },
+        )
+        mocked.get(
+            "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token?scopes=https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fcloud-platform",
+            payload={"access_token": "gce-async-token", "expires_in": 3600},
+        )
+        mocked.get("https://example.com/resource", status=200, body="ok")
+
+        async with aiohttp_requests.AuthorizedSession(creds) as session:
+            resp = await session.request("GET", "https://example.com/resource")
+            assert resp.status == 200
+            assert await resp.text() == "ok"
 
 
 @mock.patch(
