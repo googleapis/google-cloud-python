@@ -681,6 +681,9 @@ class AsyncAppendableObjectWriter:
                         reconnect_metadata = base or None
                         if write_state.routing_token:
                             self._routing_token = write_state.routing_token
+                        if write_state.write_handle:
+                            # Reopen with the write handle from the redirect, if any.
+                            self.write_handle = write_state.write_handle
 
                         self._is_stream_open = False
                         await self._open_stream(metadata=reconnect_metadata)
