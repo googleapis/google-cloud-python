@@ -12,6 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+from google.api_core.exceptions import InvalidArgument
+
 from google.cloud.spanner_dbapi import Connection
 from google.cloud.spanner_dbapi.exceptions import ProgrammingError
 from google.cloud.spanner_v1 import (
@@ -36,11 +38,13 @@ HINTED_SELECT = (
     "@{USE_ADDITIONAL_PARALLELISM=TRUE} select name from singers where id = %s"
 )
 HINTED_DELETE = "@{LOCK_SCANNED_RANGES=exclusive} delete from singers where id = %s"
+UNKNOWN_STATEMENT = "explain select name from singers where id = %s"
 DML_STATEMENTS = (
     ("insert into singers (id, name) values (%s, %s)", [(1, "a"), (2, "b")]),
     ("update singers set name = %s where id = %s", [("a", 1), ("b", 2)]),
     ("delete from singers where id = %s", [(1,), (2,)]),
     ("delete from singers where id = %s", []),
+    (HINTED_DELETE, [(1,), (2,)]),
 )
 
 
@@ -119,7 +123,7 @@ class TestDbapiReadOnly(MockServerTestBase):
         begin_request = self._requests(BeginTransactionRequest)[0]
         self.assertTrue(begin_request.options.read_only, begin_request)
 
-    def test_executemany_hinted_dml_read_only_rejected_by_spanner(self):
+    def test_executemany_unknown_statement_read_only_rejected_by_spanner(self):
         add_error(
             SpannerServicer.ExecuteStreamingSql.__name__, invalid_argument_status()
         )
@@ -127,11 +131,13 @@ class TestDbapiReadOnly(MockServerTestBase):
         connection.autocommit = True
         connection.read_only = True
         with connection.cursor() as cursor:
-            with self.assertRaises(ProgrammingError):
-                cursor.executemany(HINTED_DELETE, [(1,), (2,)])
+            with self.assertRaises(ProgrammingError) as error_context:
+                cursor.executemany(UNKNOWN_STATEMENT, [(1,), (2,)])
+        self.assertIsInstance(error_context.exception.__cause__, InvalidArgument)
 
         requests = self._requests(ExecuteSqlRequest)
         self.assertEqual(1, len(requests))
+        self.assertEqual(requests[0].sql, UNKNOWN_STATEMENT.replace("%s", "@a0"))
         self.assertTrue(requests[0].transaction.single_use.read_only, requests[0])
         self._assert_no_write_requests()
 

@@ -160,10 +160,9 @@ STMT_UPDATING = "UPDATING"
 STMT_INSERT = "INSERT"
 
 # Heuristic for identifying statements that don't need to be run as updates.
-# TODO: This and the other regexes do not match statements that start with a hint.
-RE_NON_UPDATE = re.compile(r"^\W*(SELECT|GRAPH|FROM)", re.IGNORECASE)
+RE_NON_UPDATE = re.compile(r"^[\s(]*(SELECT|GRAPH|FROM)\b", re.IGNORECASE)
 
-RE_WITH = re.compile(r"^\s*(WITH)", re.IGNORECASE)
+RE_WITH = re.compile(r"^[\s(]*(WITH)\b", re.IGNORECASE)
 
 # DDL statements follow
 # https://cloud.google.com/spanner/docs/data-definition-language
@@ -171,7 +170,6 @@ RE_DDL = re.compile(
     r"^\s*(CREATE|ALTER|DROP|GRANT|REVOKE|RENAME|ANALYZE)", re.IGNORECASE | re.DOTALL
 )
 
-# TODO: These do not match statements that start with a hint.
 RE_IS_INSERT = re.compile(r"^\s*(INSERT\s+)", re.IGNORECASE | re.DOTALL)
 RE_IS_UPDATE = re.compile(r"^\s*(UPDATE\s+)", re.IGNORECASE | re.DOTALL)
 RE_IS_DELETE = re.compile(r"^\s*(DELETE\s+)", re.IGNORECASE | re.DOTALL)
@@ -263,17 +261,64 @@ def classify_statement(query, args=None):
     return ParsedStatement(statement_type, statement)
 
 
-def _get_statement_type(query):
+def _skip_leading_statement_hint(query: str) -> int:
+    """Return the end offset past a single leading GoogleSQL ``@{...}`` hint.
+
+    This is an intentionally limited stop-gap until statement classification is
+    replaced by a full SQL tokenizer. It skips a single leading ``@{...}``
+    block (supporting simple single-, double-, and backtick-quoted values with
+    backslash escapes; not triple-quoted literals containing an embedded quote
+    before ``}``), returning the index right after ``}``, ``0`` if no hint is
+    present, or ``len(query)`` if ``@{`` is unclosed. Callers use the offset for
+    classification and ``ensure_where_clause()`` checks while leaving the SQL
+    sent to Spanner unchanged. It does not handle dialect-specific comment
+    hints (which ``classify_statement()`` strips via ``sqlparse``).
+    """
+    index = 0
+    length = len(query)
+    while index < length and query[index].isspace():
+        index += 1
+    if index >= length or query[index] != "@":
+        return 0
+    index += 1
+    while index < length and query[index].isspace():
+        index += 1
+    if index >= length or query[index] != "{":
+        return 0
+
+    index += 1
+    quote_character = None
+    while index < length:
+        character = query[index]
+        if quote_character is not None:
+            if character == "\\":
+                index += 2
+                continue
+            if character == quote_character:
+                quote_character = None
+        elif character in ("'", '"', "`"):
+            quote_character = character
+        elif character == "}":
+            return index + 1
+        index += 1
+
+    # An unclosed @{... consumes the remainder of the statement.
+    return length
+
+
+def _get_statement_type(query: str) -> StatementType:
     if RE_DDL.match(query):
         return StatementType.DDL
-    if RE_IS_INSERT.match(query):
+    hint_end = _skip_leading_statement_hint(query)
+    statement = query[hint_end:] if hint_end else query
+    if RE_IS_INSERT.match(statement):
         return StatementType.INSERT
-    if RE_NON_UPDATE.match(query) or RE_WITH.match(query):
+    if RE_NON_UPDATE.match(statement) or RE_WITH.match(statement):
         # As of 13-March-2020, Cloud Spanner only supports WITH for DQL
         # statements and doesn't yet support WITH for DML statements.
         return StatementType.QUERY
 
-    if RE_IS_UPDATE.match(query) or RE_IS_DELETE.match(query):
+    if RE_IS_UPDATE.match(statement) or RE_IS_DELETE.match(statement):
         return StatementType.UPDATE
 
     return StatementType.UNKNOWN
@@ -368,7 +413,7 @@ def get_param_types(params):
     return param_types
 
 
-def ensure_where_clause(sql):
+def ensure_where_clause(sql: str) -> str:
     """
     Cloud Spanner requires a WHERE clause on UPDATE and DELETE statements.
     Add a dummy WHERE clause if not detected.
@@ -376,6 +421,10 @@ def ensure_where_clause(sql):
     :type sql: str
     :param sql: SQL code to check.
     """
+    # Skip legacy dummy WHERE 1=1 injection for hint-prefixed DML.
+    if _skip_leading_statement_hint(sql):
+        return sql
+
     if any(isinstance(token, sqlparse.sql.Where) for token in sqlparse.parse(sql)[0]):
         return sql
 

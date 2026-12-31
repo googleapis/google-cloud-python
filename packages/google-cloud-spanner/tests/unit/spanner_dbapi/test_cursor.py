@@ -1028,6 +1028,10 @@ class TestCursor(unittest.TestCase):
             ("UPDATE table SET col1 = %s WHERE col2 = %s", [(1, 2), (3, 4)]),
             ("DELETE FROM table WHERE col1 = %s", [(1,), (2,)]),
             ("DELETE FROM table WHERE col1 = %s", []),
+            (
+                "@{LOCK_SCANNED_RANGES=exclusive} DELETE FROM table WHERE col1 = %s",
+                [(1,), (2,)],
+            ),
         ):
             for autocommit in (True, False):
                 with self.subTest(sql=sql, args=args, autocommit=autocommit):
@@ -1045,7 +1049,7 @@ class TestCursor(unittest.TestCase):
     def test_executemany_unknown_and_query_read_only(self):
         args = [(1,), (2,)]
         for sql in (
-            "@{LOCK_SCANNED_RANGES=exclusive} DELETE FROM table WHERE col1 = %s",
+            "EXPLAIN SELECT * FROM table WHERE col1 = %s",
             "SELECT * FROM table WHERE col1 = %s",
         ):
             for autocommit in (True, False):
@@ -1069,7 +1073,7 @@ class TestCursor(unittest.TestCase):
                     run_batch_dml_mock.assert_not_called()
 
     def test_executemany_unknown_not_read_only(self):
-        sql = "@{LOCK_SCANNED_RANGES=exclusive} DELETE FROM table WHERE col1 = %s"
+        sql = "EXPLAIN SELECT * FROM table WHERE col1 = %s"
         for autocommit in (True, False):
             with self.subTest(autocommit=autocommit):
                 connection = connect(
