@@ -4,6 +4,7 @@
 
 """Helper methods for loading data into BigQuery"""
 
+import copy
 import decimal
 import io
 from typing import Any, Callable, Dict, List, Optional
@@ -214,9 +215,16 @@ def load_csv(
 
     # TODO: Remove chunking feature for load jobs. Deprecated in 0.16.0.
     chunks = split_dataframe(dataframe, chunksize=chunksize)
-    for remaining_rows, chunk in chunks:
+    for index, (remaining_rows, chunk) in enumerate(chunks):
         yield remaining_rows
-        load_chunk(chunk, job_config)
+        if index == 0:
+            chunk_job_config = job_config
+        else:
+            # Later chunks must append, or they would overwrite (or fail
+            # against) the rows loaded by earlier chunks.
+            chunk_job_config = copy.deepcopy(job_config)
+            chunk_job_config.write_disposition = "WRITE_APPEND"
+        load_chunk(chunk, chunk_job_config)
 
 
 def load_csv_from_dataframe(
