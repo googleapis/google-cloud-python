@@ -36,9 +36,13 @@ class MockSpanner:
     def __init__(self):
         self.results = {}
         self.partition_results = {}
+        self.errors = {}
 
     def add_result(self, sql: str, result: result_set.ResultSet):
         self.results[sql.lower().strip()] = result
+
+    def add_error(self, sql: str, code: grpc.StatusCode, details: str):
+        self.errors[sql.lower().strip()] = (code, details)
 
     def add_partition_result(self, sql: str, result: spanner.PartitionResponse):
         self.partition_results[sql.lower().strip()] = result
@@ -152,6 +156,9 @@ class SpannerServicer(spanner_grpc.SpannerServicer):
             started_transaction = self.__create_transaction(
                 request.session, request.transaction.begin
             )
+        error = self.mock_spanner.errors.get(request.sql.lower().strip())
+        if error is not None:
+            context.abort(error[0], error[1])
         partials = self.mock_spanner.get_result_as_partial_result_sets(
             request.sql, started_transaction
         )

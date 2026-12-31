@@ -93,6 +93,42 @@ class TestBase(SpannerSimpleTestClass):
         self.db_wrapper.get_new_connection(conn_params)
         mock_connection.assert_called_once_with(**conn_params)
 
+    def test_batch_ddl_stripped_without_mutating_options_or_leaking_to_instance(self):
+        options = {"option": "v", "batch_ddl": True}
+        wrapper = _make_database_wrapper(
+            self.INSTANCE_ID,
+            self.DATABASE_ID,
+            project=self.PROJECT,
+            options=options,
+            include_connect_defaults=True,
+        )
+
+        params = wrapper.get_connection_params()
+        self.assertNotIn("batch_ddl", params)
+        self.assertEqual(params["option"], "v")
+        self.assertEqual(
+            wrapper.settings_dict["OPTIONS"], {"option": "v", "batch_ddl": True}
+        )
+
+        with mock.patch.object(
+            wrapper.Database, "connect", wraps=wrapper.Database.connect
+        ) as mock_connect:
+            _ = wrapper.instance
+            self.assertEqual(mock_connect.call_count, 1)
+            self.assertNotIn("batch_ddl", mock_connect.call_args.kwargs)
+            self.assertEqual(mock_connect.call_args.kwargs["option"], "v")
+
+            wrapper.ensure_connection()
+            self.assertEqual(mock_connect.call_count, 2)
+            self.assertNotIn("batch_ddl", mock_connect.call_args.kwargs)
+            self.assertEqual(mock_connect.call_args.kwargs["option"], "v")
+            self.assertNotIn("batch_ddl", wrapper.connection._connection_variables)
+
+        self.assertEqual(
+            wrapper.settings_dict["OPTIONS"],
+            {"option": "v", "batch_ddl": True},
+        )
+
     def test_init_connection_state(self):
         original_instance = self.db_wrapper.instance
         database = original_instance.database("dummy_db")

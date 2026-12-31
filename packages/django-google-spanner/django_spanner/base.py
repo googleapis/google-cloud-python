@@ -7,7 +7,15 @@
 import os
 
 from asgiref.sync import sync_to_async
+from django.db import IntegrityError, OperationalError, ProgrammingError
 from django.db.backends.base.base import BaseDatabaseWrapper
+from google.api_core.exceptions import (
+    AlreadyExists,
+    FailedPrecondition,
+    GoogleAPICallError,
+    InvalidArgument,
+    OutOfRange,
+)
 from google.cloud import spanner_dbapi
 
 from .client import DatabaseClient
@@ -120,12 +128,16 @@ class DatabaseWrapper(BaseDatabaseWrapper):
         :returns: A dictionary containing the Spanner connection parameters
                   in Django Spanner format.
         """
+        options = dict(self.settings_dict.get("OPTIONS") or {})
+        # batch_ddl is a django-spanner DatabaseSchemaEditor option, not a
+        # spanner_dbapi connection variable.
+        options.pop("batch_ddl", None)
         return {
             "project": self._get_project_id(),
             "instance_id": self.settings_dict["INSTANCE"],
             "database_id": self.settings_dict["NAME"],
             "user_agent": f"django_spanner/{__version__}",
-            **(self.settings_dict.get("OPTIONS") or {}),
+            **options,
         }
 
     def get_new_connection(self, conn_params):
@@ -155,12 +167,44 @@ class DatabaseWrapper(BaseDatabaseWrapper):
         """
         return self.connection.cursor()
 
+    def flush_ddl_batch(self):
+        """Flush any DDL statements buffered on the underlying DB-API connection.
+
+        Restores DB-API autocommit to ``True`` in ``finally`` when Django
+        autocommit is enabled.
+
+        :raises: :class:`~django.db.IntegrityError` on ``AlreadyExists``,
+                 ``FailedPrecondition``, or ``OutOfRange`` errors.
+        :raises: :class:`~django.db.ProgrammingError` on ``InvalidArgument``
+                 errors.
+        :raises: :class:`~django.db.OperationalError` on other
+                 ``GoogleAPICallError`` errors.
+        """
+        if self.connection is not None and not self.connection.autocommit:
+            try:
+                self.connection.run_prior_DDL_statements()
+            except (AlreadyExists, FailedPrecondition, OutOfRange) as exc:
+                raise IntegrityError(getattr(exc, "details", None) or exc) from exc
+            except InvalidArgument as exc:
+                raise ProgrammingError(getattr(exc, "details", None) or exc) from exc
+            except GoogleAPICallError as exc:
+                raise OperationalError(getattr(exc, "details", None) or exc) from exc
+            finally:
+                if self.autocommit:
+                    self.connection.autocommit = True
+
     def _set_autocommit(self, autocommit):
         """Set the Spanner transaction autocommit flag.
 
         :type autocommit: bool
         :param autocommit: The new value of the autocommit flag.
         """
+        if not autocommit and self.autocommit and not self.connection.autocommit:
+            # If DatabaseSchemaEditor set DB-API autocommit=False to buffer
+            # DDL statements while Django's autocommit remained True, flush
+            # the buffered DDLs via run_prior_DDL_statements() before disabling
+            # autocommit via transaction.set_autocommit(False).
+            self.flush_ddl_batch()
         with self.wrap_database_errors:
             self.connection.autocommit = autocommit
 
@@ -190,6 +234,10 @@ class DatabaseWrapper(BaseDatabaseWrapper):
         """
         Start a transaction explicitly in autocommit mode.
         """
+        if self.autocommit and not self.connection.autocommit:
+            # Flush any DDLs buffered by DatabaseSchemaEditor before starting
+            # an explicit transaction block (e.g., transaction.atomic()).
+            self.flush_ddl_batch()
         if self.allow_transactions_in_auto_commit:
             self.connection.cursor().execute("BEGIN")
         else:

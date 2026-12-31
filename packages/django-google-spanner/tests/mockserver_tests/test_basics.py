@@ -18,9 +18,15 @@ from contextlib import contextmanager
 from decimal import Decimal
 from unittest import mock
 
+import django
 import google.cloud.spanner_v1.types.result_set as result_set
 import google.cloud.spanner_v1.types.type as spanner_type
+from django.core.management.commands.migrate import Command as MigrateCommand
 from django.db import connection, connections, models, transaction
+from django.db.migrations.migration import Migration
+from django.db.migrations.operations.models import CreateModel
+from django.db.migrations.operations.special import RunPython
+from django.db.migrations.state import ProjectState
 from google.auth.credentials import AnonymousCredentials
 from google.cloud.spanner_dbapi.connection import CLIENT_TRANSACTION_NOT_STARTED_WARNING
 from google.cloud.spanner_dbapi.exceptions import ProgrammingError
@@ -37,6 +43,7 @@ from google.cloud.spanner_v1 import (
     PartitionQueryRequest,
     PingingPool,
     ResultSet,
+    RollbackRequest,
     TransactionOptions,
     TypeCode,
 )
@@ -1131,3 +1138,519 @@ class TestBasics(MockServerTestBase):
             deadlines = self.spanner_service.execute_streaming_sql_deadlines
             self.assertEqual(len(deadlines), 1)
             self.assertGreater(deadlines[0], 60.0)
+
+    def test_sync_apps_batches_ddl_when_batch_ddl_option_enabled(self):
+        cmd = MigrateCommand()
+        cmd.verbosity = 0
+        connection.close()
+        connection.settings_dict["OPTIONS"]["batch_ddl"] = True
+        try:
+            with mock.patch.object(
+                connection.introspection, "table_names", return_value=[]
+            ):
+                cmd.sync_apps(connection, ["auth", "contenttypes", "sessions", "sites"])
+            self.assertNotIn("batch_ddl", connection.connection._connection_variables)
+        finally:
+            connection.settings_dict["OPTIONS"].pop("batch_ddl", None)
+
+        ddl_requests = self.database_admin_service.requests
+        self.assertEqual(len(ddl_requests), 1)
+        self.assertEqual(len(ddl_requests[0].statements), 32)
+        self.assertTrue(transaction.get_autocommit())
+        self.assertTrue(connection.connection.autocommit)
+
+    def test_default_schema_editor_executes_ddl_per_statement(self):
+        class LocalAuthor(models.Model):
+            name = models.CharField(max_length=100, unique=True)
+
+            class Meta:
+                app_label = "tests"
+
+        with connection.schema_editor() as editor:
+            editor.create_model(LocalAuthor)
+
+        # Without OPTIONS["batch_ddl"], CREATE TABLE and CREATE UNIQUE INDEX
+        # execute as 2 separate UpdateDatabaseDdlRequest calls.
+        ddl_requests = self.database_admin_service.requests
+        self.assertEqual(len(ddl_requests), 2)
+        self.assertTrue(transaction.get_autocommit())
+
+    def test_migration_with_runpython_and_deferred_sql_with_batch_ddl_option(self):
+        add_select1_result()
+
+        def run_query(apps, schema_editor):
+            with schema_editor.connection.cursor() as cursor:
+                cursor.execute("select 1")
+
+        mig = Migration("0001_batch_runpython", "tests")
+        mig.operations = [
+            CreateModel(
+                name="BatchModelOne",
+                fields=[
+                    ("id", models.BigAutoField(primary_key=True)),
+                    ("code", models.CharField(max_length=50, unique=True)),
+                ],
+            ),
+            RunPython(run_query),
+            CreateModel(
+                name="BatchModelTwo",
+                fields=[
+                    ("id", models.BigAutoField(primary_key=True)),
+                    ("title", models.CharField(max_length=50, unique=True)),
+                ],
+            ),
+        ]
+        state = ProjectState()
+
+        connection.settings_dict["OPTIONS"]["batch_ddl"] = True
+        try:
+            with connection.schema_editor(atomic=mig.atomic) as editor:
+                mig.apply(state, editor)
+        finally:
+            connection.settings_dict["OPTIONS"].pop("batch_ddl", None)
+
+        ddl_requests = self.database_admin_service.requests
+        self.assertEqual(len(ddl_requests), 2)
+        self.assertEqual(len(ddl_requests[0].statements), 1)
+        self.assertEqual(len(ddl_requests[1].statements), 3)
+        self.assertTrue(
+            any(isinstance(r, CommitRequest) for r in self.spanner_service.requests)
+        )
+        self.assertTrue(transaction.get_autocommit())
+
+    def test_schema_editor_exception_discards_queued_ddl_when_batching(self):
+        class BrokenModel(models.Model):
+            name = models.CharField(max_length=100)
+
+            class Meta:
+                app_label = "tests"
+
+        connection.settings_dict["OPTIONS"]["batch_ddl"] = True
+        try:
+            with self.assertRaisesRegex(RuntimeError, "abort schema block"):
+                with connection.schema_editor() as editor:
+                    editor.create_model(BrokenModel)
+                    raise RuntimeError("abort schema block")
+        finally:
+            connection.settings_dict["OPTIONS"].pop("batch_ddl", None)
+
+        self.assertEqual(len(self.database_admin_service.requests), 0)
+        self.assertTrue(transaction.get_autocommit())
+        self.assertTrue(connection.connection.autocommit)
+
+    def test_create_test_db_end_to_end_batches_syncdb_ddls_when_batch_ddl_enabled(self):
+        orig_name = connection.settings_dict["NAME"]
+        connection.settings_dict["OPTIONS"]["batch_ddl"] = True
+
+        def fake_migrate_syncdb(*args, **kwargs):
+            cmd = MigrateCommand()
+            cmd.verbosity = 0
+            with mock.patch.object(
+                connection.introspection, "table_names", return_value=[]
+            ):
+                cmd.sync_apps(connection, ["sites", "sessions"])
+
+        def fake_call_command(name, *args, **kwargs):
+            if name == "migrate":
+                fake_migrate_syncdb(*args, **kwargs)
+
+        try:
+            with (
+                mock.patch.object(
+                    connection.creation,
+                    "_create_test_db",
+                    return_value="test_django_test_db",
+                ),
+                mock.patch(
+                    "django.core.management.call_command",
+                    side_effect=fake_call_command,
+                ),
+            ):
+                create_kwargs = {"verbosity": 0, "autoclobber": True}
+                if django.VERSION < (6, 0):
+                    create_kwargs["serialize"] = False
+                connection.creation.create_test_db(**create_kwargs)
+
+            ddl_requests = self.database_admin_service.requests
+            self.assertEqual(len(ddl_requests), 1)
+            # sites (table + unique index) + sessions (table + expire_date index) = 4 DDLs
+            self.assertEqual(len(ddl_requests[0].statements), 4)
+            self.assertTrue(transaction.get_autocommit())
+        finally:
+            connection.settings_dict["OPTIONS"].pop("batch_ddl", None)
+            connection.settings_dict["NAME"] = orig_name
+
+    def test_schema_editor_deferred_sql_exception_discards_queued_ddl(self):
+        connection.settings_dict["OPTIONS"]["batch_ddl"] = True
+        try:
+            with self.assertRaisesRegex(ValueError, r"\S"):
+                with connection.schema_editor() as editor:
+                    editor.create_model(Singer)
+                    editor.deferred_sql.append(
+                        "CREATE INDEX idx_s ON tests_singer (first_name); SELECT 1"
+                    )
+        finally:
+            connection.settings_dict["OPTIONS"].pop("batch_ddl", None)
+
+        self.assertEqual(len(self.database_admin_service.requests), 0)
+        self.assertTrue(transaction.get_autocommit())
+        self.assertTrue(connection.connection.autocommit)
+
+    def test_schema_editor_server_side_ddl_error_restores_autocommit(self):
+        from django.db import IntegrityError, ProgrammingError
+        from google.api_core.exceptions import FailedPrecondition, InvalidArgument
+
+        connection.ensure_connection()
+        connection.settings_dict["OPTIONS"]["batch_ddl"] = True
+        try:
+            with mock.patch.object(
+                connection.connection.database,
+                "update_ddl",
+                side_effect=InvalidArgument("400 Invalid DDL syntax"),
+            ):
+                with self.assertRaisesRegex(ProgrammingError, "Invalid DDL syntax"):
+                    with connection.schema_editor() as editor:
+                        editor.create_model(Singer)
+
+            self.assertTrue(transaction.get_autocommit())
+            self.assertTrue(connection.connection.autocommit)
+
+            with mock.patch.object(
+                connection.connection.database,
+                "update_ddl",
+                side_effect=FailedPrecondition("400 Duplicate name in schema"),
+            ):
+                with self.assertRaisesRegex(IntegrityError, "Duplicate name in schema"):
+                    with connection.schema_editor() as editor:
+                        editor.create_model(Singer)
+        finally:
+            connection.settings_dict["OPTIONS"].pop("batch_ddl", None)
+
+        self.assertTrue(transaction.get_autocommit())
+        self.assertTrue(connection.connection.autocommit)
+
+    def test_schema_editor_add_field_with_default_commits_rw_tx_before_alter_column(
+        self,
+    ):
+        add_update_count("UPDATE tests_singer SET stage_name=@a0 WHERE 1=1", 2)
+        field = models.CharField(max_length=100, default="anon")
+        field.set_attributes_from_name("stage_name")
+
+        event_log = []
+        orig_update_ddl = self.database_admin_service.UpdateDatabaseDdl
+
+        def logged_update_ddl(request, context):
+            event_log.append(("ddl", list(request.statements)))
+            return orig_update_ddl(request, context)
+
+        connection.settings_dict["OPTIONS"]["batch_ddl"] = True
+        try:
+            with connection.schema_editor() as editor:
+                editor.add_field(Singer, field)
+                self.assertFalse(connection.connection._spanner_transaction_started)
+        finally:
+            connection.settings_dict["OPTIONS"].pop("batch_ddl", None)
+
+        ddl_requests = self.database_admin_service.requests
+        self.assertEqual(len(ddl_requests), 2)
+        self.assertTrue(
+            any(isinstance(r, CommitRequest) for r in self.spanner_service.requests)
+        )
+        self.assertTrue(transaction.get_autocommit())
+
+    def test_schema_editor_atomic_false_skips_batch_ddl(self):
+        class NonAtomicModel(models.Model):
+            code = models.CharField(max_length=50, unique=True)
+
+            class Meta:
+                app_label = "tests"
+
+        connection.settings_dict["OPTIONS"]["batch_ddl"] = True
+        try:
+            with connection.schema_editor(atomic=False) as editor:
+                self.assertTrue(transaction.get_autocommit())
+                editor.create_model(NonAtomicModel)
+        finally:
+            connection.settings_dict["OPTIONS"].pop("batch_ddl", None)
+
+        self.assertEqual(len(self.database_admin_service.requests), 2)
+        self.assertTrue(transaction.get_autocommit())
+
+    def test_schema_editor_nested_atomic_integrity_error_rolls_back_and_recovers(self):
+        import grpc
+        from django.db import IntegrityError
+        from google.api_core.exceptions import AlreadyExists
+        from google.cloud.spanner_dbapi import exceptions as spanner_dbapi_exceptions
+
+        add_select1_result()
+        failing_sql = "UPDATE tests_singer SET first_name=@a0 WHERE id=@a1"
+        self.spanner_service.mock_spanner.add_error(
+            failing_sql,
+            grpc.StatusCode.ALREADY_EXISTS,
+            "UNIQUE violation on index",
+        )
+
+        connection.settings_dict["OPTIONS"]["batch_ddl"] = True
+        try:
+            with connection.schema_editor():
+                self.assertTrue(transaction.get_autocommit())
+                with self.assertRaises(IntegrityError) as cm:
+                    with transaction.atomic():
+                        with connection.cursor() as cursor:
+                            cursor.execute(
+                                "UPDATE tests_singer SET first_name=%s WHERE id=%s",
+                                ["dup", 1],
+                            )
+                dbapi_error = cm.exception.__cause__
+                self.assertIsInstance(
+                    dbapi_error, spanner_dbapi_exceptions.IntegrityError
+                )
+                self.assertIsInstance(dbapi_error.__cause__, AlreadyExists)
+                self.assertIn("UNIQUE violation on index", str(dbapi_error.__cause__))
+                self.assertFalse(connection.needs_rollback)
+                with connection.cursor() as cursor:
+                    cursor.execute("select 1")
+                    self.assertEqual(cursor.fetchone()[0], 1)
+        finally:
+            self.spanner_service.mock_spanner.errors.pop(failing_sql.lower(), None)
+            connection.settings_dict["OPTIONS"].pop("batch_ddl", None)
+
+        self.assertTrue(
+            any(isinstance(r, RollbackRequest) for r in self.spanner_service.requests)
+        )
+        self.assertTrue(transaction.get_autocommit())
+        self.assertTrue(connection.connection.autocommit)
+
+    def test_migration_create_model_then_runpython_flushes_ddl_before_atomic(self):
+        add_update_count("UPDATE tests_singer SET first_name=@a0 WHERE id=@a1", 1)
+        events = []
+
+        def run_atomic_dml(apps, schema_editor):
+            with schema_editor.connection.cursor() as cursor:
+                cursor.execute(
+                    "UPDATE tests_singer SET first_name=%s WHERE id=%s",
+                    ["updated", 1],
+                )
+            events.append(
+                (
+                    "runpython_state",
+                    schema_editor.connection.in_atomic_block,
+                    schema_editor.connection.commit_on_exit,
+                    len(self.database_admin_service.requests),
+                )
+            )
+
+        mig = Migration("0001_create_then_runpython", "tests")
+        mig.operations = [
+            CreateModel(
+                name="BatchModelBeforeRunPython",
+                fields=[
+                    ("id", models.BigAutoField(primary_key=True)),
+                    ("code", models.CharField(max_length=50, unique=True)),
+                ],
+            ),
+            RunPython(run_atomic_dml),
+        ]
+        state = ProjectState()
+
+        connection.settings_dict["OPTIONS"]["batch_ddl"] = True
+        try:
+            with connection.schema_editor(atomic=mig.atomic) as editor:
+                mig.apply(state, editor)
+        finally:
+            connection.settings_dict["OPTIONS"].pop("batch_ddl", None)
+
+        # CreateModel's CREATE TABLE was flushed before RunPython's atomic() block began,
+        # and RunPython ran inside a real outermost atomic block (commit_on_exit=True).
+        self.assertEqual(events, [("runpython_state", True, True, 1)])
+        # Deferred CREATE UNIQUE INDEX flushed on schema_editor.__exit__.
+        ddl_requests = self.database_admin_service.requests
+        self.assertEqual(len(ddl_requests), 2)
+        self.assertEqual(len(ddl_requests[0].statements), 1)
+        self.assertEqual(len(ddl_requests[1].statements), 1)
+        self.assertTrue(
+            any(isinstance(r, CommitRequest) for r in self.spanner_service.requests)
+        )
+        self.assertTrue(transaction.get_autocommit())
+        self.assertTrue(connection.connection.autocommit)
+
+    def test_schema_editor_orm_insert_between_create_model_and_add_field(self):
+        """Flushes buffered DDL and runs ORM insert in autocommit=True before subsequent add_field DDL."""
+        add_single_result(
+            "INSERT INTO tests_singer "
+            "(id, first_name, last_name) "
+            "VALUES (@a0, @a1, @a2) "
+            "THEN RETURN id",
+            "id",
+            TypeCode.INT64,
+            [("1",)],
+        )
+        add_update_count("UPDATE tests_singer SET stage_name=@a0 WHERE 1=1", 1)
+
+        field = models.CharField(max_length=100, default="anon")
+        field.set_attributes_from_name("stage_name")
+
+        connection.settings_dict["OPTIONS"]["batch_ddl"] = True
+        try:
+            with connection.schema_editor() as editor:
+                editor.create_model(Singer)
+                # Direct ORM insert inside schema_editor block bypasses editor.execute()
+                # and must flush CREATE TABLE and commit its own insert in autocommit=True.
+                Singer.objects.create(first_name="Jane", last_name="Doe")
+                self.assertTrue(connection.connection.autocommit)
+                self.assertFalse(connection.connection._spanner_transaction_started)
+                editor.add_field(Singer, field)
+        finally:
+            connection.settings_dict["OPTIONS"].pop("batch_ddl", None)
+
+        ddl_requests = self.database_admin_service.requests
+        self.assertEqual(len(ddl_requests), 3)
+        self.assertTrue(transaction.get_autocommit())
+        self.assertTrue(connection.connection.autocommit)
+
+    def test_schema_editor_atomic_rollback_after_create_model_preserves_flushed_ddl(
+        self,
+    ):
+        """Flushes buffered DDL on entering transaction.atomic() so an atomic() rollback does not discard prior DDL."""
+        connection.settings_dict["OPTIONS"]["batch_ddl"] = True
+        try:
+            with connection.schema_editor() as editor:
+                editor.create_model(Singer)
+                # Entering transaction.atomic() must flush CREATE TABLE before BEGIN,
+                # so rolling back the atomic block before any SQL runs does not wipe out
+                # CREATE TABLE.
+                with self.assertRaisesRegex(
+                    RuntimeError, "abort atomic block before any SQL"
+                ):
+                    with transaction.atomic():
+                        self.assertEqual(len(self.database_admin_service.requests), 1)
+                        raise RuntimeError("abort atomic block before any SQL")
+        finally:
+            connection.settings_dict["OPTIONS"].pop("batch_ddl", None)
+
+        ddl_requests = self.database_admin_service.requests
+        self.assertEqual(len(ddl_requests), 1)
+        self.assertEqual(len(ddl_requests[0].statements), 1)
+        self.assertTrue(transaction.get_autocommit())
+        self.assertTrue(connection.connection.autocommit)
+
+    def test_schema_editor_manual_set_autocommit_false_after_create_model_flushes_ddl(
+        self,
+    ):
+        """Flushes buffered DDL on transaction.set_autocommit(False) so subsequent rollback() preserves prior DDL."""
+        connection.settings_dict["OPTIONS"]["batch_ddl"] = True
+        try:
+            with connection.schema_editor() as editor:
+                editor.create_model(Singer)
+                transaction.set_autocommit(False)
+                try:
+                    self.assertEqual(len(self.database_admin_service.requests), 1)
+                    transaction.rollback()
+                finally:
+                    transaction.set_autocommit(True)
+        finally:
+            connection.settings_dict["OPTIONS"].pop("batch_ddl", None)
+
+        ddl_requests = self.database_admin_service.requests
+        self.assertEqual(len(ddl_requests), 1)
+        self.assertEqual(len(ddl_requests[0].statements), 1)
+        self.assertTrue(transaction.get_autocommit())
+        self.assertTrue(connection.connection.autocommit)
+
+    def test_schema_editor_inside_outer_atomic_block_skips_batch_ddl(self):
+        """Disables batch_ddl when schema_editor is entered inside an outer transaction.atomic() block."""
+        add_select1_result()
+        connection.settings_dict["OPTIONS"]["batch_ddl"] = True
+        try:
+            with transaction.atomic():
+                with connection.schema_editor() as editor:
+                    self.assertFalse(editor.batch_ddl)
+                with connection.cursor() as cursor:
+                    cursor.execute("select 1")
+        finally:
+            connection.settings_dict["OPTIONS"].pop("batch_ddl", None)
+
+        self.assertTrue(
+            any(isinstance(r, CommitRequest) for r in self.spanner_service.requests)
+        )
+        self.assertTrue(transaction.get_autocommit())
+        self.assertTrue(connection.connection.autocommit)
+
+    def test_schema_editor_collect_sql_skips_batch_ddl(self):
+        """Disables batch_ddl and collects SQL without RPCs when collect_sql=True."""
+        connection.settings_dict["OPTIONS"]["batch_ddl"] = True
+        try:
+            with connection.schema_editor(collect_sql=True) as editor:
+                self.assertFalse(editor.batch_ddl)
+                editor.create_model(Singer)
+        finally:
+            connection.settings_dict["OPTIONS"].pop("batch_ddl", None)
+
+        self.assertEqual(len(self.database_admin_service.requests), 0)
+        self.assertEqual(len(editor.collected_sql), 1)
+
+    def test_manual_set_autocommit_false_twice_does_not_commit(self):
+        """Calling transaction.set_autocommit(False) twice in manual transaction mode must not commit active DML."""
+        add_single_result(
+            "INSERT INTO tests_singer "
+            "(id, first_name, last_name) "
+            "VALUES (@a0, @a1, @a2) "
+            "THEN RETURN id",
+            "id",
+            TypeCode.INT64,
+            [("1",)],
+        )
+        transaction.set_autocommit(False)
+        try:
+            Singer.objects.create(first_name="Alice", last_name="Smith")
+            # Calling set_autocommit(False) again while already in manual transaction mode
+            transaction.set_autocommit(False)
+            transaction.rollback()
+        finally:
+            transaction.set_autocommit(True)
+
+        self.assertFalse(
+            any(isinstance(r, CommitRequest) for r in self.spanner_service.requests)
+        )
+        self.assertTrue(
+            any(isinstance(r, RollbackRequest) for r in self.spanner_service.requests)
+        )
+
+    def test_schema_editor_server_ddl_error_on_atomic_flush_raises_programming_error(
+        self,
+    ):
+        """Maps server DDL errors flushed on entering atomic() or set_autocommit(False) to Django DatabaseErrors."""
+        from django.db import IntegrityError, ProgrammingError
+        from google.api_core.exceptions import FailedPrecondition, InvalidArgument
+
+        connection.ensure_connection()
+        connection.settings_dict["OPTIONS"]["batch_ddl"] = True
+        try:
+            with mock.patch.object(
+                connection.connection.database,
+                "update_ddl",
+                side_effect=InvalidArgument("400 Invalid DDL syntax"),
+            ):
+                with self.assertRaisesRegex(ProgrammingError, "Invalid DDL syntax"):
+                    with connection.schema_editor() as editor:
+                        editor.create_model(Singer)
+                        with transaction.atomic():
+                            pass
+
+            self.assertTrue(transaction.get_autocommit())
+            self.assertTrue(connection.connection.autocommit)
+
+            with mock.patch.object(
+                connection.connection.database,
+                "update_ddl",
+                side_effect=FailedPrecondition("400 Duplicate name in schema"),
+            ):
+                with self.assertRaisesRegex(IntegrityError, "Duplicate name in schema"):
+                    with connection.schema_editor() as editor:
+                        editor.create_model(Singer)
+                        transaction.set_autocommit(False)
+        finally:
+            connection.settings_dict["OPTIONS"].pop("batch_ddl", None)
+
+        self.assertTrue(transaction.get_autocommit())
+        self.assertTrue(connection.connection.autocommit)
