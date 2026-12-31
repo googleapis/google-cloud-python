@@ -134,6 +134,8 @@ class {{ service.grpc_asyncio_transport_name }}({{ service.name }}Transport):
 
     _grpc_channel: aio.Channel
     _stubs: Dict[str, Callable] = {}
+    _is_async: bool = True
+    _retry_type = retries.AsyncRetry
 
     @classmethod
     def create_channel(cls,
@@ -551,8 +553,6 @@ class {{ service.grpc_asyncio_transport_name }}({{ service.name }}Transport):
             )
         return self._stubs["test_iam_permissions"]
     {% endif %}
-
-    {{ shared_macros.prep_wrapped_messages_async_method(api, service)|indent(4) }}
 
     {% if service.has_resumable_upload_methods %}
     async def close(self):

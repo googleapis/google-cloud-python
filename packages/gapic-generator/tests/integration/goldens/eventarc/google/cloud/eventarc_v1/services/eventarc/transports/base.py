@@ -64,6 +64,8 @@ class EventarcTransport(abc.ABC):
     )
 
     DEFAULT_HOST: str = 'eventarc.googleapis.com'
+    _is_async: bool = False
+    _retry_type = retries.Retry
 
     def __init__(
             self, *,
@@ -161,7 +163,7 @@ class EventarcTransport(abc.ABC):
     def host(self):
         return self._host
 
-    def _wrap_method(self, func, *args, **kwargs):
+    def _wrap_rpc(self, func, *args, is_async: bool = False, **kwargs):
         """Wrap an RPC method with common client-level features.
 
         Applies retry, timeout, metadata, and tracing wrappers to the
@@ -171,17 +173,33 @@ class EventarcTransport(abc.ABC):
         stripped for backward compatibility with older `google-api-core`
         versions.
         """
-        if _WRAP_METHOD_SUPPORTS_TRACING:
+        supports_tracing = (
+            _ASYNC_WRAP_METHOD_SUPPORTS_TRACING
+            if is_async
+            else _WRAP_METHOD_SUPPORTS_TRACING
+        )
+        supports_kind = (
+            _ASYNC_WRAP_METHOD_SUPPORTS_KIND
+            if is_async
+            else _WRAP_METHOD_SUPPORTS_KIND
+        )
+        wrap_method = (
+            gapic_v1.method_async.wrap_method
+            if is_async
+            else gapic_v1.method.wrap_method
+        )
+        try:
+            kind = self.kind
+        except NotImplementedError:
+            kind = None
+
+        if supports_tracing:
             kwargs["client_options"] = self._client_options
             if _SUPPORTS_DEFAULT_HOST:
                 kwargs["default_host"] = self._default_host
-            try:
-                kind = self.kind
-            except NotImplementedError:
-                kind = None
             if kind:
                 kwargs["kind"] = kind
-            return gapic_v1.method.wrap_method(func, *args, **kwargs)
+            return wrap_method(func, *args, **kwargs)
         # Fallback for older runtime versions of google-api-core:
         # - Era 1 (< 2.29.0): Neither tracing args nor `kind` are supported.
         # - Era 2 (>= 2.29.0, < 2.36.0): `kind` is supported (prevents REST from
@@ -190,351 +208,361 @@ class EventarcTransport(abc.ABC):
         for k in ["client_options", "method_name", "is_streaming", "default_host"]:
             kwargs.pop(k, None)
 
-        try:
-            kind = self.kind
-        except NotImplementedError:
-            kind = None
-
-        if _WRAP_METHOD_SUPPORTS_KIND and kind:
+        if supports_kind and kind:
             kwargs["kind"] = kind
         else:
             kwargs.pop("kind", None)
 
-        return gapic_v1.method.wrap_method(func, *args, **kwargs)
+        return wrap_method(func, *args, **kwargs)
+
+    def _wrap_method(self, func, *args, **kwargs):
+        """Wrap a synchronous RPC method with common client-level features."""
+        return self._wrap_rpc(func, *args, is_async=False, **kwargs)
 
     def _wrap_async_method(self, func, *args, **kwargs):
-        """Wrap an async RPC method with common client-level features.
-
-        Applies asynchronous retry, timeout, metadata, and tracing wrappers
-        to the underlying RPC method callable. If the runtime `google-api-core`
-        version supports tracing, transport attributes (`client_options` and
-        `kind`) are injected. Otherwise, tracing-specific arguments are
-        stripped for backward compatibility with older `google-api-core`
-        versions.
-        """
-        if _ASYNC_WRAP_METHOD_SUPPORTS_TRACING:
-            kwargs["client_options"] = self._client_options
-            if _SUPPORTS_DEFAULT_HOST:
-                kwargs["default_host"] = self._default_host
-            try:
-                kind = self.kind
-            except NotImplementedError:
-                kind = None
-            if kind:
-                kwargs["kind"] = kind
-            return gapic_v1.method_async.wrap_method(func, *args, **kwargs)
-        # Fallback for older runtime versions of google-api-core:
-        # - Era 1 (< 2.29.0): Neither tracing args nor `kind` are supported.
-        # - Era 2 (>= 2.29.0, < 2.36.0): `kind` is supported (prevents REST from
-        #   falling back to gRPC wrapping), but tracing args are not.
-        # (These fallbacks can be removed once google-api-core < 2.36.0 is no longer supported.)
-        for k in ["client_options", "method_name", "is_streaming", "default_host"]:
-            kwargs.pop(k, None)
-
-        try:
-            kind = self.kind
-        except NotImplementedError:
-            kind = None
-
-        if _ASYNC_WRAP_METHOD_SUPPORTS_KIND and kind:
-            kwargs["kind"] = kind
-        else:
-            kwargs.pop("kind", None)
-
-        return gapic_v1.method_async.wrap_method(func, *args, **kwargs)
+        """Wrap an async RPC method with common client-level features."""
+        return self._wrap_rpc(func, *args, is_async=True, **kwargs)
 
     def _prep_wrapped_messages(self, client_info):
         """Precompute and cache wrapped methods for RPC dispatch."""
         self._wrapped_methods = {
-            self.get_trigger: self._wrap_method(
+            self.get_trigger: self._wrap_rpc(
                 self.get_trigger,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.cloud.eventarc.v1.Eventarc/GetTrigger",
+                is_async=self._is_async,
             ),
-            self.list_triggers: self._wrap_method(
+            self.list_triggers: self._wrap_rpc(
                 self.list_triggers,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.cloud.eventarc.v1.Eventarc/ListTriggers",
+                is_async=self._is_async,
             ),
-            self.create_trigger: self._wrap_method(
+            self.create_trigger: self._wrap_rpc(
                 self.create_trigger,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.cloud.eventarc.v1.Eventarc/CreateTrigger",
+                is_async=self._is_async,
             ),
-            self.update_trigger: self._wrap_method(
+            self.update_trigger: self._wrap_rpc(
                 self.update_trigger,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.cloud.eventarc.v1.Eventarc/UpdateTrigger",
+                is_async=self._is_async,
             ),
-            self.delete_trigger: self._wrap_method(
+            self.delete_trigger: self._wrap_rpc(
                 self.delete_trigger,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.cloud.eventarc.v1.Eventarc/DeleteTrigger",
+                is_async=self._is_async,
             ),
-            self.get_channel: self._wrap_method(
+            self.get_channel: self._wrap_rpc(
                 self.get_channel,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.cloud.eventarc.v1.Eventarc/GetChannel",
+                is_async=self._is_async,
             ),
-            self.list_channels: self._wrap_method(
+            self.list_channels: self._wrap_rpc(
                 self.list_channels,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.cloud.eventarc.v1.Eventarc/ListChannels",
+                is_async=self._is_async,
             ),
-            self.create_channel_: self._wrap_method(
+            self.create_channel_: self._wrap_rpc(
                 self.create_channel_,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.cloud.eventarc.v1.Eventarc/CreateChannel",
+                is_async=self._is_async,
             ),
-            self.update_channel: self._wrap_method(
+            self.update_channel: self._wrap_rpc(
                 self.update_channel,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.cloud.eventarc.v1.Eventarc/UpdateChannel",
+                is_async=self._is_async,
             ),
-            self.delete_channel: self._wrap_method(
+            self.delete_channel: self._wrap_rpc(
                 self.delete_channel,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.cloud.eventarc.v1.Eventarc/DeleteChannel",
+                is_async=self._is_async,
             ),
-            self.get_provider: self._wrap_method(
+            self.get_provider: self._wrap_rpc(
                 self.get_provider,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.cloud.eventarc.v1.Eventarc/GetProvider",
+                is_async=self._is_async,
             ),
-            self.list_providers: self._wrap_method(
+            self.list_providers: self._wrap_rpc(
                 self.list_providers,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.cloud.eventarc.v1.Eventarc/ListProviders",
+                is_async=self._is_async,
             ),
-            self.get_channel_connection: self._wrap_method(
+            self.get_channel_connection: self._wrap_rpc(
                 self.get_channel_connection,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.cloud.eventarc.v1.Eventarc/GetChannelConnection",
+                is_async=self._is_async,
             ),
-            self.list_channel_connections: self._wrap_method(
+            self.list_channel_connections: self._wrap_rpc(
                 self.list_channel_connections,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.cloud.eventarc.v1.Eventarc/ListChannelConnections",
+                is_async=self._is_async,
             ),
-            self.create_channel_connection: self._wrap_method(
+            self.create_channel_connection: self._wrap_rpc(
                 self.create_channel_connection,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.cloud.eventarc.v1.Eventarc/CreateChannelConnection",
+                is_async=self._is_async,
             ),
-            self.delete_channel_connection: self._wrap_method(
+            self.delete_channel_connection: self._wrap_rpc(
                 self.delete_channel_connection,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.cloud.eventarc.v1.Eventarc/DeleteChannelConnection",
+                is_async=self._is_async,
             ),
-            self.get_google_channel_config: self._wrap_method(
+            self.get_google_channel_config: self._wrap_rpc(
                 self.get_google_channel_config,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.cloud.eventarc.v1.Eventarc/GetGoogleChannelConfig",
+                is_async=self._is_async,
             ),
-            self.update_google_channel_config: self._wrap_method(
+            self.update_google_channel_config: self._wrap_rpc(
                 self.update_google_channel_config,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.cloud.eventarc.v1.Eventarc/UpdateGoogleChannelConfig",
+                is_async=self._is_async,
             ),
-            self.get_message_bus: self._wrap_method(
+            self.get_message_bus: self._wrap_rpc(
                 self.get_message_bus,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.cloud.eventarc.v1.Eventarc/GetMessageBus",
+                is_async=self._is_async,
             ),
-            self.list_message_buses: self._wrap_method(
+            self.list_message_buses: self._wrap_rpc(
                 self.list_message_buses,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.cloud.eventarc.v1.Eventarc/ListMessageBuses",
+                is_async=self._is_async,
             ),
-            self.list_message_bus_enrollments: self._wrap_method(
+            self.list_message_bus_enrollments: self._wrap_rpc(
                 self.list_message_bus_enrollments,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.cloud.eventarc.v1.Eventarc/ListMessageBusEnrollments",
+                is_async=self._is_async,
             ),
-            self.create_message_bus: self._wrap_method(
+            self.create_message_bus: self._wrap_rpc(
                 self.create_message_bus,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.cloud.eventarc.v1.Eventarc/CreateMessageBus",
+                is_async=self._is_async,
             ),
-            self.update_message_bus: self._wrap_method(
+            self.update_message_bus: self._wrap_rpc(
                 self.update_message_bus,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.cloud.eventarc.v1.Eventarc/UpdateMessageBus",
+                is_async=self._is_async,
             ),
-            self.delete_message_bus: self._wrap_method(
+            self.delete_message_bus: self._wrap_rpc(
                 self.delete_message_bus,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.cloud.eventarc.v1.Eventarc/DeleteMessageBus",
+                is_async=self._is_async,
             ),
-            self.get_enrollment: self._wrap_method(
+            self.get_enrollment: self._wrap_rpc(
                 self.get_enrollment,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.cloud.eventarc.v1.Eventarc/GetEnrollment",
+                is_async=self._is_async,
             ),
-            self.list_enrollments: self._wrap_method(
+            self.list_enrollments: self._wrap_rpc(
                 self.list_enrollments,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.cloud.eventarc.v1.Eventarc/ListEnrollments",
+                is_async=self._is_async,
             ),
-            self.create_enrollment: self._wrap_method(
+            self.create_enrollment: self._wrap_rpc(
                 self.create_enrollment,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.cloud.eventarc.v1.Eventarc/CreateEnrollment",
+                is_async=self._is_async,
             ),
-            self.update_enrollment: self._wrap_method(
+            self.update_enrollment: self._wrap_rpc(
                 self.update_enrollment,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.cloud.eventarc.v1.Eventarc/UpdateEnrollment",
+                is_async=self._is_async,
             ),
-            self.delete_enrollment: self._wrap_method(
+            self.delete_enrollment: self._wrap_rpc(
                 self.delete_enrollment,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.cloud.eventarc.v1.Eventarc/DeleteEnrollment",
+                is_async=self._is_async,
             ),
-            self.get_pipeline: self._wrap_method(
+            self.get_pipeline: self._wrap_rpc(
                 self.get_pipeline,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.cloud.eventarc.v1.Eventarc/GetPipeline",
+                is_async=self._is_async,
             ),
-            self.list_pipelines: self._wrap_method(
+            self.list_pipelines: self._wrap_rpc(
                 self.list_pipelines,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.cloud.eventarc.v1.Eventarc/ListPipelines",
+                is_async=self._is_async,
             ),
-            self.create_pipeline: self._wrap_method(
+            self.create_pipeline: self._wrap_rpc(
                 self.create_pipeline,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.cloud.eventarc.v1.Eventarc/CreatePipeline",
+                is_async=self._is_async,
             ),
-            self.update_pipeline: self._wrap_method(
+            self.update_pipeline: self._wrap_rpc(
                 self.update_pipeline,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.cloud.eventarc.v1.Eventarc/UpdatePipeline",
+                is_async=self._is_async,
             ),
-            self.delete_pipeline: self._wrap_method(
+            self.delete_pipeline: self._wrap_rpc(
                 self.delete_pipeline,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.cloud.eventarc.v1.Eventarc/DeletePipeline",
+                is_async=self._is_async,
             ),
-            self.get_google_api_source: self._wrap_method(
+            self.get_google_api_source: self._wrap_rpc(
                 self.get_google_api_source,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.cloud.eventarc.v1.Eventarc/GetGoogleApiSource",
+                is_async=self._is_async,
             ),
-            self.list_google_api_sources: self._wrap_method(
+            self.list_google_api_sources: self._wrap_rpc(
                 self.list_google_api_sources,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.cloud.eventarc.v1.Eventarc/ListGoogleApiSources",
+                is_async=self._is_async,
             ),
-            self.create_google_api_source: self._wrap_method(
+            self.create_google_api_source: self._wrap_rpc(
                 self.create_google_api_source,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.cloud.eventarc.v1.Eventarc/CreateGoogleApiSource",
+                is_async=self._is_async,
             ),
-            self.update_google_api_source: self._wrap_method(
+            self.update_google_api_source: self._wrap_rpc(
                 self.update_google_api_source,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.cloud.eventarc.v1.Eventarc/UpdateGoogleApiSource",
+                is_async=self._is_async,
             ),
-            self.delete_google_api_source: self._wrap_method(
+            self.delete_google_api_source: self._wrap_rpc(
                 self.delete_google_api_source,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.cloud.eventarc.v1.Eventarc/DeleteGoogleApiSource",
+                is_async=self._is_async,
             ),
-            self.get_location: self._wrap_method(
+            self.get_location: self._wrap_rpc(
                 self.get_location,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.cloud.location.Locations/GetLocation",
+                is_async=self._is_async,
             ),
-            self.list_locations: self._wrap_method(
+            self.list_locations: self._wrap_rpc(
                 self.list_locations,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.cloud.location.Locations/ListLocations",
+                is_async=self._is_async,
             ),
-            self.get_iam_policy: self._wrap_method(
+            self.get_iam_policy: self._wrap_rpc(
                 self.get_iam_policy,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.iam.v1.IAMPolicy/GetIamPolicy",
+                is_async=self._is_async,
             ),
-            self.set_iam_policy: self._wrap_method(
+            self.set_iam_policy: self._wrap_rpc(
                 self.set_iam_policy,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.iam.v1.IAMPolicy/SetIamPolicy",
+                is_async=self._is_async,
             ),
-            self.test_iam_permissions: self._wrap_method(
+            self.test_iam_permissions: self._wrap_rpc(
                 self.test_iam_permissions,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.iam.v1.IAMPolicy/TestIamPermissions",
+                is_async=self._is_async,
             ),
-            self.cancel_operation: self._wrap_method(
+            self.cancel_operation: self._wrap_rpc(
                 self.cancel_operation,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.longrunning.Operations/CancelOperation",
+                is_async=self._is_async,
             ),
-            self.delete_operation: self._wrap_method(
+            self.delete_operation: self._wrap_rpc(
                 self.delete_operation,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.longrunning.Operations/DeleteOperation",
+                is_async=self._is_async,
             ),
-            self.get_operation: self._wrap_method(
+            self.get_operation: self._wrap_rpc(
                 self.get_operation,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.longrunning.Operations/GetOperation",
+                is_async=self._is_async,
             ),
-            self.list_operations: self._wrap_method(
+            self.list_operations: self._wrap_rpc(
                 self.list_operations,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.longrunning.Operations/ListOperations",
+                is_async=self._is_async,
             ),
-         }
+        }
 
     def close(self):
         """Closes resources associated with the transport.

@@ -136,6 +136,10 @@ class AsyncResumableUploadServiceRestTransport(_BaseResumableUploadServiceRestTr
 
     It sends JSON representations of protocol buffers over HTTP/1.1
     """
+    _is_async: bool = True
+    _retry_type = retries.AsyncRetry
+    _include_all_methods: bool = False
+
     def __init__(self,
             *,
             host: str = 'localhost:7469',
@@ -184,20 +188,6 @@ class AsyncResumableUploadServiceRestTransport(_BaseResumableUploadServiceRestTr
         self._session = AsyncAuthorizedSession(self._credentials)  # type: ignore
         self._interceptor = interceptor or AsyncResumableUploadServiceRestInterceptor()
         self._prep_wrapped_messages(client_info)
-
-    def _prep_wrapped_messages(self, client_info):
-        """Precompute and cache wrapped methods for async RPC dispatch.
-
-        Overrides the base class method to use asynchronous wrappers and retries.
-        """
-        self._wrapped_methods = {
-            self.upload_media: self._wrap_async_method(
-                self.upload_media,
-                default_timeout=None,
-                client_info=client_info,
-                method_name="google.showcase.v1beta1.ResumableUploadService/UploadMedia",
-            ),
-        }
 
     class _UploadMedia(_BaseResumableUploadServiceRestTransport._BaseUploadMedia, AsyncResumableUploadServiceRestStub):
         def __hash__(self):

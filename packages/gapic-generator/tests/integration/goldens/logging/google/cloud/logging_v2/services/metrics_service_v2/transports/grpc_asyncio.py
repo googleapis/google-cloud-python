@@ -130,6 +130,8 @@ class MetricsServiceV2GrpcAsyncIOTransport(MetricsServiceV2Transport):
 
     _grpc_channel: aio.Channel
     _stubs: Dict[str, Callable] = {}
+    _is_async: bool = True
+    _retry_type = retries.AsyncRetry
 
     @classmethod
     def create_channel(cls,
@@ -488,106 +490,6 @@ class MetricsServiceV2GrpcAsyncIOTransport(MetricsServiceV2Transport):
                 response_deserializer=empty_pb2.Empty.FromString,
             )
         return self._stubs['delete_log_metric']
-
-    def _prep_wrapped_messages(self, client_info):
-        """Precompute and cache wrapped methods for async RPC dispatch.
-
-        Overrides the base class method to use asynchronous wrappers and retries.
-        """
-        self._wrapped_methods = {
-            self.list_log_metrics: self._wrap_async_method(
-                self.list_log_metrics,
-                default_retry=retries.AsyncRetry(
-                    initial=0.1,
-                    maximum=60.0,
-                    multiplier=1.3,
-                    predicate=retries.if_exception_type(
-                        core_exceptions.DeadlineExceeded,
-                        core_exceptions.InternalServerError,
-                        core_exceptions.ServiceUnavailable,
-                    ),
-                    deadline=60.0,
-                ),
-                default_timeout=60.0,
-                client_info=client_info,
-                method_name="google.logging.v2.MetricsServiceV2/ListLogMetrics",
-            ),
-            self.get_log_metric: self._wrap_async_method(
-                self.get_log_metric,
-                default_retry=retries.AsyncRetry(
-                    initial=0.1,
-                    maximum=60.0,
-                    multiplier=1.3,
-                    predicate=retries.if_exception_type(
-                        core_exceptions.DeadlineExceeded,
-                        core_exceptions.InternalServerError,
-                        core_exceptions.ServiceUnavailable,
-                    ),
-                    deadline=60.0,
-                ),
-                default_timeout=60.0,
-                client_info=client_info,
-                method_name="google.logging.v2.MetricsServiceV2/GetLogMetric",
-            ),
-            self.create_log_metric: self._wrap_async_method(
-                self.create_log_metric,
-                default_timeout=60.0,
-                client_info=client_info,
-                method_name="google.logging.v2.MetricsServiceV2/CreateLogMetric",
-            ),
-            self.update_log_metric: self._wrap_async_method(
-                self.update_log_metric,
-                default_retry=retries.AsyncRetry(
-                    initial=0.1,
-                    maximum=60.0,
-                    multiplier=1.3,
-                    predicate=retries.if_exception_type(
-                        core_exceptions.DeadlineExceeded,
-                        core_exceptions.InternalServerError,
-                        core_exceptions.ServiceUnavailable,
-                    ),
-                    deadline=60.0,
-                ),
-                default_timeout=60.0,
-                client_info=client_info,
-                method_name="google.logging.v2.MetricsServiceV2/UpdateLogMetric",
-            ),
-            self.delete_log_metric: self._wrap_async_method(
-                self.delete_log_metric,
-                default_retry=retries.AsyncRetry(
-                    initial=0.1,
-                    maximum=60.0,
-                    multiplier=1.3,
-                    predicate=retries.if_exception_type(
-                        core_exceptions.DeadlineExceeded,
-                        core_exceptions.InternalServerError,
-                        core_exceptions.ServiceUnavailable,
-                    ),
-                    deadline=60.0,
-                ),
-                default_timeout=60.0,
-                client_info=client_info,
-                method_name="google.logging.v2.MetricsServiceV2/DeleteLogMetric",
-            ),
-            self.cancel_operation: self._wrap_async_method(
-                self.cancel_operation,
-                default_timeout=None,
-                client_info=client_info,
-                method_name="google.longrunning.Operations/CancelOperation",
-            ),
-            self.get_operation: self._wrap_async_method(
-                self.get_operation,
-                default_timeout=None,
-                client_info=client_info,
-                method_name="google.longrunning.Operations/GetOperation",
-            ),
-            self.list_operations: self._wrap_async_method(
-                self.list_operations,
-                default_timeout=None,
-                client_info=client_info,
-                method_name="google.longrunning.Operations/ListOperations",
-            ),
-        }
 
     def close(self):
         return self._logged_channel.close()

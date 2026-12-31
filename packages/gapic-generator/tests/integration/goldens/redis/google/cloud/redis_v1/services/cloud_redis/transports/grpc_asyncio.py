@@ -151,6 +151,8 @@ class CloudRedisGrpcAsyncIOTransport(CloudRedisTransport):
 
     _grpc_channel: aio.Channel
     _stubs: Dict[str, Callable] = {}
+    _is_async: bool = True
+    _retry_type = retries.AsyncRetry
 
     @classmethod
     def create_channel(cls,
@@ -730,122 +732,6 @@ class CloudRedisGrpcAsyncIOTransport(CloudRedisTransport):
                 response_deserializer=operations_pb2.Operation.FromString,
             )
         return self._stubs['reschedule_maintenance']
-
-    def _prep_wrapped_messages(self, client_info):
-        """Precompute and cache wrapped methods for async RPC dispatch.
-
-        Overrides the base class method to use asynchronous wrappers and retries.
-        """
-        self._wrapped_methods = {
-            self.list_instances: self._wrap_async_method(
-                self.list_instances,
-                default_timeout=600.0,
-                client_info=client_info,
-                method_name="google.cloud.redis.v1.CloudRedis/ListInstances",
-            ),
-            self.get_instance: self._wrap_async_method(
-                self.get_instance,
-                default_timeout=600.0,
-                client_info=client_info,
-                method_name="google.cloud.redis.v1.CloudRedis/GetInstance",
-            ),
-            self.get_instance_auth_string: self._wrap_async_method(
-                self.get_instance_auth_string,
-                default_timeout=600.0,
-                client_info=client_info,
-                method_name="google.cloud.redis.v1.CloudRedis/GetInstanceAuthString",
-            ),
-            self.create_instance: self._wrap_async_method(
-                self.create_instance,
-                default_timeout=600.0,
-                client_info=client_info,
-                method_name="google.cloud.redis.v1.CloudRedis/CreateInstance",
-            ),
-            self.update_instance: self._wrap_async_method(
-                self.update_instance,
-                default_timeout=600.0,
-                client_info=client_info,
-                method_name="google.cloud.redis.v1.CloudRedis/UpdateInstance",
-            ),
-            self.upgrade_instance: self._wrap_async_method(
-                self.upgrade_instance,
-                default_timeout=600.0,
-                client_info=client_info,
-                method_name="google.cloud.redis.v1.CloudRedis/UpgradeInstance",
-            ),
-            self.import_instance: self._wrap_async_method(
-                self.import_instance,
-                default_timeout=600.0,
-                client_info=client_info,
-                method_name="google.cloud.redis.v1.CloudRedis/ImportInstance",
-            ),
-            self.export_instance: self._wrap_async_method(
-                self.export_instance,
-                default_timeout=600.0,
-                client_info=client_info,
-                method_name="google.cloud.redis.v1.CloudRedis/ExportInstance",
-            ),
-            self.failover_instance: self._wrap_async_method(
-                self.failover_instance,
-                default_timeout=600.0,
-                client_info=client_info,
-                method_name="google.cloud.redis.v1.CloudRedis/FailoverInstance",
-            ),
-            self.delete_instance: self._wrap_async_method(
-                self.delete_instance,
-                default_timeout=600.0,
-                client_info=client_info,
-                method_name="google.cloud.redis.v1.CloudRedis/DeleteInstance",
-            ),
-            self.reschedule_maintenance: self._wrap_async_method(
-                self.reschedule_maintenance,
-                default_timeout=None,
-                client_info=client_info,
-                method_name="google.cloud.redis.v1.CloudRedis/RescheduleMaintenance",
-            ),
-            self.get_location: self._wrap_async_method(
-                self.get_location,
-                default_timeout=None,
-                client_info=client_info,
-                method_name="google.cloud.location.Locations/GetLocation",
-            ),
-            self.list_locations: self._wrap_async_method(
-                self.list_locations,
-                default_timeout=None,
-                client_info=client_info,
-                method_name="google.cloud.location.Locations/ListLocations",
-            ),
-            self.cancel_operation: self._wrap_async_method(
-                self.cancel_operation,
-                default_timeout=None,
-                client_info=client_info,
-                method_name="google.longrunning.Operations/CancelOperation",
-            ),
-            self.delete_operation: self._wrap_async_method(
-                self.delete_operation,
-                default_timeout=None,
-                client_info=client_info,
-                method_name="google.longrunning.Operations/DeleteOperation",
-            ),
-            self.get_operation: self._wrap_async_method(
-                self.get_operation,
-                default_timeout=None,
-                client_info=client_info,
-                method_name="google.longrunning.Operations/GetOperation",
-            ),
-            self.list_operations: self._wrap_async_method(
-                self.list_operations,
-                default_timeout=None,
-                client_info=client_info,
-                method_name="google.longrunning.Operations/ListOperations",
-            ),
-            self.wait_operation: self._wrap_async_method(
-                self.wait_operation,
-                default_timeout=None,
-                client_info=client_info,
-                method_name="google.longrunning.Operations/WaitOperation",
-            ),
-        }
 
     def close(self):
         return self._logged_channel.close()

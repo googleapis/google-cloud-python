@@ -137,6 +137,8 @@ class StorageBatchOperationsGrpcAsyncIOTransport(StorageBatchOperationsTransport
 
     _grpc_channel: aio.Channel
     _stubs: Dict[str, Callable] = {}
+    _is_async: bool = True
+    _retry_type = retries.AsyncRetry
 
     @classmethod
     def create_channel(cls,
@@ -564,137 +566,6 @@ class StorageBatchOperationsGrpcAsyncIOTransport(StorageBatchOperationsTransport
                 response_deserializer=storage_batch_operations_types.BucketOperation.deserialize,
             )
         return self._stubs['get_bucket_operation']
-
-    def _prep_wrapped_messages(self, client_info):
-        """Precompute and cache wrapped methods for async RPC dispatch.
-
-        Overrides the base class method to use asynchronous wrappers and retries.
-        """
-        self._wrapped_methods = {
-            self.list_jobs: self._wrap_async_method(
-                self.list_jobs,
-                default_retry=retries.AsyncRetry(
-                    initial=1.0,
-                    maximum=60.0,
-                    multiplier=2,
-                    predicate=retries.if_exception_type(
-                        core_exceptions.ServiceUnavailable,
-                    ),
-                    deadline=60.0,
-                ),
-                default_timeout=60.0,
-                client_info=client_info,
-                method_name="google.cloud.storagebatchoperations.v1.StorageBatchOperations/ListJobs",
-            ),
-            self.get_job: self._wrap_async_method(
-                self.get_job,
-                default_retry=retries.AsyncRetry(
-                    initial=1.0,
-                    maximum=60.0,
-                    multiplier=2,
-                    predicate=retries.if_exception_type(
-                        core_exceptions.ServiceUnavailable,
-                    ),
-                    deadline=60.0,
-                ),
-                default_timeout=60.0,
-                client_info=client_info,
-                method_name="google.cloud.storagebatchoperations.v1.StorageBatchOperations/GetJob",
-            ),
-            self.create_job: self._wrap_async_method(
-                self.create_job,
-                default_timeout=60.0,
-                client_info=client_info,
-                method_name="google.cloud.storagebatchoperations.v1.StorageBatchOperations/CreateJob",
-            ),
-            self.delete_job: self._wrap_async_method(
-                self.delete_job,
-                default_timeout=60.0,
-                client_info=client_info,
-                method_name="google.cloud.storagebatchoperations.v1.StorageBatchOperations/DeleteJob",
-            ),
-            self.cancel_job: self._wrap_async_method(
-                self.cancel_job,
-                default_retry=retries.AsyncRetry(
-                    initial=1.0,
-                    maximum=60.0,
-                    multiplier=2,
-                    predicate=retries.if_exception_type(
-                        core_exceptions.ServiceUnavailable,
-                    ),
-                    deadline=60.0,
-                ),
-                default_timeout=60.0,
-                client_info=client_info,
-                method_name="google.cloud.storagebatchoperations.v1.StorageBatchOperations/CancelJob",
-            ),
-            self.list_bucket_operations: self._wrap_async_method(
-                self.list_bucket_operations,
-                default_retry=retries.AsyncRetry(
-                    initial=1.0,
-                    maximum=60.0,
-                    multiplier=2,
-                    predicate=retries.if_exception_type(
-                        core_exceptions.ServiceUnavailable,
-                    ),
-                    deadline=60.0,
-                ),
-                default_timeout=60.0,
-                client_info=client_info,
-                method_name="google.cloud.storagebatchoperations.v1.StorageBatchOperations/ListBucketOperations",
-            ),
-            self.get_bucket_operation: self._wrap_async_method(
-                self.get_bucket_operation,
-                default_retry=retries.AsyncRetry(
-                    initial=1.0,
-                    maximum=60.0,
-                    multiplier=2,
-                    predicate=retries.if_exception_type(
-                        core_exceptions.ServiceUnavailable,
-                    ),
-                    deadline=60.0,
-                ),
-                default_timeout=60.0,
-                client_info=client_info,
-                method_name="google.cloud.storagebatchoperations.v1.StorageBatchOperations/GetBucketOperation",
-            ),
-            self.get_location: self._wrap_async_method(
-                self.get_location,
-                default_timeout=None,
-                client_info=client_info,
-                method_name="google.cloud.location.Locations/GetLocation",
-            ),
-            self.list_locations: self._wrap_async_method(
-                self.list_locations,
-                default_timeout=None,
-                client_info=client_info,
-                method_name="google.cloud.location.Locations/ListLocations",
-            ),
-            self.cancel_operation: self._wrap_async_method(
-                self.cancel_operation,
-                default_timeout=None,
-                client_info=client_info,
-                method_name="google.longrunning.Operations/CancelOperation",
-            ),
-            self.delete_operation: self._wrap_async_method(
-                self.delete_operation,
-                default_timeout=None,
-                client_info=client_info,
-                method_name="google.longrunning.Operations/DeleteOperation",
-            ),
-            self.get_operation: self._wrap_async_method(
-                self.get_operation,
-                default_timeout=None,
-                client_info=client_info,
-                method_name="google.longrunning.Operations/GetOperation",
-            ),
-            self.list_operations: self._wrap_async_method(
-                self.list_operations,
-                default_timeout=None,
-                client_info=client_info,
-                method_name="google.longrunning.Operations/ListOperations",
-            ),
-        }
 
     def close(self):
         return self._logged_channel.close()

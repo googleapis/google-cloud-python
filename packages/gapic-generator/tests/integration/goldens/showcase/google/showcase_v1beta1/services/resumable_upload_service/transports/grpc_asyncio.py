@@ -139,6 +139,8 @@ class ResumableUploadServiceGrpcAsyncIOTransport(ResumableUploadServiceTransport
 
     _grpc_channel: aio.Channel
     _stubs: Dict[str, Callable] = {}
+    _is_async: bool = True
+    _retry_type = retries.AsyncRetry
 
     @classmethod
     def create_channel(cls,
@@ -437,74 +439,6 @@ class ResumableUploadServiceGrpcAsyncIOTransport(ResumableUploadServiceTransport
                     )
                 )
         return self._stubs['upload_media']
-
-    def _prep_wrapped_messages(self, client_info):
-        """Precompute and cache wrapped methods for async RPC dispatch.
-
-        Overrides the base class method to use asynchronous wrappers and retries.
-        """
-        self._wrapped_methods = {
-            self.upload_media: self._wrap_async_method(
-                self.upload_media,
-                default_timeout=None,
-                client_info=client_info,
-                method_name="google.showcase.v1beta1.ResumableUploadService/UploadMedia",
-            ),
-            self.list_locations: self._wrap_async_method(
-                self.list_locations,
-                default_timeout=None,
-                client_info=client_info,
-                method_name="google.cloud.location.Locations/ListLocations",
-            ),
-            self.get_location: self._wrap_async_method(
-                self.get_location,
-                default_timeout=None,
-                client_info=client_info,
-                method_name="google.cloud.location.Locations/GetLocation",
-            ),
-            self.set_iam_policy: self._wrap_async_method(
-                self.set_iam_policy,
-                default_timeout=None,
-                client_info=client_info,
-                method_name="google.iam.v1.IAMPolicy/SetIamPolicy",
-            ),
-            self.get_iam_policy: self._wrap_async_method(
-                self.get_iam_policy,
-                default_timeout=None,
-                client_info=client_info,
-                method_name="google.iam.v1.IAMPolicy/GetIamPolicy",
-            ),
-            self.test_iam_permissions: self._wrap_async_method(
-                self.test_iam_permissions,
-                default_timeout=None,
-                client_info=client_info,
-                method_name="google.iam.v1.IAMPolicy/TestIamPermissions",
-            ),
-            self.list_operations: self._wrap_async_method(
-                self.list_operations,
-                default_timeout=None,
-                client_info=client_info,
-                method_name="google.longrunning.Operations/ListOperations",
-            ),
-            self.get_operation: self._wrap_async_method(
-                self.get_operation,
-                default_timeout=None,
-                client_info=client_info,
-                method_name="google.longrunning.Operations/GetOperation",
-            ),
-            self.delete_operation: self._wrap_async_method(
-                self.delete_operation,
-                default_timeout=None,
-                client_info=client_info,
-                method_name="google.longrunning.Operations/DeleteOperation",
-            ),
-            self.cancel_operation: self._wrap_async_method(
-                self.cancel_operation,
-                default_timeout=None,
-                client_info=client_info,
-                method_name="google.longrunning.Operations/CancelOperation",
-            ),
-        }
 
     async def close(self):
         await self._logged_channel.close()
