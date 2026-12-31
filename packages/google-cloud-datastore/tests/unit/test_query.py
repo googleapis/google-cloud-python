@@ -816,6 +816,39 @@ def test_query_transaction_begin_later(database_id):
     assert read_options.new_transaction == transaction._options
 
 
+def test_query_transaction_begin_later_attaches_transaction_id():
+    """
+    When the first RPC in a begin_later transaction is a query, the transaction
+    id returned in the response should be attached to the transaction, and
+    follow-up requests in the same call should use it.
+    """
+    from google.cloud.datastore.transaction import Transaction
+
+    transaction = Transaction(mock.Mock(project="p"), begin_later=True)
+    assert transaction.id is None
+
+    not_finished = 1  # NOT_FINISHED
+    no_more_results = 3  # NO_MORE_RESULTS
+    first_response = _make_query_response([], b"cursor", not_finished, 5)
+    first_response.transaction = b"tid"
+    second_response = _make_query_response([], b"", no_more_results, 5)
+    mock_datastore_api = _make_datastore_api(first_response, second_response)
+    client = _Client(None, datastore_api=mock_datastore_api, transaction=transaction)
+
+    query = _make_query(client)
+    list(query.fetch(offset=10))
+
+    assert transaction.id == b"tid"
+    assert transaction._status == transaction._IN_PROGRESS
+    run_query = mock_datastore_api.run_query
+    assert run_query.call_count == 2
+    first_options = run_query.call_args_list[0][1]["request"]["read_options"]
+    second_options = run_query.call_args_list[1][1]["request"]["read_options"]
+    assert first_options.new_transaction == transaction._options
+    assert second_options.transaction == b"tid"
+    assert not second_options.new_transaction
+
+
 def test_iterator_constructor_defaults():
     query = object()
     client = object()

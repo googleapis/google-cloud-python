@@ -848,6 +848,41 @@ def test_transaction_begin_later(database_id, aggregation_type, aggregation_args
     assert read_options.new_transaction == transaction._options
 
 
+def test_transaction_begin_later_attaches_transaction_id():
+    """
+    When the first RPC in a begin_later transaction is an aggregation, the
+    transaction id returned in the response should be attached to the
+    transaction, and follow-up requests in the same call should use it.
+    """
+    from google.cloud.datastore.transaction import Transaction
+
+    transaction = Transaction(mock.Mock(project="p"), begin_later=True)
+    assert transaction.id is None
+
+    not_finished = 1  # NOT_FINISHED
+    first_response = _make_aggregation_query_response([], not_finished)
+    first_response.transaction = b"tid"
+    second_response = _make_aggregation_query_response([])
+    mock_datastore_api = mock.Mock()
+    mock_gapic = mock_datastore_api.run_aggregation_query
+    mock_gapic.side_effect = [first_response, second_response]
+    client = _Client(None, datastore_api=mock_datastore_api, transaction=transaction)
+
+    query = _make_query(client)
+    aggregation_query = _make_aggregation_query(client=client, query=query)
+    aggregation_query.count()
+    list(aggregation_query.fetch())
+
+    assert transaction.id == b"tid"
+    assert transaction._status == transaction._IN_PROGRESS
+    assert mock_gapic.call_count == 2
+    first_options = mock_gapic.call_args_list[0][1]["request"]["read_options"]
+    second_options = mock_gapic.call_args_list[1][1]["request"]["read_options"]
+    assert first_options.new_transaction == transaction._options
+    assert second_options.transaction == b"tid"
+    assert not second_options.new_transaction
+
+
 class _Client(object):
     def __init__(
         self,
