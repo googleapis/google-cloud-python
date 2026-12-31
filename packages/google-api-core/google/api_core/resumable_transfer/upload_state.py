@@ -94,7 +94,11 @@ class _ProtocolState(object):
     @property
     def chunk_size(self) -> int:
         """Block-aligned chunk size informed by server granularity."""
-        if self._chunk_granularity:
+        if self._chunk_granularity is not None:
+            if self._chunk_granularity <= 0:
+                raise ValueError(
+                    f"Chunk granularity must be positive, got {self._chunk_granularity}"
+                )
             return (
                 (self._chunk_size + self._chunk_granularity - 1)
                 // self._chunk_granularity
@@ -181,10 +185,36 @@ class _ProtocolState(object):
             self._invalid = True
             raise ValueError(f"Server did not return {common.HEADER_URL} header")
 
-        self._upload_url = upload_url
         granularity = headers_lower.get(common.HEADER_CHUNK_GRANULARITY.lower())
-        if granularity:
-            self._chunk_granularity = int(granularity)
+        parsed_granularity: Optional[int] = None
+        if granularity is not None:
+            try:
+                parsed_granularity = int(granularity)
+            except ValueError as exc:
+                self._invalid = True
+                raise ValueError(
+                    f"Invalid {common.HEADER_CHUNK_GRANULARITY} header: {granularity!r}"
+                ) from exc
+            max_chunk_size = max(common.MAX_CHUNK_SIZE, self._chunk_size)
+            if parsed_granularity <= 0 or parsed_granularity > max_chunk_size:
+                self._invalid = True
+                raise ValueError(
+                    f"{common.HEADER_CHUNK_GRANULARITY} must be between 1 and "
+                    f"{max_chunk_size}, got {parsed_granularity}"
+                )
+            aligned_size = (
+                (self._chunk_size + parsed_granularity - 1) // parsed_granularity
+            ) * parsed_granularity
+            if aligned_size > max_chunk_size:
+                self._invalid = True
+                raise ValueError(
+                    f"Aligned chunk size {aligned_size} exceeds maximum allowed "
+                    f"chunk size {max_chunk_size}"
+                )
+
+        self._upload_url = upload_url
+        if parsed_granularity is not None:
+            self._chunk_granularity = parsed_granularity
 
         return self._upload_url
 
@@ -300,7 +330,25 @@ class _ProtocolState(object):
         status = headers_lower.get(common.HEADER_STATUS.lower())
 
         if status == common._Status.ACTIVE.value:
-            received = int(headers_lower.get(common.HEADER_SIZE_RECEIVED.lower(), "0"))
+            raw_received = headers_lower.get(common.HEADER_SIZE_RECEIVED.lower(), "0")
+            try:
+                received = int(raw_received)
+            except ValueError as exc:
+                self._invalid = True
+                raise ValueError(
+                    f"Invalid {common.HEADER_SIZE_RECEIVED} header: {raw_received!r}"
+                ) from exc
+            if received < 0:
+                self._invalid = True
+                raise ValueError(
+                    f"{common.HEADER_SIZE_RECEIVED} must be non-negative, got {received}"
+                )
+            if self._total_bytes is not None and received > self._total_bytes:
+                self._invalid = True
+                raise ValueError(
+                    f"{common.HEADER_SIZE_RECEIVED} ({received}) exceeds total "
+                    f"payload size ({self._total_bytes})"
+                )
             self._bytes_uploaded = received
         elif status == common._Status.FINAL.value:
             self._finished = True
