@@ -229,7 +229,9 @@ class _SinksAPI(object):
                 if max_results is not None and i >= max_results:
                     break
                 # Convert the GAPIC sink type into the handwritten `Sink` type
-                yield Sink.from_api_repr(LogSink.to_dict(entry), client=self._client)
+                yield Sink.from_api_repr(
+                    LogSink.to_dict(entry), client=self._client, parent=parent
+                )
                 i += 1
 
         return sinks_pager(sink_iter)
