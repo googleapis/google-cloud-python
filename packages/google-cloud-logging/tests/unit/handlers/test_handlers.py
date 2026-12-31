@@ -1135,6 +1135,27 @@ class TestSetupLogging(unittest.TestCase):
         self.assertNotIn(handler, excluded_logger.handlers)
         self.assertFalse(excluded_logger.propagate)
 
+    def test_setup_logging_excludes_list(self):
+        EXCLUDED_LOGGER_NAME = "excludeme_list"
+
+        handler = _Handler(logging.INFO)
+        self._call_fut(handler, [EXCLUDED_LOGGER_NAME])
+
+        excluded_logger = logging.getLogger(EXCLUDED_LOGGER_NAME)
+        self.assertNotIn(handler, excluded_logger.handlers)
+        self.assertFalse(excluded_logger.propagate)
+        for logger_name in _INTERNAL_LOGGERS:
+            self.assertFalse(logging.getLogger(logger_name).propagate)
+
+    def test_setup_logging_excludes_none(self):
+        from google.cloud.logging.handlers import setup_logging
+
+        handler = _Handler(logging.INFO)
+        setup_logging(handler, excluded_loggers=None)
+
+        for logger_name in _INTERNAL_LOGGERS:
+            self.assertFalse(logging.getLogger(logger_name).propagate)
+
     def test_setup_logging_internal_loggers_no_excludes(self):
         handler = _Handler(logging.INFO)
         self._call_fut(handler, excludes=())
