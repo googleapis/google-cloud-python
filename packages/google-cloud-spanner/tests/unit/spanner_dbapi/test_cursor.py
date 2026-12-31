@@ -1193,7 +1193,10 @@ class TestCursor(unittest.TestCase):
 
     def test_plain_dml_not_wrapped_in_checksum_iterator(self):
         from google.cloud.spanner_dbapi.checksum import ChecksumIterator
-        from google.cloud.spanner_dbapi.transaction_helper import ExecuteStatement
+        from google.cloud.spanner_dbapi.transaction_helper import (
+            ExecuteStatement,
+            ResultType,
+        )
         from google.cloud.spanner_v1.streamed import StreamedResultSet
         from google.cloud.spanner_v1.types.result_set import (
             PartialResultSet,
@@ -1201,47 +1204,144 @@ class TestCursor(unittest.TestCase):
             ResultSetStats,
         )
 
-        connection = self._make_connection(self.INSTANCE, mock.MagicMock())
-        cursor = self._make_one(connection)
-        plain_dml_result = StreamedResultSet(
-            iter(
-                [
-                    PartialResultSet(
-                        metadata=ResultSetMetadata(),
-                        stats=ResultSetStats(row_count_exact=1),
-                        last=True,
+        for expected_count in (0, 1, 3):
+            with self.subTest(expected_count=expected_count):
+                connection = self._make_connection(self.INSTANCE, mock.MagicMock())
+                cursor = self._make_one(connection)
+                plain_dml_result = StreamedResultSet(
+                    iter(
+                        [
+                            PartialResultSet(
+                                metadata=ResultSetMetadata(),
+                                stats=ResultSetStats(row_count_exact=expected_count),
+                                last=True,
+                            )
+                        ]
                     )
-                ]
-            )
-        )
-        connection.run_statement = mock.Mock(return_value=plain_dml_result)
+                )
+                connection.run_statement = mock.Mock(return_value=plain_dml_result)
 
-        cursor.execute("UPDATE singers SET name = 'a' WHERE id = 1")
-        self.assertNotIsInstance(cursor._itr, ChecksumIterator)
-        self.assertEqual(
-            len(cursor.transaction_helper._statement_result_details_list), 1
-        )
-        self.assertIsInstance(
-            cursor.transaction_helper._statement_result_details_list[0],
+                cursor.execute("UPDATE singers SET name = 'a' WHERE id = 1")
+                self.assertNotIsInstance(cursor._itr, ChecksumIterator)
+                self.assertEqual(cursor._row_count, expected_count)
+                self.assertEqual(cursor.rowcount, expected_count)
+                recorded = cursor.transaction_helper._statement_result_details_list
+                self.assertEqual(len(recorded), 1)
+                self.assertIsInstance(recorded[0], ExecuteStatement)
+                self.assertEqual(recorded[0].result_type, ResultType.ROW_COUNT)
+                self.assertEqual(recorded[0].result_details, expected_count)
+
+    def test_select_leaves_row_count_none_and_records_result_type_none(self):
+        from google.cloud.spanner_dbapi.transaction_helper import (
             ExecuteStatement,
+            ResultType,
         )
+        from google.cloud.spanner_v1._helpers import _make_value_pb
+        from google.cloud.spanner_v1.streamed import StreamedResultSet
+        from google.cloud.spanner_v1.types.result_set import (
+            PartialResultSet,
+            ResultSetMetadata,
+            ResultSetStats,
+        )
+        from google.cloud.spanner_v1.types.type import StructType, Type, TypeCode
+
+        for statement_kind, sql, has_row_type in (
+            ("select_with_empty_stats", "SELECT id FROM singers", True),
+            (
+                "plain_dml_with_empty_stats",
+                "UPDATE singers SET name = 'a' WHERE id = 1",
+                False,
+            ),
+        ):
+            with self.subTest(statement_kind=statement_kind):
+                connection = self._make_connection(self.INSTANCE, mock.MagicMock())
+                cursor = self._make_one(connection)
+                metadata = (
+                    ResultSetMetadata(
+                        row_type=StructType(
+                            fields=[
+                                StructType.Field(
+                                    name="id", type_=Type(code=TypeCode.INT64)
+                                )
+                            ]
+                        )
+                    )
+                    if has_row_type
+                    else ResultSetMetadata()
+                )
+                partial = PartialResultSet(
+                    metadata=metadata,
+                    stats=ResultSetStats(),
+                    last=True,
+                )
+                if has_row_type:
+                    partial.values.append(_make_value_pb(1))
+                connection.run_statement = mock.Mock(
+                    return_value=StreamedResultSet(iter([partial]))
+                )
+
+                cursor.execute(sql)
+                self.assertIsNone(cursor._row_count)
+                self.assertEqual(cursor.rowcount, -1)
+                recorded = cursor.transaction_helper._statement_result_details_list
+                self.assertEqual(len(recorded), 2 if has_row_type else 1)
+                self.assertIsInstance(recorded[0], ExecuteStatement)
+                self.assertEqual(recorded[0].result_type, ResultType.NONE)
+                self.assertIsNone(recorded[0].result_details)
 
     def test_dml_with_then_return_wrapped_in_checksum_iterator(self):
         from google.cloud.spanner_dbapi.checksum import ChecksumIterator
-        from google.cloud.spanner_dbapi.transaction_helper import ChecksumStatement
-
-        connection = self._make_connection(self.INSTANCE, mock.MagicMock())
-        cursor = self._make_one(connection)
-        connection.run_statement = mock.Mock(
-            return_value=self._make_streamed_result_set([42])
+        from google.cloud.spanner_dbapi.transaction_helper import (
+            ChecksumStatement,
+            ExecuteStatement,
+            ResultType,
         )
+        from google.cloud.spanner_v1._helpers import _make_value_pb
+        from google.cloud.spanner_v1.streamed import StreamedResultSet
+        from google.cloud.spanner_v1.types.result_set import (
+            PartialResultSet,
+            ResultSetMetadata,
+            ResultSetStats,
+        )
+        from google.cloud.spanner_v1.types.type import StructType, Type, TypeCode
 
-        cursor.execute("UPDATE singers SET name = 'b' WHERE id = 1 THEN RETURN id")
-        self.assertIsInstance(cursor._itr, ChecksumIterator)
-        self.assertEqual(cursor.fetchall(), [(42,)])
-        recorded = cursor.transaction_helper._statement_result_details_list
-        self.assertEqual(len(recorded), 2)
-        self.assertIsInstance(recorded[1], ChecksumStatement)
+        for expected_count in (0, 1):
+            with self.subTest(expected_count=expected_count):
+                connection = self._make_connection(self.INSTANCE, mock.MagicMock())
+                cursor = self._make_one(connection)
+                partial = PartialResultSet(
+                    metadata=ResultSetMetadata(
+                        row_type=StructType(
+                            fields=[
+                                StructType.Field(
+                                    name="id", type_=Type(code=TypeCode.INT64)
+                                )
+                            ]
+                        )
+                    ),
+                    stats=ResultSetStats(row_count_exact=expected_count),
+                    last=True,
+                )
+                expected_rows = []
+                if expected_count:
+                    partial.values.append(_make_value_pb(42))
+                    expected_rows.append((42,))
+                connection.run_statement = mock.Mock(
+                    return_value=StreamedResultSet(iter([partial]))
+                )
+
+                cursor.execute(
+                    "UPDATE singers SET name = 'b' WHERE id = 1 THEN RETURN id"
+                )
+                self.assertIsNone(cursor._row_count)
+                self.assertIsInstance(cursor._itr, ChecksumIterator)
+                self.assertEqual(cursor.rowcount, expected_count)
+                self.assertEqual(cursor.fetchall(), expected_rows)
+                recorded = cursor.transaction_helper._statement_result_details_list
+                self.assertEqual(len(recorded), 2)
+                self.assertIsInstance(recorded[0], ExecuteStatement)
+                self.assertEqual(recorded[0].result_type, ResultType.NONE)
+                self.assertIsInstance(recorded[1], ChecksumStatement)
 
     def test_hint_prefixed_select_wrapped_in_checksum_iterator(self):
         from google.cloud.spanner_dbapi.checksum import ChecksumIterator
