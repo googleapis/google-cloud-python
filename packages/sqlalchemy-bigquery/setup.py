@@ -67,7 +67,7 @@ extras = {
     ],
 }
 
-extras["all"] = set(itertools.chain.from_iterable(extras.values()))
+extras["all"] = sorted(set(itertools.chain.from_iterable(extras.values())))
 
 packages = [
     package
