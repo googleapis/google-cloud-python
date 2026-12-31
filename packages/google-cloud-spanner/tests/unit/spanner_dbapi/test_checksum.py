@@ -1250,3 +1250,155 @@ class TestChecksumIterator(unittest.TestCase):
                     checksum_iterator.retry(
                         iter([row_non_null, tuple(modified_from_null)])
                     )
+
+    @staticmethod
+    def _make_row_count_iterator(rows, counts_by_step, error=None):
+        class _RowCountIterator:
+            def __init__(self):
+                self._iterator = iter(rows)
+                self._counts = iter(counts_by_step)
+                self._current = next(self._counts, None)
+                self.close_count = 0
+
+            @property
+            def row_count_exact(self):
+                return self._current
+
+            def __iter__(self):
+                return self
+
+            def __next__(self):
+                try:
+                    row = next(self._iterator)
+                except StopIteration:
+                    self._current = next(self._counts, self._current)
+                    if error is not None:
+                        raise error
+                    raise
+                self._current = next(self._counts, self._current)
+                return row
+
+            def close(self):
+                self.close_count += 1
+
+        return _RowCountIterator()
+
+    def test_row_count_exact_reads_from_underlying_iterator(self):
+        for initial_count in (0, 3):
+            with self.subTest(initial_count=initial_count):
+                checksum_iterator = ChecksumIterator(
+                    self._make_row_count_iterator([], [initial_count])
+                )
+                self.assertEqual(checksum_iterator.row_count_exact, initial_count)
+
+        self.assertIsNone(ChecksumIterator(iter([])).row_count_exact)
+        for non_int_value in (True, "2", object()):
+            with self.subTest(non_int_value=non_int_value):
+                self.assertIsNone(
+                    ChecksumIterator(
+                        self._make_row_count_iterator([], [non_int_value])
+                    ).row_count_exact
+                )
+
+    def test_retry_matching_row_count_swaps_iterator(self):
+        for count in (0, 2):
+            with self.subTest(matching_count=count):
+                original_iterator = self._make_row_count_iterator(
+                    [(1,)] if count else [], [count]
+                )
+                retried_iterator = self._make_row_count_iterator(
+                    [(1,)] if count else [], [count]
+                )
+                checksum_iterator = ChecksumIterator(original_iterator)
+                checksum_iterator.retry(retried_iterator)
+                self.assertIs(checksum_iterator.iterator, retried_iterator)
+                self.assertEqual(original_iterator.close_count, 1)
+                self.assertEqual(retried_iterator.close_count, 0)
+
+    def test_retry_mismatching_row_count_raises_retry_aborted(self):
+        for label, original_count, retried_count in (
+            ("2_to_3", 2, 3),
+            ("0_to_1", 0, 1),
+            ("2_to_none", 2, None),
+        ):
+            with self.subTest(mismatch=label):
+                checksum_iterator = ChecksumIterator(
+                    self._make_row_count_iterator([(1,)], [original_count])
+                )
+                retried_iterator = self._make_row_count_iterator(
+                    [(1,)], [retried_count]
+                )
+                with self.assertRaisesRegex(RetryAborted, RETRY_ABORTED_ERROR):
+                    checksum_iterator.retry(retried_iterator)
+                self.assertEqual(retried_iterator.close_count, 1)
+
+    def test_retry_none_to_count_before_eof_succeeds_and_after_eof_fails(self):
+        # None -> N before EOF (mid-stream Aborted / 2-chunk -> 1-chunk) succeeds
+        # and adopts the swapped iterator's count.
+        partial_iterator = ChecksumIterator(
+            self._make_row_count_iterator([(1,), (2,)], [None, None])
+        )
+        self.assertEqual(next(partial_iterator), (1,))
+        single_chunk_retry = self._make_row_count_iterator([(1,), (2,)], [None, 2])
+        partial_iterator.retry(single_chunk_retry)
+        self.assertIs(partial_iterator.iterator, single_chunk_retry)
+        self.assertEqual(partial_iterator.row_count_exact, 2)
+        self.assertEqual(single_chunk_retry.close_count, 0)
+
+        # None -> N when EOF was already reached fails with RetryAborted.
+        eof_iterator = ChecksumIterator(self._make_row_count_iterator([(1,)], [None]))
+        self.assertEqual(next(eof_iterator), (1,))
+        with self.assertRaises(StopIteration):
+            next(eof_iterator)
+        retried_with_stats = self._make_row_count_iterator([(1,)], [None, 1])
+        with self.assertRaisesRegex(RetryAborted, RETRY_ABORTED_ERROR):
+            eof_iterator.retry(retried_with_stats)
+        self.assertEqual(retried_with_stats.close_count, 1)
+
+    def test_retry_closed_and_eof_row_count_verification(self):
+        for terminal_state in ("closed", "eof"):
+            for retried_count, should_match in ((1, True), (2, False)):
+                with self.subTest(
+                    terminal_state=terminal_state, retried_count=retried_count
+                ):
+                    checksum_iterator = ChecksumIterator(
+                        self._make_row_count_iterator([(1,)], [1])
+                    )
+                    self.assertEqual(next(checksum_iterator), (1,))
+                    if terminal_state == "closed":
+                        checksum_iterator.close()
+                    else:
+                        with self.assertRaises(StopIteration):
+                            next(checksum_iterator)
+
+                    retried_iterator = self._make_row_count_iterator(
+                        [(1,)], [1, retried_count]
+                    )
+                    if should_match:
+                        checksum_iterator.retry(retried_iterator)
+                        self.assertIsNot(checksum_iterator.iterator, retried_iterator)
+                    else:
+                        with self.assertRaisesRegex(RetryAborted, RETRY_ABORTED_ERROR):
+                            checksum_iterator.retry(retried_iterator)
+                    self.assertEqual(retried_iterator.close_count, 1)
+
+    def test_retry_non_aborted_error_preserves_row_count_verification(self):
+        for retried_count, should_match in ((2, True), (3, False)):
+            with self.subTest(retried_count=retried_count):
+                error_iterator = ChecksumIterator(
+                    self._make_row_count_iterator(
+                        [(1,)], [2], error=InternalServerError("boom")
+                    )
+                )
+                self.assertEqual(next(error_iterator), (1,))
+                with self.assertRaisesRegex(InternalServerError, "boom"):
+                    next(error_iterator)
+                retried_iterator = self._make_row_count_iterator(
+                    [(1,)], [retried_count], error=InternalServerError("boom")
+                )
+                if should_match:
+                    error_iterator.retry(retried_iterator)
+                else:
+                    with self.assertRaisesRegex(RetryAborted, RETRY_ABORTED_ERROR):
+                        error_iterator.retry(retried_iterator)
+                self.assertEqual(retried_iterator.close_count, 1)
