@@ -181,6 +181,26 @@ class Test_LoggingAPI(unittest.TestCase):
         assert request.entries[0].resource.type == entry["resource"]["type"]
         assert request.entries[0].text_payload == "text"
 
+    def test_write_entries_dry_run(self):
+        client = self.make_logging_api()
+
+        with mock.patch.object(
+            type(client._gapic_api.transport.write_log_entries), "__call__"
+        ) as call:
+            call.return_value = logging_v2.types.WriteLogEntriesResponse()
+            entry = {
+                "logName": self.LOG_PATH,
+                "resource": {"type": "global"},
+                "textPayload": "text",
+            }
+            client.write_entries([entry], dry_run=True)
+
+        # Check the request
+        call.assert_called_once()
+        request = call.call_args.args[0]
+        assert request.dry_run is True
+        assert len(request.entries) == 1
+
     def test_write_entries_parse_error(self):
         client = self.make_logging_api()
         with self.assertRaises(ValueError):
