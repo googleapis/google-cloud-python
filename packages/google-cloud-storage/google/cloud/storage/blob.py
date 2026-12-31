@@ -678,8 +678,8 @@ class Blob(_PropertyMixin):
 
         if self._encryption_key is not None:
             encryption_headers = _get_encryption_headers(self._encryption_key)
-            if headers is None:
-                headers = {}
+            # Copy so the caller's dict is not modified.
+            headers = {} if headers is None else dict(headers)
             if version == "v2":
                 # See: https://cloud.google.com/storage/docs/access-control/signed-urls-v2#about-canonical-extension-headers
                 v2_copy_only = "X-Goog-Encryption-Algorithm"
