@@ -46,3 +46,9 @@ def test_sample_from_path_template_shorthand(path_template, expected):
     assert res == uri_sample.sample_from_path_template(
         "parent", path_template.replace("{parent}", "{parent=*}")
     )
+
+
+def test_sample_from_path_template_empty_pattern():
+    # "{parent=}" has an explicit, empty pattern; only "{parent}" means "{parent=*}".
+    res = uri_sample.sample_from_path_template("parent", "projects/{parent=}")
+    assert res == {"parent": "projects/"}

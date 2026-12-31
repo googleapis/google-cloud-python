@@ -179,3 +179,12 @@ def test_routing_parameter_sample_request_shorthand():
 
     assert sample == {"parent": "projects/sample1"}
     assert param.to_regex().match(sample["parent"])
+
+
+def test_routing_parameter_sample_request_empty_pattern():
+    param = wrappers.RoutingParameter("parent", "projects/{parent=}")
+
+    sample = json.loads(param.sample_request)
+
+    assert sample == {"parent": "projects/"}
+    assert param.to_regex().match(sample["parent"])
