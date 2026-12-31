@@ -334,7 +334,7 @@ def read_gbq(
                 "inside config while it is specified "
                 "as parameter"
             )
-        query_or_table = configuration["query"].pop("query")
+        query_or_table = configuration["query"]["query"]
 
     connector = GbqConnector(
         project_id,
