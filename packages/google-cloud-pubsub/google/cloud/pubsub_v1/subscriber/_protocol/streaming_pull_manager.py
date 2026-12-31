@@ -246,6 +246,7 @@ def _process_requests(
                 "Message (id=%s, ack_id=%s) ack duration of %s s is higher than the p99 ack duration",
                 ack_request.message_id,
                 ack_request.ack_id,
+                ack_request.time_to_ack,
             )
 
         # Handle special errors returned for ack/modack RPCs via the ErrorInfo
