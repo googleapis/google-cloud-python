@@ -100,7 +100,95 @@ class TestMakeMutualTlsHttp(object):
         http = google.auth.transport.urllib3._make_mutual_tls_http(
             pytest.public_cert_bytes, pytest.private_key_bytes
         )
+        assert isinstance(http, google.auth.transport.urllib3._MutualTlsPoolManager)
         assert isinstance(http, urllib3.PoolManager)
+        assert "ssl_context" not in http.connection_pool_kw
+
+    @pytest.mark.parametrize(
+        "url,expect_mtls",
+        [
+            ("https://storage.mtls.googleapis.com/v1", True),
+            ("https://STORAGE.MTLS.GOOGLEAPIS.COM:8443/v1", True),
+            ("https://storage.mtls.googleapis.com./v1", True),
+            ("https://iamcredentials.mtls.sandbox.googleapis.com/v1", True),
+            ("https://storage.p.googleapis.com/b/bucket", True),
+            ("https://service-123.us-central1.mtls.run.app/v1", True),
+            ("https://storage.googleapis.com/v1", False),
+            ("https://storage.custom-universe.example/v1", False),
+            ("https://example.com/v1", False),
+            ("https://storage.mtls.googleapis.com.example.com/v1", False),
+            ("https://storage.mtls.googleapis.com@example.com/v1", False),
+            ("https://[::1]:8443/v1", False),
+            ("http://storage.mtls.googleapis.com/v1", False),
+        ],
+    )
+    def test_scopes_ssl_context_to_https_mtls_hosts(self, url, expect_mtls):
+        http = google.auth.transport.urllib3._make_mutual_tls_http(
+            pytest.public_cert_bytes, pytest.private_key_bytes
+        )
+        pool = http.connection_from_url(url)
+        if expect_mtls:
+            assert pool.conn_kw.get("ssl_context") is http._mtls_ssl_context
+            assert pool.ca_certs is None
+            assert pool.cert_reqs is None
+        else:
+            assert pool.conn_kw.get("ssl_context") is None
+            if url.startswith("https://"):
+                assert pool.ca_certs is not None
+
+    def test_preserves_explicit_pool_kwargs(self):
+        http = google.auth.transport.urllib3._make_mutual_tls_http(
+            pytest.public_cert_bytes, pytest.private_key_bytes
+        )
+        custom_ctx = urllib3.util.ssl_.create_urllib3_context()
+        pool_custom_ctx = http.connection_from_host(
+            "storage.mtls.googleapis.com",
+            scheme="https",
+            pool_kwargs={"ssl_context": custom_ctx},
+        )
+        assert pool_custom_ctx.conn_kw.get("ssl_context") is custom_ctx
+
+        pool_custom_ca = http.connection_from_host(
+            "storage.mtls.googleapis.com",
+            scheme="https",
+            pool_kwargs={"ca_certs": "/custom/ca.pem"},
+        )
+        assert pool_custom_ca.conn_kw.get("ssl_context") is http._mtls_ssl_context
+        assert pool_custom_ca.ca_certs == "/custom/ca.pem"
+
+    def test_redirect_to_non_mtls_host_does_not_use_mtls_context(self):
+        http = google.auth.transport.urllib3._make_mutual_tls_http(
+            pytest.public_cert_bytes, pytest.private_key_bytes
+        )
+        seen_pools = []
+
+        def fake_pool_urlopen(pool, method, url, **kwargs):
+            seen_pools.append(pool)
+            if len(seen_pools) == 1:
+                resp = mock.Mock()
+                resp.status = http_client.FOUND
+                resp.retries = urllib3.Retry(total=3)
+                resp.get_redirect_location.return_value = (
+                    "https://other.example.com/target"
+                )
+                return resp
+            resp = mock.Mock()
+            resp.status = http_client.OK
+            resp.get_redirect_location.return_value = None
+            return resp
+
+        with mock.patch.object(
+            urllib3.HTTPSConnectionPool,
+            "urlopen",
+            autospec=True,
+            side_effect=fake_pool_urlopen,
+        ):
+            response = http.urlopen("GET", "https://storage.mtls.googleapis.com/start")
+
+        assert response.status == http_client.OK
+        assert len(seen_pools) == 2
+        assert seen_pools[0].conn_kw.get("ssl_context") is http._mtls_ssl_context
+        assert seen_pools[1].conn_kw.get("ssl_context") is None
 
     def test_crypto_error(self):
         with pytest.raises(exceptions.MutualTLSChannelError):
@@ -1045,7 +1133,9 @@ class TestAuthorizedHttp(object):
         old_http = authed_http.http
 
         def urlopen(pool_manager, method, url, body=None, headers=None, **kwargs):
-            if "ssl_context" in pool_manager.connection_pool_kw:
+            if isinstance(
+                pool_manager, google.auth.transport.urllib3._MutualTlsPoolManager
+            ):
                 # Pool manager created by _make_mutual_tls_http().
                 return ResponseStub(status=http_client.OK)
             # Wait until every thread has sent its request through the old
@@ -1105,7 +1195,22 @@ class TestAuthorizedHttp(object):
         assert authed_http.is_mtls
         assert authed_http._cached_cert == pytest.public_cert_bytes
         assert authed_http.http is not old_http
-        assert "ssl_context" in authed_http.http.connection_pool_kw
+        assert isinstance(
+            authed_http.http, google.auth.transport.urllib3._MutualTlsPoolManager
+        )
+        assert "ssl_context" not in authed_http.http.connection_pool_kw
+        assert (
+            authed_http.http.connection_from_url(
+                "https://example.mtls.googleapis.com"
+            ).conn_kw.get("ssl_context")
+            is authed_http.http._mtls_ssl_context
+        )
+        assert (
+            authed_http.http.connection_from_url("https://example.com").conn_kw.get(
+                "ssl_context"
+            )
+            is None
+        )
         # Token refreshes use the new pool manager too.
         assert authed_http._request.http is authed_http.http
         assert not authed_http._mtls_reauth_lock.locked()

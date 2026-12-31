@@ -116,6 +116,93 @@ class TimeoutGuard(object):
             raise self._timeout_error_type()
 
 
+def _get_adapter_kwargs(adapter):
+    """Extracts pool and retry settings from an existing HTTPAdapter.
+
+    Args:
+        adapter (Optional[requests.adapters.BaseAdapter]): Existing adapter.
+
+    Returns:
+        dict: Keyword arguments suitable for constructing an
+            :class:`requests.adapters.HTTPAdapter` subclass.
+    """
+    if adapter is None:
+        return {}
+    return {
+        "max_retries": getattr(adapter, "max_retries", 0),
+        "pool_connections": getattr(
+            adapter, "_pool_connections", requests.adapters.DEFAULT_POOLSIZE
+        ),
+        "pool_maxsize": getattr(
+            adapter, "_pool_maxsize", requests.adapters.DEFAULT_POOLSIZE
+        ),
+        "pool_block": getattr(
+            adapter, "_pool_block", requests.adapters.DEFAULT_POOLBLOCK
+        ),
+    }
+
+
+def _remove_mtls_adapters(session):
+    """Removes any :class:`_MutualTlsAdapter` mounts from ``session.adapters``
+    without mutating the mapping in place.
+
+    Args:
+        session (requests.Session): The session whose mTLS mounts should be
+            removed.
+    """
+    mtls_prefixes = [
+        prefix
+        for prefix, adapter in session.adapters.items()
+        if isinstance(adapter, _MutualTlsAdapter)
+    ]
+    if not mtls_prefixes:
+        return
+    new_adapters = collections.OrderedDict(
+        (prefix, adapter)
+        for prefix, adapter in session.adapters.items()
+        if prefix not in mtls_prefixes
+    )
+    old_adapters = {session.adapters[prefix] for prefix in mtls_prefixes}
+    session.adapters = new_adapters
+    for adapter in old_adapters:
+        adapter.close()
+
+
+class _MtlsScopedSession(requests.Session):
+    """A :class:`requests.Session` that routes only HTTPS mTLS endpoints
+    through a configured :class:`_MutualTlsAdapter`.
+    """
+
+    def __init__(self):
+        super(_MtlsScopedSession, self).__init__()
+        self._mtls_adapter = None
+
+    def _set_mtls_adapter(self, adapter):
+        old_adapter = getattr(self, "_mtls_adapter", None)
+        self._mtls_adapter = adapter
+        if old_adapter is not None and old_adapter is not adapter:
+            old_adapter.close()
+
+    def get_adapter(self, url):
+        mtls_adapter = getattr(self, "_mtls_adapter", None)
+        if mtls_adapter is not None and _mtls_helper.is_https_mtls_url(url):
+            url_lower = url.lower()
+            for prefix, adapter in self.adapters.items():
+                if url_lower.startswith(prefix.lower()):
+                    if (
+                        prefix.lower() == "https://"
+                        and type(adapter) is requests.adapters.HTTPAdapter
+                    ):
+                        return mtls_adapter
+                    return adapter
+            return mtls_adapter
+        return super(_MtlsScopedSession, self).get_adapter(url)
+
+    def close(self):
+        self._set_mtls_adapter(None)
+        super(_MtlsScopedSession, self).close()
+
+
 def _replace_adapter(session, prefix, adapter):
     """Mounts an adapter on a session without mutating its adapters in place.
 
@@ -204,7 +291,7 @@ class Request(transport.Request):
         Args:
             url (str): The target request URL.
         """
-        if not _mtls_helper.is_mtls_endpoint(url):
+        if not _mtls_helper.is_https_mtls_url(url):
             return
 
         # Mount on the specific origin rather than globally on "https://" so client
@@ -425,7 +512,7 @@ class _MutualTlsOffloadAdapter(requests.adapters.HTTPAdapter):
         return super(_MutualTlsOffloadAdapter, self).proxy_manager_for(*args, **kwargs)
 
 
-class AuthorizedSession(requests.Session):
+class AuthorizedSession(_MtlsScopedSession):
     """A Requests Session class with credentials.
 
     This class is used to perform requests to API endpoints that require
@@ -531,7 +618,7 @@ class AuthorizedSession(requests.Session):
         self._mtls_reauth_lock = threading.Lock()
 
         if auth_request is None:
-            self._auth_request_session = requests.Session()
+            self._auth_request_session = _MtlsScopedSession()
 
             # Using an adapter to make HTTP requests robust to network errors.
             # This adapter retrys HTTP requests when network errors occur
@@ -563,7 +650,9 @@ class AuthorizedSession(requests.Session):
         (via GOOGLE_API_USE_CLIENT_CERTIFICATE=true) or auto-enabled (when the env
         variable is unset and workload certificates are discovered). In these cases,
         if the client certificate and key are successfully obtained, a
-        :class:`_MutualTlsAdapter` instance will be mounted to the "https://" prefix.
+        :class:`_MutualTlsAdapter` instance will be used for HTTPS requests to
+        mTLS endpoints (such as ``*.mtls.googleapis.com``, ``*.p.googleapis.com``,
+        and ``*.mtls.run.app``).
 
         Args:
             client_cert_callback (Optional[Callable[[], (bytes, bytes)]]):
@@ -573,9 +662,9 @@ class AuthorizedSession(requests.Session):
                 will be used.
 
         .. warning::
-            Calling this method replaces the underlying `requests.Session`
-            adapters and closes the previous ones. It is not thread-safe to call
-            this explicitly while other threads are making requests.
+            Calling this method replaces the underlying mTLS adapters and closes
+            the previous ones. It is not thread-safe to call this explicitly
+            while other threads are making requests.
 
         Raises:
             google.auth.exceptions.MutualTLSChannelError: If mutual TLS channel
@@ -595,58 +684,20 @@ class AuthorizedSession(requests.Session):
                 client_cert_callback
             )
 
-            old_adapter = self.adapters.get("https://")
-
-            kwargs = {}
-            if old_adapter is not None:
-                kwargs["max_retries"] = getattr(old_adapter, "max_retries", 0)
-                kwargs["pool_connections"] = getattr(
-                    old_adapter, "_pool_connections", requests.adapters.DEFAULT_POOLSIZE
-                )
-                kwargs["pool_maxsize"] = getattr(
-                    old_adapter, "_pool_maxsize", requests.adapters.DEFAULT_POOLSIZE
-                )
-                kwargs["pool_block"] = getattr(
-                    old_adapter, "_pool_block", requests.adapters.DEFAULT_POOLBLOCK
-                )
-
-            old_auth_adapter = None
-            auth_kwargs = {}
-            if self._auth_request_session is not None:
-                old_auth_adapter = self._auth_request_session.adapters.get("https://")
-
-                if old_auth_adapter is not None:
-                    auth_kwargs["max_retries"] = getattr(
-                        old_auth_adapter, "max_retries", 0
-                    )
-                    auth_kwargs["pool_connections"] = getattr(
-                        old_auth_adapter,
-                        "_pool_connections",
-                        requests.adapters.DEFAULT_POOLSIZE,
-                    )
-                    auth_kwargs["pool_maxsize"] = getattr(
-                        old_auth_adapter,
-                        "_pool_maxsize",
-                        requests.adapters.DEFAULT_POOLSIZE,
-                    )
-                    auth_kwargs["pool_block"] = getattr(
-                        old_auth_adapter,
-                        "_pool_block",
-                        requests.adapters.DEFAULT_POOLBLOCK,
-                    )
-
+            new_adapter = None
+            new_auth_adapter = None
             if is_mtls:
+                kwargs = _get_adapter_kwargs(self.adapters.get("https://"))
                 new_adapter = _MutualTlsAdapter(cert, key, **kwargs)
                 if self._auth_request_session is not None:
-                    new_auth_adapter = _MutualTlsAdapter(cert, key, **auth_kwargs)
-                else:
-                    new_auth_adapter = None
-            else:
-                new_adapter = requests.adapters.HTTPAdapter(**kwargs)
-                if self._auth_request_session is not None:
-                    new_auth_adapter = requests.adapters.HTTPAdapter(**auth_kwargs)
-                else:
-                    new_auth_adapter = None
+                    auth_kwargs = _get_adapter_kwargs(
+                        self._auth_request_session.adapters.get("https://")
+                    )
+                    try:
+                        new_auth_adapter = _MutualTlsAdapter(cert, key, **auth_kwargs)
+                    except Exception:
+                        new_adapter.close()
+                        raise
         except (
             exceptions.ClientCertError,
             ImportError,
@@ -656,19 +707,11 @@ class AuthorizedSession(requests.Session):
             new_exc = exceptions.MutualTLSChannelError(caught_exc)
             raise new_exc from caught_exc
 
-        _replace_adapter(self, "https://", new_adapter)
+        self._set_mtls_adapter(new_adapter)
 
-        if old_adapter is not None and old_adapter is not new_adapter:
-            old_adapter.close()
-
-        if self._auth_request_session is not None and new_auth_adapter is not None:
-            _replace_adapter(self._auth_request_session, "https://", new_auth_adapter)
-
-            if (
-                old_auth_adapter is not None
-                and old_auth_adapter is not new_auth_adapter
-            ):
-                old_auth_adapter.close()
+        if self._auth_request_session is not None:
+            self._auth_request_session._set_mtls_adapter(new_auth_adapter)
+            _remove_mtls_adapters(self._auth_request_session)
 
         self._is_mtls = is_mtls
         if is_mtls:

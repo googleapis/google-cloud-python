@@ -1111,3 +1111,22 @@ def is_mtls_endpoint(url: Optional[Union[str, bytes, object]]) -> bool:
         return False
 
     return hostname in _MTLS_EXACT_HOSTS or hostname.endswith(_MTLS_HOST_SUFFIXES)
+
+
+def is_https_mtls_url(url: Optional[Union[str, bytes, object]]) -> bool:
+    """Checks whether ``url`` targets an HTTPS mTLS endpoint.
+
+    Args:
+        url (Optional[Union[str, bytes, object]]): The request URL.
+
+    Returns:
+        bool: True if ``url`` uses the ``https`` scheme and targets an mTLS
+            endpoint, False otherwise.
+    """
+    if not isinstance(url, str):
+        return False
+    try:
+        parsed = urlsplit(url)
+    except ValueError:
+        return False
+    return parsed.scheme.lower() == "https" and is_mtls_endpoint(url)
