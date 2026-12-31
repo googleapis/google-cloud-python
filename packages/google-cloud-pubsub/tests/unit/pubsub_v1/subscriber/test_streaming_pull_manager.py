@@ -1251,6 +1251,209 @@ def test_send_unary_modack_retry_error_exactly_once_enabled_with_futures(
     )
 
 
+@mock.patch("grpc_status.rpc_status.from_call", return_value=None)
+def test_send_unary_ack_exactly_once_trailerless_error_does_not_succeed(from_call):
+    manager = make_manager()
+    manager._exactly_once_enabled = True
+
+    mock_grpc_call = mock.Mock(spec=grpc.Call)
+    manager._client.acknowledge.side_effect = exceptions.ServiceUnavailable(
+        "transient unavailable", errors=(), response=mock_grpc_call
+    )
+    future1 = futures.Future()
+    ack_reqs_dict = {
+        "ack_id1": requests.AckRequest(
+            ack_id="ack_id1",
+            byte_size=0,
+            time_to_ack=20,
+            ordering_key="",
+            future=future1,
+        )
+    }
+    completed, to_retry = manager.send_unary_ack(
+        ack_ids=["ack_id1"], ack_reqs_dict=ack_reqs_dict
+    )
+
+    assert not completed
+    assert [req.ack_id for req in to_retry] == ["ack_id1"]
+    assert not future1.done()
+    from_call.assert_called_once_with(mock_grpc_call)
+
+    manager._client.acknowledge.side_effect = exceptions.PermissionDenied(
+        "denied", errors=(), response=None
+    )
+    future2 = futures.Future()
+    ack_reqs_dict2 = {
+        "ack_id2": requests.AckRequest(
+            ack_id="ack_id2",
+            byte_size=0,
+            time_to_ack=20,
+            ordering_key="",
+            future=future2,
+        )
+    }
+    completed2, to_retry2 = manager.send_unary_ack(
+        ack_ids=["ack_id2"], ack_reqs_dict=ack_reqs_dict2
+    )
+
+    assert [req.ack_id for req in completed2] == ["ack_id2"]
+    assert not to_retry2
+    with pytest.raises(subscriber_exceptions.AcknowledgeError) as exc_info:
+        future2.result()
+    assert (
+        exc_info.value.error_code
+        == subscriber_exceptions.AcknowledgeStatus.PERMISSION_DENIED
+    )
+
+
+def test_send_unary_modack_exactly_once_trailerless_error_does_not_succeed():
+    manager = make_manager()
+    manager._exactly_once_enabled = True
+
+    manager._client.modify_ack_deadline.side_effect = exceptions.ServiceUnavailable(
+        "transient unavailable", errors=(), response=None
+    )
+    future = futures.Future()
+    ack_reqs_dict = {
+        "ack_id1": requests.ModAckRequest(ack_id="ack_id1", seconds=60, future=future)
+    }
+    completed, to_retry = manager.send_unary_modack(
+        modify_deadline_ack_ids=iter(["ack_id1"]),
+        modify_deadline_seconds=None,
+        ack_reqs_dict=ack_reqs_dict,
+        default_deadline=60,
+    )
+
+    assert not completed
+    assert [req.ack_id for req in to_retry] == ["ack_id1"]
+    assert not future.done()
+
+
+@mock.patch("grpc_status.rpc_status.from_call")
+def test_send_unary_modack_multi_deadline_isolates_group_failures(from_call):
+    manager = make_manager()
+    manager._exactly_once_enabled = True
+
+    partial_status = status_pb2.Status(
+        code=code_pb2.INVALID_ARGUMENT, message="partial failure"
+    )
+    error_info = error_details_pb2.ErrorInfo()
+    error_info.metadata["ack_2"] = "PERMANENT_FAILURE_INVALID_ACK_ID"
+    partial_status.details.add().Pack(error_info)
+
+    mock_grpc_call = mock.Mock(spec=grpc.Call)
+    from_call.return_value = partial_status
+    manager._client.modify_ack_deadline.side_effect = [
+        None,
+        exceptions.InvalidArgument("partial", errors=(), response=mock_grpc_call),
+        exceptions.ServiceUnavailable("unavailable", errors=(), response=None),
+    ]
+
+    future1 = futures.Future()
+    future2 = futures.Future()
+    future3 = futures.Future()
+    future4 = futures.Future()
+    ack_reqs_dict = {
+        "ack_1": requests.ModAckRequest(ack_id="ack_1", seconds=10, future=future1),
+        "ack_2": requests.ModAckRequest(ack_id="ack_2", seconds=20, future=future2),
+        "ack_3": requests.ModAckRequest(ack_id="ack_3", seconds=20, future=future3),
+        "ack_4": requests.ModAckRequest(ack_id="ack_4", seconds=30, future=future4),
+    }
+
+    completed, to_retry = manager.send_unary_modack(
+        modify_deadline_ack_ids=["ack_1", "ack_2", "ack_3", "ack_4"],
+        modify_deadline_seconds=[10, 20, 20, 30],
+        ack_reqs_dict=ack_reqs_dict,
+    )
+
+    assert manager._client.modify_ack_deadline.call_count == 3
+    assert [req.ack_id for req in completed] == ["ack_1", "ack_2", "ack_3"]
+    assert [req.ack_id for req in to_retry] == ["ack_4"]
+    assert future1.result() == subscriber_exceptions.AcknowledgeStatus.SUCCESS
+    with pytest.raises(subscriber_exceptions.AcknowledgeError) as exc_info:
+        future2.result()
+    assert (
+        exc_info.value.error_code
+        == subscriber_exceptions.AcknowledgeStatus.INVALID_ACK_ID
+    )
+    assert future3.result() == subscriber_exceptions.AcknowledgeStatus.SUCCESS
+    assert not future4.done()
+
+
+def test_send_unary_modack_multi_deadline_retry_error_after_completed_group():
+    manager, _, _, _, _, _ = make_running_manager()
+    manager._exactly_once_enabled = True
+
+    retry_error = exceptions.RetryError(
+        "Too long a transient error", cause=Exception("Out of time!")
+    )
+    manager._client.modify_ack_deadline.side_effect = [None, retry_error]
+
+    future1 = futures.Future()
+    future2 = futures.Future()
+    future3 = futures.Future()
+    ack_reqs_dict = {
+        "ack_1": requests.ModAckRequest(ack_id="ack_1", seconds=10, future=future1),
+        "ack_2": requests.ModAckRequest(ack_id="ack_2", seconds=20, future=future2),
+        "ack_3": requests.ModAckRequest(ack_id="ack_3", seconds=30, future=future3),
+    }
+
+    with pytest.raises(exceptions.RetryError):
+        manager.send_unary_modack(
+            modify_deadline_ack_ids=["ack_1", "ack_2", "ack_3"],
+            modify_deadline_seconds=[10, 20, 30],
+            ack_reqs_dict=ack_reqs_dict,
+        )
+
+    assert manager._client.modify_ack_deadline.call_count == 2
+    assert future1.result() == subscriber_exceptions.AcknowledgeStatus.SUCCESS
+    assert isinstance(future2.exception(), subscriber_exceptions.AcknowledgeError)
+    assert (
+        future2.exception().error_code is subscriber_exceptions.AcknowledgeStatus.OTHER
+    )
+    assert isinstance(future3.exception(), subscriber_exceptions.AcknowledgeError)
+    assert (
+        future3.exception().error_code is subscriber_exceptions.AcknowledgeStatus.OTHER
+    )
+
+
+def test_send_unary_modack_multi_deadline_retry_error_after_transient_group():
+    manager, _, _, _, _, _ = make_running_manager()
+    manager._exactly_once_enabled = True
+
+    retry_error = exceptions.RetryError(
+        "Too long a transient error", cause=Exception("Out of time!")
+    )
+    manager._client.modify_ack_deadline.side_effect = [
+        exceptions.ServiceUnavailable("unavailable", errors=(), response=None),
+        retry_error,
+    ]
+
+    future1 = futures.Future()
+    future2 = futures.Future()
+    ack_reqs_dict = {
+        "ack_1": requests.ModAckRequest(ack_id="ack_1", seconds=10, future=future1),
+        "ack_2": requests.ModAckRequest(ack_id="ack_2", seconds=20, future=future2),
+    }
+
+    with pytest.raises(exceptions.RetryError):
+        manager.send_unary_modack(
+            modify_deadline_ack_ids=["ack_1", "ack_2"],
+            modify_deadline_seconds=[10, 20],
+            ack_reqs_dict=ack_reqs_dict,
+        )
+
+    assert manager._client.modify_ack_deadline.call_count == 2
+    assert isinstance(future1.exception(), subscriber_exceptions.AcknowledgeError)
+    assert (
+        future1.exception().error_code is subscriber_exceptions.AcknowledgeStatus.OTHER
+    )
+    assert isinstance(future2.exception(), subscriber_exceptions.AcknowledgeError)
+    assert (
+        future2.exception().error_code is subscriber_exceptions.AcknowledgeStatus.OTHER
+    )
+
+
 def test_heartbeat():
     manager = make_manager()
     manager._rpc = mock.create_autospec(bidi.BidiRpc, instance=True)
@@ -2569,6 +2772,168 @@ def test_get_ack_errors_happy_case(from_call):
     assert ack_errors["ack_1"] == "error1"
 
 
+def test_get_status_fallback_without_response_or_trailers():
+    # No response object -> synthesize from grpc.StatusCode
+    exc_no_resp = exceptions.ServiceUnavailable("unavailable", errors=(), response=None)
+    st_no_resp = streaming_pull_manager._get_status(exc_no_resp)
+    assert st_no_resp.code == code_pb2.UNAVAILABLE
+    assert "unavailable" in st_no_resp.message
+
+    # Trailer-less gRPC call (real rpc_status.from_call returns None)
+    mock_no_trailer = mock.Mock(spec=grpc.Call)
+    mock_no_trailer.trailing_metadata.return_value = None
+    exc_no_trailer = exceptions.PermissionDenied(
+        "denied", errors=(), response=mock_no_trailer
+    )
+    st_no_trailer = streaming_pull_manager._get_status(exc_no_trailer)
+    assert st_no_trailer.code == code_pb2.PERMISSION_DENIED
+
+    # ValueError from real rpc_status.from_call (inconsistent code/details)
+    mock_mismatch = mock.Mock(spec=grpc.Call)
+    mock_mismatch.code.return_value = grpc.StatusCode.INTERNAL
+    mock_mismatch.details.return_value = "internal"
+    mismatch_status = status_pb2.Status(
+        code=code_pb2.INVALID_ARGUMENT, message="inconsistent"
+    )
+    mock_mismatch.trailing_metadata.return_value = (
+        ("grpc-status-details-bin", mismatch_status.SerializeToString()),
+    )
+    exc_val_err = exceptions.InternalServerError(
+        "internal", errors=(), response=mock_mismatch
+    )
+    st_val_err = streaming_pull_manager._get_status(exc_val_err)
+    assert st_val_err.code == code_pb2.INTERNAL
+
+    # Non-grpc.Call truthy response (AttributeError in rpc_status.from_call)
+    exc_rpc_err = exceptions.from_grpc_error(grpc.RpcError("channel closed"))
+    assert streaming_pull_manager._get_status(exc_rpc_err).code == code_pb2.UNKNOWN
+
+    # trailing_metadata() raising NotImplementedError
+    mock_not_impl = mock.Mock(spec=grpc.Call)
+    mock_not_impl.trailing_metadata.side_effect = NotImplementedError
+    exc_not_impl = exceptions.ResourceExhausted(
+        "quota", errors=(), response=mock_not_impl
+    )
+    assert streaming_pull_manager._get_status(exc_not_impl).code == (
+        code_pb2.RESOURCE_EXHAUSTED
+    )
+
+    # Corrupt grpc-status-details-bin bytes (DecodeError in Status.FromString)
+    mock_corrupt = mock.Mock(spec=grpc.Call)
+    mock_corrupt.trailing_metadata.return_value = (
+        ("grpc-status-details-bin", b"\xff\xff"),
+    )
+    exc_corrupt = exceptions.DeadlineExceeded(
+        "timeout", errors=(), response=mock_corrupt
+    )
+    assert streaming_pull_manager._get_status(exc_corrupt).code == (
+        code_pb2.DEADLINE_EXCEEDED
+    )
+
+    # Valid grpc-status-details-bin parsed end-to-end via rpc_status.from_call
+    wire_status = status_pb2.Status(code=code_pb2.INVALID_ARGUMENT, message="partial")
+    wire_info = error_details_pb2.ErrorInfo()
+    wire_info.metadata["ack_wire"] = "PERMANENT_FAILURE_INVALID_ACK_ID"
+    wire_status.details.add().Pack(wire_info)
+    mock_wire = mock.Mock(spec=grpc.Call)
+    mock_wire.code.return_value = grpc.StatusCode.INVALID_ARGUMENT
+    mock_wire.details.return_value = "partial"
+    mock_wire.trailing_metadata.return_value = (
+        ("grpc-status-details-bin", wire_status.SerializeToString()),
+    )
+    exc_wire = exceptions.InvalidArgument("partial", errors=(), response=mock_wire)
+    st_wire = streaming_pull_manager._get_status(exc_wire)
+    assert st_wire.code == code_pb2.INVALID_ARGUMENT
+    assert streaming_pull_manager._get_ack_errors(exc_wire, status=st_wire) == {
+        "ack_wire": "PERMANENT_FAILURE_INVALID_ACK_ID"
+    }
+
+    # Integer grpc_status_code fallback (valid int32)
+    exc_int_code = exceptions.GoogleAPICallError("deadline", response=None)
+    exc_int_code.grpc_status_code = code_pb2.DEADLINE_EXCEEDED
+    assert streaming_pull_manager._get_status(exc_int_code).code == (
+        code_pb2.DEADLINE_EXCEEDED
+    )
+
+    # None, bool, or out-of-range int32 grpc_status_code -> UNKNOWN
+    exc_none_code = exceptions.GoogleAPICallError("unknown", response=None)
+    assert streaming_pull_manager._get_status(exc_none_code).code == code_pb2.UNKNOWN
+    exc_bool_code = exceptions.GoogleAPICallError("bool", response=None)
+    exc_bool_code.grpc_status_code = True
+    assert streaming_pull_manager._get_status(exc_bool_code).code == code_pb2.UNKNOWN
+    exc_oob_hi = exceptions.GoogleAPICallError("oob_hi", response=None)
+    exc_oob_hi.grpc_status_code = 1 << 40
+    assert streaming_pull_manager._get_status(exc_oob_hi).code == code_pb2.UNKNOWN
+    exc_oob_lo = exceptions.GoogleAPICallError("oob_lo", response=None)
+    exc_oob_lo.grpc_status_code = -(1 << 31) - 1
+    assert streaming_pull_manager._get_status(exc_oob_lo).code == code_pb2.UNKNOWN
+
+
+@mock.patch("grpc_status.rpc_status.from_call")
+def test_get_ack_errors_skips_non_error_info_and_merges_multiple_error_infos(
+    from_call,
+):
+    st = status_pb2.Status(code=code_pb2.INVALID_ARGUMENT, message="partial")
+    st.details.add().Pack(status_pb2.Status(code=code_pb2.UNKNOWN))
+    info1 = error_details_pb2.ErrorInfo()
+    info1.metadata["service"] = "pubsub.googleapis.com"
+    st.details.add().Pack(info1)
+    info2 = error_details_pb2.ErrorInfo()
+    info2.metadata["ack_1"] = "PERMANENT_FAILURE_INVALID_ACK_ID"
+    st.details.add().Pack(info2)
+    info3 = error_details_pb2.ErrorInfo()
+    info3.metadata["ack_2"] = "TRANSIENT_FAILURE_OTHER"
+    st.details.add().Pack(info3)
+
+    mock_grpc_call = mock.Mock(spec=grpc.Call)
+    exception = exceptions.InvalidArgument(
+        "partial", errors=(), response=mock_grpc_call
+    )
+    from_call.return_value = st
+
+    ack_errors = streaming_pull_manager._get_ack_errors(exception)
+    assert ack_errors == {
+        "service": "pubsub.googleapis.com",
+        "ack_1": "PERMANENT_FAILURE_INVALID_ACK_ID",
+        "ack_2": "TRANSIENT_FAILURE_OTHER",
+    }
+
+
+@mock.patch("grpc_status.rpc_status.from_call")
+def test_get_ack_errors_continues_after_unpack_failure(from_call):
+    from google.protobuf import any_pb2
+
+    st = status_pb2.Status(code=code_pb2.INTERNAL, message="partial")
+    info1 = error_details_pb2.ErrorInfo()
+    info1.metadata["ack_bad"] = "err1"
+    st.details.add().Pack(info1)
+    info2 = error_details_pb2.ErrorInfo()
+    info2.metadata["ack_2"] = "TRANSIENT_FAILURE_OTHER"
+    st.details.add().Pack(info2)
+
+    mock_grpc_call = mock.Mock(spec=grpc.Call)
+    exception = exceptions.InternalServerError(
+        "partial", errors=(), response=mock_grpc_call
+    )
+    from_call.return_value = st
+
+    real_unpack = any_pb2.Any.Unpack
+    call_idx = {"n": 0}
+
+    def fake_unpack(self, msg):
+        call_idx["n"] += 1
+        if call_idx["n"] == 1:
+            return False
+        return real_unpack(self, msg)
+
+    with mock.patch.object(
+        any_pb2.Any, "Unpack", autospec=True, side_effect=fake_unpack
+    ):
+        ack_errors = streaming_pull_manager._get_ack_errors(exception)
+
+    assert ack_errors == {"ack_2": "TRANSIENT_FAILURE_OTHER"}
+
+
 def test_process_requests_no_requests():
     # no requests so no items in results lists
     ack_reqs_dict = {}
@@ -2930,6 +3295,98 @@ def test_process_requests_mixed_success_and_failure_modacks():
     # message with ack_id 'ackid3' succeeds
     assert requests_completed[1].ack_id == "ackid3"
     assert future3.result() == subscriber_exceptions.AcknowledgeStatus.SUCCESS
+
+
+def test_process_requests_partial_failure_with_error_status_exonerates_unlisted():
+    for status_code in (code_pb2.INVALID_ARGUMENT, code_pb2.INTERNAL):
+        future1 = futures.Future()
+        future2 = futures.Future()
+        future3 = futures.Future()
+        ack_reqs_dict = {
+            "ackid1": requests.AckRequest(
+                ack_id="ackid1",
+                byte_size=0,
+                time_to_ack=20,
+                ordering_key="",
+                future=future1,
+            ),
+            "ackid2": requests.AckRequest(
+                ack_id="ackid2",
+                byte_size=0,
+                time_to_ack=20,
+                ordering_key="",
+                future=future2,
+            ),
+            "ackid3": requests.AckRequest(
+                ack_id="ackid3",
+                byte_size=0,
+                time_to_ack=20,
+                ordering_key="",
+                future=future3,
+            ),
+        }
+        st = status_pb2.Status(code=status_code, message="partial failure")
+        errors_dict = {
+            "ackid1": "PERMANENT_FAILURE_INVALID_ACK_ID",
+            "ackid2": "TRANSIENT_FAILURE_INVALID_ACK_ID",
+        }
+
+        completed, to_retry = streaming_pull_manager._process_requests(
+            st, ack_reqs_dict, errors_dict
+        )
+
+        assert [req.ack_id for req in completed] == ["ackid1", "ackid3"]
+        assert [req.ack_id for req in to_retry] == ["ackid2"]
+        with pytest.raises(subscriber_exceptions.AcknowledgeError) as exc_info:
+            future1.result()
+        assert (
+            exc_info.value.error_code
+            == subscriber_exceptions.AcknowledgeStatus.INVALID_ACK_ID
+        )
+        assert not future2.done()
+        assert future3.result() == subscriber_exceptions.AcknowledgeStatus.SUCCESS
+
+    # Generic ErrorInfo metadata (no matching ack_id) must fail closed via error_status.
+    future_perm = futures.Future()
+    perm_completed, perm_retry = streaming_pull_manager._process_requests(
+        status_pb2.Status(code=code_pb2.PERMISSION_DENIED),
+        {
+            "ackid1": requests.AckRequest(
+                ack_id="ackid1",
+                byte_size=0,
+                time_to_ack=20,
+                ordering_key="",
+                future=future_perm,
+            )
+        },
+        {"reason": "API_KEY_INVALID"},
+    )
+    assert [req.ack_id for req in perm_completed] == ["ackid1"]
+    assert not perm_retry
+    with pytest.raises(subscriber_exceptions.AcknowledgeError) as exc_info:
+        future_perm.result()
+    assert (
+        exc_info.value.error_code
+        == subscriber_exceptions.AcknowledgeStatus.PERMISSION_DENIED
+    )
+
+    future_unavail = futures.Future()
+    unavail_completed, unavail_retry = streaming_pull_manager._process_requests(
+        status_pb2.Status(code=code_pb2.UNAVAILABLE),
+        {
+            "ackid1": requests.AckRequest(
+                ack_id="ackid1",
+                byte_size=0,
+                time_to_ack=20,
+                ordering_key="",
+                future=future_unavail,
+            )
+        },
+        {"service": "pubsub.googleapis.com"},
+    )
+    assert not unavail_completed
+    assert [req.ack_id for req in unavail_retry] == ["ackid1"]
+    assert not future_unavail.done()
 
 
 def test_opentelemetry__on_response_subscribe_span_create(span_exporter):
