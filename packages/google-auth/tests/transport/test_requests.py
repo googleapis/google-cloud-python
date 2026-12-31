@@ -16,6 +16,7 @@ import copy
 import datetime
 import functools
 import http.client as http_client
+import io
 import json
 import os
 import pickle
@@ -694,6 +695,70 @@ class TestAuthorizedSession(object):
 
         assert adapter.requests[1].url == self.TEST_URL
         assert adapter.requests[1].headers["authorization"] == "token1"
+
+    @pytest.mark.parametrize(
+        "make_kwargs",
+        [
+            lambda: {"data": io.BytesIO(b"payload")},
+            lambda: {"data": (chunk for chunk in [b"pay", b"load"])},
+            lambda: {"files": {"file": io.BytesIO(b"payload")}},
+            lambda: {"files": {"file": ("name.txt", io.BytesIO(b"payload"))}},
+            lambda: {"files": [("file", io.BytesIO(b"payload"))]},
+            lambda: {"files": iter([("file", b"payload")])},
+        ],
+        ids=[
+            "data-file",
+            "data-generator",
+            "files-file",
+            "files-tuple",
+            "files-list",
+            "files-iterator",
+        ],
+    )
+    def test_request_refresh_streaming_payload_not_retried(self, make_kwargs):
+        credentials = mock.Mock(wraps=CredentialsStub())
+        unauthorized = make_response(status=http_client.UNAUTHORIZED)
+        adapter = AdapterStub([unauthorized, make_response(status=http_client.OK)])
+        authed_session = google.auth.transport.requests.AuthorizedSession(credentials)
+        authed_session.mount(self.TEST_URL, adapter)
+
+        result = authed_session.request("POST", self.TEST_URL, **make_kwargs())
+
+        assert result is unauthorized
+        assert len(adapter.requests) == 1
+        credentials.refresh.assert_called_once()
+
+        # The caller can retry with a new payload and the refreshed credentials.
+        result = authed_session.request("POST", self.TEST_URL, **make_kwargs())
+
+        assert result.status_code == http_client.OK
+        assert adapter.requests[1].headers["authorization"] == "token1"
+
+    @pytest.mark.parametrize(
+        "kwargs",
+        [
+            {"data": b"payload"},
+            {"data": {"key": "value"}},
+            {"data": [("key", "value")]},
+            {"json": {"key": "value"}},
+            {"files": {"file": b"payload"}},
+            {"files": [("file", ("name.txt", "payload", "text/plain"))]},
+        ],
+    )
+    def test_request_refresh_repeatable_payload_retried(self, kwargs):
+        credentials = mock.Mock(wraps=CredentialsStub())
+        final_response = make_response(status=http_client.OK)
+        adapter = AdapterStub(
+            [make_response(status=http_client.UNAUTHORIZED), final_response]
+        )
+        authed_session = google.auth.transport.requests.AuthorizedSession(credentials)
+        authed_session.mount(self.TEST_URL, adapter)
+
+        result = authed_session.request("POST", self.TEST_URL, **kwargs)
+
+        assert result is final_response
+        assert len(adapter.requests) == 2
+        assert adapter.requests[1].body
 
     def test_request_max_allowed_time_timeout_error(self, frozen_time):
         tick_one_second = functools.partial(
@@ -1999,6 +2064,32 @@ class TestAuthorizedSessionMTLSReauth:
         session.configure_mtls_channel.assert_called_once()
         assert lock_held_during_call["held"] is True
         assert not session._mtls_reauth_lock.locked()
+
+    @mock.patch(
+        "google.auth.transport._mtls_helper.check_parameters_for_unauthorized_response"
+    )
+    @mock.patch("google.auth.transport.requests.requests.Session.request")
+    def test_reauth_runs_before_returning_streaming_response(
+        self, mock_session_request, mock_check_params
+    ):
+        credentials = mock.Mock(spec=google.auth.credentials.Credentials)
+        session = google.auth.transport.requests.AuthorizedSession(credentials)
+        session._is_mtls = True
+        unauthorized = mock.Mock(status_code=http_client.UNAUTHORIZED)
+        mock_session_request.side_effect = [unauthorized]
+        mock_check_params.return_value = (b"cert", b"key", "old_fp", "new_fp")
+        session.configure_mtls_channel = mock.Mock()
+
+        result = session.request(
+            "POST",
+            "https://example.mtls.googleapis.com/",
+            data=io.BytesIO(b"payload"),
+        )
+
+        assert result is unauthorized
+        session.configure_mtls_channel.assert_called_once()
+        credentials.refresh.assert_called_once()
+        mock_session_request.assert_called_once()
 
     @mock.patch(
         "google.auth.transport._mtls_helper.check_parameters_for_unauthorized_response"
