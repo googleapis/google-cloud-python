@@ -170,3 +170,43 @@ def test_routing_parameter_multi_segment_raises():
     )
     with pytest.raises(ValueError):
         param.key
+
+
+@pytest.mark.parametrize(
+    "path_template, value, expected",
+    [
+        ("{id=projects}/**", "projects", {"id": "projects"}),
+        ("{id=projects}/**", "projects/", {"id": "projects"}),
+        ("{id=projects}/**", "projects/a/b", {"id": "projects"}),
+        ("{id=projects}/**", "projects:cancel", {"id": "projects"}),
+        ("{id=projects/*}/**", "projects/123:cancel", {"id": "projects/123:cancel"}),
+        (
+            "projects/*/{id=instances}/**",
+            "projects/100/instances:cancel",
+            {"id": "instances"},
+        ),
+        (
+            "{id=projects}/instances/**",
+            "projects/instances:cancel",
+            {"id": "projects"},
+        ),
+        (
+            "{table_name=projects/*/instances/**}",
+            "projects/100/instances:check",
+            {"table_name": "projects/100/instances:check"},
+        ),
+    ],
+)
+def test_routing_parameter_trailing_double_star_matches_verb(
+    path_template, value, expected
+):
+    param = wrappers.RoutingParameter("name", path_template)
+    match = param.to_regex().match(value)
+    assert match is not None
+    assert match.groupdict() == expected
+
+
+def test_routing_parameter_trailing_double_star_requires_delimiter():
+    param = wrappers.RoutingParameter("name", "{id=projects}/**")
+    assert param.to_regex().pattern == r"^(?P<id>projects)(?:[:/].*)?$"
+    assert param.to_regex().match("projects_other") is None
