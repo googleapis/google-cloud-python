@@ -763,3 +763,191 @@ class TestParseUtils(unittest.TestCase):
                 statement_type.should_record_failure_for_retry,
                 statement_type not in non_recorded_on_failure,
             )
+
+    def test_classify_statement_with_leading_statement_hints(self):
+        simple_cases = (
+            ("@{FORCE_INDEX=idx} SELECT * FROM singers", StatementType.QUERY),
+            ("@{force_index=idx} select * from singers", StatementType.QUERY),
+            ("@{FORCE_INDEX=idx} (SELECT name FROM singers)", StatementType.QUERY),
+            (
+                "@{FORCE_INDEX=idx} (WITH cte AS (SELECT 1) SELECT * FROM cte)",
+                StatementType.QUERY,
+            ),
+            (
+                "@{FORCE_INDEX=idx} with cte as (select 1) select * from cte",
+                StatementType.QUERY,
+            ),
+            (
+                "@{FORCE_INDEX=idx} graph FinGraph match (n) return n.id",
+                StatementType.QUERY,
+            ),
+            (
+                "@{FORCE_INDEX=idx} from Produce |> where item != 'bananas'",
+                StatementType.QUERY,
+            ),
+            (
+                "@{OPTIMIZER_VERSION=5, USE_ADDITIONAL_PARALLELISM=TRUE}\nSELECT 1",
+                StatementType.QUERY,
+            ),
+            ("@ { FORCE_INDEX=idx } SELECT 1", StatementType.QUERY),
+            ("@{FORCE_INDEX=idx}SELECT 1", StatementType.QUERY),
+            (
+                "@{LOCK_SCANNED_RANGES=exclusive} delete from singers where id = 1",
+                StatementType.UPDATE,
+            ),
+            (
+                "@{SELECT=1} update singers set name = 'a' where id = 1",
+                StatementType.UPDATE,
+            ),
+        )
+        for query, expected_type in simple_cases:
+            with self.subTest(query=query):
+                parsed = classify_statement(query)
+                self.assertEqual(parsed.statement_type, expected_type)
+                self.assertEqual(parsed.statement.sql, query)
+
+        parameterized_cases = (
+            (
+                "@{FORCE_INDEX=idx} SELECT * FROM singers WHERE id = %s",
+                (1,),
+                StatementType.QUERY,
+                "@{FORCE_INDEX=idx} SELECT * FROM singers WHERE id = @a0",
+                {"a0": 1},
+                {"a0": param_types.INT64},
+            ),
+            (
+                "@{LOCK_SCANNED_RANGES=exclusive} insert into singers (id) values (%s)",
+                (1,),
+                StatementType.INSERT,
+                "@{LOCK_SCANNED_RANGES=exclusive} insert into singers (id) values (@a0)",
+                {"a0": 1},
+                {"a0": param_types.INT64},
+            ),
+            (
+                "@{LOCK_SCANNED_RANGES=exclusive} "
+                "UPDATE singers SET name = %s WHERE id = %s",
+                ("Alice", 1),
+                StatementType.UPDATE,
+                "@{LOCK_SCANNED_RANGES=exclusive} "
+                "UPDATE singers SET name = @a0 WHERE id = @a1",
+                {"a0": "Alice", "a1": 1},
+                {"a0": param_types.STRING, "a1": param_types.INT64},
+            ),
+        )
+        for (
+            query,
+            args,
+            expected_type,
+            expected_sql,
+            expected_params,
+            expected_param_types,
+        ) in parameterized_cases:
+            with self.subTest(query=query):
+                parsed = classify_statement(query, args)
+                self.assertEqual(parsed.statement_type, expected_type)
+                self.assertEqual(parsed.statement.sql, expected_sql)
+                self.assertEqual(parsed.statement.params, expected_params)
+                self.assertEqual(parsed.statement.param_types, expected_param_types)
+
+        leading_comment_parsed = classify_statement(
+            "/* lead */ @{FORCE_INDEX=idx} SELECT 1"
+        )
+        self.assertEqual(leading_comment_parsed.statement_type, StatementType.QUERY)
+        self.assertEqual(
+            leading_comment_parsed.statement.sql, "@{FORCE_INDEX=idx} SELECT 1"
+        )
+
+        inline_comment_parsed = classify_statement(
+            "@{FORCE_INDEX=idx} /* mid */ SELECT 1"
+        )
+        self.assertEqual(inline_comment_parsed.statement_type, StatementType.QUERY)
+        self.assertEqual(
+            inline_comment_parsed.statement.sql.split(),
+            ["@{FORCE_INDEX=idx}", "SELECT", "1"],
+        )
+
+    def test_classify_statement_with_quoted_values_in_hints(self):
+        cases = (
+            ("@{TAG='a}b'} SELECT 1", StatementType.QUERY),
+            (
+                "@{TAG=\"a}b\"} UPDATE singers SET name = 'x' WHERE id = 1",
+                StatementType.UPDATE,
+            ),
+            (
+                "@{FORCE_INDEX=`a}b`} DELETE FROM singers WHERE id = 1",
+                StatementType.UPDATE,
+            ),
+            ('@{TAG="it\'s } ok"} SELECT 1', StatementType.QUERY),
+            ("@{TAG='say \"}\" ok'} SELECT 1", StatementType.QUERY),
+            (r"@{TAG='a\'}b'} SELECT 1", StatementType.QUERY),
+            (
+                r'@{TAG="a\"}b"} INSERT INTO singers (id) VALUES (1)',
+                StatementType.INSERT,
+            ),
+            (r"@{FORCE_INDEX=`a\`}b`} SELECT 1", StatementType.QUERY),
+            (r"@{TAG='a\\'} SELECT 1", StatementType.QUERY),
+        )
+        for query, expected_type in cases:
+            with self.subTest(query=query):
+                parsed = classify_statement(query)
+                self.assertEqual(parsed.statement_type, expected_type)
+                self.assertEqual(parsed.statement.sql, query)
+
+    def test_classify_statement_hint_negative_and_malformed_cases(self):
+        unknown_cases = (
+            "@{FORCE_INDEX=idx} CREATE TABLE singers (id INT64) PRIMARY KEY (id)",
+            "@{FORCE_INDEX=idx} COMMIT",
+            "@{SELECT=1}",
+            "@{SELECT=1",
+            "@{FORCE_INDEX=idx} SELECTED * FROM singers",
+            "@{FORCE_INDEX=idx} FROMAGE",
+            "@{FORCE_INDEX=idx} GRAPH_TABLE",
+            "@{FORCE_INDEX=idx} WITHOUT",
+            "@{FORCE_INDEX=idx} WITH_CTE",
+            "@{FOO=1} @{SELECT=1} UPDATE singers SET name = 'a' WHERE id = 1",
+            "@param",
+            "@SELECT",
+            "@FROM",
+            "@GRAPH",
+            "@",
+            "@{FORCE_INDEX=idx SELECT 1",
+            r"@{TAG='a\'} SELECT 1",
+            "@{TAG='unclosed",
+            "@{TAG='trailing\\",
+        )
+        for query in unknown_cases:
+            with self.subTest(query=query):
+                parsed = classify_statement(query)
+                self.assertEqual(parsed.statement_type, StatementType.UNKNOWN)
+                self.assertEqual(parsed.statement.sql, query)
+
+    def test_get_statement_type_with_leading_whitespace_and_empty_input(self):
+        from google.cloud.spanner_dbapi.parse_utils import _get_statement_type
+
+        cases = (
+            ("", StatementType.UNKNOWN),
+            ("   ", StatementType.UNKNOWN),
+            ("  @{FORCE_INDEX=idx} SELECT 1", StatementType.QUERY),
+            (
+                "  @ { FORCE_INDEX=idx } UPDATE singers SET name = 'a'",
+                StatementType.UPDATE,
+            ),
+            ("  @foo", StatementType.UNKNOWN),
+        )
+        for query, expected_type in cases:
+            with self.subTest(query=query):
+                self.assertEqual(_get_statement_type(query), expected_type)
+
+    def test_ensure_where_clause_skips_hint_prefixed_dml(self):
+        from google.cloud.spanner_dbapi.parse_utils import ensure_where_clause
+
+        cases = (
+            "@{LOCK_SCANNED_RANGES=exclusive} DELETE FROM singers",
+            "  @ { LOCK_SCANNED_RANGES=exclusive } UPDATE singers SET name = 'a'",
+            "@{LOCK_SCANNED_RANGES=exclusive} "
+            "UPDATE singers SET name = 'a' THEN RETURN id",
+            "@{LOCK_SCANNED_RANGES=exclusive DELETE FROM singers",
+        )
+        for sql in cases:
+            with self.subTest(sql=sql):
+                self.assertEqual(ensure_where_clause(sql), sql)
