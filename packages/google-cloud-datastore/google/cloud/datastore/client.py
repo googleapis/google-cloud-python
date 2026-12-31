@@ -222,6 +222,11 @@ def _extended_lookup(
         # set new transaction id if we just started a transaction
         if transaction and lookup_response.transaction:
             transaction._begin_with_id(lookup_response.transaction)
+            # Later requests for deferred keys must join this transaction
+            # rather than ask the backend to start another one.
+            read_options = helpers.get_read_options(
+                eventual, transaction.id, read_time, None
+            )
 
         # Accumulate the new results.
         results.extend(result.entity for result in lookup_response.found)
