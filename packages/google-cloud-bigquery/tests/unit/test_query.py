@@ -1604,6 +1604,23 @@ class Test_StructQueryParameter(unittest.TestCase):
         self.assertEqual(param.struct_types, {"bar": "INT64", "baz": "STRING"})
         self.assertEqual(param.struct_values, {"bar": 123, "baz": "abc"})
 
+    def test_from_api_repr_w_null_scalar_field(self):
+        # The back-end omits "value" for NULL scalar fields.
+        RESOURCE = {
+            "name": "foo",
+            "parameterType": {
+                "type": "STRUCT",
+                "structTypes": [
+                    {"name": "bar", "type": {"type": "INT64"}},
+                    {"name": "baz", "type": {"type": "STRING"}},
+                ],
+            },
+            "parameterValue": {"structValues": {"bar": {}, "baz": {"value": "abc"}}},
+        }
+        klass = self._get_target_class()
+        param = klass.from_api_repr(RESOURCE)
+        self.assertEqual(param.struct_values, {"bar": None, "baz": "abc"})
+
     def test_from_api_repr_w_nested_array(self):
         from google.cloud.bigquery.query import ArrayQueryParameter
 

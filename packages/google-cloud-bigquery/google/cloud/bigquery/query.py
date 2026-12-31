@@ -26,7 +26,6 @@ from google.cloud.bigquery._helpers import _rows_from_json
 from google.cloud.bigquery._helpers import _SCALAR_VALUE_TO_JSON_PARAM
 from google.cloud.bigquery._helpers import _SUPPORTED_RANGE_ELEMENTS
 
-
 _SCALAR_VALUE_TYPE = Optional[
     Union[str, int, float, decimal.Decimal, bool, datetime.datetime, datetime.date]
 ]
@@ -891,7 +890,9 @@ class StructQueryParameter(_AbstractQueryParameter):
                 }
                 converted = ArrayQueryParameter.from_api_repr(struct_resource)
             else:
-                value = value["value"]
+                # "value" might not be present if the resource originates
+                # from the back-end - the latter omits it for None values.
+                value = value.get("value")
                 converted = _helpers.SCALAR_QUERY_PARAM_PARSER.to_py(
                     value, schema.SchemaField(cast(str, name), type_)
                 )
