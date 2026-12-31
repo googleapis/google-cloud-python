@@ -489,6 +489,23 @@ class TestCredentials:
         refresh.assert_not_called()
         apply.assert_called()
 
+    @pytest.mark.asyncio
+    async def test_token_usage_metrics(self):
+        creds = self.make_credentials()
+        creds.token = "token"
+        creds.expiry = None
+
+        headers = {}
+        await creds.before_request(mock.Mock(), "GET", "https://example.com", headers)
+        assert headers["authorization"] == "Bearer token"
+        assert headers["x-goog-api-client"] == "cred-type/u"
+
+        headers_with_client = {"x-goog-api-client": "gl-python/3.11"}
+        await creds.before_request(
+            mock.Mock(), "GET", "https://example.com", headers_with_client
+        )
+        assert headers_with_client["x-goog-api-client"] == "gl-python/3.11 cred-type/u"
+
 
 class TestUserAccessTokenCredentials(object):
     def test_instance(self):
