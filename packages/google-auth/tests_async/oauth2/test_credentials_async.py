@@ -21,7 +21,7 @@ from unittest import mock
 
 import pytest  # type: ignore
 
-from google.auth import _helpers, exceptions, transport
+from google.auth import _default_async, _helpers, exceptions, transport
 from google.oauth2 import _credentials_async as _credentials_async
 from google.oauth2 import credentials
 from tests.oauth2 import test_credentials
@@ -117,6 +117,97 @@ class TestCredentials:
         with pytest.raises(exceptions.RefreshError, match="necessary fields"):
             await credentials_.refresh(request)
 
+        request.assert_not_called()
+
+    @mock.patch("google.oauth2._reauth_async.refresh_grant", autospec=True)
+    @pytest.mark.asyncio
+    async def test_refresh_with_non_default_universe_domain(self, refresh_grant):
+        request = mock.AsyncMock(spec=["transport.Request"])
+        creds = _credentials_async.Credentials(
+            token=None,
+            refresh_token=self.REFRESH_TOKEN,
+            token_uri=self.TOKEN_URI,
+            client_id=self.CLIENT_ID,
+            client_secret=self.CLIENT_SECRET,
+            universe_domain="dummy_universe.com",
+        )
+
+        with pytest.raises(
+            exceptions.RefreshError,
+            match="User credential refresh is only supported in the default "
+            "googleapis.com universe domain, but the current universe domain "
+            "is dummy_universe.com.",
+        ):
+            await creds.refresh(request)
+
+        refresh_grant.assert_not_called()
+        request.assert_not_called()
+
+    @mock.patch("google.oauth2._reauth_async.refresh_grant", autospec=True)
+    @pytest.mark.asyncio
+    async def test_refresh_with_non_default_universe_domain_cloned(self, refresh_grant):
+        request = mock.AsyncMock(spec=["transport.Request"])
+        creds = self.make_credentials().with_universe_domain("custom.example")
+
+        with pytest.raises(
+            exceptions.RefreshError,
+            match="refresh is only supported in the default googleapis.com "
+            "universe domain",
+        ):
+            await creds.refresh(request)
+
+        refresh_grant.assert_not_called()
+        request.assert_not_called()
+
+    @mock.patch("google.oauth2._reauth_async.refresh_grant", autospec=True)
+    @pytest.mark.asyncio
+    async def test_before_request_non_default_universe_from_authorized_user_info(
+        self, refresh_grant
+    ):
+        info = test_credentials.AUTH_USER_INFO.copy()
+        info["universe_domain"] = "custom.example"
+        creds = _credentials_async.Credentials.from_authorized_user_info(info)
+        assert creds.universe_domain == "custom.example"
+        assert creds.token_uri is None
+
+        request = mock.AsyncMock(spec=["transport.Request"])
+        with pytest.raises(
+            exceptions.RefreshError,
+            match="refresh is only supported in the default googleapis.com "
+            "universe domain",
+        ):
+            await creds.before_request(
+                request, "GET", "https://storage.custom.example/v1/b", {}
+            )
+
+        refresh_grant.assert_not_called()
+        request.assert_not_called()
+
+    @mock.patch("google.oauth2._reauth_async.refresh_grant", autospec=True)
+    @pytest.mark.asyncio
+    async def test_default_async_load_credentials_non_default_universe(
+        self, refresh_grant, tmp_path
+    ):
+        info = test_credentials.AUTH_USER_INFO.copy()
+        info["universe_domain"] = "custom.example"
+        cred_file = tmp_path / "authorized_user.json"
+        cred_file.write_text(json.dumps(info), encoding="utf-8")
+
+        creds, project_id = _default_async.load_credentials_from_file(str(cred_file))
+        assert isinstance(creds, _credentials_async.Credentials)
+        assert project_id is None
+        assert creds.universe_domain == "custom.example"
+        assert creds.token_uri is None
+
+        request = mock.AsyncMock(spec=["transport.Request"])
+        with pytest.raises(
+            exceptions.RefreshError,
+            match="refresh is only supported in the default googleapis.com "
+            "universe domain",
+        ):
+            await creds.refresh(request)
+
+        refresh_grant.assert_not_called()
         request.assert_not_called()
 
     @mock.patch("google.oauth2._reauth_async.refresh_grant", autospec=True)

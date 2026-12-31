@@ -902,6 +902,76 @@ class TestCredentials(object):
         assert creds.expiry == expiry
         assert creds.expired
 
+    def test_from_authorized_user_info_preserves_valid_default_universe_token_uri(self):
+        info = AUTH_USER_INFO.copy()
+        regional_token_uri = "https://oauth2-eu.googleapis.com/token"
+        info["token_uri"] = regional_token_uri
+
+        creds = credentials.Credentials.from_authorized_user_info(info)
+        assert creds.token_uri == regional_token_uri
+
+        round_trip = credentials.Credentials.from_authorized_user_info(
+            json.loads(creds.to_json())
+        )
+        assert round_trip.token_uri == regional_token_uri
+
+        info_upper = info.copy()
+        info_upper["universe_domain"] = "GOOGLEAPIS.COM"
+        creds_upper = credentials.Credentials.from_authorized_user_info(info_upper)
+        assert creds_upper.token_uri == regional_token_uri
+
+    @pytest.mark.parametrize(
+        "bad_token_uri",
+        [
+            "https://other.example/token",
+            "http://oauth2.googleapis.com/token",
+            "https://oauth2.googleapis.com@other.example/token",
+            "https://oauth2.googleapis.com../token",
+        ],
+    )
+    def test_from_authorized_user_info_overrides_invalid_default_universe_token_uri(
+        self, bad_token_uri
+    ):
+        info = AUTH_USER_INFO.copy()
+        info["token_uri"] = bad_token_uri
+
+        creds = credentials.Credentials.from_authorized_user_info(info)
+        assert creds.token_uri == credentials._GOOGLE_OAUTH2_TOKEN_ENDPOINT
+
+    def test_from_authorized_user_info_non_default_universe_domain(self):
+        info = AUTH_USER_INFO.copy()
+        info["universe_domain"] = "custom.example"
+
+        creds = credentials.Credentials.from_authorized_user_info(info)
+        assert creds.universe_domain == "custom.example"
+        assert creds.token_uri is None
+        serialized = json.loads(creds.to_json())
+        assert "token_uri" not in serialized
+        assert serialized["universe_domain"] == "custom.example"
+
+        info["token_uri"] = "https://oauth2.googleapis.com/token"
+        creds_cross_universe = credentials.Credentials.from_authorized_user_info(info)
+        assert creds_cross_universe.token_uri is None
+
+        info["token_uri"] = "https://other.example/token"
+        creds_other_host = credentials.Credentials.from_authorized_user_info(info)
+        assert creds_other_host.token_uri is None
+
+        matching_token_uri = "https://oauth2.custom.example/token"
+        info["token_uri"] = matching_token_uri
+        creds_matching = credentials.Credentials.from_authorized_user_info(info)
+        assert creds_matching.token_uri == matching_token_uri
+        round_trip = credentials.Credentials.from_authorized_user_info(
+            json.loads(creds_matching.to_json())
+        )
+        assert round_trip.token_uri == matching_token_uri
+        with pytest.raises(
+            exceptions.RefreshError,
+            match="refresh is only supported in the default googleapis.com "
+            "universe domain",
+        ):
+            round_trip.refresh(mock.Mock())
+
     def test_from_authorized_user_file(self):
         info = AUTH_USER_INFO.copy()
 

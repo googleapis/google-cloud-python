@@ -841,3 +841,81 @@ def test_compare_universe_domains_invalid_inputs(
         match="Universe domain must be a valid non-empty domain string",
     ):
         _helpers.compare_universe_domains(universe_domain, expected_universe_domain)
+
+
+@pytest.mark.parametrize(
+    "url,universe_domain,require_universe_match",
+    [
+        ("https://oauth2.googleapis.com/token", "googleapis.com", True),
+        ("https://oauth2-eu.googleapis.com/token", "googleapis.com", True),
+        ("https://oauth2.googleapis.com:443/token", "googleapis.com", True),
+        ("https://oauth2.googleapis.com./token", "googleapis.com", True),
+        ("HTTPS://OAUTH2.GOOGLEAPIS.COM/token", "googleapis.com", True),
+        ("https://oauth2.googleapis.com/token", "GOOGLEAPIS.COM", True),
+        ("https://oauth2.custom.example/token", "custom.example", True),
+        ("https://custom.example/token", "custom.example", True),
+        ("https://oauth2.dummy_universe.com/token", "dummy_universe.com", True),
+        ("https://oauth2.custom.example/token", "CUSTOM.EXAMPLE", True),
+        ("https://notgoogleapis.com/token", "custom.example", False),
+        ("https://oauth2.custom.example.:8443/token", "custom.example", False),
+        ("https://www.googleapis.com/oauth2/v4/token", "GOOGLEAPIS.COM", False),
+    ],
+)
+def test_is_valid_https_url_for_universe_valid(
+    url, universe_domain, require_universe_match
+):
+    assert (
+        _helpers.is_valid_https_url_for_universe(
+            url, universe_domain, require_universe_match=require_universe_match
+        )
+        is True
+    )
+
+
+@pytest.mark.parametrize(
+    "url,universe_domain,require_universe_match",
+    [
+        (None, "googleapis.com", True),
+        ("", "googleapis.com", True),
+        (123, "googleapis.com", True),
+        (b"https://oauth2.custom.example/token", "custom.example", False),
+        ("https://oauth2.googleapis.com/token#frag", "googleapis.com", True),
+        ("https://oauth2.googleapis.com\\@other.example/token", "googleapis.com", True),
+        ("https://oauth2.googleapis.com/\x00token", "googleapis.com", True),
+        ("https://oauth2.googleapis.com/token ", "googleapis.com", True),
+        ("http://oauth2.googleapis.com/token", "googleapis.com", True),
+        ("https:oauth2.googleapis.com/token", "googleapis.com", True),
+        ("https://oauth2.googleapis.com@other.example/token", "googleapis.com", True),
+        ("https://oauth2.googleapis.com:99999/token", "googleapis.com", True),
+        ("https://[::1/token", "googleapis.com", True),
+        ("https:///token", "googleapis.com", True),
+        ("https://.custom.example/token", "custom.example", True),
+        ("https://oauth2.googleapis.com../token", "googleapis.com", True),
+        ("https://oauth2.custom.example../token", "custom.example", False),
+        ("https://oauth2..custom.example/token", "custom.example", True),
+        ("https://bücher.example/token", "googleapis.com", True),
+        ("https://www\u3002googleapis\u3002com/token", "custom.example", False),
+        ("https://www.%67oogleapis.com/token", "custom.example", False),
+        ("https://other.example/token", "googleapis.com", True),
+        ("https://oauth2.googleapis.com.other.example/token", "googleapis.com", True),
+        ("https://x-.googleapis.com/token", "googleapis.com", True),
+        ("https://x-.googleapis.com/token", "custom.example", False),
+        ("https://oauth2.custom.example/token", "bad domain", True),
+        ("https://oauth2.custom.example/token", "bad domain", False),
+        ("https://oauth2.googleapis.com/token", "custom.example", True),
+        ("https://oauth2.googleapis.com/token", "custom.example", False),
+        ("https://googleapis.com/token", "custom.example", False),
+        ("https://notcustom.example/token", "custom.example", True),
+        ("https://[2001:db8::1]/token", "custom.example", True),
+        ("https://bad$host.custom.example/token", "custom.example", True),
+    ],
+)
+def test_is_valid_https_url_for_universe_invalid(
+    url, universe_domain, require_universe_match
+):
+    assert (
+        _helpers.is_valid_https_url_for_universe(
+            url, universe_domain, require_universe_match=require_universe_match
+        )
+        is False
+    )

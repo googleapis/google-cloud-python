@@ -323,6 +323,93 @@ def compare_universe_domains(
         )
 
 
+def _parse_https_hostname(url: Any) -> Optional[str]:
+    """Validates an HTTPS URL and returns its normalized ASCII hostname, or None."""
+    if (
+        not isinstance(url, str)
+        or not url
+        or "#" in url
+        or "\\" in url
+        or not url.isprintable()
+        or any(ch.isspace() for ch in url)
+    ):
+        return None
+    try:
+        parsed = urllib.parse.urlsplit(url)
+        # urlsplit() validates the port lazily when .port is accessed.
+        _ = parsed.port
+    except ValueError:
+        return None
+    if (
+        parsed.scheme.lower() != "https"
+        or not url[len(parsed.scheme) :].startswith("://")
+        or "@" in parsed.netloc
+    ):
+        return None
+    hostname = (parsed.hostname or "").removesuffix(".").lower()
+    if (
+        not hostname
+        or hostname.startswith(".")
+        or hostname.endswith(".")
+        or ".." in hostname
+        or not hostname.isascii()
+        or "%" in hostname
+    ):
+        return None
+    return hostname
+
+
+def is_valid_https_url_for_universe(
+    url: Any,
+    universe_domain: Any,
+    *,
+    require_universe_match: bool = True,
+) -> bool:
+    """Checks whether ``url`` is a valid HTTPS URL for ``universe_domain``.
+
+    Args:
+        url (Any): Candidate endpoint URL.
+        universe_domain (Any): Effective universe domain.
+        require_universe_match (bool): When ``True`` (default), the URL host
+            must equal or be a subdomain of ``universe_domain``. When ``False``,
+            non-default universes accept any valid non-``googleapis.com`` HTTPS
+            host.
+
+    Returns:
+        bool: ``True`` if ``url`` is a valid HTTPS URL without userinfo,
+            fragments, backslashes, or whitespace satisfying the universe
+            domain policy; ``False`` otherwise.
+    """
+    hostname = _parse_https_hostname(url)
+    if hostname is None:
+        return False
+
+    try:
+        validate_universe_domain(universe_domain)
+    except exceptions.InvalidValue:
+        return False
+
+    normalized_universe = universe_domain.lower()
+    if normalized_universe == DEFAULT_UNIVERSE_DOMAIN:
+        return bool(_DEFAULT_UNIVERSE_HOST_PATTERN.fullmatch(hostname))
+
+    if hostname == DEFAULT_UNIVERSE_DOMAIN or hostname.endswith(
+        f".{DEFAULT_UNIVERSE_DOMAIN}"
+    ):
+        return False
+
+    if not require_universe_match:
+        return True
+
+    try:
+        validate_universe_domain(hostname)
+    except exceptions.InvalidValue:
+        return False
+    return hostname == normalized_universe or hostname.endswith(
+        f".{normalized_universe}"
+    )
+
+
 def scopes_to_string(scopes):
     """Converts scope value to a string suitable for sending to OAuth 2.0
     authorization servers.
