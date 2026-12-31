@@ -281,6 +281,16 @@ class TestCursor(unittest.TestCase):
         third_page = cursor.fetchmany(size=2)
         self.assertEqual(third_page, [])
 
+    def test_fetchmany_w_zero_size_does_not_consume_rows(self):
+        from google.cloud.bigquery import dbapi
+
+        connection = dbapi.connect(self._mock_client(rows=[(1, 2, 3), (4, 5, 6)]))
+        cursor = connection.cursor()
+        cursor.execute("SELECT a, b, c;")
+
+        self.assertEqual(cursor.fetchmany(size=0), [])
+        self.assertEqual(cursor.fetchall(), [(1, 2, 3), (4, 5, 6)])
+
     def test_fetchmany_w_arraysize(self):
         from google.cloud.bigquery import dbapi
 

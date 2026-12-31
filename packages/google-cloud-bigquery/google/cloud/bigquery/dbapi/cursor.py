@@ -396,6 +396,10 @@ class Cursor(object):
         self._try_fetch(size=size)
         rows = []
 
+        if size <= 0:
+            # Don't consume (and silently drop) a row when none was requested.
+            return rows
+
         for row in self._query_data:
             rows.append(row)
             if len(rows) >= size:
