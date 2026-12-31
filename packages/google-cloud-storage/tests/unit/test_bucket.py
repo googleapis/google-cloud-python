@@ -13,12 +13,19 @@
 # limitations under the License.
 
 import datetime
+import time
 import unittest
+from urllib.parse import parse_qsl, urlsplit
 
 import mock
 import pytest
 
-from google.cloud.storage._helpers import _NOW, _UTC, _get_default_storage_base_url
+from google.cloud.storage._helpers import (
+    _DEFAULT_UNIVERSE_DOMAIN,
+    _NOW,
+    _UTC,
+    _get_default_storage_base_url,
+)
 from google.cloud.storage.blob import _quote
 from google.cloud.storage.constants import (
     PUBLIC_ACCESS_PREVENTION_ENFORCED,
@@ -4702,7 +4709,7 @@ class Test_Bucket(unittest.TestCase):
         bucket = self._make_one(name=bucket_name, client=client)
 
         if version is None:
-            effective_version = "v2"
+            effective_version = "v4"
         else:
             effective_version = version
 
@@ -4810,8 +4817,77 @@ class Test_Bucket(unittest.TestCase):
             stacklevel=2,
         )
 
-    def test_generate_signed_url_no_version_passed_warning(self):
+    def test_generate_signed_url_no_version_passed(self):
         self._generate_signed_url_helper()
+
+    def _make_signing_credentials_for_url(self):
+        credentials = _create_signing_credentials(_DEFAULT_UNIVERSE_DOMAIN)
+        credentials.signer_email = "service@example.com"
+        credentials.sign_bytes.return_value = b"DEADBEEF"
+        return credentials
+
+    def test_generate_signed_url_default_is_v4(self):
+        credentials = self._make_signing_credentials_for_url()
+        client = self._make_client(
+            _credentials=credentials, universe_domain=_DEFAULT_UNIVERSE_DOMAIN
+        )
+        bucket = self._make_one(name="bucket-name", client=client)
+
+        signed_url = bucket.generate_signed_url(expiration=datetime.timedelta(hours=1))
+        params = dict(parse_qsl(urlsplit(signed_url).query))
+        self.assertEqual(params["X-Goog-Algorithm"], "GOOG4-RSA-SHA256")
+        self.assertIn("X-Goog-Credential", params)
+        self.assertIn("X-Goog-Date", params)
+        self.assertEqual(params["X-Goog-Expires"], "3600")
+        self.assertEqual(params["X-Goog-SignedHeaders"], "host")
+        self.assertEqual(params["X-Goog-Signature"], "4445414442454546")
+        for v2_param in ("GoogleAccessId", "Expires", "Signature"):
+            self.assertNotIn(v2_param, params)
+
+    def test_generate_signed_url_default_enforces_v4_max_expiration(self):
+        credentials = self._make_signing_credentials_for_url()
+        client = self._make_client(
+            _credentials=credentials, universe_domain=_DEFAULT_UNIVERSE_DOMAIN
+        )
+        bucket = self._make_one(name="bucket-name", client=client)
+
+        expirations = [
+            ("timedelta_over_7_days", datetime.timedelta(days=8)),
+            ("seconds_over_7_days", 604801),
+            ("unix_timestamp", int(time.time()) + 3600),
+        ]
+        for label, expiration in expirations:
+            with self.subTest(case=label):
+                with self.assertRaisesRegex(
+                    ValueError, "Max allowed expiration interval is seven days"
+                ):
+                    bucket.generate_signed_url(expiration=expiration)
+        credentials.sign_bytes.assert_not_called()
+
+    def test_generate_signed_url_explicit_v2_end_to_end(self):
+        credentials = self._make_signing_credentials_for_url()
+        client = self._make_client(
+            _credentials=credentials, universe_domain=_DEFAULT_UNIVERSE_DOMAIN
+        )
+        bucket = self._make_one(name="bucket-name", client=client)
+
+        unix_expiration = int(time.time()) + 3600
+        expirations = [
+            ("unix_timestamp", unix_expiration, str(unix_expiration)),
+            ("timedelta_over_7_days", datetime.timedelta(days=10), None),
+        ]
+        for label, expiration, expected_expires in expirations:
+            with self.subTest(case=label):
+                signed_url = bucket.generate_signed_url(
+                    expiration=expiration, version="v2"
+                )
+                params = dict(parse_qsl(urlsplit(signed_url).query))
+                self.assertEqual(params["GoogleAccessId"], "service@example.com")
+                self.assertIn("Expires", params)
+                if expected_expires is not None:
+                    self.assertEqual(params["Expires"], expected_expires)
+                self.assertEqual(params["Signature"], "REVBREJFRUY=")
+                self.assertNotIn("X-Goog-Algorithm", params)
 
     def _generate_signed_url_v2_helper(self, **kw):
         version = "v2"
@@ -4862,7 +4938,7 @@ class Test_Bucket(unittest.TestCase):
         self._generate_signed_url_helper(version, **kw)
 
     def test_generate_signed_url_v4_w_defaults(self):
-        self._generate_signed_url_v2_helper()
+        self._generate_signed_url_v4_helper()
 
     def test_generate_signed_url_v4_w_endpoint(self):
         self._generate_signed_url_v4_helper(
