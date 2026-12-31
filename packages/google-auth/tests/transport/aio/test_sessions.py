@@ -25,7 +25,7 @@ from aioresponses import aioresponses  # type: ignore
 
 import google.auth.credentials
 import google.auth.transport.requests
-from google.auth import _helpers, crypt, jwt
+from google.auth import _helpers, api_key, crypt, jwt
 from google.auth.aio.credentials import AnonymousCredentials, Credentials
 from google.auth.aio.transport import (
     _DEFAULT_TIMEOUT_SECONDS,
@@ -719,6 +719,7 @@ class TestSyncCredentialsAdapter(object):
         sync_credentials.expiry = Mock()
         sync_credentials.valid = True
         sync_credentials.expired = False
+        sync_credentials.universe_domain = "custom.example"
         adapter = sessions._SyncCredentialsAdapter(sync_credentials)
         headers = {}
 
@@ -730,6 +731,8 @@ class TestSyncCredentialsAdapter(object):
         assert adapter.expiry is sync_credentials.expiry
         assert adapter.valid is True
         assert adapter.expired is False
+        assert adapter.universe_domain == "custom.example"
+        assert adapter._universe_domain is None
 
         # The same synchronous transport is used for every call.
         sync_request = sync_credentials.before_request.call_args.args[0]
@@ -860,3 +863,48 @@ class TestSyncCredentialsAdapter(object):
         sync_credentials.release_refresh.set()
         await refresh_task
         assert sync_credentials.refresh_calls == 1
+
+    @pytest.mark.asyncio
+    async def test_universe_domain_delegation(self):
+        default_creds = api_key.Credentials("key-1")
+        default_adapter = sessions._SyncCredentialsAdapter(default_creds)
+        assert (
+            default_adapter.universe_domain
+            == google.auth.credentials.DEFAULT_UNIVERSE_DOMAIN
+        )
+        assert default_adapter._universe_domain is None
+        assert (
+            google.auth.credentials._get_explicit_universe_domain(default_adapter)
+            is None
+        )
+
+        explicit_default = api_key.Credentials(
+            "key-2", universe_domain=google.auth.credentials.DEFAULT_UNIVERSE_DOMAIN
+        )
+        explicit_adapter = sessions._SyncCredentialsAdapter(explicit_default)
+        assert (
+            explicit_adapter.universe_domain
+            == google.auth.credentials.DEFAULT_UNIVERSE_DOMAIN
+        )
+        assert (
+            explicit_adapter._universe_domain
+            == google.auth.credentials.DEFAULT_UNIVERSE_DOMAIN
+        )
+        assert (
+            google.auth.credentials._get_explicit_universe_domain(explicit_adapter)
+            == google.auth.credentials.DEFAULT_UNIVERSE_DOMAIN
+        )
+
+        custom_creds = api_key.Credentials("key-3", universe_domain="custom.example")
+        authed_session = sessions.AsyncAuthorizedSession(
+            custom_creds, auth_request=MockRequest()
+        )
+        assert authed_session._credentials.universe_domain == "custom.example"
+        assert authed_session._credentials._universe_domain == "custom.example"
+        assert (
+            google.auth.credentials._get_explicit_universe_domain(
+                authed_session._credentials
+            )
+            == "custom.example"
+        )
+        await authed_session.close()

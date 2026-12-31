@@ -21,22 +21,35 @@ This module provides authentication using the `API key`_.
 from google.auth import _helpers, credentials, exceptions
 
 
-class Credentials(credentials.Credentials):
+class Credentials(credentials.CredentialsWithUniverseDomain):
     """API key credentials.
     These credentials use API key to provide authorization to applications.
     """
 
-    def __init__(self, token):
+    def __init__(self, token, universe_domain=None):
         """
         Args:
-            token (str): API key string
+            token (str): API key string.
+            universe_domain (Optional[str]): The universe domain. The default
+                universe domain is googleapis.com.
+
         Raises:
-            ValueError: If the provided API key is not a non-empty string.
+            google.auth.exceptions.InvalidValue: If the provided API key is not
+                a non-empty string, or if ``universe_domain`` is provided and is
+                not a valid domain string.
         """
         super(Credentials, self).__init__()
         if not token:
             raise exceptions.InvalidValue("Token must be a non-empty API key string")
+        if universe_domain is not None:
+            _helpers.validate_universe_domain(universe_domain)
         self.token = token
+        self._universe_domain = universe_domain
+
+    @_helpers.copy_docstring(credentials.CredentialsWithUniverseDomain)
+    def with_universe_domain(self, universe_domain):
+        _helpers.validate_universe_domain(universe_domain)
+        return self.__class__(self.token, universe_domain=universe_domain)
 
     @property
     def expired(self):

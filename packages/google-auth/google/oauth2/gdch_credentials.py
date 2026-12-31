@@ -25,7 +25,7 @@ SERVICE_ACCOUNT_TOKEN_TYPE = "urn:k8s:params:oauth:token-type:serviceaccount"
 JWT_LIFETIME = datetime.timedelta(seconds=3600)  # 1 hour
 
 
-class ServiceAccountCredentials(credentials.Credentials):
+class ServiceAccountCredentials(credentials.CredentialsWithUniverseDomain):
     """Credentials for GDCH (`Google Distributed Cloud Hosted`_) for service
     account users.
 
@@ -75,7 +75,14 @@ class ServiceAccountCredentials(credentials.Credentials):
     """
 
     def __init__(
-        self, signer, service_identity_name, project, audience, token_uri, ca_cert_path
+        self,
+        signer,
+        service_identity_name,
+        project,
+        audience,
+        token_uri,
+        ca_cert_path,
+        universe_domain=None,
     ):
         """
         Args:
@@ -88,14 +95,23 @@ class ServiceAccountCredentials(credentials.Credentials):
             ca_cert_path (str): The CA cert path for token server side TLS
                 certificate verification. If the token server uses well known
                 CA, then this parameter can be `None`.
+            universe_domain (Optional[str]): The universe domain. The default
+                universe domain is googleapis.com.
+
+        Raises:
+            google.auth.exceptions.InvalidValue: If ``universe_domain`` is
+                provided and is not a valid domain string.
         """
         super(ServiceAccountCredentials, self).__init__()
+        if universe_domain is not None:
+            _helpers.validate_universe_domain(universe_domain)
         self._signer = signer
         self._service_identity_name = service_identity_name
         self._project = project
         self._audience = audience
         self._token_uri = token_uri
         self._ca_cert_path = ca_cert_path
+        self._universe_domain = universe_domain
 
     def _create_jwt(self):
         now = _helpers.utcnow()
@@ -158,16 +174,31 @@ class ServiceAccountCredentials(credentials.Credentials):
             audience,
             self._token_uri,
             self._ca_cert_path,
+            universe_domain=self._universe_domain,
+        )
+
+    @_helpers.copy_docstring(credentials.CredentialsWithUniverseDomain)
+    def with_universe_domain(self, universe_domain):
+        _helpers.validate_universe_domain(universe_domain)
+        return self.__class__(
+            self._signer,
+            self._service_identity_name,
+            self._project,
+            self._audience,
+            self._token_uri,
+            self._ca_cert_path,
+            universe_domain=universe_domain,
         )
 
     @classmethod
-    def _from_signer_and_info(cls, signer, info):
+    def _from_signer_and_info(cls, signer, info, **kwargs):
         """Creates a Credentials instance from a signer and service account
         info.
 
         Args:
             signer (google.auth.crypt.Signer): The signer used to sign JWTs.
             info (Mapping[str, str]): The service account info.
+            kwargs: Additional arguments to pass to the constructor.
 
         Returns:
             google.oauth2.gdch_credentials.ServiceAccountCredentials: The constructed
@@ -179,6 +210,9 @@ class ServiceAccountCredentials(credentials.Credentials):
         if info["format_version"] != "1":
             raise ValueError("Only format version 1 is supported")
 
+        if "universe_domain" not in kwargs or kwargs["universe_domain"] is None:
+            kwargs["universe_domain"] = info.get("universe_domain")
+
         return cls(
             signer,
             info["name"],  # service_identity_name
@@ -186,10 +220,11 @@ class ServiceAccountCredentials(credentials.Credentials):
             None,  # audience
             info["token_uri"],
             info.get("ca_cert_path", None),
+            **kwargs,
         )
 
     @classmethod
-    def from_service_account_info(cls, info):
+    def from_service_account_info(cls, info, **kwargs):
         """Creates a Credentials instance from parsed service account info.
 
         Args:
@@ -216,10 +251,10 @@ class ServiceAccountCredentials(credentials.Credentials):
             ],
             use_rsa_signer=False,
         )
-        return cls._from_signer_and_info(signer, info)
+        return cls._from_signer_and_info(signer, info, **kwargs)
 
     @classmethod
-    def from_service_account_file(cls, filename):
+    def from_service_account_file(cls, filename, **kwargs):
         """Creates a Credentials instance from a service account json file.
 
         Args:
@@ -242,4 +277,4 @@ class ServiceAccountCredentials(credentials.Credentials):
             ],
             use_rsa_signer=False,
         )
-        return cls._from_signer_and_info(signer, info)
+        return cls._from_signer_and_info(signer, info, **kwargs)
