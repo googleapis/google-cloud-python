@@ -22,6 +22,25 @@ from google.cloud.environment_vars import BIGTABLE_EMULATOR
 from google.cloud import bigtable_admin_v2 as admin_v2
 
 
+def _delete_instance_backups(
+    table_client: admin_v2.BigtableTableAdminClient,
+    instance_name: str,
+):
+    """Deletes all backups under an instance before instance deletion."""
+    try:
+        backups = table_client.list_backups(parent=f"{instance_name}/clusters/-")
+        for backup in backups:
+            try:
+                print(f"Deleting stale backup: {backup.name}")
+                table_client.delete_backup(name=backup.name)
+            except NotFound:
+                pass
+            except Exception as e:
+                print(f"Failed to delete stale backup {backup.name}: {e}")
+    except Exception as e:
+        print(f"Failed to list backups for stale instance {instance_name}: {e}")
+
+
 def clear_stale_instances(
     project_id: str,
     prefix: Union[str, Tuple[str, ...]] = (
@@ -46,6 +65,7 @@ def clear_stale_instances(
     client = admin_v2.BigtableInstanceAdminClient(
         client_options={"quota_project_id": project_id}
     )
+    table_client = None
     parent = client.common_project_path(project_id)
     next_page_token = ""
     deleted_count = 0
@@ -76,6 +96,11 @@ def clear_stale_instances(
                         now = datetime.now(timezone.utc)
                         if now - create_time > timedelta(days=older_than_days):
                             try:
+                                if table_client is None:
+                                    table_client = admin_v2.BigtableTableAdminClient(
+                                        client_options={"quota_project_id": project_id}
+                                    )
+                                _delete_instance_backups(table_client, instance.name)
                                 print(f"Deleting stale instance: {instance.name}")
                                 client.delete_instance(name=instance.name)
                                 deleted_count += 1
