@@ -2780,12 +2780,43 @@ class Test_Bucket(unittest.TestCase):
         ssc_rule = found[1]
         self.assertIsInstance(ssc_rule, LifecycleRuleSetStorageClass)
         self.assertEqual(dict(ssc_rule), SSC_RULE)
+        ssc_rule["action"]["storageClass"] = "COLDLINE"
+        stored = list(bucket.lifecycle_rules)[1]
+        self.assertEqual(stored["action"]["storageClass"], "NEARLINE")
 
         multipart_rule = found[2]
         self.assertIsInstance(
             multipart_rule, LifecycleRuleAbortIncompleteMultipartUpload
         )
         self.assertEqual(dict(multipart_rule), MULTIPART_RULE)
+
+    def test_lifecycle_rules_nested_changes_require_reassignment(self):
+        for reassign, age, prefixes in (
+            (False, 30, ["logs/"]),
+            (True, 60, ["logs/", "tmp/"]),
+        ):
+            with self.subTest(reassign=reassign):
+                client = mock.Mock(spec=["_put_resource"])
+                client._put_resource.return_value = {}
+                bucket = self._make_one(client, name="bucket")
+                bucket.lifecycle_rules = [
+                    {
+                        "action": {"type": "Delete"},
+                        "condition": {"age": 30, "matchesPrefix": ["logs/"]},
+                    }
+                ]
+
+                rules = list(bucket.lifecycle_rules)
+                rules[0]["condition"]["age"] = 60
+                rules[0]["condition"]["matchesPrefix"].append("tmp/")
+                if reassign:
+                    bucket.lifecycle_rules = rules
+
+                expected = {"age": age, "matchesPrefix": prefixes}
+                self.assertEqual(next(bucket.lifecycle_rules)["condition"], expected)
+                bucket.update()
+                sent = client._put_resource.call_args.args[1]["lifecycle"]["rule"]
+                self.assertEqual(sent[0]["condition"], expected)
 
     def test_lifecycle_rules_setter_w_dicts(self):
         NAME = "name"
