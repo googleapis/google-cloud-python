@@ -3118,6 +3118,367 @@ class Test_get_type_decoder(unittest.TestCase):
         with self.assertRaises(ValueError):
             self._callFUT(invalid_code_type, "invalid")
 
+    def test_decoders_handle_null_values(self):
+        from google.protobuf.struct_pb2 import NULL_VALUE, Value
+
+        from google.cloud.spanner_v1 import StructType, Type, TypeCode
+
+        from .testdata import singer_pb2
+
+        null_pb = Value(null_value=NULL_VALUE)
+        scalar_types = [
+            TypeCode.BOOL,
+            TypeCode.INT64,
+            TypeCode.FLOAT64,
+            TypeCode.FLOAT32,
+            TypeCode.TIMESTAMP,
+            TypeCode.DATE,
+            TypeCode.STRING,
+            TypeCode.BYTES,
+            TypeCode.NUMERIC,
+            TypeCode.JSON,
+            TypeCode.INTERVAL,
+            TypeCode.UUID,
+        ]
+        for type_code in scalar_types:
+            with self.subTest(type_code=type_code):
+                decoder = self._callFUT(Type(code=type_code), "column_name")
+                self.assertIsNone(decoder(null_pb))
+
+        column_info = {
+            "proto_column": singer_pb2.SingerInfo(),
+            "enum_column": singer_pb2.Genre,
+        }
+        complex_types = [
+            (Type(code=TypeCode.PROTO), "proto_bytes", None),
+            (Type(code=TypeCode.PROTO), "proto_column", column_info),
+            (Type(code=TypeCode.ENUM), "enum_int", None),
+            (Type(code=TypeCode.ENUM), "enum_column", column_info),
+            (
+                Type(code=TypeCode.ARRAY, array_element_type=Type(code=TypeCode.INT64)),
+                "array_column",
+                None,
+            ),
+            (
+                Type(
+                    code=TypeCode.STRUCT,
+                    struct_type=StructType(
+                        fields=[
+                            StructType.Field(
+                                name="value", type_=Type(code=TypeCode.INT64)
+                            )
+                        ]
+                    ),
+                ),
+                "struct_column",
+                None,
+            ),
+        ]
+        for field_type, field_name, active_column_info in complex_types:
+            with self.subTest(field_name=field_name):
+                decoder = self._callFUT(field_type, field_name, active_column_info)
+                self.assertIsNone(decoder(null_pb))
+
+    def test_string_and_bytes_falsy_values(self):
+        from google.protobuf.struct_pb2 import Value
+
+        from google.cloud.spanner_v1 import Type, TypeCode
+
+        string_decoder = self._callFUT(Type(code=TypeCode.STRING), "string_value")
+        self.assertEqual(string_decoder(Value(string_value="")), "")
+        self.assertEqual(string_decoder(Value()), "")
+
+        bytes_decoder = self._callFUT(Type(code=TypeCode.BYTES), "bytes_value")
+        self.assertEqual(bytes_decoder(Value(string_value="")), b"")
+        self.assertEqual(bytes_decoder(Value()), b"")
+
+    def test_bool_falsy_and_truthy_values(self):
+        from google.protobuf.struct_pb2 import Value
+
+        from google.cloud.spanner_v1 import Type, TypeCode
+
+        bool_decoder = self._callFUT(Type(code=TypeCode.BOOL), "bool_value")
+        self.assertIs(bool_decoder(Value(bool_value=False)), False)
+        self.assertIs(bool_decoder(Value(bool_value=True)), True)
+        self.assertIs(bool_decoder(Value()), False)
+
+    def test_float_edge_values(self):
+        import math
+
+        from google.protobuf.struct_pb2 import Value
+
+        from google.cloud.spanner_v1 import Type, TypeCode
+
+        for float_type_code in (TypeCode.FLOAT64, TypeCode.FLOAT32):
+            with self.subTest(type_code=float_type_code):
+                float_decoder = self._callFUT(Type(code=float_type_code), "float_value")
+                self.assertEqual(float_decoder(Value(number_value=0.0)), 0.0)
+                negative_zero = float_decoder(Value(number_value=-0.0))
+                self.assertEqual(negative_zero, 0.0)
+                self.assertEqual(math.copysign(1.0, negative_zero), -1.0)
+                self.assertEqual(float_decoder(Value(number_value=3.14)), 3.14)
+                self.assertEqual(float_decoder(Value(string_value="0.0")), 0.0)
+                string_negative_zero = float_decoder(Value(string_value="-0.0"))
+                self.assertEqual(string_negative_zero, 0.0)
+                self.assertEqual(math.copysign(1.0, string_negative_zero), -1.0)
+                self.assertEqual(float_decoder(Value(string_value="")), 0.0)
+                self.assertEqual(float_decoder(Value()), 0.0)
+                self.assertTrue(math.isnan(float_decoder(Value(number_value=math.nan))))
+                self.assertEqual(
+                    float_decoder(Value(number_value=math.inf)), float("inf")
+                )
+                self.assertEqual(
+                    float_decoder(Value(number_value=-math.inf)), float("-inf")
+                )
+                self.assertTrue(math.isnan(float_decoder(Value(string_value="NaN"))))
+                self.assertEqual(
+                    float_decoder(Value(string_value="Infinity")), float("inf")
+                )
+                self.assertEqual(
+                    float_decoder(Value(string_value="-Infinity")), float("-inf")
+                )
+
+    def test_string_backed_decoders_reject_empty_non_null_value(self):
+        import decimal
+
+        from google.protobuf.struct_pb2 import Value
+
+        from google.cloud.spanner_v1 import Type, TypeCode
+
+        empty_string_value = Value(string_value="")
+        cases = (
+            (TypeCode.INT64, ValueError, "invalid literal"),
+            (TypeCode.DATE, ValueError, "Invalid isoformat string"),
+            (TypeCode.TIMESTAMP, ValueError, "does not match pattern"),
+            (
+                TypeCode.NUMERIC,
+                decimal.InvalidOperation,
+                r"ConversionSyntax|Invalid literal for Decimal",
+            ),
+            (TypeCode.JSON, ValueError, "Expecting value"),
+            (TypeCode.UUID, ValueError, "badly formed hexadecimal UUID string"),
+            (TypeCode.INTERVAL, ValueError, "Invalid interval format"),
+        )
+        for type_code, exception_type, expected_message in cases:
+            with self.subTest(type_code=type_code):
+                decoder = self._callFUT(Type(code=type_code), "column_name")
+                with self.assertRaisesRegex(exception_type, expected_message):
+                    decoder(empty_string_value)
+
+    def test_proto_bytes_decoder(self):
+        import base64
+
+        from google.protobuf.struct_pb2 import Value
+
+        from google.cloud.spanner_v1 import Type, TypeCode
+
+        from .testdata import singer_pb2
+
+        proto_bytes_decoder = self._callFUT(
+            Type(code=TypeCode.PROTO),
+            "proto_column",
+            {"proto_column": "not-a-proto-message"},
+        )
+        self.assertEqual(proto_bytes_decoder(Value(string_value="")), b"")
+        raw_bytes = singer_pb2.SingerInfo(singer_id=7).SerializeToString()
+        self.assertEqual(
+            proto_bytes_decoder(
+                Value(string_value=base64.b64encode(raw_bytes).decode("ascii"))
+            ),
+            raw_bytes,
+        )
+
+    def test_proto_message_decoder_empty_and_distinct_instances(self):
+        import base64
+
+        from google.protobuf.struct_pb2 import Value
+
+        from google.cloud.spanner_v1 import Type, TypeCode
+
+        from .testdata import singer_pb2
+
+        template_message = singer_pb2.SingerInfo()
+        proto_message_decoder = self._callFUT(
+            Type(code=TypeCode.PROTO),
+            "proto_column",
+            {"proto_column": template_message},
+        )
+        self.assertEqual(
+            proto_message_decoder(Value(string_value="")),
+            singer_pb2.SingerInfo(),
+        )
+        first_message = singer_pb2.SingerInfo(singer_id=1, nationality="NO")
+        second_message = singer_pb2.SingerInfo(singer_id=2, nationality="US")
+        decoded_first = proto_message_decoder(
+            Value(
+                string_value=base64.b64encode(first_message.SerializeToString()).decode(
+                    "ascii"
+                )
+            )
+        )
+        decoded_second = proto_message_decoder(
+            Value(
+                string_value=base64.b64encode(
+                    second_message.SerializeToString()
+                ).decode("ascii")
+            )
+        )
+        self.assertIsNot(decoded_first, template_message)
+        self.assertIsNot(decoded_second, template_message)
+        self.assertIsNot(decoded_first, decoded_second)
+        self.assertEqual(decoded_first, first_message)
+        self.assertEqual(decoded_second, second_message)
+
+    def test_enum_non_wrapper_fallback(self):
+        from google.protobuf.struct_pb2 import Value
+
+        from google.cloud.spanner_v1 import Type, TypeCode
+
+        fallback_enum_decoder = self._callFUT(
+            Type(code=TypeCode.ENUM),
+            "enum_column",
+            {"enum_column": "not-an-enum-wrapper"},
+        )
+        self.assertEqual(fallback_enum_decoder(Value(string_value="0")), 0)
+        self.assertEqual(fallback_enum_decoder(Value(string_value="2")), 2)
+
+    def test_empty_struct_decoder(self):
+        from google.protobuf.struct_pb2 import ListValue, Value
+
+        from google.cloud.spanner_v1 import StructType, Type, TypeCode
+
+        empty_struct_decoder = self._callFUT(
+            Type(code=TypeCode.STRUCT, struct_type=StructType(fields=[])),
+            "empty_struct_column",
+        )
+        self.assertEqual(empty_struct_decoder(Value(list_value=ListValue())), [])
+        with self.assertRaisesRegex(IndexError, "list index out of range"):
+            empty_struct_decoder(
+                Value(list_value=ListValue(values=[Value(string_value="1")]))
+            )
+
+    def test_struct_with_null_and_shorter_values(self):
+        from google.protobuf.struct_pb2 import NULL_VALUE, ListValue, Value
+
+        from google.cloud.spanner_v1 import StructType, Type, TypeCode
+
+        struct_decoder = self._callFUT(
+            Type(
+                code=TypeCode.STRUCT,
+                struct_type=StructType(
+                    fields=[
+                        StructType.Field(name="id", type_=Type(code=TypeCode.INT64)),
+                        StructType.Field(name="name", type_=Type(code=TypeCode.STRING)),
+                    ]
+                ),
+            ),
+            "struct_column",
+        )
+        self.assertEqual(
+            struct_decoder(
+                Value(
+                    list_value=ListValue(
+                        values=[
+                            Value(null_value=NULL_VALUE),
+                            Value(string_value="alpha"),
+                        ]
+                    )
+                )
+            ),
+            [None, "alpha"],
+        )
+        self.assertEqual(
+            struct_decoder(
+                Value(list_value=ListValue(values=[Value(string_value="1")]))
+            ),
+            [1],
+        )
+
+    def test_struct_extra_element_raises(self):
+        from google.protobuf.struct_pb2 import ListValue, Value
+
+        from google.cloud.spanner_v1 import StructType, Type, TypeCode
+
+        struct_decoder = self._callFUT(
+            Type(
+                code=TypeCode.STRUCT,
+                struct_type=StructType(
+                    fields=[
+                        StructType.Field(name="id", type_=Type(code=TypeCode.INT64)),
+                        StructType.Field(name="name", type_=Type(code=TypeCode.STRING)),
+                    ]
+                ),
+            ),
+            "struct_column",
+        )
+        with self.assertRaisesRegex(IndexError, "list index out of range"):
+            struct_decoder(
+                Value(
+                    list_value=ListValue(
+                        values=[
+                            Value(string_value="1"),
+                            Value(string_value="alpha"),
+                            Value(string_value="extra"),
+                        ]
+                    )
+                )
+            )
+
+    def test_nested_array_of_struct_with_proto(self):
+        import base64
+
+        from google.protobuf.struct_pb2 import NULL_VALUE, ListValue, Value
+
+        from google.cloud.spanner_v1 import StructType, Type, TypeCode
+
+        from .testdata import singer_pb2
+
+        nested_type = Type(
+            code=TypeCode.ARRAY,
+            array_element_type=Type(
+                code=TypeCode.STRUCT,
+                struct_type=StructType(
+                    fields=[
+                        StructType.Field(
+                            name="label", type_=Type(code=TypeCode.STRING)
+                        ),
+                        StructType.Field(
+                            name="singer", type_=Type(code=TypeCode.PROTO)
+                        ),
+                    ]
+                ),
+            ),
+        )
+        singer_message = singer_pb2.SingerInfo(singer_id=9, nationality="UK")
+        singer_b64 = base64.b64encode(singer_message.SerializeToString()).decode(
+            "ascii"
+        )
+        nested_decoder = self._callFUT(
+            nested_type,
+            "nested_column",
+            {"nested_column": singer_pb2.SingerInfo()},
+        )
+        self.assertEqual(
+            nested_decoder(
+                Value(
+                    list_value=ListValue(
+                        values=[
+                            Value(
+                                list_value=ListValue(
+                                    values=[
+                                        Value(string_value="lead"),
+                                        Value(string_value=singer_b64),
+                                    ]
+                                )
+                            ),
+                            Value(null_value=NULL_VALUE),
+                        ]
+                    )
+                )
+            ),
+            [["lead", singer_message], None],
+        )
+
 
 class TestCreateSpannerOmniTransport(unittest.TestCase):
     def test_create_spanner_omni_transport_plaintext_with_auth_interceptor(self):

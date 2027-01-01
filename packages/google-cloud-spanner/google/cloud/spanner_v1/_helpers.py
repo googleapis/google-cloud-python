@@ -28,7 +28,18 @@ import threading
 import time
 import uuid
 from collections.abc import Sequence
-from typing import Any, Callable, Generic, List, Optional, Tuple, TypeVar, overload
+from typing import (
+    Any,
+    Callable,
+    Dict,
+    Generic,
+    List,
+    Optional,
+    Tuple,
+    TypeVar,
+    Union,
+    overload,
+)
 
 import proto
 from google.api_core import datetime_helpers
@@ -670,7 +681,12 @@ def _make_list_value_pbs(values):
     return [_make_list_value_pb(row) for row in values]
 
 
-def _parse_value_pb(value_pb, field_type, field_name, column_info=None):
+def _parse_value_pb(
+    value_pb: Value,
+    field_type: Any,
+    field_name: str,
+    column_info: Optional[Dict[str, Any]] = None,
+) -> Any:
     """Convert a Value protobuf to cell data.
 
     :type value_pb: :class:`~google.protobuf.struct_pb2.Value`
@@ -695,18 +711,25 @@ def _parse_value_pb(value_pb, field_type, field_name, column_info=None):
     :returns: value extracted from value_pb
     :raises ValueError: if unknown type is passed
     """
-    decoder = _get_type_decoder(field_type, field_name, column_info)
-    return _parse_nullable(value_pb, decoder)
+    return _get_type_decoder(field_type, field_name, column_info)(value_pb)
 
 
+_b64decode = base64.b64decode
 _date_fromisoformat = datetime.date.fromisoformat
+_datetime_fromisoformat = datetime.datetime.fromisoformat
+_DatetimeWithNanoseconds = datetime_helpers.DatetimeWithNanoseconds
 _Decimal = decimal.Decimal
+_interval_from_str = Interval.from_str
 _json_from_str = JsonObject.from_str
 _uuid_UUID = uuid.UUID
 
 
-def _get_type_decoder(field_type, field_name, column_info=None):
-    """Returns a function that converts a Value protobuf to cell data.
+def _get_type_decoder(
+    field_type: Any,
+    field_name: str,
+    column_info: Optional[Dict[str, Any]] = None,
+) -> Callable[[Value], Any]:
+    """Returns a nullable-aware function that converts a Value protobuf to cell data.
 
     :type field_type: :class:`~google.cloud.spanner_v1.types.Type`
     :param field_type: type code for the value
@@ -724,7 +747,7 @@ def _get_type_decoder(field_type, field_name, column_info=None):
             integer for Proto Enums.
 
     :rtype: a function that takes a single protobuf value as an input argument
-    :returns: a function that can be used to extract a value from a protobuf value
+    :returns: a function that returns ``None`` for ``null_value`` or the decoded cell value
     :raises ValueError: if unknown type is passed
     """
 
@@ -734,23 +757,86 @@ def _get_type_decoder(field_type, field_name, column_info=None):
     except (TypeError, ValueError):
         type_code_integer = None
 
-    if type_code_integer in _SCALAR_DECODERS:
-        return _SCALAR_DECODERS[type_code_integer]
+    decoder = _SCALAR_DECODERS.get(type_code_integer)
+    if decoder is not None:
+        return decoder
     elif type_code_integer == _PROTO_TYPE_CODE:
-        return lambda value_pb: _parse_proto(value_pb, column_info, field_name)
+        default_proto_message = (
+            column_info.get(field_name) if column_info is not None else None
+        )
+        if isinstance(default_proto_message, Message):
+            proto_message_type = type(default_proto_message)
+
+            def _decode_proto_message(
+                value_pb: Value,
+            ) -> Optional[Union[Message, bytes]]:
+                text = value_pb.string_value
+                if not text:
+                    return (
+                        None
+                        if value_pb.HasField("null_value")
+                        else proto_message_type()
+                    )
+                bytes_value = _b64decode(text)
+                proto_message = proto_message_type()
+                try:
+                    proto_message.ParseFromString(bytes_value)
+                    return proto_message
+                except (DecodeError, RecursionError):
+                    _LOGGER.warning(
+                        "Field could not be parsed as Proto due to excessive nesting/corruption. Returning raw bytes."
+                    )
+                    return bytes_value
+
+            return _decode_proto_message
+        return _parse_proto_bytes
     elif type_code_integer == _ENUM_TYPE_CODE:
-        return lambda value_pb: _parse_proto_enum(value_pb, column_info, field_name)
+        proto_enum = column_info.get(field_name) if column_info is not None else None
+        if isinstance(proto_enum, EnumTypeWrapper):
+            enum_name = proto_enum.Name
+
+            def _decode_proto_enum_name(value_pb: Value) -> Optional[str]:
+                text = value_pb.string_value
+                if not text and value_pb.HasField("null_value"):
+                    return None
+                return enum_name(int(text))
+
+            return _decode_proto_enum_name
+        return _parse_int64
     elif type_code_integer == _ARRAY_TYPE_CODE:
         element_decoder = _get_type_decoder(
             field_type.array_element_type, field_name, column_info
         )
-        return lambda value_pb: _parse_array(value_pb, element_decoder)
+
+        def _decode_array(value_pb: Value) -> Optional[List[Any]]:
+            if value_pb.HasField("null_value"):
+                return None
+            values = value_pb.list_value.values
+            if not values:
+                return []
+            return list(map(element_decoder, values))
+
+        return _decode_array
     elif type_code_integer == _STRUCT_TYPE_CODE:
         element_decoders = [
             _get_type_decoder(item_field.type_, field_name, column_info)
             for item_field in field_type.struct_type.fields
         ]
-        return lambda value_pb: _parse_struct(value_pb, element_decoders)
+        call = operator.call
+
+        def _decode_struct(value_pb: Value) -> Optional[List[Any]]:
+            if value_pb.HasField("null_value"):
+                return None
+            values = value_pb.list_value.values
+            if not values:
+                return []
+            # Guard because map() stops at the shortest iterable instead of
+            # raising on extra elements.
+            if len(values) > len(element_decoders):
+                raise IndexError("list index out of range")
+            return list(map(call, element_decoders, values))
+
+        return _decode_struct
     else:
         raise ValueError("Unknown type: %s" % (field_type,))
 
@@ -776,12 +862,44 @@ def _parse_list_value_pbs(rows, row_type):
     return result
 
 
-def _parse_float(value_pb) -> float:
-    # Note: Storing val = value_pb.string_value and doing a truthiness check is faster
-    # than calling value_pb.HasField("string_value") because it avoids the C-extension
-    # method lookup/call overhead and accesses the attribute only once.
-    val = value_pb.string_value
-    return float(val) if val else value_pb.number_value
+def _parse_string(value_pb: Value) -> Optional[str]:
+    text = value_pb.string_value
+    if text:
+        return text
+    return None if value_pb.HasField("null_value") else ""
+
+
+def _parse_bytes(value_pb: Value) -> Optional[bytes]:
+    text = value_pb.string_value
+    if text:
+        return text.encode()
+    return None if value_pb.HasField("null_value") else b""
+
+
+def _parse_bool(value_pb: Value) -> Optional[bool]:
+    if value_pb.bool_value:
+        return True
+    return None if value_pb.HasField("null_value") else False
+
+
+def _parse_int64(value_pb: Value) -> Optional[int]:
+    text = value_pb.string_value
+    if not text and value_pb.HasField("null_value"):
+        return None
+    return int(text)
+
+
+def _parse_float(value_pb: Value) -> Optional[float]:
+    # Check number_value first because non-zero finite floats, NaN, and +/-inf
+    # are truthy; only 0.0/-0.0, string floats ("NaN"/"Infinity"), or NULL
+    # require checking string_value / HasField("null_value").
+    number = value_pb.number_value
+    if number:
+        return number
+    text = value_pb.string_value
+    if text:
+        return float(text)
+    return None if value_pb.HasField("null_value") else number
 
 
 _POWERS_OF_10 = (
@@ -798,13 +916,24 @@ _POWERS_OF_10 = (
 )
 
 
-def _parse_timestamp(value_pb):
+def _parse_date(value_pb: Value) -> Optional[datetime.date]:
+    text = value_pb.string_value
+    if not text and value_pb.HasField("null_value"):
+        return None
+    return _date_fromisoformat(text)
+
+
+def _parse_timestamp(
+    value_pb: Value,
+) -> Optional[datetime_helpers.DatetimeWithNanoseconds]:
     val = value_pb.string_value
+    if not val and value_pb.HasField("null_value"):
+        return None
     try:
         if len(val) < 20 or val[10] != "T":
             raise ValueError()
         no_fraction = val[:19]
-        bare = datetime.datetime.fromisoformat(no_fraction)
+        bare = _datetime_fromisoformat(no_fraction)
         if val[19] == ".":
             if val.endswith("Z"):
                 offset = "Z"
@@ -839,7 +968,7 @@ def _parse_timestamp(value_pb):
             tzinfo = datetime.timezone(delta)
             bare = bare.replace(tzinfo=tzinfo).astimezone(datetime.timezone.utc)
 
-        return datetime_helpers.DatetimeWithNanoseconds(
+        return _DatetimeWithNanoseconds(
             bare.year,
             bare.month,
             bare.day,
@@ -853,74 +982,58 @@ def _parse_timestamp(value_pb):
         raise ValueError("Timestamp: {} does not match pattern".format(val)) from e
 
 
-def _parse_proto(value_pb, column_info, field_name):
-    bytes_value = base64.b64decode(value_pb.string_value)
-    if column_info is not None and column_info.get(field_name) is not None:
-        default_proto_message = column_info.get(field_name)
-        if isinstance(default_proto_message, Message):
-            proto_message = type(default_proto_message)()
-            try:
-                proto_message.ParseFromString(bytes_value)
-                return proto_message
-            except (DecodeError, RecursionError):
-                _LOGGER.warning(
-                    "Field could not be parsed as Proto due to excessive nesting/corruption. Returning raw bytes."
-                )
-                return bytes_value
-    return bytes_value
-
-
-def _parse_proto_enum(value_pb, column_info, field_name):
-    int_value = int(value_pb.string_value)
-    if column_info is not None and column_info.get(field_name) is not None:
-        proto_enum = column_info.get(field_name)
-        if isinstance(proto_enum, EnumTypeWrapper):
-            return proto_enum.Name(int_value)
-    return int_value
-
-
-def _parse_array(value_pb, element_decoder) -> []:
-    return [
-        _parse_nullable(item_pb, element_decoder)
-        for item_pb in value_pb.list_value.values
-    ]
-
-
-def _parse_struct(value_pb, element_decoders):
-    return [
-        _parse_nullable(item_pb, element_decoders[i])
-        for (i, item_pb) in enumerate(value_pb.list_value.values)
-    ]
-
-
-def _parse_nullable(value_pb, decoder):
-    if value_pb.HasField("null_value"):
+def _parse_numeric(value_pb: Value) -> Optional[decimal.Decimal]:
+    text = value_pb.string_value
+    if not text and value_pb.HasField("null_value"):
         return None
-    else:
-        return decoder(value_pb)
+    return _Decimal(text)
 
 
-def _parse_interval(value_pb):
+def _parse_json(value_pb: Value) -> Optional[JsonObject]:
+    text = value_pb.string_value
+    if not text and value_pb.HasField("null_value"):
+        return None
+    return _json_from_str(text)
+
+
+def _parse_uuid(value_pb: Value) -> Optional[uuid.UUID]:
+    text = value_pb.string_value
+    if not text and value_pb.HasField("null_value"):
+        return None
+    return _uuid_UUID(text)
+
+
+def _parse_proto_bytes(value_pb: Value) -> Optional[bytes]:
+    text = value_pb.string_value
+    if text:
+        return _b64decode(text)
+    return None if value_pb.HasField("null_value") else b""
+
+
+def _parse_interval(value_pb: Value) -> Optional[Interval]:
     """Parse a Value protobuf containing an interval."""
-    if hasattr(value_pb, "string_value"):
-        return Interval.from_str(value_pb.string_value)
-    return Interval.from_str(value_pb)
+    text = value_pb.string_value
+    if not text and value_pb.HasField("null_value"):
+        return None
+    return _interval_from_str(text)
 
 
-# Note: STRING and BOOL use operator.attrgetter because direct attribute extraction
-# is faster in Python. Other types require type transformation, so they use lambdas.
-_SCALAR_DECODERS = {
-    int(TypeCode.STRING): operator.attrgetter("string_value"),
-    int(TypeCode.BYTES): lambda value_pb: value_pb.string_value.encode("utf8"),
-    int(TypeCode.BOOL): operator.attrgetter("bool_value"),
-    int(TypeCode.INT64): lambda value_pb: int(value_pb.string_value),
+# Nullable-aware scalar decoders indexed by integer TypeCode. Each helper
+# decodes non-null truthy values without calling HasField("null_value"),
+# falling back to HasField("null_value") only for falsy values (0.0, -0.0,
+# False, "").
+_SCALAR_DECODERS: Dict[int, Callable[[Value], Any]] = {
+    int(TypeCode.STRING): _parse_string,
+    int(TypeCode.BYTES): _parse_bytes,
+    int(TypeCode.BOOL): _parse_bool,
+    int(TypeCode.INT64): _parse_int64,
     int(TypeCode.FLOAT64): _parse_float,
     int(TypeCode.FLOAT32): _parse_float,
-    int(TypeCode.DATE): lambda value_pb: _date_fromisoformat(value_pb.string_value),
+    int(TypeCode.DATE): _parse_date,
     int(TypeCode.TIMESTAMP): _parse_timestamp,
-    int(TypeCode.NUMERIC): lambda value_pb: _Decimal(value_pb.string_value),
-    int(TypeCode.JSON): lambda value_pb: _json_from_str(value_pb.string_value),
-    int(TypeCode.UUID): lambda value_pb: _uuid_UUID(value_pb.string_value),
+    int(TypeCode.NUMERIC): _parse_numeric,
+    int(TypeCode.JSON): _parse_json,
+    int(TypeCode.UUID): _parse_uuid,
     int(TypeCode.INTERVAL): _parse_interval,
 }
 
