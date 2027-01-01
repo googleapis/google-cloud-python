@@ -5,28 +5,13 @@
 /* The minimum buffer size in bytes (1MB) required to justify the overhead of releasing the GIL. */
 static const Py_ssize_t gil_threshold = 1024 * 1024;
 
-static int
-_should_release_gil(const Py_buffer *chunk)
-{
-    /* Release the GIL only for chunks of at least gil_threshold bytes backed
-     * by an immutable bytes object (a bytes instance or a memoryview of one). */
-    PyObject *owner = chunk->obj;
-
-    if (chunk->len < gil_threshold || owner == NULL) {
-        return 0;
-    }
-    if (PyMemoryView_Check(owner)) {
-        owner = PyMemoryView_GET_BASE(owner);
-    }
-    return owner != NULL && PyBytes_Check(owner);
-}
-
 static uint32_t
 _extend_buffer(uint32_t crc, const Py_buffer *chunk)
 {
     PyThreadState *save = NULL;
 
-    if (_should_release_gil(chunk)) {
+    /* Release the GIL only for chunks of at least gil_threshold bytes */
+    if (chunk->len >= gil_threshold) {
         save = PyEval_SaveThread();
     }
 
@@ -83,27 +68,66 @@ static PyMethodDef Crc32cMethods[] = {
     {NULL, NULL, 0, NULL}        /* Sentinel */
 };
 
+static int mod_exec(PyObject *m)
+{
+    return PyModule_AddIntConstant(m, "GIL_RELEASE_THRESHOLD", (long)gil_threshold);
+}
 
-static struct PyModuleDef crc32cmodule = {
-    PyModuleDef_HEAD_INIT,
-    "_crc32c",   /* name of module */
-    NULL, /* module documentation, may be NULL */
-    -1,       /* size of per-interpreter state of the module,
-                 or -1 if the module keeps state in global variables. */
-    Crc32cMethods
+#if PY_VERSION_HEX >= 0x030f0000
+PyABIInfo_VAR(abi_info);
+static PySlot Crc32cSlots[] = {
+    PySlot_STATIC_DATA(Py_mod_abi, &abi_info),
+    PySlot_STATIC_DATA(Py_mod_name, "_crc32c"),
+    PySlot_STATIC_DATA(Py_mod_methods, Crc32cMethods),
+    PySlot_FUNC(Py_mod_exec, mod_exec),
+    PySlot_SIZE(Py_mod_state_size, 0),
+    PySlot_UINT64(Py_mod_multiple_interpreters, Py_MOD_PER_INTERPRETER_GIL_SUPPORTED),
+    PySlot_UINT64(Py_mod_gil, Py_MOD_GIL_NOT_USED),
+    PySlot_END
 };
 
+PyMODEXPORT_FUNC
+PyModExport__crc32c()
+{
+    return Crc32cSlots;
+}
 
 PyMODINIT_FUNC
 PyInit__crc32c(void)
 {
-    PyObject *m = PyModule_Create(&crc32cmodule);
-    if (m == NULL) {
-        return NULL;
-    }
-    if (PyModule_AddIntConstant(m, "GIL_RELEASE_THRESHOLD", (long)gil_threshold) < 0) {
-        Py_DECREF(m);
-        return NULL;
-    }
-    return m;
+    /* workaround for setuptools on Python 3.15+ */
+    /* https://github.com/pypa/distutils/issues/387 */
+    return NULL;
 }
+
+#else
+
+static PyModuleDef_Slot Crc32cSlots[] = {
+    {Py_mod_exec, &mod_exec},
+#ifdef Py_mod_multiple_interpreters
+    {Py_mod_multiple_interpreters, Py_MOD_PER_INTERPRETER_GIL_SUPPORTED},
+#endif
+#ifdef Py_mod_gil
+    {Py_mod_gil, Py_MOD_GIL_NOT_USED},
+#endif
+    {0, NULL}
+};
+
+static struct PyModuleDef crc32cmodule = {
+    PyModuleDef_HEAD_INIT, /* m_base */
+    "_crc32c",             /* m_name: name of module */
+    NULL,                  /* m_doc: module documentation, may be NULL */
+    0,                     /* m_size: size of per-interpreter state of the module */
+    Crc32cMethods,         /* m_methods */
+    Crc32cSlots,           /* m_slots */
+    NULL,                  /* m_traverse */
+    NULL,                  /* m_clear */
+    NULL,                  /* m_free */
+};
+
+PyMODINIT_FUNC
+PyInit__crc32c(void)
+{
+    return PyModuleDef_Init(&crc32cmodule);
+}
+#endif
