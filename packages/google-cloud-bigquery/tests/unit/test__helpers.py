@@ -1254,3 +1254,11 @@ def test_split_id_many_colons_avoids_polynomial_backtracking():
 
     assert parts == [malformed_id]
     assert elapsed < 0.5
+
+
+@pytest.mark.parametrize("value", ["2024-02- 9", "2024-02-09", "2024-2-9"])
+def test_date_to_py_accepts_the_forms_of_strptime(value):
+    from google.cloud.bigquery._helpers import CELL_DATA_PARSER
+
+    field = _Field("NULLABLE", "col", "DATE")
+    assert CELL_DATA_PARSER.date_to_py(value, field) == datetime.date(2024, 2, 9)

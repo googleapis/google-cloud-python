@@ -374,7 +374,15 @@ class CellDataParser:
     def date_to_py(self, value, field):
         """Coerce 'value' to a datetime date, if set or not nullable"""
         if _not_null(value, field):
-            # value will be a string, in YYYY-MM-DD form.
+            # value will be a string, in YYYY-MM-DD form. ``fromisoformat`` is
+            # much faster than ``strptime``. It accepts other forms too (e.g.
+            # "2024-W01-1"), so it only gets strings of that shape, and anything
+            # it rejects is still left to ``strptime``.
+            if len(value) == 10 and value[4] == "-" and value[7] == "-":
+                try:
+                    return datetime.date.fromisoformat(value)
+                except ValueError:
+                    pass
             return _date_from_iso8601_date(value)
 
     def time_to_py(self, value, field):
