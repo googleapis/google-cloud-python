@@ -3250,7 +3250,11 @@ class Test_get_type_decoder(unittest.TestCase):
             (TypeCode.INT64, ValueError, "invalid literal"),
             (TypeCode.DATE, ValueError, "Invalid isoformat string"),
             (TypeCode.TIMESTAMP, ValueError, "does not match pattern"),
-            (TypeCode.NUMERIC, decimal.InvalidOperation, "ConversionSyntax"),
+            (
+                TypeCode.NUMERIC,
+                decimal.InvalidOperation,
+                r"ConversionSyntax|Invalid literal for Decimal",
+            ),
             (TypeCode.JSON, ValueError, "Expecting value"),
             (TypeCode.UUID, ValueError, "badly formed hexadecimal UUID string"),
             (TypeCode.INTERVAL, ValueError, "Invalid interval format"),
