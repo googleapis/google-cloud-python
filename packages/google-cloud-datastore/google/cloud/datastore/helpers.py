@@ -213,14 +213,17 @@ def entity_to_protobuf(entity):
     :returns: The protobuf representing the entity.
     """
     entity_pb = entity_pb2.Entity()
+    # Each field access through the proto-plus wrapper marshals the value, so
+    # the properties are filled on the underlying protobuf message.
+    raw_entity_pb = entity_pb._pb
     if entity.key is not None:
         key_pb = entity.key.to_protobuf()
-        entity_pb._pb.key.CopyFrom(key_pb._pb)
+        raw_entity_pb.key.CopyFrom(key_pb._pb)
 
     for name, value in entity.items():
         value_is_list = isinstance(value, list)
 
-        value_pb = _new_value_pb(entity_pb, name)
+        value_pb = _new_value_pb(raw_entity_pb, name)
         # Set the appropriate value.
         _set_protobuf_value(value_pb, value)
 
