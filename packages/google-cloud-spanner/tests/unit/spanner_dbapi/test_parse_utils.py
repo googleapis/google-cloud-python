@@ -137,6 +137,41 @@ class TestParseUtils(unittest.TestCase):
                 classify_statement(query).statement_type, want_class, query
             )
 
+    def test_classify_ddl_word_boundary(self):
+        ddl_cases = (
+            "CREATE\nTABLE t (id INT64) PRIMARY KEY (id)",
+            "ALTER TABLE t ADD COLUMN c INT64",
+            "DROP TABLE t",
+            "GRANT SELECT ON TABLE t TO ROLE r",
+            "REVOKE SELECT ON TABLE t FROM ROLE r",
+            "RENAME TABLE t1 TO t2",
+            "ANALYZE",
+            "ANALYZE;",
+            "analyze",
+        )
+        for query in ddl_cases:
+            with self.subTest(query=query):
+                self.assertEqual(
+                    classify_statement(query).statement_type, StatementType.DDL
+                )
+
+        non_ddl_cases = (
+            "CREATED TABLE t (id INT64) PRIMARY KEY (id)",
+            "CREATE_FOO bar",
+            "CREATE2 bar",
+            "ALTERNATIVE foo",
+            "DROPPED TABLE t",
+            "GRANTED foo",
+            "REVOKED foo",
+            "RENAMED TABLE t1 TO t2",
+            "ANALYZED foo",
+        )
+        for query in non_ddl_cases:
+            with self.subTest(query=query):
+                self.assertEqual(
+                    classify_statement(query).statement_type, StatementType.UNKNOWN
+                )
+
     def test_begin_isolation_level(self):
         parsed_statement = classify_statement("begin")
         self.assertEqual(

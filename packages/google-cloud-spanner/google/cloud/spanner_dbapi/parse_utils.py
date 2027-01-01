@@ -168,7 +168,8 @@ RE_WITH = re.compile(r"^\s*(WITH)", re.IGNORECASE)
 # DDL statements follow
 # https://cloud.google.com/spanner/docs/data-definition-language
 RE_DDL = re.compile(
-    r"^\s*(CREATE|ALTER|DROP|GRANT|REVOKE|RENAME|ANALYZE)", re.IGNORECASE | re.DOTALL
+    r"^\s*(CREATE|ALTER|DROP|GRANT|REVOKE|RENAME|ANALYZE)\b",
+    re.IGNORECASE | re.DOTALL,
 )
 
 # TODO: These do not match statements that start with a hint.

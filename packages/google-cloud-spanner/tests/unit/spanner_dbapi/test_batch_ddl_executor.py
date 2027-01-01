@@ -80,6 +80,9 @@ class Test_BatchDdlExecutor(unittest.TestCase):
             "/* only a block comment */",
             "SELECT 1",
             "CREATE TABLE t2 (id INT64) PRIMARY KEY (id); SELECT 1",
+            "CREATED TABLE t2 (id INT64) PRIMARY KEY (id)",
+            "ALTERNATIVE foo",
+            "CREATE_FOO bar",
         ):
             with self.subTest(invalid_sql=invalid_sql):
                 with self.assertRaisesRegex(
@@ -90,6 +93,16 @@ class Test_BatchDdlExecutor(unittest.TestCase):
 
         executor.run_batch_ddl()
         connection.database.update_ddl.assert_called_once_with([existing])
+
+    def test_execute_statement_accepts_standalone_analyze(self):
+        connection = self._make_connection()
+        executor = _BatchDdlExecutor(connection)
+
+        executor.execute_statement("ANALYZE;")
+        executor.run_batch_ddl()
+
+        connection.database.update_ddl.assert_called_once_with(["ANALYZE"])
+        connection.database.update_ddl.return_value.result.assert_called_once_with()
 
     def test_run_batch_ddl_empty_is_noop(self):
         connection = self._make_connection()
