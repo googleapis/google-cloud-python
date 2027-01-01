@@ -193,7 +193,8 @@ RE_VALUES_PYFORMAT = re.compile(
     re.DOTALL,
 )
 
-RE_PYFORMAT = re.compile(r"(%s|%\([^\(\)]+\)s)+", re.DOTALL)
+# An escaped percent sign ("%%"), or else a placeholder, which is captured.
+RE_PYFORMAT = re.compile(r"%%|(%s|%\([^\(\)]+\)s)", re.DOTALL)
 
 
 def classify_stmt(query):
@@ -311,7 +312,7 @@ def sql_pyformat_args_to_spanner(sql, params):
     if not params:
         return sql.replace("%%", "%"), None
 
-    found_pyformat_placeholders = RE_PYFORMAT.findall(sql)
+    found_pyformat_placeholders = [p for p in RE_PYFORMAT.findall(sql) if p]
     params_is_dict = isinstance(params, dict)
 
     if params_is_dict:
@@ -328,22 +329,28 @@ def sql_pyformat_args_to_spanner(sql, params):
             )
 
     named_args = {}
+
     # We've now got for example:
     # Case a) Params is a non-dict
     #   SQL:      'SELECT * from t where f1=%s, f2=%s, f3=%s'
     #   Params:   ('a', 23, '888***')
     # Case b) Params is a dict and the matches are %(value)s'
-    for i, pyfmt in enumerate(found_pyformat_placeholders):
+    def to_named_arg(match):
+        pyfmt = match.group(1)
+        if pyfmt is None:
+            return "%"
+
+        i = len(named_args)
         key = "a%d" % i
-        sql = sql.replace(pyfmt, "@" + key, 1)
         if params_is_dict:
             # The '%(key)s' case, so interpolate it.
-            resolved_value = pyfmt % params
-            named_args[key] = resolved_value
+            named_args[key] = pyfmt % params
         else:
             named_args[key] = params[i]
+        return "@" + key
 
-    return sql.replace("%%", "%"), named_args
+    sql = RE_PYFORMAT.sub(to_named_arg, sql)
+    return sql, named_args
 
 
 def get_param_types(params):
