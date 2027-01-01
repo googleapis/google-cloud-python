@@ -1039,7 +1039,15 @@ class StreamingPullManager(object):
                 dropped_messages, self._messages_on_hold._messages_on_hold
             )
             for msg in messages_to_nack:
-                msg.nack()
+                try:
+                    msg.nack()
+                except Exception as exc:
+                    _LOGGER.exception(
+                        "Failed to negatively acknowledge a pending message "
+                        "during subscriber shutdown."
+                    )
+                    if reason is None:
+                        reason = exc
 
             _LOGGER.debug("Stopping dispatcher.")
             assert self._dispatcher is not None
