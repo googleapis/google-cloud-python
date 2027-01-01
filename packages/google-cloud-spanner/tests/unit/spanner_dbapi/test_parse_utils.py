@@ -440,6 +440,17 @@ class TestParseUtils(unittest.TestCase):
                 ),
             ),
             (
+                # An escaped percent sign followed by "s" is not a placeholder
+                (
+                    "SELECT * FROM t WHERE name LIKE '%%stream' AND id = %s",
+                    (1,),
+                ),
+                (
+                    "SELECT * FROM t WHERE name LIKE '%stream' AND id = @a0",
+                    {"a0": 1},
+                ),
+            ),
+            (
                 # Preserves Unicode in unparameterized queries (params=None)
                 (
                     "SELECT * FROM users WHERE city = 'München' AND active = true",
