@@ -15,13 +15,16 @@
 """Wrapper for streaming results."""
 
 __CROSS_SYNC_OUTPUT__ = "google.cloud.spanner_v1.streamed"
-from typing import NoReturn
+import itertools
+import operator
+from collections.abc import Sequence
+from typing import Any, Callable, List, NoReturn
 
 from google.protobuf.struct_pb2 import ListValue, Value
 
 from google.cloud import exceptions
 from google.cloud.aio._cross_sync import CrossSync
-from google.cloud.spanner_v1._helpers import _get_type_decoder, _parse_nullable
+from google.cloud.spanner_v1._helpers import _get_type_decoder
 from google.cloud.spanner_v1.types.result_set import PartialResultSet, ResultSetMetadata
 from google.cloud.spanner_v1.types.type import TypeCode
 
@@ -98,7 +101,7 @@ class StreamedResultSet(object):
         return self._stats
 
     @property
-    def _decoders(self):
+    def _decoders(self) -> List[Callable[[Value], Any]]:
         if self._field_decoders is None:
             if self._metadata is None:
                 raise ValueError("iterator not started")
@@ -124,90 +127,104 @@ class StreamedResultSet(object):
         self._pending_chunk = None
         return merged
 
-    def _append_to_current_row(self, values):
-        """Append cells to the in-progress partial row.
-
-        Note: We manually check value.HasField("null_value") here instead of
-        wrapping every decoder in _parse_nullable to avoid the overhead of
-        an extra Python function call layer for every cell value decoded in this loop.
-        If the nullable check logic is updated in _parse_nullable, update this check.
-        """
+    def _append_to_current_row(self, values: Sequence[Value]) -> None:
+        """Append cells to the in-progress partial row."""
         if self._lazy_decode:
             self._current_row.extend(values)
         else:
-            decoders = self._decoders
             start_column = len(self._current_row)
-            for column_offset, value in enumerate(values):
-                if value.HasField("null_value"):
-                    self._current_row.append(None)
-                else:
-                    self._current_row.append(
-                        decoders[start_column + column_offset](value)
-                    )
+            decoders = (
+                self._decoders if start_column == 0 else self._decoders[start_column:]
+            )
+            self._current_row.extend(map(operator.call, decoders, values))
 
-    def _decode_lazy_rows(self, values, values_offset, batch_end, width):
+    def _decode_lazy_rows(
+        self,
+        values: Sequence[Value],
+        values_offset: int,
+        batch_end: int,
+        width: int,
+    ) -> None:
         """Slice raw protobuf values into rows for lazy decoding."""
+        if values_offset != 0 or batch_end != len(values):
+            values = values[values_offset:batch_end]
+        elif type(values) is not list:
+            # Slice-materialize RepeatedCompositeContainer into a Python list once
+            # (faster than iterating or slicing protobuf per row).
+            values = values[:]
         if width == 1:
-            self._rows.extend([[value] for value in values[values_offset:batch_end]])
+            rows = [[value] for value in values]
         else:
-            self._rows.extend(
-                [
-                    values[row_start : row_start + width]
-                    for row_start in range(values_offset, batch_end, width)
-                ]
-            )
+            rows = [
+                values[row_start : row_start + width]
+                for row_start in range(0, len(values), width)
+            ]
+        if not self._rows:
+            self._rows = rows
+        else:
+            self._rows.extend(rows)
 
-    def _decode_eager_rows(self, values, values_offset, batch_end, width):
-        """Decode complete row batches into typed Python values.
-
-        Note: We manually check value.HasField("null_value") here instead of
-        wrapping every decoder in _parse_nullable to avoid the overhead of
-        an extra Python function call layer for every cell value decoded in this loop.
-        If the nullable check logic is updated in _parse_nullable, update this check.
-        """
+    def _decode_eager_rows(
+        self,
+        values: Sequence[Value],
+        values_offset: int,
+        batch_end: int,
+        width: int,
+    ) -> None:
+        """Decode complete row batches into typed Python values."""
+        decoders = self._decoders
+        if values_offset != 0 or batch_end != len(values):
+            values_iter = itertools.islice(values, values_offset, batch_end)
+        else:
+            values_iter = iter(values)
         if width == 1:
-            decoder = self._decoders[0]
-            self._rows.extend(
+            decoder = decoders[0]
+            rows = [[decoder(cell)] for cell in values_iter]
+        elif width == 2:
+            decoder_0, decoder_1 = decoders
+            rows = [
+                [decoder_0(cell_0), decoder_1(cell_1)]
+                for cell_0, cell_1 in zip(values_iter, values_iter)
+            ]
+        elif width == 3:
+            decoder_0, decoder_1, decoder_2 = decoders
+            rows = [
+                [decoder_0(cell_0), decoder_1(cell_1), decoder_2(cell_2)]
+                for cell_0, cell_1, cell_2 in zip(values_iter, values_iter, values_iter)
+            ]
+        elif width == 4:
+            decoder_0, decoder_1, decoder_2, decoder_3 = decoders
+            rows = [
                 [
-                    [None if cell.HasField("null_value") else decoder(cell)]
-                    for cell in values[values_offset:batch_end]
+                    decoder_0(cell_0),
+                    decoder_1(cell_1),
+                    decoder_2(cell_2),
+                    decoder_3(cell_3),
                 ]
-            )
-        else:
-            decoders = self._decoders
-            rows_append = self._rows.append
-            column_indices = list(range(width))
-            for row_start in range(values_offset, batch_end, width):
-                rows_append(
-                    [
-                        None
-                        if (cell := values[row_start + column_index]).HasField(
-                            "null_value"
-                        )
-                        else decoders[column_index](cell)
-                        for column_index in column_indices
-                    ]
+                for cell_0, cell_1, cell_2, cell_3 in zip(
+                    values_iter, values_iter, values_iter, values_iter
                 )
+            ]
+        else:
+            call = operator.call
+            rows = [
+                list(map(call, decoders, row)) for row in zip(*([values_iter] * width))
+            ]
+        if not self._rows:
+            self._rows = rows
+        else:
+            self._rows.extend(rows)
 
-    def _append_single_row(self, values, width):
+    def _append_single_row(self, values: Sequence[Value], width: int) -> None:
         """Decode and append a single complete row on the fast path."""
         if self._lazy_decode:
             self._rows.append(values[:width])
-        elif width == 1:
-            cell = values[0]
-            self._rows.append(
-                [None if cell.HasField("null_value") else self._decoders[0](cell)]
-            )
+            return
+        decoders = self._decoders
+        if width == 1:
+            self._rows.append([decoders[0](values[0])])
         else:
-            decoders = self._decoders
-            self._rows.append(
-                [
-                    None
-                    if (cell := values[i]).HasField("null_value")
-                    else decoders[i](cell)
-                    for i in range(width)
-                ]
-            )
+            self._rows.append(list(map(operator.call, decoders, values)))
 
     def _complete_partial_row(self, values, width, total_values):
         """Complete a pending partial row from a previous chunk.
@@ -267,10 +284,11 @@ class StreamedResultSet(object):
         full_values_count = row_count * width
         batch_end = values_offset + full_values_count
 
-        if self._lazy_decode:
-            self._decode_lazy_rows(values, values_offset, batch_end, width)
-        else:
-            self._decode_eager_rows(values, values_offset, batch_end, width)
+        if full_values_count:
+            if self._lazy_decode:
+                self._decode_lazy_rows(values, values_offset, batch_end, width)
+            else:
+                self._decode_eager_rows(values, values_offset, batch_end, width)
 
         # 5. Buffer trailing partial row remainder for the next chunk (if any)
         if remaining_values > full_values_count:
@@ -384,33 +402,48 @@ class StreamedResultSet(object):
         finally:
             await self._close()
 
-    def decode_row(self, row: []) -> []:
+    def decode_row(self, row: Sequence[Value]) -> List[Any]:
         """Decodes a row from protobuf values to Python objects. This function
-           should only be called for result sets that use ``lazy_decoding=True``.
+           should only be called for result sets that use ``lazy_decode=True``.
            The array that is returned by this function is the same as the array
-           that would have been returned by the rows iterator if ``lazy_decoding=False``.
+           that would have been returned by the rows iterator if ``lazy_decode=False``.
 
         :returns: an array containing the decoded values of all the columns in the given row
         """
-        if not hasattr(row, "__len__"):
+        if (
+            type(row) is not list
+            and type(row) is not tuple
+            and not hasattr(row, "__len__")
+        ):
             raise TypeError("row", "row must be an array of protobuf values")
-        decoders = self._decoders
-        return [
-            _parse_nullable(row[index], decoders[index]) for index in range(len(row))
-        ]
+        decoders = self._field_decoders
+        if decoders is None:
+            decoders = self._decoders
+        # Guard because map() stops at the shortest iterable instead of raising
+        # on extra elements.
+        if len(row) > len(decoders):
+            raise IndexError("list index out of range")
+        return list(map(operator.call, decoders, row))
 
-    def decode_column(self, row: [], column_index: int):
+    def decode_column(self, row: Sequence[Value], column_index: int) -> Any:
         """Decodes a column from a protobuf value to a Python object. This function
-           should only be called for result sets that use ``lazy_decoding=True``.
+           should only be called for result sets that use ``lazy_decode=True``.
            The object that is returned by this function is the same as the object
-           that would have been returned by the rows iterator if ``lazy_decoding=False``.
+           that would have been returned by the rows iterator if ``lazy_decode=False``.
 
         :returns: the decoded column value
         """
-        if not hasattr(row, "__len__"):
+        if (
+            type(row) is not list
+            and type(row) is not tuple
+            and not hasattr(row, "__len__")
+        ):
             raise TypeError("row", "row must be an array of protobuf values")
-        decoders = self._decoders
-        return _parse_nullable(row[column_index], decoders[column_index])
+        decoders = self._field_decoders
+        if decoders is None:
+            decoders = self._decoders
+        cell = row[column_index]
+        return decoders[column_index](cell)
 
     @CrossSync.convert
     async def one(self):

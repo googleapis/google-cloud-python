@@ -12,9 +12,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import math
 from unittest import mock
 
 from google.api_core import exceptions
+from google.protobuf.struct_pb2 import NULL_VALUE, ListValue, Value
 
 from google.cloud.spanner_admin_database_v1.types import spanner_database_admin
 from google.cloud.spanner_dbapi import Connection
@@ -25,9 +27,13 @@ from google.cloud.spanner_v1 import (
     ExecuteBatchDmlRequest,
     ExecuteSqlRequest,
     KeySet,
+    PartialResultSet,
     ReadRequest,
+    ResultSetMetadata,
+    StructType,
     TransactionOptions,
     TransactionSelector,
+    Type,
     TypeCode,
 )
 from google.cloud.spanner_v1._async.transaction import Transaction as AsyncTransaction
@@ -75,6 +81,108 @@ _RETRYABLE_INTERNAL_ERROR_MESSAGES = (
     "Authentication backend internal server error. Please retry",
     "Authentication backend internal server error. Please retry.",
 )
+
+
+def _build_lazy_decode_round_trip_chunks():
+    row_type = StructType(
+        fields=[
+            StructType.Field(name="int_value", type_=Type(code=TypeCode.INT64)),
+            StructType.Field(name="string_value", type_=Type(code=TypeCode.STRING)),
+            StructType.Field(name="bool_value", type_=Type(code=TypeCode.BOOL)),
+            StructType.Field(name="float_value", type_=Type(code=TypeCode.FLOAT64)),
+            StructType.Field(
+                name="array_value",
+                type_=Type(
+                    code=TypeCode.ARRAY,
+                    array_element_type=Type(code=TypeCode.STRING),
+                ),
+            ),
+            StructType.Field(
+                name="struct_value",
+                type_=Type(
+                    code=TypeCode.STRUCT,
+                    struct_type=StructType(
+                        fields=[
+                            StructType.Field(
+                                name="label", type_=Type(code=TypeCode.STRING)
+                            ),
+                            StructType.Field(
+                                name="count", type_=Type(code=TypeCode.INT64)
+                            ),
+                        ]
+                    ),
+                ),
+            ),
+        ]
+    )
+    metadata = ResultSetMetadata(row_type=row_type)
+    partial_pb = PartialResultSet.pb()
+    chunk_one = PartialResultSet.wrap(
+        partial_pb(
+            metadata=ResultSetMetadata.pb(metadata),
+            values=[
+                Value(string_value="7"),
+                Value(string_value="hello"),
+                Value(bool_value=True),
+                Value(number_value=-0.0),
+                Value(
+                    list_value=ListValue(
+                        values=[Value(string_value="a"), Value(null_value=NULL_VALUE)]
+                    )
+                ),
+                Value(
+                    list_value=ListValue(
+                        values=[Value(string_value="item"), Value(string_value="3")]
+                    )
+                ),
+                Value(null_value=NULL_VALUE),
+                Value(string_value=""),
+            ],
+        )
+    )
+    chunk_two = PartialResultSet.wrap(
+        partial_pb(
+            values=[
+                Value(bool_value=False),
+                Value(string_value="NaN"),
+                Value(null_value=NULL_VALUE),
+                Value(null_value=NULL_VALUE),
+            ],
+            last=True,
+        )
+    )
+    return [chunk_one, chunk_two]
+
+
+def _assert_lazy_decode_round_trip(test_case, eager_rows, lazy_results, raw_lazy_rows):
+    lazy_rows = [lazy_results.decode_row(row) for row in raw_lazy_rows]
+    column_decoded_rows = [
+        [
+            lazy_results.decode_column(row, column_index)
+            for column_index in range(len(row))
+        ]
+        for row in raw_lazy_rows
+    ]
+    test_case.assertEqual(len(eager_rows), 2)
+    test_case.assertEqual(len(lazy_rows), 2)
+    test_case.assertEqual(len(column_decoded_rows), 2)
+    expected_row_one = [7, "hello", True, -0.0, ["a", None], ["item", 3]]
+    test_case.assertEqual(eager_rows[0], expected_row_one)
+    test_case.assertEqual(lazy_rows[0], expected_row_one)
+    test_case.assertEqual(column_decoded_rows[0], expected_row_one)
+    test_case.assertEqual(math.copysign(1.0, eager_rows[0][3]), -1.0)
+    test_case.assertEqual(math.copysign(1.0, lazy_rows[0][3]), -1.0)
+    test_case.assertEqual(math.copysign(1.0, column_decoded_rows[0][3]), -1.0)
+
+    test_case.assertEqual(eager_rows[1][:3], [None, "", False])
+    test_case.assertEqual(lazy_rows[1][:3], [None, "", False])
+    test_case.assertEqual(column_decoded_rows[1][:3], [None, "", False])
+    test_case.assertTrue(math.isnan(eager_rows[1][3]))
+    test_case.assertTrue(math.isnan(lazy_rows[1][3]))
+    test_case.assertTrue(math.isnan(column_decoded_rows[1][3]))
+    test_case.assertEqual(eager_rows[1][4:], [None, None])
+    test_case.assertEqual(lazy_rows[1][4:], [None, None])
+    test_case.assertEqual(column_decoded_rows[1][4:], [None, None])
 
 
 class TestBasics(MockServerTestBase):
@@ -1239,6 +1347,15 @@ class TestBasics(MockServerTestBase):
             lazy_rows = list(lazy_results)
             self.assertEqual([7, "hello world"], lazy_results.decode_row(lazy_rows[0]))
 
+    def test_lazy_decode_round_trip_mixed_types_and_nulls(self):
+        sql = "select * from lazy_mixed_round_trip"
+        add_execute_streaming_sql_results(sql, _build_lazy_decode_round_trip_chunks())
+        with self.database.snapshot(multi_use=True) as snapshot:
+            eager_rows = list(snapshot.execute_sql(sql, lazy_decode=False))
+            lazy_results = snapshot.execute_sql(sql, lazy_decode=True)
+            raw_lazy_rows = list(lazy_results)
+        _assert_lazy_decode_round_trip(self, eager_rows, lazy_results, raw_lazy_rows)
+
     def test_dbapi_fetchall_mid_stream_deadline_exceeded_issue_19079(self):
         sql = "select id from issue_19079_deadline"
         add_single_result(sql, "id", TypeCode.INT64, [("1",), ("2",)])
@@ -1547,6 +1664,17 @@ class TestBasicsAsync(AsyncMockServerTestBase):
             lazy_results = await snapshot.execute_sql(sql_one, lazy_decode=True)
             lazy_rows = [row async for row in lazy_results]
             self.assertEqual([7, "hello world"], lazy_results.decode_row(lazy_rows[0]))
+
+    async def test_async_lazy_decode_round_trip_mixed_types_and_nulls(self):
+        sql = "select * from async_lazy_mixed_round_trip"
+        add_execute_streaming_sql_results(sql, _build_lazy_decode_round_trip_chunks())
+        database = await self.get_database()
+        async with database.snapshot(multi_use=True) as snapshot:
+            eager_results = await snapshot.execute_sql(sql, lazy_decode=False)
+            eager_rows = [row async for row in eager_results]
+            lazy_results = await snapshot.execute_sql(sql, lazy_decode=True)
+            raw_lazy_rows = [row async for row in lazy_results]
+        _assert_lazy_decode_round_trip(self, eager_rows, lazy_results, raw_lazy_rows)
 
     async def test_async_execute_streaming_sql_retries_all_retryable_internal_errors(
         self,

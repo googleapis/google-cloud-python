@@ -2868,14 +2868,14 @@ class TestStreamedResultSet(IsolatedAsyncioTestCase):
     async def test_decode_row_type_error(self):
         iterator = _MockCancellableIterator()
         streamed = self._make_one(iterator)
-        with pytest.raises(TypeError):
+        with pytest.raises(TypeError, match="row must be an array of protobuf values"):
             streamed.decode_row(123)
 
     @CrossSync.pytest
     async def test_decode_column_type_error(self):
         iterator = _MockCancellableIterator()
         streamed = self._make_one(iterator)
-        with pytest.raises(TypeError):
+        with pytest.raises(TypeError, match="row must be an array of protobuf values"):
             streamed.decode_column(123, 0)
 
     @CrossSync.pytest
@@ -2905,6 +2905,266 @@ class TestStreamedResultSet(IsolatedAsyncioTestCase):
         streamed = self._make_one(iterator)
         with self.assertRaises(ValueError):
             _ = streamed._decoders
+
+    @CrossSync.pytest
+    async def test_decode_row_sequence_types(self):
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [
+            self._make_scalar_field("id", TypeCode.INT64),
+            self._make_scalar_field("name", TypeCode.STRING),
+            self._make_scalar_field("active", TypeCode.BOOL),
+        ]
+        metadata = self._make_result_set_metadata(fields)
+        partial_result_set = self._make_partial_result_set(
+            [
+                self._make_value(1),
+                self._make_value("alice"),
+                self._make_value(True),
+                self._make_value(2),
+                self._make_value(None),
+                self._make_value(False),
+            ],
+            metadata=metadata,
+            last=True,
+        )
+        iterator = _MockCancellableIterator(partial_result_set)
+        streamed = self._make_one(iterator, lazy_decode=True)
+        rows = [row async for row in streamed]
+
+        with self.subTest(case="list"):
+            self.assertEqual(streamed.decode_row(rows[0]), [1, "alice", True])
+        with self.subTest(case="tuple"):
+            self.assertEqual(streamed.decode_row(tuple(rows[1])), [2, None, False])
+        with self.subTest(case="custom_sequence"):
+            self.assertEqual(
+                streamed.decode_row(_CustomRowSequence(rows[0])), [1, "alice", True]
+            )
+        with self.subTest(case="empty"):
+            self.assertEqual(streamed.decode_row([]), [])
+
+    @CrossSync.pytest
+    async def test_decode_row_unstarted_raises(self):
+        unstarted = self._make_one(_MockCancellableIterator(), lazy_decode=True)
+        with self.assertRaisesRegex(ValueError, "iterator not started"):
+            unstarted.decode_row([self._make_value(1)])
+
+    @CrossSync.pytest
+    async def test_decode_row_shorter_prefix(self):
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [
+            self._make_scalar_field("id", TypeCode.INT64),
+            self._make_scalar_field("name", TypeCode.STRING),
+        ]
+        metadata = self._make_result_set_metadata(fields)
+        partial_result_set = self._make_partial_result_set(
+            [self._make_value(7), self._make_value("ok")],
+            metadata=metadata,
+            last=True,
+        )
+        streamed = self._make_one(
+            _MockCancellableIterator(partial_result_set), lazy_decode=True
+        )
+        rows = [row async for row in streamed]
+        self.assertEqual(streamed.decode_row(rows[0][:1]), [7])
+
+    @CrossSync.pytest
+    async def test_decode_row_extra_column_raises(self):
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [
+            self._make_scalar_field("id", TypeCode.INT64),
+            self._make_scalar_field("name", TypeCode.STRING),
+        ]
+        metadata = self._make_result_set_metadata(fields)
+        partial_result_set = self._make_partial_result_set(
+            [self._make_value(7), self._make_value("ok")],
+            metadata=metadata,
+            last=True,
+        )
+        streamed = self._make_one(
+            _MockCancellableIterator(partial_result_set), lazy_decode=True
+        )
+        rows = [row async for row in streamed]
+        with self.assertRaisesRegex(IndexError, "list index out of range"):
+            streamed.decode_row(rows[0] + [self._make_value("extra")])
+
+    @CrossSync.pytest
+    async def test_decode_column_sequence_types_and_indices(self):
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [
+            self._make_scalar_field("id", TypeCode.INT64),
+            self._make_scalar_field("name", TypeCode.STRING),
+        ]
+        metadata = self._make_result_set_metadata(fields)
+        partial_result_set = self._make_partial_result_set(
+            [self._make_value(10), self._make_value(None)],
+            metadata=metadata,
+            last=True,
+        )
+        streamed = self._make_one(
+            _MockCancellableIterator(partial_result_set), lazy_decode=True
+        )
+        rows = [row async for row in streamed]
+
+        with self.subTest(case="list_positive_index"):
+            self.assertEqual(streamed.decode_column(rows[0], 0), 10)
+        with self.subTest(case="tuple_positive_index"):
+            self.assertIsNone(streamed.decode_column(tuple(rows[0]), 1))
+        with self.subTest(case="custom_sequence_negative_index"):
+            self.assertEqual(
+                streamed.decode_column(_CustomRowSequence(rows[0]), -2), 10
+            )
+
+    @CrossSync.pytest
+    async def test_decode_column_unstarted_raises(self):
+        unstarted = self._make_one(_MockCancellableIterator(), lazy_decode=True)
+        with self.assertRaisesRegex(ValueError, "iterator not started"):
+            unstarted.decode_column([self._make_value(1)], 0)
+
+    @CrossSync.pytest
+    async def test_decode_column_index_errors(self):
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [
+            self._make_scalar_field("id", TypeCode.INT64),
+            self._make_scalar_field("name", TypeCode.STRING),
+        ]
+        metadata = self._make_result_set_metadata(fields)
+        partial_result_set = self._make_partial_result_set(
+            [self._make_value(10), self._make_value(None)],
+            metadata=metadata,
+            last=True,
+        )
+        streamed = self._make_one(
+            _MockCancellableIterator(partial_result_set), lazy_decode=True
+        )
+        rows = [row async for row in streamed]
+
+        for case, bad_row, column_index in (
+            ("positive_out_of_range", rows[0], 2),
+            ("negative_out_of_range", rows[0], -3),
+            ("short_row_out_of_range", rows[0][:1], 1),
+            ("decoder_out_of_range", rows[0] + [self._make_value("extra")], 2),
+        ):
+            with self.subTest(case=case):
+                with self.assertRaisesRegex(IndexError, "list index out of range"):
+                    streamed.decode_column(bad_row, column_index)
+
+    @CrossSync.pytest
+    async def test_lazy_decode_multi_chunk_leading_and_trailing_partial_rows(self):
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [
+            self._make_scalar_field("id", TypeCode.INT64),
+            self._make_scalar_field("name", TypeCode.STRING),
+        ]
+        metadata = self._make_result_set_metadata(fields)
+        chunk_one = self._make_partial_result_set(
+            [self._make_value(1)],
+            metadata=metadata,
+        )
+        chunk_two = self._make_partial_result_set(
+            [
+                self._make_value("alice"),
+                self._make_value(2),
+                self._make_value("bob"),
+                self._make_value(3),
+            ],
+        )
+        chunk_three = self._make_partial_result_set(
+            [self._make_value("carol")],
+            last=True,
+        )
+        streamed = self._make_one(
+            _MockCancellableIterator(chunk_one, chunk_two, chunk_three),
+            lazy_decode=True,
+        )
+        rows = [row async for row in streamed]
+        self.assertEqual(len(rows), 3)
+        self.assertEqual(
+            [streamed.decode_row(row) for row in rows],
+            [[1, "alice"], [2, "bob"], [3, "carol"]],
+        )
+
+    @CrossSync.pytest
+    async def test_lazy_decode_chunked_value_multi_row(self):
+        from google.cloud.spanner_v1 import TypeCode
+
+        fields = [
+            self._make_scalar_field("id", TypeCode.INT64),
+            self._make_scalar_field("name", TypeCode.STRING),
+        ]
+        metadata = self._make_result_set_metadata(fields)
+        chunk_one = self._make_partial_result_set(
+            [
+                self._make_value(1),
+                self._make_value("alice"),
+                self._make_value(2),
+                self._make_value("bob"),
+                self._make_value("3"),
+            ],
+            metadata=metadata,
+            chunked_value=True,
+        )
+        chunk_two = self._make_partial_result_set(
+            [self._make_value("0"), self._make_value("carol")],
+            last=True,
+        )
+        streamed = self._make_one(
+            _MockCancellableIterator(chunk_one, chunk_two), lazy_decode=True
+        )
+        rows = [row async for row in streamed]
+        self.assertEqual(
+            [streamed.decode_row(row) for row in rows],
+            [[1, "alice"], [2, "bob"], [30, "carol"]],
+        )
+
+    @CrossSync.pytest
+    async def test_decode_eager_rows_heterogeneous_widths(self):
+        from google.protobuf.struct_pb2 import NULL_VALUE, Value
+
+        from google.cloud.spanner_v1 import TypeCode
+
+        column_specs = [
+            ("id", TypeCode.INT64, Value(string_value="10"), 10),
+            ("name", TypeCode.STRING, Value(string_value="alpha"), "alpha"),
+            ("active", TypeCode.BOOL, Value(bool_value=True), True),
+            ("score", TypeCode.FLOAT64, Value(number_value=2.5), 2.5),
+            ("payload", TypeCode.BYTES, Value(string_value="raw"), b"raw"),
+        ]
+        falsy_row_specs = [
+            (Value(null_value=NULL_VALUE), None),
+            (Value(string_value=""), ""),
+            (Value(bool_value=False), False),
+            (Value(number_value=0.0), 0.0),
+            (Value(null_value=NULL_VALUE), None),
+        ]
+        for width in (1, 2, 3, 4, 5):
+            with self.subTest(width=width):
+                fields = [
+                    self._make_scalar_field(name, type_code)
+                    for name, type_code, _, _ in column_specs[:width]
+                ]
+                metadata = self._make_result_set_metadata(fields)
+                row_one_values = [spec[2] for spec in column_specs[:width]]
+                row_two_values = [spec[0] for spec in falsy_row_specs[:width]]
+                partial_result_set = self._make_partial_result_set(
+                    row_one_values + row_two_values, metadata=metadata, last=True
+                )
+                streamed = self._make_one(
+                    _MockCancellableIterator(partial_result_set), lazy_decode=False
+                )
+                rows = [row async for row in streamed]
+                self.assertEqual(
+                    rows,
+                    [
+                        [spec[3] for spec in column_specs[:width]],
+                        [spec[1] for spec in falsy_row_specs[:width]],
+                    ],
+                )
 
     @CrossSync.pytest
     async def test_merge_struct_null_last(self):
@@ -3641,6 +3901,17 @@ class TestStreamedResultSet(IsolatedAsyncioTestCase):
             await failing_result_set.to_dict_list()
         self.assertEqual(generator_closed, [True])
         self.assertTrue(failing_result_set._closed)
+
+
+class _CustomRowSequence(object):
+    def __init__(self, items):
+        self._items = items
+
+    def __len__(self):
+        return len(self._items)
+
+    def __getitem__(self, index):
+        return self._items[index]
 
 
 class _MockCancellableIterator(object):
