@@ -17,6 +17,8 @@
 # IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 # CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
+from decimal import Decimal
+
 import pytest
 import sqlalchemy.exc
 from sqlalchemy.schema import CreateTable
@@ -482,6 +484,48 @@ def test_double_types_compile_to_float64(type_cls):
 
     dialect = sqlalchemy_bigquery.BigQueryDialect()
     assert dialect.type_compiler.process(type_cls()) == "FLOAT64"
+
+
+@pytest.mark.parametrize("operation", ["select", "insert"])
+@pytest.mark.parametrize(
+    "precision,scale,high_scale_type",
+    [
+        (None, None, "BIGNUMERIC"),
+        (20, None, "BIGNUMERIC"),
+        (None, 4, "NUMERIC"),
+        (20, 4, "NUMERIC"),
+    ],
+)
+def test_decimal_bindparam_does_not_mutate_column_type(
+    operation, precision, scale, high_scale_type
+):
+    dialect = sqlalchemy_bigquery.BigQueryDialect(paramstyle="pyformat")
+    table = sqlalchemy.Table(
+        "prices",
+        sqlalchemy.MetaData(),
+        sqlalchemy.Column("price", sqlalchemy.Numeric(precision, scale)),
+    )
+    ddl = str(CreateTable(table).compile(dialect=dialect))
+
+    def compile_value(value):
+        if operation == "insert":
+            stmt = table.insert().values(price=value)
+        else:
+            stmt = sqlalchemy.select(table).where(table.c.price == value)
+        return str(stmt.compile(dialect=dialect))
+
+    assert ":NUMERIC)s" in compile_value(Decimal("1.5"))
+    assert (table.c.price.type.precision, table.c.price.type.scale) == (
+        precision,
+        scale,
+    )
+    assert str(CreateTable(table).compile(dialect=dialect)) == ddl
+    assert f":{high_scale_type})s" in compile_value(Decimal("0.123456789012"))
+    assert (table.c.price.type.precision, table.c.price.type.scale) == (
+        precision,
+        scale,
+    )
+    assert str(CreateTable(table).compile(dialect=dialect)) == ddl
 
 
 def test_float_literal_pyformat_bindparam():
