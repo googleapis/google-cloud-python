@@ -45,10 +45,30 @@ _LOGGING_INITIALIZED = False
 # expiry.
 REFRESH_THRESHOLD = datetime.timedelta(minutes=3, seconds=45)
 
+# Fields that may hold a password. A person chooses the value, so it could be
+# guessed from its hash. The value is removed instead of being hashed.
+_REDACTED_FIELDS = {"credential"}
+
+# A signed JWT. Some field names come from the user's configuration, such as
+# ``subject_token_field_name``, so they cannot be listed in _SENSITIVE_FIELDS.
+_SIGNED_JWT_RE = re.compile(r"eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+")
+
 # TODO(https://github.com/googleapis/google-auth-library-python/issues/1684): Audit and update the list below.
 _SENSITIVE_FIELDS = {
     "accessToken",
     "access_token",
+    # The signed JWT that a service account exchanges for an access token.
+    "assertion",
+    # An ID token from the IAM Credentials API, or a token to revoke.
+    "token",
+    # A JWT signed by the IAM Credentials API for domain-wide delegation.
+    "signedJwt",
+    # Proof that the user reauthenticated.
+    "rapt",
+    "encodedProofOfReauthToken",
+    # AWS security credentials from the EC2 metadata server.
+    "SecretAccessKey",
+    "Token",
     "id_token",
     "client_id",
     "refresh_token",
@@ -402,7 +422,8 @@ def _hash_sensitive_info(data: Union[dict, list]) -> Union[dict, list, str]:
         data: The dictionary containing data to be processed.
 
     Returns:
-        A new dictionary with sensitive values replaced by their SHA512 hashes.
+        A new dictionary with sensitive values replaced by their SHA512 hashes,
+        and passwords replaced by the string "redacted".
         If the input is a list, returns a list with each element recursively processed.
         If the input is neither a dict nor a list, returns the type of the input as a string.
 
@@ -410,7 +431,11 @@ def _hash_sensitive_info(data: Union[dict, list]) -> Union[dict, list, str]:
     if isinstance(data, dict):
         hashed_data: Dict[Any, Union[Optional[str], dict, list]] = {}
         for key, value in data.items():
-            if key in _SENSITIVE_FIELDS and not isinstance(value, (dict, list)):
+            if key in _REDACTED_FIELDS:
+                hashed_data[key] = None if value is None else "redacted"
+            elif key in _SENSITIVE_FIELDS and not isinstance(value, (dict, list)):
+                hashed_data[key] = _hash_value(value, key)
+            elif isinstance(value, str) and _SIGNED_JWT_RE.fullmatch(value):
                 hashed_data[key] = _hash_value(value, key)
             elif isinstance(value, (dict, list)):
                 hashed_data[key] = _hash_sensitive_info(value)

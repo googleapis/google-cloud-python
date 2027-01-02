@@ -262,6 +262,57 @@ def test_hash_sensitive_info_multiple_sensitive():
     assert hashed_data["id_token"].startswith("hashed_id_token-")
 
 
+@pytest.mark.parametrize(
+    "field",
+    [
+        "assertion",
+        "token",
+        "signedJwt",
+        "rapt",
+        "encodedProofOfReauthToken",
+        "SecretAccessKey",
+        "Token",
+    ],
+)
+def test_hash_sensitive_info_credential_fields(field):
+    hashed_data = _helpers._hash_sensitive_info({field: "secret-value"})
+    assert hashed_data[field] == _helpers._hash_value("secret-value", field)
+
+
+def test_hash_sensitive_info_password_is_not_hashed():
+    # The body sent to answer a password reauthentication challenge.
+    test_data = {
+        "action": "RESPOND",
+        "proposalResponse": {"credential": "hunter2"},
+    }
+    hashed_data = _helpers._hash_sensitive_info(test_data)
+    assert hashed_data == {
+        "action": "RESPOND",
+        "proposalResponse": {"credential": "redacted"},
+    }
+
+
+def test_hash_sensitive_info_password_none_value():
+    assert _helpers._hash_sensitive_info({"credential": None}) == {"credential": None}
+
+
+def test_hash_sensitive_info_signed_jwt_in_unknown_field():
+    # GitHub returns its OIDC token in a field named "value".
+    signed_jwt = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJyZXBvIn0.c2lnbmF0dXJl"
+    hashed_data = _helpers._hash_sensitive_info({"count": 1, "value": signed_jwt})
+    assert hashed_data == {
+        "count": 1,
+        "value": _helpers._hash_value(signed_jwt, "value"),
+    }
+
+
+@pytest.mark.parametrize(
+    "value", ["", "eyJhbGciOiJSUzI1NiJ9", "a.b.c", "projects/p/locations/eyJ.eyJ.x"]
+)
+def test_hash_sensitive_info_not_a_signed_jwt(value):
+    assert _helpers._hash_sensitive_info({"value": value}) == {"value": value}
+
+
 def test_hash_sensitive_info_none_value():
     test_data = {"username": "user3", "secret": None, "normal_data": "abc"}
     hashed_data = _helpers._hash_sensitive_info(test_data)
