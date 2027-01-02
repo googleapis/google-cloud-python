@@ -37,6 +37,7 @@ class TestResourceRecordSet(unittest.TestCase):
         self.assertEqual(rrs.ttl, 3600)
         self.assertEqual(rrs.rrdatas, ["www.example.com"])
         self.assertIs(rrs.zone, zone)
+        self.assertIsNone(rrs.routing_policy)
 
     def test_from_api_repr_missing_rrdatas(self):
         zone = _Zone()
@@ -100,6 +101,33 @@ class TestResourceRecordSet(unittest.TestCase):
         self.assertEqual(rrs.record_type, "CNAME")
         self.assertEqual(rrs.ttl, 3600)
         self.assertEqual(rrs.rrdatas, ["www.example.com"])
+        self.assertIs(rrs.zone, zone)
+        self.assertIsNone(rrs.routing_policy)
+
+    def test_from_api_repr_w_routing_policy(self):
+        zone = _Zone()
+        ROUTING_POLICY = {
+            "wrr": {
+                "items": [
+                    {"weight": 0.6, "rrdatas": ["192.0.2.1"]},
+                    {"weight": 0.4, "rrdatas": ["192.0.2.2"]},
+                ]
+            }
+        }
+        RESOURCE = {
+            "kind": "dns#resourceRecordSet",
+            "name": "test.example.com",
+            "type": "A",
+            "ttl": 300,
+            "routingPolicy": ROUTING_POLICY,
+        }
+        klass = self._get_target_class()
+        rrs = klass.from_api_repr(RESOURCE, zone=zone)
+        self.assertEqual(rrs.name, "test.example.com")
+        self.assertEqual(rrs.record_type, "A")
+        self.assertEqual(rrs.ttl, 300)
+        self.assertEqual(rrs.rrdatas, [])
+        self.assertEqual(rrs.routing_policy, ROUTING_POLICY)
         self.assertIs(rrs.zone, zone)
 
 

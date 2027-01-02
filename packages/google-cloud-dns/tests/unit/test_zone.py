@@ -468,6 +468,38 @@ class TestManagedZone(unittest.TestCase):
         self.assertEqual(req["method"], "GET")
         self.assertEqual(req["path"], "/%s" % PATH)
 
+    def test_list_resource_record_sets_w_routing_policy(self):
+        ROUTING_POLICY = {
+            "geo": {"items": [{"location": "us-east1", "rrdatas": ["192.0.2.1"]}]}
+        }
+        DATA = {
+            "rrsets": [
+                {
+                    "name": "www.example.com",
+                    "type": "A",
+                    "ttl": 300,
+                    "routingPolicy": ROUTING_POLICY,
+                },
+                {
+                    "name": "mail.example.com",
+                    "type": "A",
+                    "ttl": 300,
+                    "rrdatas": ["192.0.2.2"],
+                },
+            ]
+        }
+        client = _Client(project=self.PROJECT, connection=_Connection(DATA))
+        zone = self._make_one(self.ZONE_NAME, self.DNS_NAME, client)
+
+        policy, plain = zone.list_resource_record_sets()
+
+        self.assertEqual(policy.name, "www.example.com")
+        self.assertEqual(policy.rrdatas, [])
+        self.assertEqual(policy.routing_policy, ROUTING_POLICY)
+        self.assertEqual(plain.name, "mail.example.com")
+        self.assertEqual(plain.rrdatas, ["192.0.2.2"])
+        self.assertIsNone(plain.routing_policy)
+
     def test_list_resource_record_sets_explicit(self):
         from google.cloud.dns.resource_record_set import ResourceRecordSet
 
