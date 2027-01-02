@@ -14,6 +14,7 @@
 
 import base64
 import datetime
+import gc
 import hashlib
 import http.client
 import io
@@ -21,6 +22,7 @@ import json
 import os
 import tempfile
 import unittest
+import weakref
 from unittest.mock import patch
 from urllib.parse import urlencode
 
@@ -3583,6 +3585,42 @@ class Test_Blob(unittest.TestCase):
                 md5_checksum_value=md5_checksum_value,
             )
         self.assertEqual(transport.request.mock_calls, [call0, call1, call2])
+
+    def test__do_resumable_upload_releases_intermediate_response(self):
+        from google.cloud.storage.client import Client
+
+        client = Client.create_anonymous_client()
+        blob = client.bucket("bucket").blob("object")
+        blob.chunk_size = blob._CHUNK_SIZE_MULTIPLE
+        data = b"a" * blob.chunk_size + b"b"
+        stream = io.BytesIO(data)
+        previous = None
+
+        def request(method, url, **kwargs):
+            nonlocal previous
+            if method == "POST":
+                return self._mock_requests_response(
+                    http.client.OK, {"location": "https://test.invalid/upload"}
+                )
+            if previous is None:
+                response = self._mock_requests_response(
+                    http.client.PERMANENT_REDIRECT,
+                    {"range": f"bytes=0-{blob.chunk_size - 1}"},
+                )
+                response.request.body = kwargs["data"]
+                previous = weakref.ref(response)
+                return response
+
+            gc.collect()
+            self.assertIsNone(previous())
+            return self._mock_requests_response(
+                http.client.OK, {}, b'{"generation":"42"}'
+            )
+
+        with patch.object(client._http, "request", new=request):
+            blob.upload_from_file(stream, checksum=None)
+
+        self.assertEqual(blob.generation, 42)
 
     def test__do_resumable_upload_with_custom_timeout(self):
         self._do_resumable_helper(timeout=9.58)
