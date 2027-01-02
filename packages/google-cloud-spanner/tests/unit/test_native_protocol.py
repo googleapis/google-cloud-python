@@ -20,10 +20,12 @@ import base64
 import ctypes
 import datetime
 import decimal
+import gc
 import json
 import logging
 import math
 import struct
+import sys
 import types
 import uuid
 from unittest import mock
@@ -36,6 +38,7 @@ from google.api_core.timeout import TimeToDeadlineTimeout
 from google.protobuf import struct_pb2
 from google.rpc import error_details_pb2, status_pb2
 
+from google.cloud.spanner_v1._async._retry import _UNSET as _ASYNC_UNSET
 from google.cloud.spanner_v1._helpers import (
     _extract_server_retry_delay,
     _parse_value_pb,
@@ -128,6 +131,32 @@ def test_cspanner_cell_abi_layout():
     assert protocol.CSpannerCell.num.offset == protocol._CELL_NUM_OFFSET == 8
     assert protocol.CSpannerCell.offset.offset == 16
     assert protocol.CSpannerCell.len.offset == 20
+    kinds = "NULL BOOL FLOAT64 STRING BYTES TIMESTAMP FLOAT32 ARRAY STRUCT".split()
+    assert [getattr(protocol, f"CELL_KIND_{k}") for k in kinds] == list(range(9))
+
+
+@pytest.mark.skipif(sys.byteorder != "little", reason="little-endian Go fixture")
+def test_decode_go_packed_golden_fixture():
+    # Produced by google-cloud-go sharedcore.PackRowsIntoArena (7 cols, 11 cells).
+    cells = base64.b64decode(
+        "AwAAAAAAAAAAAAAAAAAAAAAAAAADAAAABQAAAP/Jmjt/QfT/OgAAAAAAAAAAAAAABAAAAAAA"
+        "AAAAAAAAAAAAAAMAAAACAAAABwAAAAAAAAAAAAAAAAAAAAcAAAACAAAAAwAAAAAAAAAAAAAA"
+        "AAAAAAoAAAAGAAAABgAAAAAAAAAAAAAAAADw/wAAAAAAAAAAAwAAAAAAAAAAAAAAAAAAABAA"
+        "AAADAAAACAAAAAAAAAAAAAAAAAAAAAkAAAACAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        "AwAAAAAAAAAAAAAAAAAAAAUAAAAEAAAABAAAAAAAAAAAAAAAAAAAAAkAAAABAAAA"
+    )
+    arena = base64.b64decode("MTIzAP8tMTIzYcO88J+YgE5hTg==")
+    # Raw TypeCode numbers: INT64, TIMESTAMP, BYTES, ARRAY<STRUCT<INT64, BYTES>>,
+    # STRING, FLOAT32, NUMERIC.
+    plan = (2, 4, 7, (8, (9, (2, 7))), 6, 15, 10)
+    [row] = protocol.decode_packed_rows(cells, arena, 1, 7, type_plan=plan)
+    assert row[:3] == [
+        123,
+        _utc_ts(9999, 12, 31, 23, 59, 59, nanos=999_999_999),
+        b"AP8=",
+    ]
+    assert row[3:6] == [[[-123, b"YQ=="], None], "ü😀", float("-inf")]
+    assert row[1].nanosecond == 999_999_999 and row[6].is_nan()
 
 
 @pytest.mark.parametrize(
@@ -349,24 +378,15 @@ def test_decode_caches_single_col_and_buffer_types():
         builder.string('{"a":1}')
         builder.string("P1D")
     cells_buf, arena = builder.build()
-    plan = (
-        TypeCode.TIMESTAMP,
-        TypeCode.DATE,
-        TypeCode.NUMERIC,
-        TypeCode.BYTES,
-        TypeCode.JSON,
-        TypeCode.INTERVAL,
-    )
-    rows = protocol.decode_packed_rows(
+    tc = TypeCode
+    plan = (tc.TIMESTAMP, tc.DATE, tc.NUMERIC, tc.BYTES, tc.JSON, tc.INTERVAL)
+    r0, r1, r2 = protocol.decode_packed_rows(
         bytearray(cells_buf), bytearray(arena), 3, 6, type_plan=tuple(map(int, plan))
     )
-    assert all(rows[0][c] is rows[1][c] for c in range(4))
-    assert all(rows[1][c] is not rows[2][c] for c in range(4))
-    assert rows[2][0].nanosecond == 43 and rows[2][2] == decimal.Decimal("9.500")
+    assert all(r0[c] is r1[c] and r1[c] is not r2[c] for c in range(4))
+    assert r2[0].nanosecond == 43 and r2[2] == decimal.Decimal("9.500")
     # Mutable JSON and INTERVAL objects are never shared across rows.
-    assert all(
-        rows[0][c] == rows[1][c] and rows[0][c] is not rows[1][c] for c in (4, 5)
-    )
+    assert all(r0[c] == r1[c] and r0[c] is not r1[c] for c in (4, 5))
 
     # Single-column fast path with NULL, raw ctypes array input, and oversized buffer.
     arr = (protocol.CSpannerCell * 3)()
@@ -375,6 +395,28 @@ def test_decode_caches_single_col_and_buffer_types():
     arr[1].kind = protocol.CELL_KIND_NULL
     got = protocol.decode_packed_rows(arr, memoryview(b""), 2, 1, total_cells=2)
     assert got == [[2.5], [None]]
+
+    # Decimal NaN variants (including sNaN) are never shared from the repeat cache.
+    nb = _ArenaBuilder()
+    for text in ("1.0", "NaN", "NaN", "1.0", "-NaN", "-NaN", "sNaN", "sNaN"):
+        nb.string(text)
+    nc, na = nb.build()
+    vals = [r[0] for r in protocol.decode_packed_rows(nc, na, 8, 1, type_plan=(10,))]
+    assert vals[0] is vals[3] and all(vals[i].is_nan() for i in (1, 2, 4, 5, 6, 7))
+    assert vals[1] is not vals[2] and [vals[1]] != [vals[2]]
+    assert vals[4] is not vals[5] and vals[6] is not vals[7]
+
+    # Decoding creates no reference cycles retaining _DecodeContext / arenas.
+    gc.collect()
+    s1 = _PACK_INT(protocol.CELL_KIND_STRING, 0, 0, 0, 1)
+    nested = _PACK_INT(protocol.CELL_KIND_ARRAY, 0, 0, 1, 1) + s1
+    gc.disable()
+    try:
+        protocol.decode_packed_rows(s1, b"a", 1, 1, type_plan=(int(tc.STRING),))
+        protocol.decode_packed_rows(nested, b"a", 1, 1)
+        assert not [o for o in gc.get_objects() if type(o) is protocol._DecodeContext]
+    finally:
+        gc.enable()
 
 
 def test_decode_nested_untyped_and_custom_errors(caplog):
@@ -389,34 +431,25 @@ def test_decode_nested_untyped_and_custom_errors(caplog):
     builder.container(protocol.CELL_KIND_ARRAY, u_start, 2, 3)
     cells_buf, arena = builder.build()
 
-    plan = ((int(TypeCode.STRUCT), (int(TypeCode.INT64),)), 99)
+    plan = ((int(TypeCode.STRUCT), (int(TypeCode.INT64), 0)), 99, 0, 0)
     [row] = protocol.decode_packed_rows(cells_buf, arena, 1, 4, type_plan=plan)
     assert row == [[9, "extra"], b"\xab", False, [None, _utc_ts(1970, 1, 1, nanos=5)]]
     assert row[3][1].nanosecond == 5
 
+    decode = protocol.decode_packed_rows
     bad_proto = b"\xff\xff\xff"
-    p_plan = protocol.compile_type_plan(
-        _metadata_for([("p", Type(code=TypeCode.PROTO))]),
-        {"p": singer_pb2.SingerInfo()},
-    )
+    p_meta = _metadata_for([("p", Type(code=TypeCode.PROTO))])
+    p_plan = protocol.compile_type_plan(p_meta, {"p": singer_pb2.SingerInfo()})
     p_cell = _PACK_INT(protocol.CELL_KIND_BYTES, 0, 0, 0, len(bad_proto))
     with caplog.at_level(logging.WARNING, logger=protocol._LOGGER.name):
-        assert protocol.decode_packed_rows(
-            p_cell, bad_proto, 1, 1, type_plan=p_plan
-        ) == [[bad_proto]]
+        assert decode(p_cell, bad_proto, 1, 1, type_plan=p_plan) == [[bad_proto]]
     assert "Returning raw bytes" in caplog.text
 
-    e_plan = protocol.compile_type_plan(
-        _metadata_for([("e", Type(code=TypeCode.ENUM))]), {"e": singer_pb2.Genre}
-    )
+    e_meta = _metadata_for([("e", Type(code=TypeCode.ENUM))])
+    e_plan = protocol.compile_type_plan(e_meta, {"e": singer_pb2.Genre})
+    e_cell = _PACK_INT(protocol.CELL_KIND_STRING, 0, 0, 0, 3)
     with pytest.raises(ValueError):
-        protocol.decode_packed_rows(
-            _PACK_INT(protocol.CELL_KIND_STRING, 0, 0, 0, 3),
-            b"999",
-            1,
-            1,
-            type_plan=e_plan,
-        )
+        decode(e_cell, b"999", 1, 1, type_plan=e_plan)
 
 
 def test_decode_validation_and_bounds_errors():
@@ -439,26 +472,27 @@ def test_decode_validation_and_bounds_errors():
     check("smaller than total_cells", one_null, total=-1)
     check("exceeds total_cells", one_null, rows=2)
     check("arena slice", _PACK_INT(protocol.CELL_KIND_STRING, 0, 0, 2, 3), b"ab")
-    depth_chain = b"".join(
-        _PACK_INT(protocol.CELL_KIND_ARRAY, 0, 0, i + 1, 1) for i in range(65)
-    )
+    arr_kind, st_kind = protocol.CELL_KIND_ARRAY, protocol.CELL_KIND_STRUCT
+    decode = protocol.decode_packed_rows
+    depth_chain = b"".join(_PACK_INT(arr_kind, 0, 0, i + 1, 1) for i in range(65))
     check("nesting depth", depth_chain + one_null)
-    dag = b"".join(
-        _PACK_INT(protocol.CELL_KIND_ARRAY, 0, 0, i + 1, 2) for i in range(2)
-    )
-    check("exceeds remaining cells", dag + one_null * 2)
-    # Empty arrays succeed when remaining child budget is 0.
-    arr_kind = protocol.CELL_KIND_ARRAY
-    assert protocol.decode_packed_rows(_PACK_INT(arr_kind, 0, 0, 0, 0), b"", 1, 1) == [
-        [[]]
-    ]
-    assert protocol.decode_packed_rows(_PACK_INT(arr_kind, 0, 0, 1, 0), b"", 1, 1) == [
-        [[]]
-    ]
-    arr_oob = _PACK_INT(protocol.CELL_KIND_ARRAY, 0, 0, 1, 2)
-    check("ARRAY child", arr_oob, plan=((int(TypeCode.ARRAY), 0),))
-    st_oob = _PACK_INT(protocol.CELL_KIND_STRUCT, 0, 0, 1, 1)
-    check("STRUCT child", st_oob, plan=((int(TypeCode.STRUCT), ()),))
+    dag = b"".join(_PACK_INT(arr_kind, 0, 0, i + 1, 2) for i in range(2))
+    check("out of order", dag + one_null * 2)
+    check("out of order", _PACK_INT(arr_kind, 0, 0, 2, 1) * 2 + one_null * 2, cols=2)
+    check("out of order", one_null + _PACK_INT(arr_kind, 0, 0, 0, 1), cols=2)
+    # Empty arrays/structs pass with next_child == top_cells.
+    assert decode(_PACK_INT(arr_kind, 0, 0, 0, 0), b"", 1, 1) == [[[]]]
+    assert decode(_PACK_INT(arr_kind, 0, 0, 1, 0), b"", 1, 1) == [[[]]]
+    empty_st = _PACK_INT(st_kind, 0, 0, 0, 0)
+    assert decode(empty_st, b"", 1, 1, type_plan=((9, ()),)) == [[[]]]
+    check("type_plan length", one_null, plan=())
+    check("type_plan length", one_null * 2, cols=2, plan=(2,))
+    check("type_plan length", one_null, plan=(2, 2))
+    check("STRUCT field count", empty_st, plan=((int(TypeCode.STRUCT), (2,)),))
+    st1 = _PACK_INT(st_kind, 0, 0, 1, 1) + one_null
+    check("STRUCT field count", st1, plan=((9, ()),))
+    check("ARRAY child", _PACK_INT(arr_kind, 0, 0, 1, 2), plan=((8, 0),))
+    check("STRUCT child", _PACK_INT(st_kind, 0, 0, 1, 1), plan=((9, ()),))
     check("Unknown cell kind", _PACK_INT(99, 0, 0, 0, 0))
     bad_specs = (True, False, -1, "bad", (999, 1), (custom, lambda v: v, 1))
     for bad_spec in bad_specs:
@@ -560,6 +594,7 @@ def test_serialize_headers_rejects_invalid(bad_metadata):
         (TimeToDeadlineTimeout(timeout=None), (0, True)),
         (gapic_v1.method.DEFAULT, (0, False)),
         (_UNSET, (0, False)),
+        (_ASYNC_UNSET, (0, False)),
         (0, (-1, False)),
         (0.0, (-1, False)),
         (0.0001, (1, False)),
@@ -647,6 +682,12 @@ def test_map_grpc_error_codes_details_and_trailers():
     t_json = json.dumps({"Grpc-Status-Details-Bin": _b64_str(raw_status)})
     aligned_t = protocol.map_grpc_error(14, "cleaned", trailers_json=t_json)
     assert aligned_t.reason == "OVERLOADED"
+
+    # Unrelated ValueError without grpc-status-details-bin falls back cleanly.
+    with mock.patch.object(exceptions, "from_grpc_error", side_effect=ValueError("x")):
+        assert isinstance(
+            protocol.map_grpc_error(14, "boom"), exceptions.ServiceUnavailable
+        )
 
     # Corrupt, invalid-UTF8, and code-mismatched status_pb fall back cleanly.
     for bad_status in (

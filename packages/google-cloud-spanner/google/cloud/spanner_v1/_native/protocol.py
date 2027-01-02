@@ -42,6 +42,7 @@ from google.protobuf.internal.enum_type_wrapper import EnumTypeWrapper
 from google.protobuf.message import DecodeError, Message
 from google.rpc import status_pb2
 
+from google.cloud.spanner_v1._async._retry import _UNSET as _ASYNC_UNSET
 from google.cloud.spanner_v1._helpers import (
     _NANOS_PER_SECOND,
     _RETRY_INFO_METADATA_KEY,
@@ -130,7 +131,6 @@ class _CSpannerCellNum(ctypes.Union):
 class CSpannerCell(ctypes.Structure):
     """24-byte, 8-byte-aligned, pointer-free cell matching ``sharedcore.PackedCell``."""
 
-    _pack_ = 8
     _fields_ = [
         ("kind", ctypes.c_int32),
         ("flags", ctypes.c_uint32),
@@ -264,7 +264,26 @@ class _DecodeContext:
     total: int
     arena: bytes
     arena_len: int
-    remaining_children: int
+    next_child: int
+
+    def decode_untyped(self, cell: _CellTuple, idx: int, depth: int) -> Any:
+        kind = cell[0]
+        if kind == CELL_KIND_BOOL:
+            return cell[1] != 0
+        if kind in (CELL_KIND_FLOAT64, CELL_KIND_FLOAT32):
+            off = idx * CELL_BYTE_SIZE + _CELL_NUM_OFFSET
+            return _DOUBLE_UNPACK_FROM(self.view, off)[0]
+        if kind == CELL_KIND_STRING:
+            return _slice_arena(self.arena, self.arena_len, cell[3], cell[4]).decode()
+        if kind == CELL_KIND_BYTES:
+            return _slice_arena(self.arena, self.arena_len, cell[3], cell[4])
+        if kind == CELL_KIND_TIMESTAMP:
+            return make_timestamp_from_epoch(cell[2], cell[1])
+        if kind in (CELL_KIND_ARRAY, CELL_KIND_STRUCT):
+            return _decode_child_cells(
+                self, cell, depth, "container", self.decode_untyped
+            )
+        raise ValueError(f"Unknown cell kind: {kind}")
 
 
 def _slice_arena(arena: bytes, arena_len: int, offset: int, length: int) -> bytes:
@@ -288,10 +307,11 @@ def _read_child_range(
     start, count = cell[3], cell[4]
     if start + count > ctx.total:
         raise ValueError(f"PackedCell {label} child slice out of bounds")
-    # Valid Go arenas allocate disjoint child slices; cap total visits vs DAGs.
-    if count > ctx.remaining_children:
-        raise ValueError(f"PackedCell {label} child count exceeds remaining cells")
-    ctx.remaining_children -= count
+    # Go's PackRowsIntoArena emits non-empty child slices in DFS pre-order from
+    # top_cells; skip count == 0 so empty ARRAY(0, 0) stays valid.
+    if count > 0 and start != ctx.next_child:
+        raise ValueError(f"PackedCell {label} child slice out of order")
+    ctx.next_child += count
     return start, count
 
 
@@ -329,7 +349,7 @@ _PLAIN_STR_PARSERS: dict[int, Callable[[bytes], Any]] = {
     _TYPE_UUID: _make_utf8_parser(uuid.UUID),
 }
 
-# Only immutable Python value types may share the single-entry repeat cache.
+# Only immutable, reflexive values may share the cache (Decimal NaN excluded).
 _CACHED_STR_PARSERS: dict[int, Callable[[bytes], Any]] = {
     _TYPE_DATE: _make_utf8_parser(datetime.date.fromisoformat),
     _TYPE_NUMERIC: _make_utf8_parser(decimal.Decimal),
@@ -364,8 +384,9 @@ def _make_cached_bytes_decoder(
         if raw == last_raw:
             return last_val
         val = parse(raw)
-        last_raw = raw
-        last_val = val
+        if spec != _TYPE_NUMERIC or not val.is_nan():
+            last_raw = raw
+            last_val = val
         return val
 
     return _decode
@@ -409,32 +430,8 @@ def _make_timestamp_decoder() -> _CellDecoder:
     return _decode
 
 
-def _make_untyped_decoder(ctx: _DecodeContext) -> _CellDecoder:
-    view, arena, arena_len = ctx.view, ctx.arena, ctx.arena_len
-
-    def _decode(cell: _CellTuple, idx: int, depth: int) -> Any:
-        kind = cell[0]
-        if kind == CELL_KIND_BOOL:
-            return cell[1] != 0
-        if kind in (CELL_KIND_FLOAT64, CELL_KIND_FLOAT32):
-            return _DOUBLE_UNPACK_FROM(view, idx * CELL_BYTE_SIZE + _CELL_NUM_OFFSET)[0]
-        if kind == CELL_KIND_STRING:
-            return _slice_arena(arena, arena_len, cell[3], cell[4]).decode("utf-8")
-        if kind == CELL_KIND_BYTES:
-            return _slice_arena(arena, arena_len, cell[3], cell[4])
-        if kind == CELL_KIND_TIMESTAMP:
-            return make_timestamp_from_epoch(cell[2], cell[1])
-        if kind in (CELL_KIND_ARRAY, CELL_KIND_STRUCT):
-            return _decode_child_cells(ctx, cell, depth, "container", _decode)
-        raise ValueError(f"Unknown cell kind: {kind}")
-
-    return _decode
-
-
-def _make_array_decoder(
-    ctx: _DecodeContext, elem_spec: Any, untyped: _CellDecoder
-) -> _CellDecoder:
-    elem_decoder = _compile_cell_decoder(elem_spec, ctx, untyped)
+def _make_array_decoder(ctx: _DecodeContext, elem_spec: Any) -> _CellDecoder:
+    elem_decoder = _compile_cell_decoder(elem_spec, ctx)
 
     def _decode(cell: _CellTuple, _idx: int, depth: int) -> list[Any]:
         if cell[0] != CELL_KIND_ARRAY:
@@ -445,36 +442,32 @@ def _make_array_decoder(
 
 
 def _make_struct_decoder(
-    ctx: _DecodeContext, field_specs: Sequence[Any], untyped: _CellDecoder
+    ctx: _DecodeContext, field_specs: Sequence[Any]
 ) -> _CellDecoder:
     cells = ctx.cells
-    field_decoders = tuple(
-        _compile_cell_decoder(f_spec, ctx, untyped) for f_spec in field_specs
-    )
+    field_decoders = tuple(_compile_cell_decoder(f_spec, ctx) for f_spec in field_specs)
     num_specs = len(field_decoders)
 
     def _decode(cell: _CellTuple, _idx: int, depth: int) -> list[Any]:
         if cell[0] != CELL_KIND_STRUCT:
             raise _unexpected_kind(cell[0], _TYPE_STRUCT)
         start, count = _read_child_range(ctx, cell, depth, "STRUCT")
+        if count != num_specs:
+            raise ValueError(
+                f"PackedCell STRUCT field count {count} != schema ({num_specs})"
+            )
         next_depth = depth + 1
         return [
             None
             if (child := cells[start + i])[0] == CELL_KIND_NULL
-            else (
-                field_decoders[i](child, start + i, next_depth)
-                if i < num_specs
-                else untyped(child, start + i, next_depth)
-            )
+            else field_decoders[i](child, start + i, next_depth)
             for i in range(count)
         ]
 
     return _decode
 
 
-def _compile_cell_decoder(
-    spec: Any, ctx: _DecodeContext, untyped: _CellDecoder
-) -> _CellDecoder:
+def _compile_cell_decoder(spec: Any, ctx: _DecodeContext) -> _CellDecoder:
     if isinstance(spec, int) and not isinstance(spec, bool) and spec >= 0:
         if (str_parser := _PLAIN_STR_PARSERS.get(spec)) is not None:
             return _make_bytes_decoder(ctx, spec, CELL_KIND_STRING, str_parser)
@@ -496,14 +489,14 @@ def _compile_cell_decoder(
             return _make_bytes_decoder(ctx, _TYPE_PROTO, CELL_KIND_BYTES, bytes)
         # Forward-compat fallback matching sharedcore/decode.go packDefaultValue
         # (unlike _helpers._get_type_decoder, which raises on unknown TypeCode).
-        return untyped
+        return ctx.decode_untyped
 
     if isinstance(spec, tuple) and spec:
         tag = spec[0]
         if tag == _TYPE_ARRAY and len(spec) == 2:
-            return _make_array_decoder(ctx, spec[1], untyped)
+            return _make_array_decoder(ctx, spec[1])
         if tag == _TYPE_STRUCT and len(spec) == 2:
-            return _make_struct_decoder(ctx, spec[1], untyped)
+            return _make_struct_decoder(ctx, spec[1])
         if tag == CUSTOM_FN_SPEC_TAG and len(spec) == 3:
             fn, expected_kind = spec[1], spec[2]
             if expected_kind == CELL_KIND_BYTES:
@@ -564,20 +557,16 @@ def decode_packed_rows(
             cells_list = list(_CELL_STRUCT_ITER_UNPACK(cells_view))
             arena_bytes = arena if isinstance(arena, bytes) else bytes(arena)
             ctx = _DecodeContext(
-                cells_list,
-                cells_view,
-                total,
-                arena_bytes,
-                len(arena_bytes),
-                total - top_cells,
+                cells_list, cells_view, total, arena_bytes, len(arena_bytes), top_cells
             )
-            untyped = _make_untyped_decoder(ctx)
-            plan = () if type_plan is None else type_plan
-            plan_len = len(plan)
-            col_decoders = [
-                _compile_cell_decoder(plan[c] if c < plan_len else 0, ctx, untyped)
-                for c in range(num_cols)
-            ]
+            if type_plan is None:
+                col_decoders = [ctx.decode_untyped] * num_cols
+            elif len(type_plan) != num_cols:
+                raise ValueError(
+                    f"type_plan length {len(type_plan)} != num_cols ({num_cols})"
+                )
+            else:
+                col_decoders = [_compile_cell_decoder(spec, ctx) for spec in type_plan]
 
             if num_cols == 1:
                 dec0 = col_decoders[0]
@@ -652,7 +641,11 @@ def normalize_timeout_ms(timeout_policy: Any) -> tuple[int, bool] | None:
     ``(-1, False)`` for ``0``, ``(ms, False)`` clamped to ``[1, MAX_TIMEOUT_MS]``,
     or ``None`` for other callables so the caller falls back to pure Python.
     """
-    if timeout_policy is gapic_v1.method.DEFAULT or timeout_policy is _UNSET:
+    if (
+        timeout_policy is gapic_v1.method.DEFAULT
+        or timeout_policy is _UNSET
+        or timeout_policy is _ASYNC_UNSET
+    ):
         return (0, False)
     normalized = _normalize_streaming_timeout(timeout_policy)
     if normalized is None:
@@ -745,7 +738,12 @@ def _align_status_message(
     trailers: list[tuple[str, Any]], code: int, message: str
 ) -> list[tuple[str, Any]] | None:
     """Align the first ``grpc-status-details-bin`` message when its code matches."""
-    idx = next(i for i, (k, _) in enumerate(trailers) if k == _GRPC_STATUS_DETAILS_BIN)
+    idx = next(
+        (i for i, (k, _) in enumerate(trailers) if k == _GRPC_STATUS_DETAILS_BIN),
+        None,
+    )
+    if idx is None:
+        return None
     try:
         rich = status_pb2.Status.FromString(trailers[idx][1])
     except (DecodeError, ValueError):
@@ -875,6 +873,8 @@ def record_attempt_metrics(
     completed attempts are recorded verbatim without overwriting the last one.
     An extra trailing ``status_name`` attempt is recorded only when no entries
     were provided or ``len(entries) < attempt_count`` (e.g. cancelled mid-RPC).
+    Attempt ``ms`` durations are not forwarded yet because ``MetricsTracer``
+    computes wall-clock elapsed time on completion.
     """
     if metrics_tracer is None:
         return
