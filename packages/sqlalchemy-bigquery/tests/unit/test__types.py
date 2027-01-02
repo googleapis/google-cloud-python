@@ -13,9 +13,10 @@
 # limitations under the License.
 
 import pytest
+import sqlalchemy.types
 from google.cloud.bigquery.schema import SchemaField
 
-from sqlalchemy_bigquery._types import _get_transitive_schema_fields
+from sqlalchemy_bigquery._types import _get_transitive_schema_fields, get_columns
 
 
 def create_schema_field_from_dict(schema_dict):
@@ -230,3 +231,14 @@ def test_get_transitive_schema_fields_conditions(
     result_fields = _get_transitive_schema_fields(input_fields_list)
     result_names = [field.name for field in result_fields]
     assert result_names == expected_field_names, description
+
+
+def test_repeated_and_nested_json_reflection():
+    repeated = SchemaField("array_of_json", "JSON", mode="REPEATED")
+    nested = SchemaField("record", "RECORD", fields=(SchemaField("payload", "JSON"),))
+    columns = {
+        column["name"]: column["type"] for column in get_columns([repeated, nested])
+    }
+    assert isinstance(columns["array_of_json"], sqlalchemy.types.ARRAY)
+    assert isinstance(columns["array_of_json"].item_type, sqlalchemy.types.JSON)
+    assert isinstance(columns["record.payload"], sqlalchemy.types.JSON)
