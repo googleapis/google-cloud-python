@@ -51,6 +51,7 @@ replacements:
           session.install(
               "google-cloud-pubsub",
               "google-cloud-kms",
+              "google-cloud-storage-control",
               "google-cloud-testutils",
               "google-cloud-iam",
           )
@@ -189,6 +190,7 @@ replacements:
               "google-cloud-iam",
               "google-cloud-pubsub",
               "google-cloud-kms",
+              "google-cloud-storage-control",
               "brotli",
               "-c",
               constraints_path,
