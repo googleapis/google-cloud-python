@@ -21,6 +21,7 @@ from unittest import mock
 
 import pytest
 import sqlalchemy.types
+from sqlalchemy.schema import CreateTable
 
 
 @pytest.mark.parametrize(
@@ -163,6 +164,7 @@ def test_get_table_comment(faux_conn):
         ("BYTES", sqlalchemy.types.BINARY(), ()),
         ("BYTES(42)", sqlalchemy.types.BINARY(42), dict(max_length=42)),
         ("INT64", sqlalchemy.types.Integer(), ()),
+        ("JSON", sqlalchemy.types.JSON(), ()),
         ("FLOAT64", sqlalchemy.types.Float(), ()),
         ("NUMERIC", sqlalchemy.types.NUMERIC(), ()),
         ("NUMERIC(4)", sqlalchemy.types.NUMERIC(4), dict(precision=4)),
@@ -201,6 +203,30 @@ def test_get_table_columns(faux_conn, btype, atype, extra):
         },
         **(extra or {}),
     )
+
+
+def test_reflected_json_compiles_like_declared_json(faux_conn):
+    cursor = faux_conn.connection.cursor()
+    cursor.execute("create table json_table (payload JSON)")
+    reflected = sqlalchemy.Table(
+        "json_table", sqlalchemy.MetaData(), autoload_with=faux_conn
+    )
+    declared = sqlalchemy.Table(
+        "json_table",
+        sqlalchemy.MetaData(),
+        sqlalchemy.Column("payload", sqlalchemy.JSON),
+    )
+    assert isinstance(reflected.c.payload.type, sqlalchemy.JSON)
+    dialect = faux_conn.dialect
+    assert "JSON" in str(CreateTable(reflected).compile(dialect=dialect))
+    assert str(CreateTable(reflected).compile(dialect=dialect)) == str(
+        CreateTable(declared).compile(dialect=dialect)
+    )
+    for key in ("member", 0, ("member", 0)):
+        actual = sqlalchemy.select(reflected.c.payload[key]).compile(dialect=dialect)
+        expected = sqlalchemy.select(declared.c.payload[key]).compile(dialect=dialect)
+        assert str(actual) == str(expected)
+        assert actual.params == expected.params
 
 
 def test_get_table_columns_special_cases(faux_conn):
