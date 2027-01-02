@@ -33,18 +33,26 @@ class ResourceRecordSet(object):
     :param ttl: TTL (in seconds) for caching the record sets.
 
     :type rrdatas: list of string
-    :param rrdatas: one or more lines containing the resource data.
+    :param rrdatas: one or more lines containing the resource data. Empty if the
+                    record set has a routing policy.
 
     :type zone: :class:`google.cloud.dns.zone.ManagedZone`
     :param zone: A zone which holds one or more record sets.
+
+    :type routing_policy: dict
+    :param routing_policy:
+        (Optional) the routing policy of the record set, as returned by the API.
+        A record set has either ``rrdatas`` or a routing policy. See
+        https://cloud.google.com/dns/docs/configure-routing-policies
     """
 
-    def __init__(self, name, record_type, ttl, rrdatas, zone):
+    def __init__(self, name, record_type, ttl, rrdatas, zone, routing_policy=None):
         self.name = name
         self.record_type = record_type
         self.ttl = ttl
         self.rrdatas = rrdatas
         self.zone = zone
+        self.routing_policy = routing_policy
 
     @classmethod
     def from_api_repr(cls, resource, zone):
@@ -62,5 +70,26 @@ class ResourceRecordSet(object):
         name = resource["name"]
         record_type = resource["type"]
         ttl = int(resource["ttl"])
-        rrdatas = resource["rrdatas"]
-        return cls(name, record_type, ttl, rrdatas, zone=zone)
+        routing_policy = resource.get("routingPolicy")
+        # The API leaves out "rrdatas" if the record set has a routing policy.
+        rrdatas = resource["rrdatas"] if routing_policy is None else []
+        return cls(
+            name, record_type, ttl, rrdatas, zone=zone, routing_policy=routing_policy
+        )
+
+    def _to_api_repr(self):
+        """Build the API representation of the record set.
+
+        :rtype: dict
+        :returns: record set representation for a change request.
+        """
+        resource = {
+            "name": self.name,
+            "type": self.record_type,
+            "ttl": str(self.ttl),
+        }
+        if self.routing_policy is None:
+            resource["rrdatas"] = self.rrdatas
+        else:
+            resource["routingPolicy"] = self.routing_policy
+        return resource

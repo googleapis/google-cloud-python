@@ -213,6 +213,29 @@ class TestChanges(unittest.TestCase):
         self.assertEqual(req["data"], SENT)
         self._verifyResourceProperties(changes, RESOURCE, zone)
 
+    def test_create_w_routing_policy(self):
+        from google.cloud.dns.resource_record_set import ResourceRecordSet
+
+        self._setUpConstants()
+        conn = _Connection(self._make_resource())
+        client = _Client(project=self.PROJECT, connection=conn)
+        zone = _Zone(client)
+        LISTED = {
+            "name": "test.example.com",
+            "type": "A",
+            "ttl": "300",
+            "routingPolicy": {
+                "wrr": {"items": [{"weight": 1.0, "rrdatas": ["192.0.2.1"]}]}
+            },
+        }
+        changes = self._make_one(zone)
+        changes.delete_record_set(ResourceRecordSet.from_api_repr(LISTED, zone))
+
+        changes.create()
+
+        req = conn._requested[0]
+        self.assertEqual(req["data"], {"additions": [], "deletions": [LISTED]})
+
     def test_create_w_alternate_client(self):
         from google.cloud.dns.resource_record_set import ResourceRecordSet
 

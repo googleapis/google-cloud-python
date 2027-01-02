@@ -191,25 +191,8 @@ class Changes(object):
 
     def _build_resource(self):
         """Generate a resource for ``create``."""
-        additions = [
-            {
-                "name": added.name,
-                "type": added.record_type,
-                "ttl": str(added.ttl),
-                "rrdatas": added.rrdatas,
-            }
-            for added in self.additions
-        ]
-
-        deletions = [
-            {
-                "name": deleted.name,
-                "type": deleted.record_type,
-                "ttl": str(deleted.ttl),
-                "rrdatas": deleted.rrdatas,
-            }
-            for deleted in self.deletions
-        ]
+        additions = [added._to_api_repr() for added in self.additions]
+        deletions = [deleted._to_api_repr() for deleted in self.deletions]
 
         return {"additions": additions, "deletions": deletions}
 
