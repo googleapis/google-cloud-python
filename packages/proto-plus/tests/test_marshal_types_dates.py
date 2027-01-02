@@ -14,6 +14,7 @@
 
 from datetime import datetime, timedelta, timezone
 
+import pytest
 from google.protobuf import duration_pb2, timestamp_pb2
 
 import proto
@@ -129,6 +130,57 @@ def test_timestamp_rmw_nanos():
     foo.event_time = foo.event_time.replace(microsecond=2)
     assert foo.event_time.microsecond == 2
     assert Foo.pb(foo).event_time.nanos == 2000
+
+
+@pytest.mark.parametrize(
+    "value, seconds, nanos",
+    [
+        (
+            datetime(1960, 5, 1, 12, 0, 0, 500000, tzinfo=timezone.utc),
+            -305121600,
+            500000000,
+        ),
+        (
+            datetime(1969, 12, 31, 23, 59, 59, 999999, tzinfo=timezone.utc),
+            -1,
+            999999000,
+        ),
+        (datetime(1970, 1, 1, 0, 0, 0, 1, tzinfo=timezone.utc), 0, 1000),
+        (
+            datetime(1970, 1, 1, 1, 0, 0, 500000, tzinfo=timezone(timedelta(hours=2))),
+            -3600,
+            500000000,
+        ),
+        (datetime.max.replace(tzinfo=timezone.utc), 253402300799, 999999000),
+        (
+            DatetimeWithNanoseconds(
+                1969, 12, 31, 23, 59, 59, nanosecond=999999999, tzinfo=timezone.utc
+            ),
+            -1,
+            999999999,
+        ),
+    ],
+)
+def test_timestamp_fractional_roundtrip(value, seconds, nanos):
+    class Foo(proto.Message):
+        event_time = proto.Field(timestamp_pb2.Timestamp, number=1)
+
+    foo = Foo(event_time=value)
+    expected = timestamp_pb2.Timestamp(seconds=seconds, nanos=nanos)
+    assert Foo.pb(foo).event_time == expected
+    assert foo.event_time == value
+    foo.event_time = foo.event_time
+    assert Foo.pb(foo).event_time == expected
+
+
+def test_timestamp_naive_datetime_keeps_local_time():
+    class Foo(proto.Message):
+        event_time = proto.Field(timestamp_pb2.Timestamp, number=1)
+
+    value = datetime(2026, 12, 31, 23, 59, 59, 500000)
+    expected = timestamp_pb2.Timestamp()
+    expected.FromDatetime(value.astimezone(timezone.utc))
+    assert Foo.pb(Foo(event_time=value)).event_time == expected
 
 
 def test_timestamp_absence():

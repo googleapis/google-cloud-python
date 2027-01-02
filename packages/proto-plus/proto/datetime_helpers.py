@@ -194,8 +194,10 @@ class DatetimeWithNanoseconds(datetime.datetime):
             else self.replace(tzinfo=datetime.timezone.utc)
         )
         delta = inst - _UTC_EPOCH
-        seconds = int(delta.total_seconds())
-        nanos = self._nanosecond or self.microsecond * 1000
+        # Timedelta splits negative timestamps into floor seconds and a
+        # non-negative fractional part, without floating-point rounding.
+        seconds = delta.days * 86400 + delta.seconds
+        nanos = delta.microseconds * 1000 + self.nanosecond % 1000
         return timestamp_pb2.Timestamp(seconds=seconds, nanos=nanos)
 
     @classmethod

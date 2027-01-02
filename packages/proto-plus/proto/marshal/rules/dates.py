@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from google.protobuf import duration_pb2, timestamp_pb2
 
@@ -41,10 +41,11 @@ class TimestampRule:
         if isinstance(value, datetime_helpers.DatetimeWithNanoseconds):
             return value.timestamp_pb()
         if isinstance(value, datetime):
-            return timestamp_pb2.Timestamp(
-                seconds=int(value.timestamp()),
-                nanos=value.microsecond * 1000,
-            )
+            timestamp_value = timestamp_pb2.Timestamp()
+            # Preserve the local-time interpretation of naive datetimes while
+            # avoiding floating-point rounding of the seconds before the epoch.
+            timestamp_value.FromDatetime(value.astimezone(timezone.utc))
+            return timestamp_value
         if isinstance(value, str):
             timestamp_value = timestamp_pb2.Timestamp()
             timestamp_value.FromJsonString(value=value)
