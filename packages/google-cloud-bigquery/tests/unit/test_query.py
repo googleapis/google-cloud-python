@@ -2201,3 +2201,51 @@ class Test__query_param_from_api_repr(unittest.TestCase):
         self.assertEqual(parameter.name, "foo")
         self.assertEqual(parameter.struct_types, {"foo": "STRING", "bar": "INT64"})
         self.assertEqual(parameter.struct_values, {"foo": "Foo", "bar": 123})
+
+    def test_w_range(self):
+        from google.cloud.bigquery.query import RangeQueryParameter
+
+        RESOURCE = {
+            "name": "period",
+            "parameterType": {
+                "type": "RANGE",
+                "rangeElementType": {"type": "DATE"},
+            },
+            "parameterValue": {
+                "rangeValue": {
+                    "start": {"value": "2026-12-01"},
+                    "end": {"value": "2027-01-01"},
+                }
+            },
+        }
+
+        parameter = self._call_fut(RESOURCE)
+
+        self.assertIsInstance(parameter, RangeQueryParameter)
+        self.assertEqual(parameter.name, "period")
+        self.assertEqual(parameter.range_element_type.type_._type, "DATE")
+        self.assertEqual(parameter.start, "2026-12-01")
+        self.assertEqual(parameter.end, "2027-01-01")
+
+    def test_w_range_positional_open_ended(self):
+        from google.cloud.bigquery.query import RangeQueryParameter
+
+        RESOURCE = {
+            "parameterType": {
+                "type": "RANGE",
+                "rangeElementType": {"type": "DATETIME"},
+            },
+            "parameterValue": {
+                "rangeValue": {
+                    "start": {"value": "2026-12-01 00:00:00"},
+                }
+            },
+        }
+
+        parameter = self._call_fut(RESOURCE)
+
+        self.assertIsInstance(parameter, RangeQueryParameter)
+        self.assertIsNone(parameter.name)
+        self.assertEqual(parameter.range_element_type.type_._type, "DATETIME")
+        self.assertEqual(parameter.start, "2026-12-01 00:00:00")
+        self.assertIsNone(parameter.end)

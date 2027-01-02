@@ -629,6 +629,7 @@ class QueryJobConfig(_JobConfig):
     @property
     def query_parameters(self):
         """List[Union[google.cloud.bigquery.query.ArrayQueryParameter, \
+        google.cloud.bigquery.query.RangeQueryParameter, \
         google.cloud.bigquery.query.ScalarQueryParameter, \
         google.cloud.bigquery.query.StructQueryParameter]]: list of parameters
         for parameterized query (empty by default)
@@ -1366,28 +1367,15 @@ class QueryJob(_AsyncJob):
         Returns:
             List[Union[ \
                 google.cloud.bigquery.query.ArrayQueryParameter, \
+                google.cloud.bigquery.query.RangeQueryParameter, \
                 google.cloud.bigquery.query.ScalarQueryParameter, \
                 google.cloud.bigquery.query.StructQueryParameter \
             ]]:
                 Undeclared parameters, or an empty list if the query has
                 not yet completed.
         """
-        parameters = []
         undeclared = self._job_statistics().get("undeclaredQueryParameters", ())
-
-        for parameter in undeclared:
-            p_type = parameter["parameterType"]
-
-            if "arrayType" in p_type:
-                klass = ArrayQueryParameter
-            elif "structTypes" in p_type:
-                klass = StructQueryParameter
-            else:
-                klass = ScalarQueryParameter
-
-            parameters.append(klass.from_api_repr(parameter))
-
-        return parameters
+        return [_query_param_from_api_repr(parameter) for parameter in undeclared]
 
     @property
     def estimated_bytes_processed(self):

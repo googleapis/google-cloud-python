@@ -268,6 +268,19 @@ class TestQueryJob(_Base):
         job = self._make_one(self.JOB_ID, self.QUERY, client, job_config=config)
         self.assertEqual(job.query_parameters, query_parameters)
 
+    def test_ctor_w_range_query_parameters_roundtrip(self):
+        from google.cloud.bigquery.job import QueryJobConfig
+        from google.cloud.bigquery.query import RangeQueryParameter
+
+        range_param = RangeQueryParameter(
+            "DATE", start="2026-12-01", end="2027-01-01", name="period"
+        )
+        config = QueryJobConfig(query_parameters=[range_param])
+        api_repr = config.to_api_repr()
+        copied = QueryJobConfig.from_api_repr(api_repr)
+        self.assertIsInstance(copied.query_parameters[0], RangeQueryParameter)
+        self.assertEqual(copied.to_api_repr(), api_repr)
+
     def test_from_api_repr_bare(self):
         self._setUpConstants()
         client = _make_client(project=self.PROJECT)
@@ -761,6 +774,7 @@ class TestQueryJob(_Base):
 
     def test_undeclared_query_parameters(self):
         from google.cloud.bigquery.query import ArrayQueryParameter
+        from google.cloud.bigquery.query import RangeQueryParameter
         from google.cloud.bigquery.query import ScalarQueryParameter
         from google.cloud.bigquery.query import StructQueryParameter
 
@@ -785,6 +799,19 @@ class TestQueryJob(_Base):
                 },
                 "parameterValue": {"structValues": {"count": {"value": "123"}}},
             },
+            {
+                "name": "my_range",
+                "parameterType": {
+                    "type": "RANGE",
+                    "rangeElementType": {"type": "DATE"},
+                },
+                "parameterValue": {
+                    "rangeValue": {
+                        "start": {"value": "2026-12-01"},
+                        "end": {"value": "2027-01-01"},
+                    }
+                },
+            },
         ]
         client = _make_client(project=self.PROJECT)
         job = self._make_one(self.JOB_ID, self.QUERY, client)
@@ -798,7 +825,7 @@ class TestQueryJob(_Base):
 
         query_stats["undeclaredQueryParameters"] = undeclared
 
-        scalar, array, struct = job.undeclared_query_parameters
+        scalar, array, struct, range_param = job.undeclared_query_parameters
 
         self.assertIsInstance(scalar, ScalarQueryParameter)
         self.assertEqual(scalar.name, "my_scalar")
@@ -814,6 +841,10 @@ class TestQueryJob(_Base):
         self.assertEqual(struct.name, "my_struct")
         self.assertEqual(struct.struct_types, {"count": "INT64"})
         self.assertEqual(struct.struct_values, {"count": 123})
+
+        self.assertIsInstance(range_param, RangeQueryParameter)
+        self.assertEqual(range_param.name, "my_range")
+        self.assertEqual(range_param.range_element_type.type_._type, "DATE")
 
     def test_estimated_bytes_processed(self):
         est_bytes = 123456
