@@ -436,7 +436,7 @@ class TestImpersonatedCredentials(object):
 
     def test_refresh_failure_malformed_expire_time(self, mock_donor_credentials):
         credentials = self.make_credentials(lifetime=None)
-        token = "token"
+        token = "secret_value"
 
         expire_time = (_helpers.utcnow() + datetime.timedelta(seconds=500)).isoformat(
             "T"
@@ -451,9 +451,27 @@ class TestImpersonatedCredentials(object):
             credentials.refresh(request)
 
         assert excinfo.match(impersonated_credentials._REFRESH_ERROR)
+        assert token not in str(excinfo.value)
+        assert token not in repr(excinfo.value)
+        assert excinfo.value.args[1]["accessToken"].startswith("hashed_accessToken-")
+        assert excinfo.value.args[1]["expireTime"] == expire_time
 
         assert not credentials.valid
         assert credentials.expired
+
+    def test_refresh_failure_response_not_json(self, mock_donor_credentials):
+        credentials = self.make_credentials(lifetime=None)
+
+        request = self.make_request(
+            data='{"accessToken": "secret_value", ', status=http_client.OK
+        )
+
+        with pytest.raises(exceptions.RefreshError) as excinfo:
+            credentials.refresh(request)
+
+        assert excinfo.match("No access token or invalid expiration in response")
+        assert "secret_value" not in str(excinfo.value)
+        assert "secret_value" not in repr(excinfo.value)
 
     def test_refresh_failure_unauthorzed(self, mock_donor_credentials):
         credentials = self.make_credentials(lifetime=None)
@@ -510,7 +528,9 @@ class TestImpersonatedCredentials(object):
         # Response has 200 OK status but is missing the "token" field
         response = mock.create_autospec(transport.Response, instance=False)
         response.status_code = http_client.OK
-        response.json = mock.Mock(return_value={"not_token": "something"})
+        response.json = mock.Mock(
+            return_value={"accessToken": "secret_value", "not_token": "something"}
+        )
 
         with mock.patch(
             "google.auth.transport.requests.AuthorizedSession.post",
@@ -520,6 +540,9 @@ class TestImpersonatedCredentials(object):
                 id_creds.refresh(None)
 
         assert excinfo.match("No ID token in response")
+        assert "secret_value" not in str(excinfo.value)
+        assert "secret_value" not in repr(excinfo.value)
+        assert excinfo.value.args[1]["not_token"] == "something"
 
     def test_refresh_failure_http_error(self, mock_donor_credentials):
         credentials = self.make_credentials(lifetime=None)

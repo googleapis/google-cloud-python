@@ -178,6 +178,7 @@ def _make_iam_token_request(
     if response.status != http_client.OK:
         raise exceptions.RefreshError(_REFRESH_ERROR, response_body)
 
+    token_response = {}  # Stays empty if the body is not valid JSON.
     try:
         token_response = json.loads(response_body)
         token = token_response["accessToken"]
@@ -190,7 +191,7 @@ def _make_iam_token_request(
             "{}: No access token or invalid expiration in response.".format(
                 _REFRESH_ERROR
             ),
-            response_body,
+            _helpers._hash_sensitive_info(token_response),
         )
         raise new_exc from caught_exc
 
@@ -809,7 +810,8 @@ class IDTokenCredentials(credentials.CredentialsWithQuotaProject):
             id_token = response.json()["token"]
         except (KeyError, ValueError) as caught_exc:
             new_exc = exceptions.RefreshError(
-                "No ID token in response.", response.json()
+                "No ID token in response.",
+                _helpers._hash_sensitive_info(response.json()),
             )
             raise new_exc from caught_exc
 
