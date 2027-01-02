@@ -2508,14 +2508,18 @@ class Blob(_PropertyMixin):
             client=client,
             api_request=args,
         ):
-            while not upload.finished:
+            while True:
                 try:
                     response = upload.transmit_next_chunk(transport, timeout=timeout)
                 except DataCorruption:
                     # Attempt to delete the corrupted object.
                     self.delete()
                     raise
-            return response
+                if upload.finished:
+                    return response
+                # The response holds the entire chunk in request.body. Release
+                # it before reading the next chunk into memory.
+                del response
 
     def _do_upload(
         self,
