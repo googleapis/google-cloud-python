@@ -124,9 +124,7 @@ def _decode_jwt_segment(encoded_section):
     try:
         return json.loads(section_bytes.decode("utf-8"))
     except ValueError as caught_exc:
-        new_exc = exceptions.MalformedError(
-            "Can't parse segment: {0}".format(section_bytes)
-        )
+        new_exc = exceptions.MalformedError("Can't parse segment as JSON")
         raise new_exc from caught_exc
 
 
@@ -145,9 +143,13 @@ def _unverified_decode(token):
     """
     token = _helpers.to_bytes(token)
 
+    # The token may be a valid credential of another type, so the errors below
+    # describe it without including any part of it.
     if token.count(b".") != 2:
         raise exceptions.MalformedError(
-            "Wrong number of segments in token: {0}".format(token)
+            "Wrong number of segments in token: expected 3, got {0}".format(
+                token.count(b".") + 1
+            )
         )
 
     encoded_header, encoded_payload, signature = token.split(b".")
@@ -160,12 +162,16 @@ def _unverified_decode(token):
 
     if not isinstance(header, Mapping):
         raise exceptions.MalformedError(
-            "Header segment should be a JSON object: {0}".format(encoded_header)
+            "Header segment should be a JSON object, got {0}".format(
+                type(header).__name__
+            )
         )
 
     if not isinstance(payload, Mapping):
         raise exceptions.MalformedError(
-            "Payload segment should be a JSON object: {0}".format(encoded_payload)
+            "Payload segment should be a JSON object, got {0}".format(
+                type(payload).__name__
+            )
         )
 
     return header, payload, signed_section, signature

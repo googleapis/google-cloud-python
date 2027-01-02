@@ -321,7 +321,9 @@ def jwt_grant(request, token_uri, assertion, can_retry=True):
         access_token = response_data["access_token"]
     except KeyError as caught_exc:
         new_exc = exceptions.RefreshError(
-            "No access token in response.", response_data, retryable=False
+            "No access token in response.",
+            _helpers._hash_sensitive_info(response_data),
+            retryable=False,
         )
         raise new_exc from caught_exc
 
@@ -375,7 +377,9 @@ def call_iam_generate_id_token_endpoint(
         id_token = response_data["token"]
     except KeyError as caught_exc:
         new_exc = exceptions.RefreshError(
-            "No ID token in response.", response_data, retryable=False
+            "No ID token in response.",
+            _helpers._hash_sensitive_info(response_data),
+            retryable=False,
         )
         raise new_exc from caught_exc
 
@@ -427,7 +431,9 @@ def id_token_jwt_grant(request, token_uri, assertion, can_retry=True):
         id_token = response_data["id_token"]
     except KeyError as caught_exc:
         new_exc = exceptions.RefreshError(
-            "No ID token in response.", response_data, retryable=False
+            "No ID token in response.",
+            _helpers._hash_sensitive_info(response_data),
+            retryable=False,
         )
         raise new_exc from caught_exc
 
@@ -458,7 +464,9 @@ def _handle_refresh_grant_response(response_data, refresh_token):
         access_token = response_data["access_token"]
     except KeyError as caught_exc:
         new_exc = exceptions.RefreshError(
-            "No access token in response.", response_data, retryable=False
+            "No access token in response.",
+            _helpers._hash_sensitive_info(response_data),
+            retryable=False,
         )
         raise new_exc from caught_exc
 

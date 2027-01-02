@@ -294,10 +294,21 @@ def test_jwt_grant(utcnow):
     assert extra_data["extra"] == "data"
 
 
+def assert_response_redacted(error, field, value):
+    """Check the response kept in a RefreshError no longer holds the token."""
+    assert value not in str(error)
+    assert value not in repr(error)
+    response_data = error.args[1]
+    assert response_data[field].startswith("hashed_{}-".format(field))
+    assert response_data["expires_in"] == 500
+    assert response_data["extra"] == "data"
+
+
 def test_jwt_grant_no_access_token():
     request = make_request(
         {
             # No access token.
+            "id_token": "secret_value",
             "expires_in": 500,
             "extra": "data",
         }
@@ -306,6 +317,7 @@ def test_jwt_grant_no_access_token():
     with pytest.raises(exceptions.RefreshError) as excinfo:
         _client.jwt_grant(request, "http://example.com", "assertion_value")
     assert not excinfo.value.retryable
+    assert_response_redacted(excinfo.value, "id_token", "secret_value")
 
 
 def test_call_iam_generate_id_token_endpoint():
@@ -384,8 +396,10 @@ def test_call_iam_generate_id_token_endpoint_non_default_universe(
 def test_call_iam_generate_id_token_endpoint_no_id_token():
     request = make_request(
         {
-            # No access token.
-            "error": "no token"
+            # No ID token.
+            "accessToken": "secret_value",
+            "expires_in": 500,
+            "extra": "data",
         }
     )
 
@@ -399,6 +413,7 @@ def test_call_iam_generate_id_token_endpoint_no_id_token():
             "googleapis.com",
         )
     assert excinfo.match("No ID token in response")
+    assert_response_redacted(excinfo.value, "accessToken", "secret_value")
 
 
 def test_id_token_jwt_grant():
@@ -428,6 +443,7 @@ def test_id_token_jwt_grant_no_access_token():
     request = make_request(
         {
             # No access token.
+            "access_token": "secret_value",
             "expires_in": 500,
             "extra": "data",
         }
@@ -436,6 +452,7 @@ def test_id_token_jwt_grant_no_access_token():
     with pytest.raises(exceptions.RefreshError) as excinfo:
         _client.id_token_jwt_grant(request, "http://example.com", "assertion_value")
     assert not excinfo.value.retryable
+    assert_response_redacted(excinfo.value, "access_token", "secret_value")
 
 
 @mock.patch("google.auth._helpers.utcnow", return_value=datetime.datetime.min)
@@ -532,6 +549,7 @@ def test_refresh_grant_no_access_token():
             request, "http://example.com", "refresh_token", "client_id", "client_secret"
         )
     assert not excinfo.value.retryable
+    assert_response_redacted(excinfo.value, "refresh_token", "new_refresh_token")
 
 
 @mock.patch(

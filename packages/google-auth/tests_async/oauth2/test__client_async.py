@@ -242,6 +242,7 @@ async def test_jwt_grant_no_access_token():
     request = make_request(
         {
             # No access token.
+            "id_token": "secret_value",
             "expires_in": 500,
             "extra": "data",
         }
@@ -250,6 +251,7 @@ async def test_jwt_grant_no_access_token():
     with pytest.raises(exceptions.RefreshError) as excinfo:
         await _client.jwt_grant(request, "http://example.com", "assertion_value")
     assert not excinfo.value.retryable
+    test_client.assert_response_redacted(excinfo.value, "id_token", "secret_value")
 
 
 @pytest.mark.asyncio
@@ -332,7 +334,9 @@ async def test_call_iam_generate_id_token_endpoint(
 
 @pytest.mark.asyncio
 async def test_call_iam_generate_id_token_endpoint_no_id_token():
-    request = make_request({"error": "no token"})
+    request = make_request(
+        {"accessToken": "secret_value", "expires_in": 500, "extra": "data"}
+    )
 
     with pytest.raises(exceptions.RefreshError, match="No ID token in response") as exc:
         await _client.call_iam_generate_id_token_endpoint(
@@ -344,6 +348,7 @@ async def test_call_iam_generate_id_token_endpoint_no_id_token():
             "googleapis.com",
         )
     assert not exc.value.retryable
+    test_client.assert_response_redacted(exc.value, "accessToken", "secret_value")
 
 
 @pytest.mark.asyncio
@@ -376,6 +381,7 @@ async def test_id_token_jwt_grant_no_access_token():
     request = make_request(
         {
             # No access token.
+            "access_token": "secret_value",
             "expires_in": 500,
             "extra": "data",
         }
@@ -386,6 +392,7 @@ async def test_id_token_jwt_grant_no_access_token():
             request, "http://example.com", "assertion_value"
         )
     assert not excinfo.value.retryable
+    test_client.assert_response_redacted(excinfo.value, "access_token", "secret_value")
 
 
 @pytest.mark.asyncio
@@ -485,6 +492,9 @@ async def test_refresh_grant_no_access_token():
             request, "http://example.com", "refresh_token", "client_id", "client_secret"
         )
     assert not excinfo.value.retryable
+    test_client.assert_response_redacted(
+        excinfo.value, "refresh_token", "new_refresh_token"
+    )
 
 
 @pytest.mark.asyncio

@@ -170,7 +170,8 @@ def test_decode_header_object(token_factory):
 
     with pytest.raises(ValueError) as excinfo:
         jwt.decode(payload, certs=PUBLIC_CERT_BYTES)
-    assert excinfo.match(r"Header segment should be a JSON object: " + str(b"M7"))
+    assert excinfo.match(r"Header segment should be a JSON object, got int")
+    assert "M7" not in str(excinfo.value)
 
 
 def test_decode_payload_object(signer):
@@ -180,9 +181,8 @@ def test_decode_payload_object(signer):
 
     with pytest.raises(ValueError) as excinfo:
         jwt.decode(payload, certs=PUBLIC_CERT_BYTES)
-    assert excinfo.match(
-        r"Payload segment should be a JSON object: " + str(b"ImlhdGV4cCI")
-    )
+    assert excinfo.match(r"Payload segment should be a JSON object, got str")
+    assert "ImlhdGV4cCI" not in str(excinfo.value)
 
 
 def test_decode_valid_es256(token_factory):
@@ -232,8 +232,9 @@ def test_decode_valid_unverified(token_factory):
 
 def test_decode_bad_token_wrong_number_of_segments():
     with pytest.raises(ValueError) as excinfo:
-        jwt.decode("1.2", PUBLIC_CERT_BYTES)
-    assert excinfo.match(r"Wrong number of segments")
+        jwt.decode("ya29.opaque-access-token", PUBLIC_CERT_BYTES)
+    assert excinfo.match(r"Wrong number of segments in token: expected 3, got 2")
+    assert "opaque-access-token" not in str(excinfo.value)
 
 
 def test_decode_bad_token_not_base64():
@@ -247,6 +248,7 @@ def test_decode_bad_token_not_json():
     with pytest.raises(ValueError) as excinfo:
         jwt.decode(token, PUBLIC_CERT_BYTES)
     assert excinfo.match(r"Can\'t parse segment")
+    assert "123!" not in str(excinfo.value)
 
 
 def test_decode_bad_token_no_iat_or_exp(signer):
