@@ -741,6 +741,8 @@ class BigQueryCompiler(vendored_postgresql.PGCompiler, SQLCompiler):
             and (type_.precision is None or type_.scale is None)
             and isinstance(bindparam.value, Decimal)
         ):
+            # Inference belongs to this bind parameter, not the shared column type.
+            type_ = type_.copy()
             t = bindparam.value.as_tuple()
 
             if type_.precision is None:
