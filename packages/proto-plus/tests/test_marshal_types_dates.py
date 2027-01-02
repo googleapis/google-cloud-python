@@ -14,6 +14,7 @@
 
 from datetime import datetime, timedelta, timezone
 
+import pytest
 from google.protobuf import duration_pb2, timestamp_pb2
 
 import proto
@@ -203,6 +204,29 @@ def test_duration_write():
     assert isinstance(Foo.pb(foo).ttl, duration_pb2.Duration)
     assert foo.ttl.seconds == 120
     assert Foo.pb(foo).ttl.seconds == 120
+
+
+@pytest.mark.parametrize(
+    "value, seconds, nanos, json_value",
+    [
+        (timedelta(seconds=-1.5), -1, -500_000_000, "-1.500s"),
+        (timedelta(microseconds=-1), 0, -1000, "-0.000001s"),
+        (timedelta(seconds=-2), -2, 0, "-2s"),
+        (timedelta(0), 0, 0, "0s"),
+        (timedelta(seconds=1.5), 1, 500_000_000, "1.500s"),
+        (timedelta(days=-1, microseconds=1), -86399, -999_999_000, "-86399.999999s"),
+    ],
+)
+def test_duration_write_normalized(value, seconds, nanos, json_value):
+    class Foo(proto.Message):
+        ttl = proto.Field(proto.MESSAGE, number=1, message=duration_pb2.Duration)
+
+    foo = Foo(ttl=value)
+    assert Foo.pb(foo).ttl.seconds == seconds
+    assert Foo.pb(foo).ttl.nanos == nanos
+    assert Foo.pb(foo).ttl.ToJsonString() == json_value
+    assert foo.ttl == value
+    assert Foo.from_json(Foo.to_json(foo)).ttl == value
 
 
 def test_duration_write_pb2():

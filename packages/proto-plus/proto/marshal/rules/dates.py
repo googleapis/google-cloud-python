@@ -72,10 +72,14 @@ class DurationRule:
 
     def to_proto(self, value) -> duration_pb2.Duration:
         if isinstance(value, timedelta):
-            return duration_pb2.Duration(
-                seconds=value.days * 86400 + value.seconds,
-                nanos=value.microseconds * 1000,
-            )
+            seconds = value.days * 86400 + value.seconds
+            nanos = value.microseconds * 1000
+            # Python normalizes microseconds to a non-negative value, while
+            # protobuf requires seconds and nanos to have the same sign.
+            if seconds < 0 and nanos > 0:
+                seconds += 1
+                nanos -= 1_000_000_000
+            return duration_pb2.Duration(seconds=seconds, nanos=nanos)
         if isinstance(value, str):
             duration_value = duration_pb2.Duration()
             duration_value.FromJsonString(value=value)
